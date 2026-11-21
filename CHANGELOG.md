@@ -4,6 +4,12 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions follo
 
 ## [Unreleased]
 
+### Added
+- `autopilot-remote`, a third plugin in the marketplace (`remote/`): the autopilot phone app. A local Python server (standard library only) with token pairing, an installable PWA and an Android app built by CI and attached to releases. It shows the step, readiness, deadline, limits and log; phone instructions are written to `inbox.md` and delivered to the owner session by the Stop hook; Stop writes the `stop` file.
+
+### Fixed
+- The log parser in the panel no longer treats the Russian "Планка" (Bar) heading as "План" (Plan).
+
 ### Changed
 - Stop hook spin check is bounded: `.progress` holds a fingerprint (`git <cksum>` of the porcelain v2 status) and only the first 1000 records are checked for fresh modification times; the snapshot is a `mktemp` file `.status.XXXXXX`, removed after use (20k untracked files: 105 s to 0.8 s).
 - Unowned-flag claim: transcript lines are cut at every `"type":"` marker, so the nonce must appear inside the same Bash, PowerShell or Write tool call; the new flag is written through `mktemp .on.XXXXXX` then `mv`.

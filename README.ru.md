@@ -82,6 +82,10 @@ Bash, поэтому измерен метод автопилота без Stop-
 текущий шаг, готовность, полоски лимитов, срок, кнопки порогов и кнопка остановки — в том числе в
 мобильном приложении Claude через Remote Control. Подробнее: [panel/README.md](panel/README.md).
 
+**Приложение для телефона (по желанию):** `/plugin install autopilot-remote@vobank` добавляет небольшой локальный
+сервер и приложение (APK для Android или любой браузер телефона): следить за прогоном, отправлять ему указания и
+останавливать с телефона. Подробнее: [remote/README.ru.md](remote/README.ru.md).
+
 <details>
 <summary>Другие способы: отдельный навык, аккаунт claude.ai, один проект</summary>
 
@@ -149,10 +153,14 @@ Bash, поэтому измерен метод автопилота без Stop-
 
 Переключите режим разрешений через Shift+Tab, чтобы автопилот не стоял в ожидании подтверждений.
 
-**С телефона.** Подключите сессию к приложению Claude через Remote Control (`/remote-control` в
-сессии или запуск `claude --remote-control`) — и следите за работой и давайте новые указания с
-телефона. Плагин [autopilot-panel](panel/README.md) показывает там же свою панель, а когда автопилот
-останавливается или ему нужен человек, приходит уведомление.
+**С телефона.** Основной способ — плагин [autopilot-remote](remote/README.ru.md): поставьте его командой
+`/plugin install autopilot-remote@vobank`, скажите «запусти приложение автопилота для телефона», откройте на компьютере
+http://127.0.0.1:8787/pair и отсканируйте QR-код приложением для Android (APK со страницы Releases) или браузером
+телефона (его можно установить как PWA). Вы видите шаг, готовность, срок и лимиты и можете отправить указание (Stop-хук
+передаст его Claude на следующем шаге) или остановить прогон. Чтобы поговорить с сессией не на автопилоте, подключите её
+к приложению Claude через Remote Control (`/remote-control` в сессии или запуск `claude --remote-control`). Плагин
+[autopilot-panel](panel/README.md) показывает там же свою панель, а когда автопилот останавливается или ему нужен
+человек, приходит уведомление.
 
 ## Как выглядит прогон
 
@@ -301,7 +309,7 @@ lang=en
 
 Скажите `удали автопилот совсем` (или `remove autopilot completely`; шаги описаны в
 [`skills/autopilot/references/uninstall.md`](skills/autopilot/references/uninstall.md)) либо вручную:
-`claude plugin uninstall autopilot@vobank` (и `/plugin uninstall autopilot-panel@vobank`, если ставили панель, до удаления маркетплейса); удалите любую запись `autopilot-stop.sh` из `hooks.Stop` в
+`claude plugin uninstall autopilot@vobank` (и `/plugin uninstall autopilot-panel@vobank` / `/plugin uninstall autopilot-remote@vobank`, если ставили их, до удаления маркетплейса); удалите любую запись `autopilot-stop.sh` из `hooks.Stop` в
 `~/.claude/settings.json`; восстановите `statusLine` из `~/.claude/hooks/autopilot-statusline-orig.sh`
 (или удалите `statusLine`, если такого файла нет); в каждом проекте, где есть
 `.claude/autopilot/block-cap-set`, удалите `CLAUDE_CODE_STOP_HOOK_BLOCK_CAP` из `.claude/settings.local.json`

@@ -19,6 +19,20 @@
   It writes only `~/.claude/autopilot.conf` (threshold buttons; comments and other lines are kept) and
   `.claude/autopilot/stop` (content `stop=1`, Stop button); it never rewrites the flag. It ignores a symlinked
   state directory or file, and makes no network calls.
+- The **phone app server** (`autopilot-remote`, optional third plugin) is the only component that listens on the
+  network (plain HTTP on the local network by default; `--local` limits it to 127.0.0.1). Threat model, in short:
+  a random 256-bit token (`~/.claude/autopilot-remote.json`, mode 600) is required for every API call and compared
+  in constant time; 10 failed tokens lock an address out for 10 minutes; the pairing page `/pair` answers only
+  a browser on the computer itself (loopback address, `localhost` Host header, no proxy headers), so a reverse proxy
+  cannot leak the token; the write surface is narrow: it appends to `inbox.md` (2000 characters per message, 16 KB
+  undelivered) and creates `stop`, only while autopilot runs in a listed project, never runs commands, never reads
+  other files and never follows a symlinked `.claude/autopilot`. Instructions are trusted input by design: whoever
+  holds the token can steer Claude as if typing in the chat, so treat the pairing link as a password (a leaked token
+  is revoked with `--new-token`). The Stop hook ignores an `inbox.md` committed to the repository. The web app
+  has a strict Content-Security-Policy (no inline scripts, no third-party requests), no cookies and
+  `X-Frame-Options: DENY`; the Android app shows only the paired origin and bundled pages, has no JavaScript bridge and
+  allows cleartext HTTP only because LAN servers have no certificate. Do not expose the server to the internet by
+  port forwarding; use Tailscale. Details: [remote/README.md](remote/README.md).
 - The **status line** (`scripts/autopilot-statusline.sh`) writes only `~/.claude/autopilot-usage`. If
   you had a status line before, its command is saved to `~/.claude/hooks/autopilot-statusline-orig.sh`
   and executed exactly as your previous status line was.
