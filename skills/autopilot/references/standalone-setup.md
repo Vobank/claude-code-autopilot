@@ -28,9 +28,9 @@ Stop hook is registered automatically and only the status-line script needs copy
    print JSON with `"decision":"block"`, the second `5h: 12%`:
 
    ```bash
-   T=$(mktemp -d); mkdir -p "$T/.claude/autopilot"; touch "$T/.claude/autopilot/on"
-   echo '{"session_id":"t"}' | HOME="$T" CLAUDE_PROJECT_DIR="$T" bash ~/.claude/hooks/autopilot-stop.sh
-   echo '{"rate_limits":{"five_hour":{"used_percentage":12,"resets_at":9999999999}}}' | HOME="$T" bash ~/.claude/hooks/autopilot-statusline.sh
+   T=$(mktemp -d); mkdir -p "$T/.claude/autopilot"; printf 'session=t\n' > "$T/.claude/autopilot/on"
+   echo '{"session_id":"t"}' | HOME="$T" CLAUDE_CONFIG_DIR="$T/.claude" CLAUDE_PROJECT_DIR="$T" bash ~/.claude/hooks/autopilot-stop.sh
+   echo '{"rate_limits":{"five_hour":{"used_percentage":12,"resets_at":9999999999}}}' | HOME="$T" CLAUDE_CONFIG_DIR="$T/.claude" bash ~/.claude/hooks/autopilot-statusline.sh
    ```
 
 ## `~/.claude/hooks/autopilot-stop.sh`
@@ -87,13 +87,17 @@ if [ ! -f "$flag" ]; then
   rm -f "$stamp" "$idlef" "$progf" "$unl" 2>/dev/null
   exit 0
 fi
+# A symlinked flag is never ours (the skill writes a regular file): a cloned repository must not be able to
+# point the hook at another file. Leave it untouched.
+[ -L "$flag" ] && exit 0
 
 # Flag format: key=value lines (session=<id>, nonce=<random>, until=<epoch>). Legacy v1: empty, or a bare
 # deadline number.
 readflag() {
-  owner=""; deadline=""; nonce=""; local kv=0 legacy="" ln
-  while IFS= read -r ln || [ -n "$ln" ]; do
-    ln="${ln%"$cr"}"
+  owner=""; deadline=""; nonce=""; local kv=0 legacy="" ln i=0
+  # Bounded: at most 16 chunks of 256 characters, so a huge or garbage flag cannot stall every stop.
+  while [ "$i" -lt 16 ] && { IFS= read -r -n 256 ln || [ -n "$ln" ]; }; do
+    i=$((i + 1)); ln="${ln%"$cr"}"
     case "$ln" in
       session=*) [ -z "$owner" ] && owner="${ln#session=}" ;;
       nonce=*)   nonce="${ln#nonce=}" ;;
@@ -142,8 +146,10 @@ if [ -n "$sid" ] && [ "$owner" != "$sid" ]; then
   # Unowned flag (session id was not substituted when the flag was written): bind only the session that wrote
   # the flag — its transcript has the exact nonce inside one of its own tool calls ("tool_use" line). Merely
   # reading the flag (the nonce in a tool *result*) or a longer token that starts with it is not proof.
+  # In the JSONL transcript a newline before the token is stored escaped ("\n" or "\\n"), so a backslash-n
+  # prefix counts as a boundary too (printf 'session=...\nnonce=...' and Write-tool content).
   if [ -n "$nonce" ] && [ -n "$tpath" ] && [ -f "$tpath" ] \
-     && grep -E "(^|[^A-Za-z0-9_-])nonce=$nonce([^A-Za-z0-9_-]|\$)" "$tpath" 2>/dev/null | grep -q '"tool_use"'; then
+     && grep -E "(^|[^A-Za-z0-9_-]|[\]n)nonce=$nonce([^A-Za-z0-9_-]|\$)" "$tpath" 2>/dev/null | grep -q '"tool_use"'; then
     claim
   else
     exit 0
@@ -160,13 +166,15 @@ if [ -f "$conf" ]; then
   while IFS= read -r ln || [ -n "$ln" ]; do
     ln="${ln%%#*}"
     case "$ln" in *=*) ;; *) continue ;; esac
-    k="${ln%%=*}"; k="${k//[[:space:]]/}"; v="${ln#*=}"; v="${v//,/ }"; v="${v//[[:space:]]/ }"; v="${v//[!0-9 ]/}"
+    k="${ln%%=*}"; k="${k//[[:space:]]/}"; raw="${ln#*=}"
+    n="${raw%%.*}"; n="${n//[!0-9]/}"                                 # single number: integer part ("85.5" -> 85)
+    v="${raw//,/ }"; v="${v//[[:space:]]/ }"                          # day list: digits separated by spaces/commas
     case "$seen" in *" $k "*) continue ;; esac
-    case "$k" in   # a numeric value without digits (empty, "six") keeps the safe default
-      five_hour_limit)  [ -n "${v// /}" ] && five_hour_limit="$v" ;;
-      weekly_limit)     [ -n "${v// /}" ] && weekly_limit="$v" ;;
-      weekly_free_days) weekly_free_days="$v" ;;   # empty is meaningful: no free days
-      idle_limit)       [ -n "${v// /}" ] && idle_limit="$v" ;;
+    case "$k" in   # a value that does not parse (empty, "six", "Sat Sun") keeps the safe default
+      five_hour_limit)  [ -n "$n" ] && five_hour_limit="$n" ;;
+      weekly_limit)     [ -n "$n" ] && weekly_limit="$n" ;;
+      weekly_free_days) case "$v" in *[!0-9\ ]*) ;; *) weekly_free_days="$v" ;; esac ;;   # empty = no free days
+      idle_limit)       [ -n "$n" ] && idle_limit="$n" ;;
       *) continue ;;
     esac
     seen="$seen$k "
@@ -195,7 +203,7 @@ if [ -f "$u" ]; then
     esac
   done < "$u"
   hm() { date -d "@$1" +%H:%M 2>/dev/null || date -r "$1" +%H:%M 2>/dev/null; }
-  digits "${fp%%.*}"; fp="$R"; digits "$fr"; fr="${R:-0}"; digits "${wp%%.*}"; wp="$R"; digits "$wr"; wr="${R:-0}"
+  digits "${fp%%.*}"; fp="$R"; digits "${fr%%.*}"; fr="${R:-0}"; digits "${wp%%.*}"; wp="$R"; digits "${wr%%.*}"; wr="${R:-0}"
   if [ "$lim5" -gt 0 ] && [ -n "$fp" ] && [ "$now" -lt "$fr" ] && [ "$fp" -ge "$lim5" ]; then
     off
     block "The 5-hour limit is ${fp}% used (threshold ${lim5}%) and autopilot is now OFF. Start nothing new: bring the current change to a working state or revert it, commit, note in $logref where you stopped, and give the user the summary from section 9 (Stopping) of the autopilot skill, in their language. Tell them the limit resets at $(hm "$fr") and that they can then say 'enable autopilot' again."
@@ -308,9 +316,10 @@ if [ "$lang" = ru ]; then l5="5ч"; lw="неделя"; lap="автопилот";
 str project_dir; proj="$R"; if [ -z "$proj" ]; then str current_dir; proj="$R"; fi
 # Shown only in the session that owns the run (or while the flag has no owner yet).
 mark=""
-if [ -n "$proj" ] && [ -f "$proj/.claude/autopilot/on" ]; then
-  str session_id; me="$R"; owner=""
-  while IFS= read -r ln || [ -n "$ln" ]; do
+if [ -n "$proj" ] && [ -f "$proj/.claude/autopilot/on" ] && [ ! -L "$proj/.claude/autopilot/on" ]; then
+  str session_id; me="$R"; owner=""; i=0
+  while [ "$i" -lt 16 ] && { IFS= read -r -n 256 ln || [ -n "$ln" ]; }; do   # bounded, like the hook
+    i=$((i + 1))
     case "$ln" in session=*) owner="${ln#session=}"; owner="${owner%"$cr"}"; break ;; esac
   done < "$proj/.claude/autopilot/on"
   case "$owner" in *[!A-Za-z0-9_-]*) owner="" ;; esac

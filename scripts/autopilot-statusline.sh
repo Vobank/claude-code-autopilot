@@ -47,9 +47,10 @@ if [ "$lang" = ru ]; then l5="5ч"; lw="неделя"; lap="автопилот";
 str project_dir; proj="$R"; if [ -z "$proj" ]; then str current_dir; proj="$R"; fi
 # Shown only in the session that owns the run (or while the flag has no owner yet).
 mark=""
-if [ -n "$proj" ] && [ -f "$proj/.claude/autopilot/on" ]; then
-  str session_id; me="$R"; owner=""
-  while IFS= read -r ln || [ -n "$ln" ]; do
+if [ -n "$proj" ] && [ -f "$proj/.claude/autopilot/on" ] && [ ! -L "$proj/.claude/autopilot/on" ]; then
+  str session_id; me="$R"; owner=""; i=0
+  while [ "$i" -lt 16 ] && { IFS= read -r -n 256 ln || [ -n "$ln" ]; }; do   # bounded, like the hook
+    i=$((i + 1))
     case "$ln" in session=*) owner="${ln#session=}"; owner="${owner%"$cr"}"; break ;; esac
   done < "$proj/.claude/autopilot/on"
   case "$owner" in *[!A-Za-z0-9_-]*) owner="" ;; esac

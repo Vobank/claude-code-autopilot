@@ -63,13 +63,15 @@ set, otherwise `~/.claude`.
 
 2. **Another session?** If `.claude/autopilot/on` already exists, read only its `session=` and
    `until=` lines (`grep -E '^(session|until)=' .claude/autopilot/on` — never print the whole flag).
-   It belongs to another session if it has a `session=` id that is not yours (`${CLAUDE_SESSION_ID}`),
+   It belongs to another session if it has a `session=` id that is not yours (`$CLAUDE_CODE_SESSION_ID`
+   in the Bash tool, `${CLAUDE_SESSION_ID}` where substituted),
    or no valid `session=` line but `.claude/autopilot/log.md` was modified within `stale_minutes`
    (from `~/.claude/autopilot.conf`, default 30) by a run you did not start. Check whether that session
    is alive: its transcript `~/.claude/projects/*/<that id>.jsonl` (or, without an id, the log) modified
    within the last `stale_minutes` (e.g. `find ~/.claude/projects -name '<id>.jsonl' -mmin -30`).
    Alive — another session is running autopilot here: tell the user, do not start, do not touch its
-   files. Not alive (stale flag after a crash, a closed terminal or `/clear`) and `stale_minutes` is not
+   files; if the user then confirms that session is closed (it crashed, the terminal was closed), treat
+   it as not alive. Not alive (stale flag after a crash, a closed terminal or `/clear`) and `stale_minutes` is not
    0 — the user's explicit command is your mandate to take the run over: continue with the steps below,
    which rewrite the flag. (The hook itself never takes a run over from another session.)
 
@@ -82,7 +84,10 @@ set, otherwise `~/.claude`.
      those, skip git and note it in the log.
    - No repository: `git init` (local only). Before the first commit create a `.gitignore` if there
      is none: dependencies, build output, `.env` and other secrets.
-   - Add `.claude/autopilot/` to `.git/info/exclude` unless it is already there.
+   - Add `.claude/autopilot/` to the repository's exclude file unless it is already there. Find the
+     file with `git rev-parse --git-path info/exclude` (in a worktree `.git` is a file). If the project
+     is a subdirectory of the repository, write the path from the repository root
+     (`sub/dir/.claude/autopilot/`).
    - In this order: (1) create and switch to a new branch `autopilot/YYYYMMDD-HHMM`; (2) if the user
      has uncommitted changes to **tracked** files, commit them there (`git add -u`) as "State before
      autopilot" — their work is preserved as the first commit of this branch, and their own branch is
@@ -120,20 +125,24 @@ set, otherwise `~/.claude`.
      protection stops a stuck run long before 1000 rounds. The variable takes effect in new sessions:
      when you set it now, tell the user that this first run may end after about 8 rounds and can be
      resumed with `claude --continue`.
-   - Settings changes are picked up automatically. On Windows the scripts need Git Bash.
+   - Hook and status-line settings are picked up automatically (the block-cap variable, as said
+     above, only in new sessions). On Windows the scripts need Git Bash.
 
 6. **Flag.** In the project root (the directory Claude Code was started in — your initial working
    directory):
    `mkdir -p .claude/autopilot && rm -f .claude/autopilot/.stamp .claude/autopilot/.idle .claude/autopilot/.progress`,
    also remove `.claude/autopilot/unlocked` unless the user has just unlocked the weekly limit, then
    write `.claude/autopilot/on` with one `key=value` per line:
-   - `session=${CLAUDE_SESSION_ID}` — so the hook holds only this session. (If that text still looks
-     like a placeholder rather than an id, leave the line out.)
+   - `session=<your session id>` — so the hook holds only this session. The Bash tool has it in
+     `$CLAUDE_CODE_SESSION_ID`; `${CLAUDE_SESSION_ID}` is the same id where Claude Code substitutes it.
    - `nonce=<12+ random letters and digits you make up now>` — proof for the hook that this session
-     wrote the flag: it binds an unowned flag only to the session whose own tool call contains this
-     exact nonce. Write it literally in the command text, e.g.
-     `printf 'session=…\nnonce=k3v9q2xw7m4p\n' > .claude/autopilot/on` — not through a variable or a
-     `%s` argument — and never print the flag afterwards.
+     wrote the flag, used when the id is unavailable: the hook binds an unowned flag only to the
+     session whose own tool call contains this exact nonce. Write it literally in the command text —
+     not through a variable or a `%s` argument — and never print the flag afterwards.
+   - Remove the old flag first (`rm -f` drops a symlink instead of writing through it) and use the
+     absolute project path, so a changed shell directory cannot misplace the flag. If
+     `.claude/autopilot` itself is a symlink, tell the user and do not start. Example:
+     `cd '<project root>' && rm -f .claude/autopilot/on && printf 'session=%s\nnonce=k3v9q2xw7m4p\n' "${CLAUDE_CODE_SESSION_ID:-${CLAUDE_SESSION_ID}}" > .claude/autopilot/on`
    - `until=<epoch seconds>` — only with a deadline ("autopilot for 3 hours", "until 8 am"), e.g.
      `until=$(( $(date +%s) + 3*3600 ))`. When it passes, the hook switches autopilot off.
    - If the user just unlocked the weekly limit with "yes-yes-yes", also create

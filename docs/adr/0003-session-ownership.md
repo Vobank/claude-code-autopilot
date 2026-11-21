@@ -12,8 +12,9 @@ shared one spin counter.
 2. **Token in the transcript** — write a random token into the flag and look for it in
    `transcript_path`. Cons: grepping a transcript of tens of megabytes on every stop; the token must
    reach the transcript via tool output.
-3. **Session id in the flag** — the skill writes `session=${CLAUDE_SESSION_ID}` (substituted by Claude
-   Code inside skill bodies); the hook compares it with `session_id` from its stdin. If the flag has
+3. **Session id in the flag** — the skill writes `session=<id>`, taking the id from
+   `$CLAUDE_CODE_SESSION_ID` in the Bash tool or from `${CLAUDE_SESSION_ID}` (substituted by Claude Code
+   inside skill bodies, though not for skills uploaded to claude.ai); the hook compares it with `session_id` from its stdin. If the flag has
    an owner that is not this session, the hook releases untouched. If it has no valid owner, the hook
    binds only a session whose own transcript contains the flag's random `nonce=` value — the skill writes it literally in the command that creates the flag, so only the creating session has it (autopilot's own skill text mentions the flag path, which is why the path itself is not evidence); others are released.
 
