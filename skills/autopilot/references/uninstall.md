@@ -4,8 +4,9 @@
 
 1. If a run is active in this project, stop it first (SKILL.md section 9).
 2. Plugin install: `claude plugin uninstall autopilot@vobank` (or `/plugin` → Installed → uninstall).
-   If `autopilot-panel` is installed, uninstall it too (`/plugin uninstall autopilot-panel@vobank`) before
-   removing the marketplace. Optionally `claude plugin marketplace remove vobank`.
+   If `autopilot-panel` or `autopilot-remote` is installed, uninstall them too
+   (`/plugin uninstall autopilot-panel@vobank`, `/plugin uninstall autopilot-remote@vobank`) before
+   removing the marketplace; stop a running autopilot-remote server first. Optionally `claude plugin marketplace remove vobank`.
 3. In `~/.claude/settings.json` (carefully, keeping everything else):
    - remove any `hooks.Stop` entry whose command runs `autopilot-stop.sh` (drop the now-empty `Stop`
      array or `hooks` object);
@@ -18,7 +19,7 @@
      exists, remove `env.CLAUDE_CODE_STOP_HOOK_BLOCK_CAP` from that project's
      `.claude/settings.local.json` and delete the marker. Older versions set it globally: remove it from
      `~/.claude/settings.json` only if `~/.claude/autopilot.conf` contains `block_cap_set_by_autopilot=1`.
-4. Delete `~/.claude/hooks/autopilot-*`, `~/.claude/autopilot-usage`, `~/.claude/autopilot.conf` and,
+4. Delete `~/.claude/hooks/autopilot-*`, `~/.claude/autopilot-usage`, `~/.claude/autopilot.conf`, `~/.claude/autopilot-remote.json` (the phone pairing token) and,
    for a bare-skill install, `~/.claude/skills/autopilot`.
 5. Project state (`.claude/autopilot/`, the `autopilot-start-*` tags and `autopilot/*` branches) belongs
    to the user's projects: list what exists and delete it only if the user asks.

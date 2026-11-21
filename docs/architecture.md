@@ -20,6 +20,9 @@ flowchart LR
   panel[autopilot-panel plugin] -- "reads; writes stop file" --> state
   panel -- "reads; threshold buttons write" --> conf[(~/.claude/autopilot.conf)]
   panel -- reads --> usage
+  remote[autopilot-remote server] -- "reads; appends inbox.md, writes stop" --> state
+  phone([Phone app]) -- "HTTP, token" --> remote
+  hook -- "takes inbox.md" --> state
   skill -- instructs model to write --> state
   cc -- spawns --> agents[architect · reviewer · scout]
 ```
@@ -52,6 +55,7 @@ taken over by the hook, even when its owner looks dead.
 | `scripts/autopilot-stop.sh` | Decide on every Stop event: release, keep working, or switch off | Stop-hook JSON on stdin → nothing or `{"decision":"block","reason":…}` | state dir, usage file, conf |
 | `scripts/autopilot-statusline.sh` | Persist limit usage for the hook; render the status line | Status-line JSON on stdin → one line on stdout | usage file, conf, optional previous status line |
 | `panel/` (plugin `autopilot-panel`) | Live pane: status, limits, threshold buttons, Stop button | Reads `.claude/autopilot/{on,log.md,unlocked,stop}`, `~/.claude/autopilot-usage`, `autopilot.conf`; writes `autopilot.conf` and `.claude/autopilot/stop`; ignores a symlinked state dir; no network | state dir, usage file, conf |
+| `remote/` (plugin `autopilot-remote`) | Phone app: status, log, send an instruction, stop. The only component that listens on the network | Token-checked JSON API and PWA; reads `.claude/autopilot/{on,log.md}`, `~/.claude/autopilot-usage`; appends `inbox.md` and writes `stop` only while autopilot runs; ignores a symlinked state dir; Android app built by CI | state dir, usage file |
 | `hooks/hooks.json` | Register the Stop hook in plugin installs | Claude Code plugin hook config | stop script |
 | `agents/*.md` | Specialised subagents with pinned models | Claude Code agent definitions | — |
 | `skills/status`, `skills/stop` | User-invoked commands | `/autopilot:status`, `/autopilot:stop` | state dir |
@@ -64,7 +68,8 @@ taken over by the hook, even when its owner looks dead.
 | `<project>/.claude/autopilot/on` | skill creates, hook reads/claims/deletes | `key=value` lines: `session=<id>`, `nonce=<random>`, `until=<epoch>`; a legacy `stop=1` line (older panels) is honoured; legacy v1 (empty or bare epoch) is parsed but held only for stops without a session id | Exists exactly while autopilot runs |
 | `<project>/.claude/autopilot/log.md` | model | Markdown sections (template) | Persists across runs; excluded from git |
 | `<project>/.claude/autopilot/archive.md` | model | Markdown | Persists |
-| `stop` | panel writes (`stop=1`), hook deletes | one line `stop=1` | Honoured at the owner's next stop; removed when the flag is gone or the run is switched off |
+| `stop` | panel or the phone app writes (`stop=1`), hook deletes | one line `stop=1` | Honoured at the owner's next stop; removed when the flag is gone or the run is switched off |
+| `inbox.md` | autopilot-remote server appends one line per message | text, one instruction per line | The Stop hook of the owner session takes it by rename, delivers up to 4000 bytes in front of its reason and deletes it; ignored if tracked by git; the skill deletes it when starting a run |
 | `.stamp`, `.idle`, `.progress` | hook | mtime marker; integer counter; fingerprint `git <cksum of git status porcelain v2 output>` (`.claude/autopilot` excluded; temp snapshot `.status.XXXXXX`, removed after use); `.stamp` mtime marks file changes (only the first 1000 status records are checked) | Removed when the flag disappears or is re-claimed |
 | `.claim.lock` | hook | empty directory used as a `mkdir` lock | Exists only during a claim; a lock older than a minute is broken |
 | `unlocked` | skill creates, hook deletes after the run | empty | One run |

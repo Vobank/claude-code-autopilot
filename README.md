@@ -81,6 +81,10 @@ From a shell: `claude plugin marketplace add Vobank/claude-code-autopilot && cla
 current step, readiness, limit bars, the deadline, threshold buttons and a stop button, also in the
 Claude mobile app through Remote Control. See [panel/README.md](panel/README.md).
 
+**Optional phone app:** `/plugin install autopilot-remote@vobank` adds a small local server and an app (Android APK or
+any phone browser) to watch the run and send it instructions or a stop from your phone. See
+[remote/README.md](remote/README.md).
+
 <details>
 <summary>Other ways: bare skill, claude.ai account, a single project</summary>
 
@@ -147,10 +151,13 @@ someone else at your keyboard cannot trigger an endless run by accident.
 
 Switch the permission mode with Shift+Tab so autopilot does not sit waiting for approvals.
 
-**From your phone.** Connect the session to the Claude app with Remote Control (`/remote-control` in the
-session, or start it with `claude --remote-control`), then watch the run and give it new instructions from your phone. The
-[autopilot-panel](panel/README.md) plugin draws its panel there too, and you get a notification when
-autopilot stops or needs you.
+**From your phone.** The main way is the [autopilot-remote](remote/README.md) plugin: install it with
+`/plugin install autopilot-remote@vobank`, say "start the autopilot phone app", open http://127.0.0.1:8787/pair
+on the computer and scan the QR code with the Android app (APK from Releases) or the phone browser (installable as a PWA).
+You see the step, readiness, deadline and limits, and can send an instruction (the Stop hook hands it to Claude at the
+next step) or stop the run. To talk to a session that is not on autopilot, connect it to the Claude app with Remote Control
+(`/remote-control` in the session, or start it with `claude --remote-control`). The [autopilot-panel](panel/README.md)
+plugin draws its panel there too, and you get a notification when autopilot stops or needs you.
 
 ## What a run looks like
 
@@ -295,7 +302,7 @@ lang=en
 
 Say `remove autopilot completely` (the steps live in
 [`skills/autopilot/references/uninstall.md`](skills/autopilot/references/uninstall.md)), or manually:
-`claude plugin uninstall autopilot@vobank` (and `/plugin uninstall autopilot-panel@vobank` if you installed the panel, before removing the marketplace); remove any `autopilot-stop.sh` entry from `hooks.Stop` in
+`claude plugin uninstall autopilot@vobank` (and `/plugin uninstall autopilot-panel@vobank` / `/plugin uninstall autopilot-remote@vobank` if you installed them, before removing the marketplace); remove any `autopilot-stop.sh` entry from `hooks.Stop` in
 `~/.claude/settings.json`; restore `statusLine` from `~/.claude/hooks/autopilot-statusline-orig.sh` (or
 delete `statusLine` if that file does not exist); in each project where `.claude/autopilot/block-cap-set`
 exists, remove `CLAUDE_CODE_STOP_HOOK_BLOCK_CAP` from that project's `.claude/settings.local.json`; delete
