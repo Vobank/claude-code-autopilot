@@ -203,6 +203,10 @@ new_case; usage 50 3600 10 432000; printf 'five_hour_limit=50\n' > "$H/.claude/a
 expect "custom 5h threshold in the message" off "(threshold 50%)"
 new_case; printf 'idle_limit=2\n' > "$H/.claude/autopilot.conf"; hook; sleep 0.05; hook; sleep 0.05; hook
 expect "idle_limit=2: switches off sooner" off "spinning"
+new_case; usage 75 3600 10 432000; printf 'five_hour_limit=90\nfive_hour_limit=50\n' > "$H/.claude/autopilot.conf"; hook
+expect "duplicate key: first occurrence wins" continue "$ON"
+new_case; printf 'five_hour_limit=$(touch %s/pwned)\nidle_limit=`touch %s/pwned2`\n' "$C" "$C" > "$H/.claude/autopilot.conf"; hook
+[ ! -e "$C/pwned" ] && [ ! -e "$C/pwned2" ] && ok "config content is never executed" || bad "config injection" "command ran"
 new_case; printf 'idle_limit=0\n' > "$H/.claude/autopilot.conf"; for _ in 1 2 3 4 5 6 7 8; do hook; done
 expect "idle_limit=0: spin check disabled" continue "$ON"
 
