@@ -111,7 +111,9 @@ echo "Stop hook: session ownership (the hook never pulls a session in)"
 NONCE="ap-7f3k9q2xw1"
 # creator <sid>: a transcript showing this session wrote the flag (contains the nonce);
 # bystander <sid>: a session that only loaded autopilot's own skill text (mentions the flag path, not the nonce)
-creator()   { mkdir -p "$C/tr"; printf '{"cmd":"printf \\"session=...\\\\nnonce=%s\\\\n\\" > .claude/autopilot/on"}\n' "$NONCE" > "$C/tr/$1.jsonl"; SID="$1"; TP="$C/tr/$1.jsonl"; }
+creator()   { mkdir -p "$C/tr"; printf '{"type":"assistant","message":{"content":[{"type":"tool_use","name":"Bash","input":{"command":"printf %%s nonce=%s > .claude/autopilot/on"}}]}}\n' "$NONCE" > "$C/tr/$1.jsonl"; SID="$1"; TP="$C/tr/$1.jsonl"; }
+# reader <sid>: a session that only *read* the flag (the nonce appears in a tool result, not in its own tool call)
+reader()    { mkdir -p "$C/tr"; printf '{"type":"user","message":{"content":[{"type":"tool_result","tool_use_id":"t1","content":"nonce=%s"}]}}\n' "$NONCE" > "$C/tr/$1.jsonl"; SID="$1"; TP="$C/tr/$1.jsonl"; }
 bystander() { mkdir -p "$C/tr"; cat "$REPO/skills/status/SKILL.md" "$REPO/skills/stop/SKILL.md" > "$C/tr/$1.jsonl"; SID="$1"; TP="$C/tr/$1.jsonl"; }
 unowned()   { printf 'nonce=%s\n' "$NONCE" > "$A/on"; }
 new_case; printf 'session=owner-1\n' > "$A/on"; SID=owner-1; hook; expect "owner session: held" continue "$ON"
@@ -125,6 +127,9 @@ expect "invalid session id vs owned flag: released" release
 new_case; unowned; bystander by-3; hook; expect "unowned flag + session that only loaded the skill text: released" release
 grep -q '^session=' "$A/on" && bad "bystander claimed" "$(cat "$A/on")" || ok "skill text in a transcript is not evidence"
 SID=no-tp-4; TP="$C/tr/missing.jsonl"; hook; expect "unowned flag + no transcript: released" release
+reader rd-9; hook; expect "unowned flag + session that only read the flag (nonce in a tool result): released" release
+OUT="$(printf '{}' | HOME="$H" CLAUDE_PROJECT_DIR="$P" PATH="$WED:$PATH" "$SH" "$HOOK")"; CODE=$?; expect "unowned flag with nonce + no session id: released (proof required)" release
+NONCE_SAVE="$NONCE"; NONCE="${NONCE}999"; creator pre-10; NONCE="$NONCE_SAVE"; hook; expect "longer token starting with the nonce is not proof" release
 creator first-5; hook; expect "unowned flag + creator session (nonce in transcript): claimed and held" continue "$ON"
 grep -q '^session=first-5$' "$A/on" && ok "claim writes the owner" || bad "claim" "$(cat "$A/on")"
 bystander second-6; hook; expect "after claim: another session is released" release
@@ -140,14 +145,15 @@ new_case; printf 'session=${CLAUDE_SESSION_ID}\nnonce=%s\n' "$NONCE" > "$A/on"; 
 grep -q '^session=ccc-3$' "$A/on" && ok "unsubstituted placeholder counts as no owner" || bad "placeholder" "$(cat "$A/on")"
 new_case; printf 'session=bad"id\n' > "$A/on"; SID='x"y'; hook; expect "hostile session ids: no crash, unrelated session released" release
 new_case; unowned; mkdir -p "$C/tr"; for i in 1 2 3 4 5 6 7 8; do
-  printf 'x nonce=%s\n' "$NONCE" > "$C/tr/race-$i.jsonl"
+  printf '{"type":"tool_use","input":"nonce=%s"}
+' "$NONCE" > "$C/tr/race-$i.jsonl"
   printf '{"session_id":"race-%s","transcript_path":"%s"}' "$i" "$C/tr/race-$i.jsonl" | HOME="$H" CLAUDE_PROJECT_DIR="$P" PATH="$WED:$PATH" "$SH" "$HOOK" >/dev/null 2>>"$ERR" &
 done; wait
 [ -f "$A/on" ] && [ "$(grep -c '^session=' "$A/on")" = 1 ] && ok "8 concurrent claims: flag survives with exactly one owner" || bad "concurrent claims" "$(cat "$A/on" 2>&1)"
 new_case; mkdir -p "$C/tr"; printf 'session=old-1\n' > "$A/on"; touch "$C/tr/old-1.jsonl"; ago 120 "$C/tr/old-1.jsonl"
 creator new-2; hook; expect "owner silent for 2 h: the hook still does not take over" release
 grep -q '^session=old-1$' "$A/on" && ok "stale flag left for the skill to take over explicitly" || bad "stale takeover" "$(cat "$A/on")"
-new_case; printf 'session=w-1\nuntil=999999999999999999999\n' > "$A/on"; SID=w-1; hook
+new_case; printf 'session=w-1\nuntil=999999999999999999999\n' > "$A/on"; SID='w-1'; hook
 expect "absurd deadline: no crash" continue "$ON"
 [ ! -s "$ERR" ] && ok "hook wrote nothing to stderr in these cases" || bad "stderr noise" "$(head -3 "$ERR")"
 

@@ -256,7 +256,7 @@ lang=en
   same file again counts); editing only the log does not count.
 - **Scoped.** The hook never pulls another session into autopilot; it holds only the owning session.
   If the flag has no owner (old Claude Code without session-id substitution), it binds only a session
-  whose own transcript shows it created the flag. It reads a few small state files, never executes
+  whose own tool call wrote the flag's random nonce (reading the flag is not enough). It reads a few small state files, never executes
   their content and never touches the network. See [SECURITY.md](SECURITY.md).
 
 ## Limitations

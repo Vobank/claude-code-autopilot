@@ -22,7 +22,7 @@ Option 3: exact and O(1). For hosts where substitution does not happen, a narrow
 session's own transcript for the flag's nonce, and only while the flag has no owner.
 
 ## Consequences
-The flag becomes `key=value` lines; v1 flags (empty or a bare deadline) still parse. Sessions that do
+The flag becomes `key=value` lines; v1 flags (empty or a bare deadline) still parse, but are held only for stops without a session id. Sessions that do
 not own the flag are released without touching any state. A second autopilot in the same folder is
 refused by the skill rather than silently sharing state.
 
