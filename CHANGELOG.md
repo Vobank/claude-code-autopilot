@@ -1,6 +1,6 @@
-# История изменений
+# Changelog
 
-Формат — [Keep a Changelog](https://keepachangelog.com/ru/1.1.0/), версии — [SemVer](https://semver.org/lang/ru/).
+Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions follow [SemVer](https://semver.org/).
 
 ## [2.0.0] — 2026-11-21
 
@@ -40,19 +40,16 @@ Autopilot now works like a senior engineering team, not just a tireless one.
 
 ## [1.0.0] — 2026-11-21
 
-Первый публичный выпуск.
+First version (distributed privately as a bare skill; never tagged on GitHub).
 
-### Добавлено
-- Навык `autopilot`: непрерывная работа над проектом до команды «стоп» с планкой готового продукта, приоритетом по ценности, проверкой «строгим ревьюером» и журналом `.claude/autopilot/log.md`.
-- Stop-хук `autopilot-stop.sh`: удерживает Claude в работе, выключает автопилот по сроку, лимитам подписки и холостому ходу.
-- Строка состояния `autopilot-statusline.sh`: сохраняет проценты 5-часового и недельного лимитов для хука, сохраняет прежнюю строку пользователя.
-- Правила лимитов: стоп при 5-часовом лимите ≥ 70%; при недельном ≥ 70% запуск только после ответа «да-да-да».
-- Экономия токенов: Opus для основной работы, Haiku и Sonnet для субагентов, Fable не используется.
-- Включение только по явной команде со словом «автопилот» или `/autopilot`.
-- Оценка «сколько ещё осталось» с поправкой на фактический темп.
-- Точка отката: git-метка `autopilot-start-…` перед запуском.
-- Настройки в `~/.claude/autopilot.conf`: пороги, свободные дни, предел холостого хода.
-- Тесты для Linux, macOS и Windows (Git Bash), ShellCheck, сборка `autopilot.zip` для claude.ai в релизах.
+### Added
+- `autopilot` skill: continuous work until "stop", a written quality bar, value-first prioritisation, a strict reviewer and the `.claude/autopilot/log.md` log.
+- Stop hook `autopilot-stop.sh`: keeps Claude working; switches autopilot off on deadline, subscription limits and spinning.
+- Status line `autopilot-statusline.sh`: saves 5-hour and weekly limit usage for the hook, keeps the user's previous status line.
+- Limit rules: stop at ≥ 70% of the 5-hour limit; at ≥ 70% of the weekly limit start only after the reply "да-да-да".
+- Token economy: Opus for the main work, Haiku and Sonnet for subagents, never Fable.
+- Activation only on an explicit command with the word "автопилот" or `/autopilot`.
+- "How much is left" estimates corrected by actual pace; `autopilot-start-…` git tag as a rollback point.
+- Settings in `~/.claude/autopilot.conf`; tests on Linux, macOS and Windows (Git Bash); ShellCheck.
 
 [2.0.0]: https://github.com/Vobank/claude-code-autopilot/releases/tag/v2.0.0
-[1.0.0]: https://github.com/Vobank/claude-code-autopilot/releases/tag/v1.0.0
