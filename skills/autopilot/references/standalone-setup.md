@@ -23,7 +23,7 @@ Stop hook is registered automatically and only the status-line script needs copy
    (`~/.claude` here and below is `$CLAUDE_CONFIG_DIR` if that is set — then write its absolute path
    into the command instead of `$HOME/.claude`.)
 
-3. Configure the status line and the block cap as described in SKILL.md, section 1, step 3.
+3. Configure the status line and the block cap as described in SKILL.md, section 1, step 5.
 4. Test both scripts in a temporary directory so real data is not touched. The first command must
    print JSON with `"decision":"block"`, the second `5h: 12%`:
 
@@ -45,7 +45,8 @@ Stop hook is registered automatically and only the status-line script needs copy
 # Output: nothing (let Claude stop) or {"decision":"block","reason":"..."} (keep working). Always exits 0.
 # State:  <project>/.claude/autopilot/{on,log.md,.stamp,.idle,.progress,unlocked}; limits from
 #         <config>/autopilot-usage; settings from <config>/autopilot.conf (<config> = $CLAUDE_CONFIG_DIR or ~/.claude).
-#         Reads only these files, git metadata and (once, to bind an unowned flag) this session's transcript.
+#         Reads only these files, git metadata and — only while the flag has no owner — this session's own
+#         transcript (a fixed-string search for the flag's nonce).
 #         Never executes their content, never touches the network.
 # Safety: the hook never pulls a session into autopilot: it holds only the session that owns the flag.
 #         A stale flag is taken over only by the skill, on an explicit "enable autopilot".
@@ -64,7 +65,10 @@ jstr() {   # jstr <key> -> R: string value of a JSON key, Windows "\\" turned in
 }
 jstr session_id; sid="$R"; jstr transcript_path; tpath="$R"; jstr cwd; cwd="$R"
 case "$sid" in *[!A-Za-z0-9_-]*) sid="" ;; esac
-digits() { R="${1//[!0-9]/}"; R="${R:0:12}"; }   # digits() -> R: digits only, bounded (no overflow)
+digits() {   # digits <s> -> R: decimal digits of s, leading zeros dropped (no octal surprises), bounded
+  R="${1//[!0-9]/}"; R="${R:0:12}"
+  if [ -n "$R" ]; then R="${R#"${R%%[!0]*}"}"; R="${R:-0}"; fi
+}
 
 cfgdir="${CLAUDE_CONFIG_DIR:-$HOME/.claude}"
 root="${CLAUDE_PROJECT_DIR:-${cwd:-$PWD}}"
@@ -84,13 +88,15 @@ if [ ! -f "$flag" ]; then
   exit 0
 fi
 
-# Flag format: key=value lines (session=<id>, until=<epoch>). Legacy v1: empty, or a bare deadline number.
+# Flag format: key=value lines (session=<id>, nonce=<random>, until=<epoch>). Legacy v1: empty, or a bare
+# deadline number.
 readflag() {
-  owner=""; deadline=""; local kv=0 legacy="" ln
+  owner=""; deadline=""; nonce=""; local kv=0 legacy="" ln
   while IFS= read -r ln || [ -n "$ln" ]; do
     ln="${ln%"$cr"}"
     case "$ln" in
       session=*) [ -z "$owner" ] && owner="${ln#session=}" ;;
+      nonce=*)   nonce="${ln#nonce=}" ;;
       until=*)   deadline="${ln#until=}" ;;
     esac
     case "$ln" in *=*) kv=1 ;; *) legacy="$legacy$ln" ;; esac
@@ -98,6 +104,8 @@ readflag() {
   [ "$kv" = 1 ] || deadline="$legacy"
   digits "$deadline"; deadline="$R"
   case "$owner" in ''|*[!A-Za-z0-9_-]*) owner="" ;; esac   # blank or a literal placeholder means "no owner"
+  case "$nonce" in *[!A-Za-z0-9_-]*) nonce="" ;; esac
+  [ "${#nonce}" -ge 8 ] || nonce=""                         # too short to be evidence
 }
 readflag
 
@@ -119,17 +127,20 @@ claim() {   # bind the flag to this session: under a lock, re-validated, rewritt
   if [ -n "$owner" ] && [ "$owner" != "$sid" ]; then rmdir "$lock" 2>/dev/null; exit 0; fi
   printf 'session=%s\n' "$sid" > "$flag.$$"
   if [ -n "$deadline" ]; then printf 'until=%s\n' "$deadline" >> "$flag.$$"; fi
+  if [ ! -f "$flag" ]; then rm -f "$flag.$$"; rmdir "$lock" 2>/dev/null; exit 0; fi   # stopped meanwhile
   mv -f "$flag.$$" "$flag"
   rmdir "$lock" 2>/dev/null
   rm -f "$stamp" "$idlef" "$progf"
   owner="$sid"
 }
+# Without a session id we cannot tell who is stopping: hold only legacy (unowned) runs, never someone else's.
+[ -z "$sid" ] && [ -n "$owner" ] && exit 0
 if [ -n "$sid" ] && [ "$owner" != "$sid" ]; then
   # Another session owns the run (even if it looks gone: takeover is the skill's job, on explicit request).
   [ -n "$owner" ] && exit 0
   # Unowned flag (session id was not substituted when the flag was written): bind only the session whose own
-  # transcript shows it switched autopilot on. Any other session is released untouched.
-  if [ -n "$tpath" ] && [ -f "$tpath" ] && grep -qF '.claude/autopilot/on' "$tpath" 2>/dev/null; then
+  # transcript contains the flag's random nonce — proof that this session wrote the flag. Others are released.
+  if [ -n "$nonce" ] && [ -n "$tpath" ] && [ -f "$tpath" ] && grep -qF "nonce=$nonce" "$tpath" 2>/dev/null; then
     claim
   else
     exit 0
@@ -146,13 +157,13 @@ if [ -f "$conf" ]; then
   while IFS= read -r ln || [ -n "$ln" ]; do
     ln="${ln%%#*}"
     case "$ln" in *=*) ;; *) continue ;; esac
-    k="${ln%%=*}"; k="${k//[[:space:]]/}"; v="${ln#*=}"; v="${v//[!0-9 ]/}"
+    k="${ln%%=*}"; k="${k//[[:space:]]/}"; v="${ln#*=}"; v="${v//,/ }"; v="${v//[!0-9 ]/}"
     case "$seen" in *" $k "*) continue ;; esac
-    case "$k" in
-      five_hour_limit)  five_hour_limit="$v" ;;
-      weekly_limit)     weekly_limit="$v" ;;
-      weekly_free_days) weekly_free_days="$v" ;;
-      idle_limit)       idle_limit="$v" ;;
+    case "$k" in   # a numeric value without digits (empty, "six") keeps the safe default
+      five_hour_limit)  [ -n "${v// /}" ] && five_hour_limit="$v" ;;
+      weekly_limit)     [ -n "${v// /}" ] && weekly_limit="$v" ;;
+      weekly_free_days) weekly_free_days="$v" ;;   # empty is meaningful: no free days
+      idle_limit)       [ -n "${v// /}" ] && idle_limit="$v" ;;
       *) continue ;;
     esac
     seen="$seen$k "
@@ -211,7 +222,7 @@ if top="$(git -C "$root" rev-parse --show-toplevel 2>/dev/null)" && [ -n "$top" 
       'u '*) p="$rec"; for _ in 1 2 3 4 5 6 7 8 9 10; do p="${p#* }"; done ;;
       '? '*) p="${rec#? }" ;;
     esac
-    case "$p" in ''|*.claude/autopilot/*) continue ;; esac
+    case "$p" in ''|.claude/autopilot/*|*/.claude/autopilot/*) continue ;; esac
     if [ "$touched" = 0 ] && [ -f "$stamp" ] && [ "$top/$p" -nt "$stamp" ]; then touched=1; fi
   done < <(git --no-optional-locks -C "$root" status --porcelain=v2 --branch -z --untracked-files=all \
              -- . ':(exclude).claude/autopilot' 2>/dev/null)
@@ -284,7 +295,7 @@ fi
 
 lang=""
 if [ -f "$cfgdir/autopilot.conf" ]; then
-  while IFS= read -r ln; do
+  while IFS= read -r ln || [ -n "$ln" ]; do
     ln="${ln%%#*}"; ln="${ln//[[:space:]]/}"; case "$ln" in lang=*) lang="${ln#lang=}"; break ;; esac
   done < "$cfgdir/autopilot.conf"
 fi
@@ -292,8 +303,16 @@ if [ "$lang" = ru ]; then l5="5ч"; lw="неделя"; lap="автопилот";
 
 # Autopilot marker: the project directory has an active flag.
 str project_dir; proj="$R"; if [ -z "$proj" ]; then str current_dir; proj="$R"; fi
+# Shown only in the session that owns the run (or while the flag has no owner yet).
 mark=""
-[ -n "$proj" ] && [ -f "$proj/.claude/autopilot/on" ] && mark="▶ $lap"
+if [ -n "$proj" ] && [ -f "$proj/.claude/autopilot/on" ]; then
+  str session_id; me="$R"; owner=""
+  while IFS= read -r ln || [ -n "$ln" ]; do
+    case "$ln" in session=*) owner="${ln#session=}"; owner="${owner%"$cr"}"; break ;; esac
+  done < "$proj/.claude/autopilot/on"
+  case "$owner" in *[!A-Za-z0-9_-]*) owner="" ;; esac
+  if [ -z "$owner" ] || [ -z "$me" ] || [ "$owner" = "$me" ]; then mark="▶ $lap"; fi
+fi
 
 orig="$cfgdir/hooks/autopilot-statusline-orig.sh"
 if [ -f "$orig" ] && [ -z "${AUTOPILOT_STATUSLINE:-}" ]; then

@@ -108,30 +108,39 @@ new_case; OUT="$(printf 'not json at all' | HOME="$H" CLAUDE_PROJECT_DIR="$P" PA
 expect "garbage stdin tolerated" continue "$ON"
 
 echo "Stop hook: session ownership (the hook never pulls a session in)"
-# creator <sid>: a transcript showing this session wrote the flag; bystander <sid>: an unrelated transcript
-creator()   { mkdir -p "$C/tr"; printf '{"cmd":"printf session=... > .claude/autopilot/on"}\n' > "$C/tr/$1.jsonl"; SID="$1"; TP="$C/tr/$1.jsonl"; }
-bystander() { mkdir -p "$C/tr"; printf '{"msg":"what does this function do?"}\n' > "$C/tr/$1.jsonl"; SID="$1"; TP="$C/tr/$1.jsonl"; }
+NONCE="ap-7f3k9q2xw1"
+# creator <sid>: a transcript showing this session wrote the flag (contains the nonce);
+# bystander <sid>: a session that only loaded autopilot's own skill text (mentions the flag path, not the nonce)
+creator()   { mkdir -p "$C/tr"; printf '{"cmd":"printf \\"session=...\\\\nnonce=%s\\\\n\\" > .claude/autopilot/on"}\n' "$NONCE" > "$C/tr/$1.jsonl"; SID="$1"; TP="$C/tr/$1.jsonl"; }
+bystander() { mkdir -p "$C/tr"; cat "$REPO/skills/status/SKILL.md" "$REPO/skills/stop/SKILL.md" > "$C/tr/$1.jsonl"; SID="$1"; TP="$C/tr/$1.jsonl"; }
+unowned()   { printf 'nonce=%s\n' "$NONCE" > "$A/on"; }
 new_case; printf 'session=owner-1\n' > "$A/on"; SID=owner-1; hook; expect "owner session: held" continue "$ON"
 new_case; printf 'session=owner-1\n' > "$A/on"; echo 3 > "$A/.idle"; bystander other-2; hook
 expect "other session: released" release
 [ "$(cat "$A/.idle")" = 3 ] && flag_on && ok "other session: touches no state" || bad "other session state" "idle=$(cat "$A/.idle")"
-new_case; bystander by-3; hook; expect "unowned flag + unrelated session: released" release
-[ ! -s "$A/on" ] && ok "unrelated session does not claim" || bad "bystander claimed" "$(cat "$A/on")"
+new_case; printf 'session=owner-1\n' > "$A/on"; echo 1 > "$A/.idle"
+OUT="$(printf '{"session_id":"bad id!"}' | HOME="$H" CLAUDE_PROJECT_DIR="$P" PATH="$WED:$PATH" "$SH" "$HOOK")"; CODE=$?
+expect "invalid session id vs owned flag: released" release
+[ "$(cat "$A/.idle")" = 1 ] && ok "invalid session id: owner's spin counter untouched" || bad "foreign stop counted" "idle=$(cat "$A/.idle")"
+new_case; unowned; bystander by-3; hook; expect "unowned flag + session that only loaded the skill text: released" release
+grep -q '^session=' "$A/on" && bad "bystander claimed" "$(cat "$A/on")" || ok "skill text in a transcript is not evidence"
 SID=no-tp-4; TP="$C/tr/missing.jsonl"; hook; expect "unowned flag + no transcript: released" release
-creator first-5; hook; expect "unowned flag + creator session: claimed and held" continue "$ON"
+creator first-5; hook; expect "unowned flag + creator session (nonce in transcript): claimed and held" continue "$ON"
 grep -q '^session=first-5$' "$A/on" && ok "claim writes the owner" || bad "claim" "$(cat "$A/on")"
 bystander second-6; hook; expect "after claim: another session is released" release
-new_case; printf 'until=%s\n' $((NOW + 3600)) > "$A/on"; creator s7; hook
+new_case; printf '\n' > "$A/on"; creator no-nonce-7; hook; expect "unowned flag without a nonce: nobody is claimed" release
+new_case; printf 'nonce=short\n' > "$A/on"; creator short-8; hook; expect "too-short nonce is not evidence" release
+new_case; printf 'nonce=%s\nuntil=%s\n' "$NONCE" $((NOW + 3600)) > "$A/on"; creator s7; hook
 grep -q "^until=" "$A/on" && grep -q '^session=s7$' "$A/on" && ok "claim keeps the deadline" || bad "claim keeps deadline" "$(cat "$A/on")"
 new_case; printf 'session=xx-1\r\n' > "$A/on"; SID=xx-1; hook; expect "CRLF flag file still matches owner" continue "$ON"
 [ "$(tr -d '\r' < "$A/on")" = "session=xx-1" ] && ok "CRLF owner matched without a re-claim" || bad "CRLF re-claim" "$(cat "$A/on")"
-new_case; printf 'session=\n' > "$A/on"; creator aaa-1; hook; expect "blank owner: creator claims" continue "$ON"
+new_case; printf 'session=\nnonce=%s\n' "$NONCE" > "$A/on"; creator aaa-1; hook; expect "blank owner: creator claims" continue "$ON"
 [ "$(grep -c '^session=' "$A/on")" = 1 ] && grep -q '^session=aaa-1$' "$A/on" && ok "claim rewrites, never appends" || bad "claim rewrite" "$(cat "$A/on")"
-new_case; printf 'session=${CLAUDE_SESSION_ID}\n' > "$A/on"; creator ccc-3; hook
+new_case; printf 'session=${CLAUDE_SESSION_ID}\nnonce=%s\n' "$NONCE" > "$A/on"; creator ccc-3; hook
 grep -q '^session=ccc-3$' "$A/on" && ok "unsubstituted placeholder counts as no owner" || bad "placeholder" "$(cat "$A/on")"
 new_case; printf 'session=bad"id\n' > "$A/on"; SID='x"y'; hook; expect "hostile session ids: no crash, unrelated session released" release
-new_case; mkdir -p "$C/tr"; for i in 1 2 3 4 5 6 7 8; do
-  printf 'x .claude/autopilot/on\n' > "$C/tr/race-$i.jsonl"
+new_case; unowned; mkdir -p "$C/tr"; for i in 1 2 3 4 5 6 7 8; do
+  printf 'x nonce=%s\n' "$NONCE" > "$C/tr/race-$i.jsonl"
   printf '{"session_id":"race-%s","transcript_path":"%s"}' "$i" "$C/tr/race-$i.jsonl" | HOME="$H" CLAUDE_PROJECT_DIR="$P" PATH="$WED:$PATH" "$SH" "$HOOK" >/dev/null 2>>"$ERR" &
 done; wait
 [ -f "$A/on" ] && [ "$(grep -c '^session=' "$A/on")" = 1 ] && ok "8 concurrent claims: flag survives with exactly one owner" || bad "concurrent claims" "$(cat "$A/on" 2>&1)"
@@ -157,8 +166,26 @@ if git --version >/dev/null 2>&1; then
   sleep 1.1; echo "+" >> "$P/untracked.txt"; echo "edited it" >> "$A/log.md"; hook
   [ "$(cat "$A/.idle")" = 0 ] && ok "editing an untracked file again is progress" || bad "untracked re-edit" "idle=$(cat "$A/.idle")"
   gitq add f untracked.txt; gitq commit -m three
+  sleep 1.1; mkdir -p "$P/dir with space"; echo s > "$P/dir with space/a b.txt"; echo "spaces" >> "$A/log.md"; hook
+  [ "$(cat "$A/.idle")" = 0 ] && ok "paths with spaces are progress" || bad "space path" "idle=$(cat "$A/.idle")"
+  gitq add "dir with space"; gitq commit -m four
+  sleep 1.1; gitq mv f g; echo "renamed" >> "$A/log.md"; hook
+  [ "$(cat "$A/.idle")" = 0 ] && ok "rename is progress" || bad "rename" "idle=$(cat "$A/.idle")"
+  sleep 1.1; echo x >> "$P/g"; echo "edit renamed" >> "$A/log.md"; hook
+  [ "$(cat "$A/.idle")" = 0 ] && ok "editing a renamed file is progress (rename record parsed)" || bad "rename edit" "idle=$(cat "$A/.idle")"
+  gitq add -A; gitq commit -m five
   sleep 1.1; gitq commit -am two; hook
   [ "$(cat "$A/.idle")" = 1 ] && ok "commit without a log entry is not progress" || bad "commit-only" "idle=$(cat "$A/.idle")"
+  # project root is a subdirectory of the repository
+  new_case; gitq init; mkdir -p "$P/app"; echo a > "$P/app/m"; gitq add app; gitq commit -m one
+  A2="$P/app/.claude/autopilot"; mkdir -p "$A2"; touch "$A2/on"; echo "# log" > "$A2/log.md"
+  sub() { OUT="$(printf '{}' | HOME="$H" CLAUDE_PROJECT_DIR="$P/app" PATH="$WED:$PATH" "$SH" "$HOOK" 2>>"$ERR")"; }
+  sub; sleep 1.1; echo "log only" >> "$A2/log.md"; sub
+  [ "$(cat "$A2/.idle")" = 1 ] && ok "subdirectory project: log-only is not progress" || bad "subdir log-only" "idle=$(cat "$A2/.idle")"
+  sleep 1.1; echo b >> "$P/app/m"; echo "real" >> "$A2/log.md"; sub
+  [ "$(cat "$A2/.idle")" = 0 ] && ok "subdirectory project: file change is progress" || bad "subdir progress" "idle=$(cat "$A2/.idle")"
+  sleep 1.1; echo c > "$P/outside.txt"; echo "outside" >> "$A2/log.md"; sub
+  [ "$(cat "$A2/.idle")" = 1 ] && ok "changes outside the project folder do not count" || bad "outside counted" "idle=$(cat "$A2/.idle")"
 else
   ok "git not installed: progress tests skipped"
 fi
@@ -217,6 +244,13 @@ for readme in README.md README.ru.md; do
   if [ -s "$H/.claude/autopilot.conf" ]; then hook; expect "$readme config block, copied verbatim, keeps the 70% rule" off "5-hour limit is 95% used (threshold 70%)"
   else bad "$readme config block" "no \`\`\`ini block found"; fi
 done
+new_case; usage 95 3600 10 432000; printf 'five_hour_limit=\nidle_limit=six\n' > "$H/.claude/autopilot.conf"; hook
+expect "empty / non-numeric values keep the safe defaults" off "(threshold 70%)"
+new_case; printf 'idle_limit=08\n' > "$H/.claude/autopilot.conf"; res=""
+for _ in 1 2 3 4 5 6 7 8 9; do sleep 0.05; hook; case "$OUT" in *spinning*) res="${res}X" ;; *"without progress"*) res="${res}W" ;; *) res="${res}N" ;; esac; done
+[ "$res" = NNNNWWWWX ] && [ ! -s "$ERR" ] && ok "idle_limit=08 is decimal 8 (no octal error)" || bad "leading zero" "got $res; $(head -2 "$ERR")"
+new_case; usage 10 3600 80 259200; printf 'weekly_free_days=3,6\n' > "$H/.claude/autopilot.conf"; hook
+expect "comma-separated free days" continue "$ON"
 new_case; usage 75 3600 10 432000; printf 'five_hour_limit=90\nfive_hour_limit=50\n' > "$H/.claude/autopilot.conf"; hook
 expect "duplicate key: first occurrence wins" continue "$ON"
 new_case; usage 95 3600 95 432000; printf 'five_hour_limit=70  # %%, 0 disables
@@ -243,12 +277,19 @@ line '{"model":{"id":"x"},"context_window":{"used_percentage":5}}'
 [ -z "$OUT" ] && grep -q '^five_pct=71$' "$H/.claude/autopilot-usage" && ok "no rate_limits: file untouched" || bad "no rate_limits" "output: $OUT"
 line "{\"workspace\":{\"current_dir\":\"C:\\\\Users\\\\Иван\\\\{proj}\"},\"rate_limits\":{\"seven_day\":{\"used_percentage\":88,\"resets_at\":$((NOW + 60))}}}"
 [ "$OUT" = "week: 88%" ] && ok "Windows path and braces in JSON" || bad "Windows path" "output: $OUT"
-printf 'lang=ru\n' > "$H/.claude/autopilot.conf"
+printf 'lang=ru  # labels' > "$H/.claude/autopilot.conf"   # inline comment, no trailing newline
 line "{\"rate_limits\":{\"five_hour\":{\"used_percentage\":7,\"resets_at\":$((NOW + 60))},\"seven_day\":{\"used_percentage\":9,\"resets_at\":$((NOW + 60))}}}"
-[ "$OUT" = "5ч: 7% · неделя: 9%" ] && ok "lang=ru: Russian labels" || bad "lang=ru" "output: $OUT"
+[ "$OUT" = "5ч: 7% · неделя: 9%" ] && ok "lang=ru (inline comment, no final newline): Russian labels" || bad "lang=ru" "output: $OUT"
 rm "$H/.claude/autopilot.conf"
 line "{\"workspace\":{\"project_dir\":\"$P\"},\"rate_limits\":{\"five_hour\":{\"used_percentage\":7,\"resets_at\":$((NOW + 60))}}}"
 [ "$OUT" = "5h: 7% · ▶ autopilot" ] && ok "marker while autopilot runs in the project" || bad "autopilot marker" "output: $OUT"
+printf 'session=own-1
+' > "$A/on"
+line "{\"session_id\":\"other-2\",\"workspace\":{\"project_dir\":\"$P\"},\"rate_limits\":{\"five_hour\":{\"used_percentage\":7,\"resets_at\":$((NOW + 60))}}}"
+[ "$OUT" = "5h: 7%" ] && ok "no marker in a session that does not own the run" || bad "foreign marker" "output: $OUT"
+line "{\"session_id\":\"own-1\",\"workspace\":{\"project_dir\":\"$P\"},\"rate_limits\":{\"five_hour\":{\"used_percentage\":7,\"resets_at\":$((NOW + 60))}}}"
+[ "$OUT" = "5h: 7% · ▶ autopilot" ] && ok "marker in the owning session" || bad "owner marker" "output: $OUT"
+: > "$A/on"
 mkdir -p "$H/.claude/hooks"; printf 'echo "my line"\n' > "$H/.claude/hooks/autopilot-statusline-orig.sh"
 line "{\"rate_limits\":{\"five_hour\":{\"used_percentage\":5,\"resets_at\":$((NOW + 60))}}}"
 [ "$OUT" = "my line" ] && grep -q '^five_pct=5$' "$H/.claude/autopilot-usage" \
