@@ -70,7 +70,24 @@ set, otherwise `~/.claude`.
    0 — the user's explicit command is your mandate to take the run over: continue with the steps below,
    which rewrite the flag. (The hook itself never takes a run over from another session.)
 
-3. **Hook and status line.** Find out how you were installed. Plugin root: `${CLAUDE_PLUGIN_ROOT}`.
+3. **Limits.** Check section 2: autopilot may not be allowed right now, or may need the "yes-yes-yes"
+   unlock first.
+
+4. **Branch and rollback point** — before you change any file, so the snapshot holds only the user's
+   work. If git is not installed, skip this and note it in the log.
+   - Never run `git init` in the home directory or a filesystem root — if the project root is one of
+     those, skip git and note it in the log.
+   - No repository: `git init` (local only). Before the first commit create a `.gitignore` if there
+     is none: dependencies, build output, `.env` and other secrets.
+   - Add `.claude/autopilot/` to `.git/info/exclude` unless it is already there.
+   - In this order: (1) create and switch to a new branch `autopilot/YYYYMMDD-HHMM`; (2) if the user
+     has uncommitted changes to **tracked** files, commit them there (`git add -u`) as "State before
+     autopilot" — their work is preserved as the first commit of this branch, and their own branch is
+     untouched; never commit untracked files — list them under "Waiting for you", they may be secrets
+     or scratch files; (3) tag `autopilot-start-YYYYMMDD-HHMM` — everything can be rolled back to it
+     at once. Continuing a run: stay on its branch.
+
+5. **Hook and status line.** Find out how you were installed. Plugin root: `${CLAUDE_PLUGIN_ROOT}`.
    - **Plugin install** (the line above shows a real path): the plugin already registers the Stop
      hook. If `~/.claude/settings.json` still has a `hooks.Stop` entry running `autopilot-stop.sh`
      (left over from a standalone install), remove that entry — otherwise the hook runs twice. Copy
@@ -88,8 +105,9 @@ set, otherwise `~/.claude`.
      command text verbatim to `~/.claude/hooks/autopilot-statusline-orig.sh` (the autopilot line will
      display its output, the user loses nothing) and replace only `command` — but never save a command
      that itself mentions `autopilot-statusline` (that would make the line call itself). If the
-     project's `.claude/settings.json` also sets `statusLine`, do the same there, or it overrides the
-     global one.
+     project's `.claude/settings.json` (a shared, committed file) sets its own `statusLine`, do not edit
+     it: set the autopilot `statusLine` in the project's `.claude/settings.local.json` instead, which
+     overrides it for this user only.
    - **Block cap.** Claude Code ends a turn after a fixed number of consecutive Stop-hook blocks
      (8 by default), which would cut autopilot short. Raise it **for this project only**: if the
      project's `.claude/settings.local.json` (personal, not committed) has no
@@ -101,30 +119,16 @@ set, otherwise `~/.claude`.
      resumed with `claude --continue`.
    - Settings changes are picked up automatically. On Windows the scripts need Git Bash.
 
-4. **Limits.** Check section 2: autopilot may not be allowed right now, or may need the "yes-yes-yes"
-   unlock first.
-
-5. **Branch and rollback point.** If git is not installed, skip this and note it in the log.
-   - Never run `git init` in the home directory or a filesystem root — if the project root is one of
-     those, skip git and note it in the log.
-   - No repository: `git init` (local only). Before the first commit create a `.gitignore` if there
-     is none: dependencies, build output, `.env` and other secrets.
-   - Add `.claude/autopilot/` to `.git/info/exclude` unless it is already there.
-   - In this order: (1) create and switch to a new branch `autopilot/YYYYMMDD-HHMM`; (2) if the user
-     has uncommitted changes to **tracked** files, commit them there (`git add -u`) as "State before
-     autopilot" — their work is preserved as the first commit of this branch, and their own branch is
-     untouched; never commit untracked files — list them under "Waiting for you", they may be secrets
-     or scratch files; (3) tag `autopilot-start-YYYYMMDD-HHMM` — everything can be rolled back to it
-     at once. Continuing a run: stay on its branch.
-
 6. **Flag.** In the project root (the directory Claude Code was started in — your initial working
    directory):
    `mkdir -p .claude/autopilot && rm -f .claude/autopilot/.stamp .claude/autopilot/.idle .claude/autopilot/.progress`,
    also remove `.claude/autopilot/unlocked` unless the user has just unlocked the weekly limit, then
    write `.claude/autopilot/on` with one `key=value` per line:
    - `session=${CLAUDE_SESSION_ID}` — so the hook holds only this session. (If that text still looks
-     like a placeholder rather than an id, leave the line out: the hook then binds the session whose
-     transcript shows it wrote the flag — this one.)
+     like a placeholder rather than an id, leave the line out.)
+   - `nonce=<12+ random letters and digits you make up now, written literally in the command>` — proof
+     for the hook that this session wrote the flag; it binds an unowned flag only to the session whose
+     transcript contains this exact nonce.
    - `until=<epoch seconds>` — only with a deadline ("autopilot for 3 hours", "until 8 am"), e.g.
      `until=$(( $(date +%s) + 3*3600 ))`. When it passes, the hook switches autopilot off.
    - If the user just unlocked the weekly limit with "yes-yes-yes", also create

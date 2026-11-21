@@ -37,7 +37,7 @@ fi
 
 lang=""
 if [ -f "$cfgdir/autopilot.conf" ]; then
-  while IFS= read -r ln; do
+  while IFS= read -r ln || [ -n "$ln" ]; do
     ln="${ln%%#*}"; ln="${ln//[[:space:]]/}"; case "$ln" in lang=*) lang="${ln#lang=}"; break ;; esac
   done < "$cfgdir/autopilot.conf"
 fi
@@ -45,8 +45,16 @@ if [ "$lang" = ru ]; then l5="5ч"; lw="неделя"; lap="автопилот";
 
 # Autopilot marker: the project directory has an active flag.
 str project_dir; proj="$R"; if [ -z "$proj" ]; then str current_dir; proj="$R"; fi
+# Shown only in the session that owns the run (or while the flag has no owner yet).
 mark=""
-[ -n "$proj" ] && [ -f "$proj/.claude/autopilot/on" ] && mark="▶ $lap"
+if [ -n "$proj" ] && [ -f "$proj/.claude/autopilot/on" ]; then
+  str session_id; me="$R"; owner=""
+  while IFS= read -r ln || [ -n "$ln" ]; do
+    case "$ln" in session=*) owner="${ln#session=}"; owner="${owner%"$cr"}"; break ;; esac
+  done < "$proj/.claude/autopilot/on"
+  case "$owner" in *[!A-Za-z0-9_-]*) owner="" ;; esac
+  if [ -z "$owner" ] || [ -z "$me" ] || [ "$owner" = "$me" ]; then mark="▶ $lap"; fi
+fi
 
 orig="$cfgdir/hooks/autopilot-statusline-orig.sh"
 if [ -f "$orig" ] && [ -z "${AUTOPILOT_STATUSLINE:-}" ]; then
