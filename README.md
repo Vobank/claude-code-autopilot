@@ -147,6 +147,11 @@ someone else at your keyboard cannot trigger an endless run by accident.
 
 Switch the permission mode with Shift+Tab so autopilot does not sit waiting for approvals.
 
+**From your phone.** Connect the session to the Claude app with Remote Control (`/remote-control` in the
+session, or start it with `claude --remote-control`), then watch the run and give it new instructions from your phone. The
+[autopilot-panel](panel/README.md) plugin draws its panel there too, and you get a notification when
+autopilot stops or needs you.
+
 ## What a run looks like
 
 1. **Discover.** Reads the code (search, not full dumps), runs the build and tests, names the user and

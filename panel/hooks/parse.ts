@@ -14,6 +14,8 @@ export type LogView = {
   next: string | null
   lastDone: string | null
   readiness: string | null
+  /** Items under "Waiting for you": things only the user can do. */
+  waiting: number
 }
 
 const lines = (text: string): string[] => text.replace(/\r/g, '').split('\n')
@@ -95,7 +97,7 @@ const item = (ln: string): string => clip(ln.replace(/^\s*-\s*\[[ xX]\]\s*/, '')
 
 /** What the log says: goal, next open plan item, newest done item, readiness. Headings in EN or RU. */
 export const parseLog = (text: string): LogView => {
-  const view: LogView = { goal: null, next: null, lastDone: null, readiness: null }
+  const view: LogView = { goal: null, next: null, lastDone: null, readiness: null, waiting: 0 }
   let section = ''
   for (const ln of lines(text)) {
     const h = /^#\s+(.*)$/.exec(ln)
@@ -104,6 +106,7 @@ export const parseLog = (text: string): LogView => {
       section = /^(goal|цель)/.test(t) ? 'goal'
         : /^(plan|план)/.test(t) ? 'plan'
         : /^(done|сделано)/.test(t) ? 'done'
+        : /^(waiting|ждёт|ждет)/.test(t) ? 'waiting'
         : 'other'
       continue
     }
@@ -111,6 +114,7 @@ export const parseLog = (text: string): LogView => {
     if (r && view.readiness === null) view.readiness = clip(r[2]!.trim(), 120)
     if (section === 'goal' && view.goal === null && ln.trim() !== '') view.goal = clip(ln.trim())
     if (section === 'plan' && view.next === null && /^\s*-\s*\[ \]/.test(ln)) view.next = item(ln)
+    if (section === 'waiting' && /^\s*-\s+\S/.test(ln)) view.waiting += 1
     if (section === 'done' && view.lastDone === null && /^\s*-\s*\[[xX]\]/.test(ln)) view.lastDone = item(ln)
   }
   return view

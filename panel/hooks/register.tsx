@@ -7,7 +7,7 @@ import { CONF_DEFAULTS, parseConf, parseFlag, parseLog, parseUsage, setConf, spa
 const PANE = 'autopilot'
 const POLL_MS = 5000
 // Change the tag when Snapshot's fields change: values an older version stored outlive a reload.
-const snap = atom({ plugin: 'autopilot-panel', key: 'snap' } as const, null, { shape: 'snap-1' })
+const snap = atom({ plugin: 'autopilot-panel', key: 'snap' } as const, null, { shape: 'snap-2' })
 
 const T = {
   en: {
@@ -20,6 +20,7 @@ const T = {
     stopsAt: 'stops at', thresholds: 'Thresholds', idle: 'Stops without progress', disabled: 'off',
     stop: 'Stop autopilot', stopText: 'stop autopilot', stopping: 'Asked autopilot to stop.',
     opened: 'Autopilot panel opened.', saved: 'Saved to autopilot.conf',
+    waiting: 'Waiting for you', stoppedNote: 'Autopilot stopped', waitingNote: 'Autopilot needs you: a new item under "Waiting for you"',
   },
   ru: {
     title: 'Автопилот', on: 'ВКЛЮЧЁН', mine: 'эта сессия', other: 'другая сессия', unowned: 'запускается',
@@ -31,6 +32,7 @@ const T = {
     stopsAt: 'стоп на', thresholds: 'Пороги', idle: 'Стоп без прогресса после', disabled: 'выкл',
     stop: 'Остановить автопилот', stopText: 'стоп автопилот', stopping: 'Попросил автопилот остановиться.',
     opened: 'Панель автопилота открыта.', saved: 'Сохранено в autopilot.conf',
+    waiting: 'Ждёт тебя', stoppedNote: 'Автопилот остановился', waitingNote: 'Автопилоту нужен ты: новый пункт в «Ждёт тебя»',
   },
 } as const
 
@@ -94,7 +96,21 @@ async function refresh($: EngineInterface): Promise<void> {
     logAgeMin,
     at: Math.floor(now / 60) * 60,   // minute resolution: redraw once a minute for the countdowns
   }
-  await update($, snap, prev => (JSON.stringify(prev) === JSON.stringify(next) ? prev : next))
+  const prev = await read($, snap)
+  await update($, snap, old => (JSON.stringify(old) === JSON.stringify(next) ? old : next))
+  await notifyChanges($, prev, next)
+}
+
+// Native notifications (with Remote Control connected they reach the phone): only for the session that owns
+// the run, and only for what someone who walked away would come back for.
+async function notifyChanges($: EngineInterface, prev: Snapshot | null, next: Snapshot): Promise<void> {
+  if (prev === null || !(prev.isMine || prev.owner === '')) return
+  const t = T[next.lang]
+  let msg = ''
+  if (prev.isOn && !next.isOn) msg = `${t.stoppedNote}${next.readiness ? ` · ${t.ready}: ${next.readiness}` : ''}`
+  else if (next.isOn && next.waiting > prev.waiting) msg = t.waitingNote
+  if (msg === '') return
+  try { await $.ui.notify(msg, { title: t.title, key: 'autopilot' }) } catch { /* turned off or refused */ }
 }
 
 async function adjust($: EngineInterface, key: string, value: number): Promise<void> {
@@ -185,6 +201,7 @@ export const register: Register = on => {
               {s.next && <Text maxLines={3}><Text bold>{t.next}:</Text> {s.next}</Text>}
               {s.lastDone && <Text maxLines={3} dimColor>{t.last}: {s.lastDone}</Text>}
               {s.readiness && <Text><Text bold>{t.ready}:</Text> {s.readiness}</Text>}
+              {s.waiting > 0 && <Text color="warning">{t.waiting}: {s.waiting}</Text>}
               <Text dimColor>{t.logAge} {span(s.logAgeMin * 60, s.lang)} {t.ago}</Text>
             </Box>
           )}

@@ -358,6 +358,11 @@ When the user asks to stop:
    - how to roll everything back at once if needed: the `autopilot-start-…` tag.
 
 If autopilot switched itself off (deadline, limits or spinning), give the same summary and say why.
+
+**Phone notifications.** If a push-notification tool is available (`PushNotification`), send one short
+line, in the user's language, when autopilot switches itself off ("autopilot stopped: 5-hour limit 70%,
+readiness 60%") and when work is blocked on something only the user can do. Nothing for routine
+progress. With Remote Control connected it reaches their phone.
 The next "enable autopilot" continues from the log.
 
 ## Uninstall completely
