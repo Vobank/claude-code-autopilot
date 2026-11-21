@@ -97,17 +97,32 @@ tunnel's access control as well.
   time. A request is valid within ±120 s and each nonce is accepted once, so someone listening on the Wi-Fi sees
   signatures, not the token, and can neither replay nor alter requests. The phone computes the HMAC in plain
   JavaScript (`sign.js`) because WebCrypto is unavailable on http pages of a LAN. A 401 carries the server time,
-  so a phone with a wrong clock corrects itself once.
+  signed with the token over the request's nonce, so a phone with a wrong clock corrects itself and a man in the
+  middle cannot push a false clock onto it. Requests signed before the server started are refused (nonces are
+  remembered in memory only).
 - **Not encrypted — be aware.** Status, log text and your instructions travel as plain HTTP on the LAN and can
   be read by someone sniffing the Wi-Fi. On networks you do not trust, use Tailscale (encrypted).
+- **Use the Android app rather than the browser on networks you do not control.** The Android app carries its
+  own copy of the web app and keeps the token in its private storage; it only *calls* the computer's signed API.
+  The browser/home-screen version loads its code from the computer's address (for example
+  `http://192.168.1.5:8787`) and keeps the token in that address's browser storage: if the phone later joins
+  another network where a different machine answers at the same address (a hotel Wi-Fi), or someone on your
+  Wi-Fi spoofs the computer, that machine can serve its own page and read the token. For the browser version
+  away from home, use HTTPS through `tailscale serve`; on untrusted networks, revoke with `--new-token` if in
+  doubt.
 - **No pairing endpoint.** The server writes `<config>/autopilot-remote/pair.html` (with `pair.js`, `style.css`,
   `vendor/qrcode.min.js` beside it) as a private local file and opens it; `/pair` and `/pair/info` do not exist,
   so a reverse proxy or tunnel cannot leak the token.
 - **Throttling:** only failing signatures are counted (20 per address per 10 minutes); a valid signature is never
-  locked out. At most 32 connections, 15 s idle timeout, request body up to 16 KB, negative Content-Length refused.
+  locked out. At most 32 connections (8 per address), 15 s idle timeout, every connection cut after 30 s however
+  slowly it sends, request body up to 16 KB, negative Content-Length refused, disk errors answered with a 500.
+- **CORS:** API responses allow any origin, because the Android app calls them from its bundled page. Every API
+  call needs a signature and there are no cookies, so this grants nothing to other sites (they can at most learn
+  that a server answers). The web app itself is not shared cross-origin.
 - **Instructions live outside the project:** `<config>/autopilot-remote/inbox/<session id>/*.msg`, one file per
   message, written atomically; at most 20 undelivered, 2000 characters each, and only once the run's flag has a
-  session owner. Nothing inside the project is ever treated as a phone message, so a cloned repository cannot
+  session owner. The Stop hook delivers whole messages only (up to ~12000 characters per stop; the rest arrive at
+  the next stop) and drops a session's leftover messages once its autopilot is off. Nothing inside the project is ever treated as a phone message, so a cloned repository cannot
   plant one; a linked `.claude` folder is ignored by the server and the hook.
 - **Narrow write surface:** the server writes only those message files and `stop` (in the projects you listed,
   only while autopilot runs). It never runs commands and never reads other files.
@@ -116,9 +131,12 @@ tunnel's access control as well.
   revokes every phone.
 - **Web app:** Content-Security-Policy allows `'self'` only (no CDN, no inline scripts, no third-party requests),
   no cookies, `X-Frame-Options: DENY`, nothing cached by the server.
-- **Android app:** shows only the paired origin and its bundled pages; other links open in the browser; no
-  JavaScript bridge; cleartext HTTP is allowed because LAN servers have no certificate. When a pairing link
-  points to a different computer than the paired one, the app asks for confirmation before switching.
+- **Android app:** runs only its bundled pages (`file:///android_asset/`); every other link, the computer's own
+  address included, opens in the browser; no JavaScript bridge; no backups of app data; cleartext HTTP is
+  allowed because LAN servers have no certificate. Any web page or app can fire a pairing link
+  (`autopilotremote://pair`), so every pairing asks for confirmation and shows the computer's address.
+- **Pairing page lifetime:** the server deletes `pair.html` when it stops. On Windows "mode 600" does not apply:
+  the files inherit the permissions of your user profile folder.
 
 ## Build the Android app yourself
 
