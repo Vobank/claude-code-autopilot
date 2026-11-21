@@ -13,10 +13,13 @@ subscription limits, what waits for you, the full log — plus **send Claude an 
 
 ```
  phone ── Wi-Fi / Tailscale ──▶ autopilot-remote server (your PC) ──▶ <project>/.claude/autopilot/
-                                  token-checked JSON API               log.md, on      (read)
-                                                                       inbox.md, stop  (write)
-                                                                            │
-                                         autopilot's Stop hook ◀────────────┘ hands inbox.md to Claude
+         every request signed          signature-checked JSON API          log.md, on  (read)
+         (the token is never sent)                                         stop        (write)
+                                                  │
+                                                  ▼  writes
+                                  <config>/autopilot-remote/inbox/<session>/*.msg   (outside the project)
+                                                  │
+                          autopilot's Stop hook ◀─┘ hands them to Claude, then deletes them
 ```
 
 ## Install
@@ -34,7 +37,10 @@ Without Claude Code plugins: `python3 remote/server/autopilot_remote.py --projec
 
 ## Pair your phone
 
-1. On the computer open **http://127.0.0.1:8787/pair** (this page opens only on the computer itself).
+1. The server opens a **pairing page** in the browser on the computer by itself. It is a private local file,
+   `<config>/autopilot-remote/pair.html` (`~/.claude`, or `$CLAUDE_CONFIG_DIR`), not a web address: the server has
+   no pairing URL. Use `--no-browser` to skip opening it. With `--local` and no `--host` the QR codes point to
+   127.0.0.1, so set `--host` (see "Away from home") if the phone is to scan them.
 2. Scan a QR code with the phone camera:
    - **Android app** — install the APK first (Releases page → `autopilot-remote-<version>.apk`; allow
      "install unknown apps" for your browser once);
@@ -48,9 +54,9 @@ To unpair every phone, restart the server with `--new-token`.
 
 | On the phone | What happens on the computer |
 |---|---|
-| See status | Reads `.claude/autopilot/on` (only the owner's short id and the deadline) and `log.md`; limits from `~/.claude/autopilot-usage` |
-| Send an instruction | Appends one line to `.claude/autopilot/inbox.md`. At the run's next step the Stop hook hands it to the owning Claude session as a message from you and deletes the file. Accepted only while autopilot runs. |
-| Stop | Writes `.claude/autopilot/stop` (the same file the autopilot panel's Stop uses). Claude finishes the current step, commits and summarises. |
+| See status | Reads `.claude/autopilot/on` (only the owner's short id and the deadline) and `log.md`; limits from `~/.claude/autopilot-usage`, bars against `five_hour_limit` / `weekly_limit` from `autopilot.conf` |
+| Send an instruction | Writes one file, `<config>/autopilot-remote/inbox/<owner session id>/<time>-<rand>.msg` (outside the project, written atomically; at most 20 undelivered, 2000 characters each). At its next stop the owning session's Stop hook hands all of them, in order and whole, to Claude as a message from you and deletes them. Accepted only once the run has a session owner (otherwise "autopilot is just starting"). |
+| Stop | Writes `.claude/autopilot/stop` (the same file the autopilot panel's Stop uses). Claude finishes the current step, commits and summarises; the hook's reason says "pressed Stop (autopilot panel or phone app)". |
 | Open the log | Shows `log.md` (up to the last 64 KB) |
 
 To talk to a session that is **not** on autopilot, use Remote Control in the official Claude app — that is what
@@ -63,12 +69,11 @@ The server speaks plain HTTP on your local network. To reach it from anywhere, p
 [Tailscale](https://tailscale.com) (free for personal use, end-to-end encrypted):
 
 ```bash
-python3 remote/server/autopilot_remote.py --local --project .      # listen on this computer only
 tailscale serve --bg 8787                                          # HTTPS at https://<pc>.<tailnet>.ts.net
-python3 remote/server/autopilot_remote.py --local --host https://<pc>.<tailnet>.ts.net
+python3 remote/server/autopilot_remote.py --project . --local --host https://<pc>.<tailnet>.ts.net
 ```
 
-`--host` is remembered and puts that address into the pairing QR codes. Do **not** expose the server to the
+`--local` listens on this computer only (Tailscale serve forwards to it). `--host` is remembered and puts that address into the pairing QR codes. Do **not** expose the server to the
 public internet with port forwarding; if you use a tunnel (e.g. Cloudflare Tunnel), protect it with the
 tunnel's access control as well.
 
@@ -78,29 +83,42 @@ tunnel's access control as well.
 |---|---|
 | `--project DIR` | Project to watch; repeat for several. Remembered in `~/.claude/autopilot-remote.json`. Default: remembered list, else the current folder |
 | `--port N` | Port (default 8787, remembered) |
-| `--local` | Listen on 127.0.0.1 only (behind Tailscale serve or a tunnel) |
+| `--local` | Listen on 127.0.0.1 only (behind Tailscale serve or a tunnel); without `--host` the QR codes point to 127.0.0.1 |
 | `--host NAME` | Address for pairing links: a name/IP, or a full origin such as `https://pc.tailnet.ts.net` (remembered) |
 | `--new-token` | Issue a new token; every paired phone must pair again |
-| `--print-pairing` | Print the pairing link and exit (it contains the token — keep it private) |
+| `--no-browser` | Do not open the pairing page automatically (the file is still written) |
 
 ## Security
 
-- **Token pairing.** A random 256-bit token (`~/.claude/autopilot-remote.json`, mode 600) is required for
-  every API call (`Authorization: Bearer`), compared in constant time. The pairing link carries it in the URL
-  fragment, which browsers never send to servers or write to logs; the app removes it from the address bar.
-- **Brute force:** 10 failed tokens from one address lock that address out for 10 minutes.
-- **Pairing page** (`/pair`) answers only a browser on the computer itself: loopback address, a `localhost`
-  Host header and no proxy headers — so a reverse proxy (Tailscale serve, a tunnel) cannot leak the token.
-- **Narrow write surface:** the server can only append to `inbox.md` (2000 characters per message, 16 KB of
-  undelivered messages) and create `stop` — in the projects you listed, only while autopilot runs there.
-  It never runs commands, never reads other files, never follows a linked `.claude/autopilot`.
+- **The token never travels over the network.** A random 256-bit token (`~/.claude/autopilot-remote.json`,
+  mode 600) is shared once through the pairing QR code (in the URL fragment, which browsers never send or log).
+  After that every API call is signed: headers `X-AR-Time`, `X-AR-Nonce` (16 random bytes, hex) and
+  `X-AR-Sig` = HMAC-SHA256(token, `METHOD\nPATH(+query)\nTIME\nNONCE\nSHA256hex(BODY)`), compared in constant
+  time. A request is valid within ±120 s and each nonce is accepted once, so someone listening on the Wi-Fi sees
+  signatures, not the token, and can neither replay nor alter requests. The phone computes the HMAC in plain
+  JavaScript (`sign.js`) because WebCrypto is unavailable on http pages of a LAN. A 401 carries the server time,
+  so a phone with a wrong clock corrects itself once.
+- **Not encrypted — be aware.** Status, log text and your instructions travel as plain HTTP on the LAN and can
+  be read by someone sniffing the Wi-Fi. On networks you do not trust, use Tailscale (encrypted).
+- **No pairing endpoint.** The server writes `<config>/autopilot-remote/pair.html` (with `pair.js`, `style.css`,
+  `vendor/qrcode.min.js` beside it) as a private local file and opens it; `/pair` and `/pair/info` do not exist,
+  so a reverse proxy or tunnel cannot leak the token.
+- **Throttling:** only failing signatures are counted (20 per address per 10 minutes); a valid signature is never
+  locked out. At most 32 connections, 15 s idle timeout, request body up to 16 KB, negative Content-Length refused.
+- **Instructions live outside the project:** `<config>/autopilot-remote/inbox/<session id>/*.msg`, one file per
+  message, written atomically; at most 20 undelivered, 2000 characters each, and only once the run's flag has a
+  session owner. Nothing inside the project is ever treated as a phone message, so a cloned repository cannot
+  plant one; a linked `.claude` folder is ignored by the server and the hook.
+- **Narrow write surface:** the server writes only those message files and `stop` (in the projects you listed,
+  only while autopilot runs). It never runs commands and never reads other files.
 - **Instructions are trusted input by design:** whoever holds the token can tell Claude what to do, exactly as
-  if typing in the chat. Treat the pairing link like a password. The Stop hook ignores an `inbox.md` committed
-  to the repository, and autopilot clears stale ones when it starts.
-- **Web app:** strict Content-Security-Policy (no inline scripts, no third-party requests), no cookies,
-  `X-Frame-Options: DENY`, nothing cached by the server.
+  if typing in the chat. Treat the pairing page and `~/.claude/autopilot-remote.json` like a password; `--new-token`
+  revokes every phone.
+- **Web app:** Content-Security-Policy allows `'self'` only (no CDN, no inline scripts, no third-party requests),
+  no cookies, `X-Frame-Options: DENY`, nothing cached by the server.
 - **Android app:** shows only the paired origin and its bundled pages; other links open in the browser; no
-  JavaScript bridge; cleartext HTTP is allowed because LAN servers have no certificate.
+  JavaScript bridge; cleartext HTTP is allowed because LAN servers have no certificate. When a pairing link
+  points to a different computer than the paired one, the app asks for confirmation before switching.
 
 ## Build the Android app yourself
 

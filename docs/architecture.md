@@ -20,9 +20,11 @@ flowchart LR
   panel[autopilot-panel plugin] -- "reads; writes stop file" --> state
   panel -- "reads; threshold buttons write" --> conf[(~/.claude/autopilot.conf)]
   panel -- reads --> usage
-  remote[autopilot-remote server] -- "reads; appends inbox.md, writes stop" --> state
-  phone([Phone app]) -- "HTTP, token" --> remote
-  hook -- "takes inbox.md" --> state
+  remote[autopilot-remote server] -- "reads; writes stop" --> state
+  remote -- "writes *.msg" --> inbox[(config/autopilot-remote/inbox/session/)]
+  phone([Phone app]) -- "HTTP, HMAC-signed requests" --> remote
+  remote -- "writes pair.html" --> pair[(config/autopilot-remote/pair.html)]
+  hook -- "takes and deletes *.msg" --> inbox
   skill -- instructs model to write --> state
   cc -- spawns --> agents[architect · reviewer · scout]
 ```
@@ -55,7 +57,7 @@ taken over by the hook, even when its owner looks dead.
 | `scripts/autopilot-stop.sh` | Decide on every Stop event: release, keep working, or switch off | Stop-hook JSON on stdin → nothing or `{"decision":"block","reason":…}` | state dir, usage file, conf |
 | `scripts/autopilot-statusline.sh` | Persist limit usage for the hook; render the status line | Status-line JSON on stdin → one line on stdout | usage file, conf, optional previous status line |
 | `panel/` (plugin `autopilot-panel`) | Live pane: status, limits, threshold buttons, Stop button | Reads `.claude/autopilot/{on,log.md,unlocked,stop}`, `~/.claude/autopilot-usage`, `autopilot.conf`; writes `autopilot.conf` and `.claude/autopilot/stop`; ignores a symlinked state dir; no network | state dir, usage file, conf |
-| `remote/` (plugin `autopilot-remote`) | Phone app: status, log, send an instruction, stop. The only component that listens on the network | Token-checked JSON API and PWA; reads `.claude/autopilot/{on,log.md}`, `~/.claude/autopilot-usage`; appends `inbox.md` and writes `stop` only while autopilot runs; ignores a symlinked state dir; Android app built by CI | state dir, usage file |
+| `remote/` (plugin `autopilot-remote`) | Phone app: status, log, send an instruction, stop. The only component that listens on the network | HMAC-signed JSON API and PWA; reads `.claude/autopilot/{on,log.md}`, `~/.claude/autopilot-usage`, `autopilot.conf`; writes message files to the config inbox and `stop` only while autopilot runs; writes the local pairing page; ignores a symlinked state dir; Android app built by CI | state dir, usage file |
 | `hooks/hooks.json` | Register the Stop hook in plugin installs | Claude Code plugin hook config | stop script |
 | `agents/*.md` | Specialised subagents with pinned models | Claude Code agent definitions | — |
 | `skills/status`, `skills/stop` | User-invoked commands | `/autopilot:status`, `/autopilot:stop` | state dir |
@@ -69,7 +71,8 @@ taken over by the hook, even when its owner looks dead.
 | `<project>/.claude/autopilot/log.md` | model | Markdown sections (template) | Persists across runs; excluded from git |
 | `<project>/.claude/autopilot/archive.md` | model | Markdown | Persists |
 | `stop` | panel or the phone app writes (`stop=1`), hook deletes | one line `stop=1` | Honoured at the owner's next stop; removed when the flag is gone or the run is switched off |
-| `inbox.md` | autopilot-remote server appends one line per message | text, one instruction per line | The Stop hook of the owner session takes it by rename, delivers up to 4000 bytes in front of its reason and deletes it; ignored if tracked by git; the skill deletes it when starting a run |
+| `<config>/autopilot-remote/inbox/<session id>/<time>-<rand>.msg` | autopilot-remote server, one file per message, written atomically (outside the project, so a repository cannot plant one) | text; at most 20 undelivered, 2000 characters each; accepted only once the run's flag has a session owner | The Stop hook of that session delivers all of them in order and whole at its next stop, in front of its reason, and deletes them; a symlinked inbox or message is ignored |
+| `<config>/autopilot-remote/pair.html` (+ `pair.js`, `style.css`, `vendor/qrcode.min.js`) | autopilot-remote server | private local page with the token and QR codes; the server has no pairing endpoint | Rewritten at each server start and opened in the browser (`--no-browser` skips opening) |
 | `.stamp`, `.idle`, `.progress` | hook | mtime marker; integer counter; fingerprint `git <cksum of git status porcelain v2 output>` (`.claude/autopilot` excluded; temp snapshot `.status.XXXXXX`, removed after use); `.stamp` mtime marks file changes (only the first 1000 status records are checked) | Removed when the flag disappears or is re-claimed |
 | `.claim.lock` | hook | empty directory used as a `mkdir` lock | Exists only during a claim; a lock older than a minute is broken |
 | `unlocked` | skill creates, hook deletes after the run | empty | One run |

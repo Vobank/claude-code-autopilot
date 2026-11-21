@@ -5,7 +5,17 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions follo
 ## [Unreleased]
 
 ### Added
-- `autopilot-remote`, a third plugin in the marketplace (`remote/`): the autopilot phone app. A local Python server (standard library only) with token pairing, an installable PWA and an Android app built by CI and attached to releases. It shows the step, readiness, deadline, limits and log; phone instructions are written to `inbox.md` and delivered to the owner session by the Stop hook; Stop writes the `stop` file.
+- `autopilot-remote`, a third plugin in the marketplace (`remote/`): the autopilot phone app. A local Python server (standard library only) with token pairing, an installable PWA and an Android app built by CI and attached to releases. It shows the step, readiness, deadline, limits and log; phone instructions are written to the config folder's inbox and delivered to the owner session by the Stop hook; Stop writes the `stop` file.
+
+### Changed
+- `autopilot-remote` 0.2.0: phone instructions are stored outside the project, in `<config>/autopilot-remote/inbox/<session id>/<time>-<rand>.msg` (one atomic file per message, at most 20 undelivered, 2000 characters each, accepted only once the run has a session owner) instead of `<project>/.claude/autopilot/inbox.md`; the Stop hook delivers all of them in order and whole, then deletes them. The Stop reason now says "pressed Stop (autopilot panel or phone app)". Limit bars use `five_hour_limit` / `weekly_limit` from `autopilot.conf`.
+- The pairing page is a private local file (`<config>/autopilot-remote/pair.html`) opened in the browser; the `/pair` and `/pair/info` endpoints and `--print-pairing` are gone, `--no-browser` is new. With `--local` and no `--host` the QR codes point to 127.0.0.1.
+- The Android app asks for confirmation before switching to a different computer when a pairing link arrives; Russian strings added.
+
+### Security
+- `autopilot-remote`: the token never travels over the network. Every API call is signed (`X-AR-Time`, `X-AR-Nonce`, `X-AR-Sig` = HMAC-SHA256 over method, path, time, nonce and body hash; ±120 s window; each nonce accepted once), computed in plain JavaScript because WebCrypto is unavailable on http LAN pages. A listener on the Wi-Fi sees signatures, not the token, and cannot replay or alter requests; status, log and instructions are still unencrypted on the LAN (use Tailscale on untrusted networks).
+- Nothing inside the project is treated as a phone message (a cloned repository cannot plant one); a linked `.claude` folder is ignored by server and hook.
+- Only failing signatures are throttled (20 per address per 10 minutes; a valid signature is never locked out); connection cap 32, idle timeout 15 s, body up to 16 KB, negative Content-Length refused. The Content-Security-Policy is `'self'` only (no CDN).
 
 ### Fixed
 - The log parser in the panel no longer treats the Russian "Планка" (Bar) heading as "План" (Plan).

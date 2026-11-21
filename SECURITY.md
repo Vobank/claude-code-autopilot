@@ -21,15 +21,21 @@
   state directory or file, and makes no network calls.
 - The **phone app server** (`autopilot-remote`, optional third plugin) is the only component that listens on the
   network (plain HTTP on the local network by default; `--local` limits it to 127.0.0.1). Threat model, in short:
-  a random 256-bit token (`~/.claude/autopilot-remote.json`, mode 600) is required for every API call and compared
-  in constant time; 10 failed tokens lock an address out for 10 minutes; the pairing page `/pair` answers only
-  a browser on the computer itself (loopback address, `localhost` Host header, no proxy headers), so a reverse proxy
-  cannot leak the token; the write surface is narrow: it appends to `inbox.md` (2000 characters per message, 16 KB
-  undelivered) and creates `stop`, only while autopilot runs in a listed project, never runs commands, never reads
-  other files and never follows a symlinked `.claude/autopilot`. Instructions are trusted input by design: whoever
-  holds the token can steer Claude as if typing in the chat, so treat the pairing link as a password (a leaked token
-  is revoked with `--new-token`). The Stop hook ignores an `inbox.md` committed to the repository. The web app
-  has a strict Content-Security-Policy (no inline scripts, no third-party requests), no cookies and
+  a random 256-bit token (`~/.claude/autopilot-remote.json`, mode 600) is shared once through the pairing QR code and
+  never travels over the network again: every API call is signed (`X-AR-Time`, `X-AR-Nonce`, `X-AR-Sig` =
+  HMAC-SHA256 over method, path, time, nonce and body hash; ±120 s window; each nonce accepted once), so a listener
+  on the Wi-Fi sees signatures, not the token, and cannot replay or alter requests. Caveat: status, log text and
+  instructions are not encrypted on the LAN and can be read by someone sniffing the Wi-Fi; use Tailscale on
+  untrusted networks. Only failing signatures are throttled (20 per address per 10 minutes; a valid signature is
+  never locked out); at most 32 connections, 15 s idle timeout, 16 KB bodies. There is no pairing endpoint: the
+  server writes a private local file (`<config>/autopilot-remote/pair.html`) and opens it in the browser. The write
+  surface is narrow: it writes one message file per instruction to `<config>/autopilot-remote/inbox/<session id>/`
+  (outside the project; 2000 characters each, 20 undelivered, only once the run has a session owner) and creates
+  `stop`, only while autopilot runs in a listed project; it never runs commands and never reads other files.
+  Nothing inside the project is treated as a phone message, so a cloned repository cannot plant one, and a linked
+  `.claude` folder is ignored by server and hook. Instructions are trusted input by design: whoever holds the token
+  can steer Claude as if typing in the chat, so treat the pairing page as a password (a leaked token is revoked with
+  `--new-token`). The web app has a Content-Security-Policy of `'self'` only (no CDN, no inline scripts), no cookies and
   `X-Frame-Options: DENY`; the Android app shows only the paired origin and bundled pages, has no JavaScript bridge and
   allows cleartext HTTP only because LAN servers have no certificate. Do not expose the server to the internet by
   port forwarding; use Tailscale. Details: [remote/README.md](remote/README.md).
