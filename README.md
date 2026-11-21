@@ -152,8 +152,8 @@ someone else at your keyboard cannot trigger an endless run by accident.
 Switch the permission mode with Shift+Tab so autopilot does not sit waiting for approvals.
 
 **From your phone.** The main way is the [autopilot-remote](remote/README.md) plugin: install it with
-`/plugin install autopilot-remote@vobank`, say "start the autopilot phone app", open http://127.0.0.1:8787/pair
-on the computer and scan the QR code with the Android app (APK from Releases) or the phone browser (installable as a PWA).
+`/plugin install autopilot-remote@vobank`, say "start the autopilot phone app", scan the QR code on the pairing
+page that opens on the computer with the Android app (APK from Releases) or the phone browser (installable as a PWA).
 You see the step, readiness, deadline and limits, and can send an instruction (the Stop hook hands it to Claude at the
 next step) or stop the run. To talk to a session that is not on autopilot, connect it to the Claude app with Remote Control
 (`/remote-control` in the session, or start it with `claude --remote-control`). The [autopilot-panel](panel/README.md)
