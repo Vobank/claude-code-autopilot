@@ -275,6 +275,18 @@ for f in skills/autopilot/references/*.md; do
   [ $((fences % 2)) = 0 ] || bad "balanced code fences in $(basename "$f")" "$fences fence lines"
 done; ok "code fences balanced in references"
 
+echo "Docs"
+broken=""
+for md in *.md docs/*.md docs/adr/*.md examples/*.md evals/*.md skills/*/SKILL.md skills/autopilot/references/*.md; do
+  [ -f "$md" ] || continue
+  dir="$(dirname "$md")"
+  for target in $(grep -o '](\([^)#: ]*\))' "$md" | sed 's/^](//; s/)$//'); do
+    [ -z "$target" ] && continue
+    [ -e "$dir/$target" ] || broken="$broken $md→$target"
+  done
+done
+[ -z "$broken" ] && ok "relative links in Markdown resolve" || bad "broken relative links" "$broken"
+
 echo "Plugin packaging"
 for f in .claude-plugin/plugin.json .claude-plugin/marketplace.json hooks/hooks.json; do
   if [ ! -f "$f" ]; then bad "$f exists" "missing"; continue; fi
