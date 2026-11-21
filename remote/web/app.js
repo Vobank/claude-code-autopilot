@@ -24,6 +24,7 @@ const I18N = {
     pending: '{n} message(s) waiting for the next step', waiting: 'Waiting for you ({n})',
     connected: 'connected', offline: 'no connection', unauthorized: 'pairing expired',
     updated: 'updated {t}', repairHint: 'This computer no longer accepts the app: scan its pairing code again.',
+    restarting: 'The computer just restarted the server: try again in a few seconds.',
     pairOther: 'Pair with another computer', none: '—', noProjects: 'No projects. Start the server with --project <folder>.',
     offHint: 'Autopilot is off here. Use Remote Control in the Claude app to talk to an idle session.',
     ago: '{n} ago', in: 'in {n}', passed: 'passed', min: 'min', h: 'h', d: 'd', s: 's', repair: 'Pair again',
@@ -42,6 +43,7 @@ const I18N = {
     pending: 'Ждут следующего шага: {n}', waiting: 'Ждёт тебя ({n})',
     connected: 'на связи', offline: 'нет связи', unauthorized: 'нужно заново подключить',
     updated: 'обновлено {t}', repairHint: 'Компьютер больше не принимает приложение: отсканируй его код сопряжения заново.',
+    restarting: 'На компьютере только что перезапустился сервер: попробуй через несколько секунд.',
     pairOther: 'Подключить другой компьютер', none: '—', noProjects: 'Нет проектов. Запусти сервер с --project <папка>.',
     offHint: 'Здесь автопилот выключен. Чтобы поговорить с сессией, используй Remote Control в приложении Claude.',
     ago: '{n} назад', in: 'через {n}', passed: 'истёк', min: 'мин', h: 'ч', d: 'д', s: 'с', repair: 'Подключить заново',
@@ -63,7 +65,6 @@ const token = () => storage.get() || memToken;
 let timer = null;
 let backoff = POLL_MS;
 let lastState = null;
-const drafts = new Map();   // project id -> unsent text, survives re-renders
 
 function applyI18n(root = document) {
   document.documentElement.lang = lang;
@@ -189,10 +190,62 @@ function fact(card, cls, value) {
   if (value) $('dd', el).textContent = value;
 }
 
-function renderProject(p, now) {
+const cards = new Map();      // project id -> its card, kept across refreshes: typing and open sections survive
+const projects = new Map();   // project id -> latest data from the computer
+
+function draftKey(id) { return 'draft:' + API_BASE + ':' + id; }
+function loadDraft(id) { try { return sessionStorage.getItem(draftKey(id)) || ''; } catch { return ''; } }
+function saveDraft(id, text) {
+  try { if (text) sessionStorage.setItem(draftKey(id), text); else sessionStorage.removeItem(draftKey(id)); } catch { /* no storage */ }
+}
+
+function createCard(id) {
   const card = $('#projectTpl').content.firstElementChild.cloneNode(true);
   applyI18n(card);
-  card.dataset.id = p.id;
+  card.dataset.id = id;
+  const form = $('.send', card);
+  const area = $('textarea', form);
+  const btn = $('button', form);
+  area.value = loadDraft(id);   // unsent text survives reloads and the app being killed in the background
+  area.addEventListener('input', () => saveDraft(id, area.value));
+  form.addEventListener('submit', async e => {
+    e.preventDefault();
+    const raw = area.value;
+    const text = raw.trim();
+    if (!text || form.dataset.busy) return;   // one send at a time
+    form.dataset.busy = '1';
+    btn.disabled = true;
+    try {
+      await api('/api/message', { id, text });
+      // Keep whatever was typed while the message was on its way.
+      area.value = area.value.startsWith(raw) ? area.value.slice(raw.length).trimStart() : area.value;
+      saveDraft(id, area.value);
+      toast(t('sent'));
+      refresh();
+    } catch (err) {
+      handleError(err, true);
+    } finally {
+      delete form.dataset.busy;
+      btn.disabled = false;
+    }
+  });
+  $('.stopBtn', card).addEventListener('click', async () => {
+    const p = projects.get(id);
+    if (!p || !(await confirmStop(p.name))) return;
+    try {
+      await api('/api/stop', { id });
+      toast(t('stopSent'));
+      refresh();
+    } catch (err) {
+      handleError(err, true);
+    }
+  });
+  $('.logBtn', card).addEventListener('click', () => { const p = projects.get(id); if (p) openLog(p); });
+  return card;
+}
+
+/** Updates a card in place: the text box, its cursor and an open "Waiting for you" section are left alone. */
+function updateCard(card, p, now) {
   $('.pname', card).textContent = p.name;
   const badge = $('.badge', card);
   badge.textContent = p.on ? (p.stop_requested ? t('stopping') : t('on')) : t('off');
@@ -205,54 +258,20 @@ function renderProject(p, now) {
   fact(card, 'done', p.last_done);
   fact(card, 'deadline', p.on && p.until ? (p.until > now ? t('in', { n: span(p.until - now) }) + ' · ' + clock(p.until) : t('passed')) : '');
   fact(card, 'activity', p.log_age_s != null ? t('ago', { n: span(p.log_age_s) }) : '');
-
   const waiting = $('.waiting', card);
   const items = p.waiting || [];
   waiting.hidden = items.length === 0;
   $('summary', waiting).textContent = t('waiting', { n: items.length });
-  $('ul', waiting).replaceChildren(...items.map(x => { const li = document.createElement('li'); li.textContent = x; return li; }));
-
+  const ul = $('ul', waiting);
+  if (ul.dataset.items !== JSON.stringify(items)) {
+    ul.dataset.items = JSON.stringify(items);
+    ul.replaceChildren(...items.map(x => { const li = document.createElement('li'); li.textContent = x; return li; }));
+  }
   const form = $('.send', card);
-  const area = $('textarea', form);
-  const hint = $('.hint', form);
-  area.value = drafts.get(p.id) || '';
-  area.addEventListener('input', () => drafts.set(p.id, area.value));
-  hint.textContent = p.inbox_pending ? t('pending', { n: p.inbox_pending }) : '';
+  $('.hint', form).textContent = p.inbox_pending ? t('pending', { n: p.inbox_pending }) : '';
   form.hidden = !p.on;                       // instructions reach Claude only through a running autopilot
   $('.offhint', card).hidden = p.on;
-  form.addEventListener('submit', async e => {
-    e.preventDefault();
-    const text = area.value.trim();
-    if (!text) return;
-    const btn = $('button', form);
-    btn.disabled = true;
-    try {
-      await api('/api/message', { id: p.id, text });
-      drafts.delete(p.id);
-      area.value = '';
-      toast(t('sent'));
-      refresh();
-    } catch (err) {
-      handleError(err, true);
-    } finally {
-      btn.disabled = false;
-    }
-  });
-
-  const stopBtn = $('.stopBtn', card);
-  stopBtn.hidden = !p.on || p.stop_requested;
-  stopBtn.addEventListener('click', async () => {
-    if (!(await confirmStop(p.name))) return;
-    try {
-      await api('/api/stop', { id: p.id });
-      toast(t('stopSent'));
-      refresh();
-    } catch (err) {
-      handleError(err, true);
-    }
-  });
-  $('.logBtn', card).addEventListener('click', () => openLog(p));
-  return card;
+  $('.stopBtn', card).hidden = !p.on || p.stop_requested;
 }
 
 function render(state) {
@@ -260,19 +279,25 @@ function render(state) {
   $('#pairView').hidden = true;
   renderLimits(state.limits || {}, state.now);
   const list = $('#projects');
-  const focused = document.activeElement && document.activeElement.closest('.project');
-  const focusedId = focused && focused.dataset.id;
-  const cards = (state.projects || []).map(p => renderProject(p, state.now));
-  if (!cards.length) {
-    const empty = document.createElement('p');
-    empty.className = 'muted center';
-    empty.textContent = t('noProjects');
-    cards.push(empty);
+  const ids = (state.projects || []).map(p => p.id);
+  for (const p of state.projects || []) {
+    projects.set(p.id, p);
+    if (!cards.has(p.id)) cards.set(p.id, createCard(p.id));
+    updateCard(cards.get(p.id), p, state.now);
   }
-  list.replaceChildren(...cards);
-  if (focusedId) {   // keep typing uninterrupted across refreshes
-    const area = list.querySelector(`.project[data-id="${CSS.escape(focusedId)}"] textarea`);
-    if (area) { area.focus(); area.setSelectionRange(area.value.length, area.value.length); }
+  for (const id of [...cards.keys()]) {
+    if (!ids.includes(id)) { cards.get(id).remove(); cards.delete(id); projects.delete(id); }
+  }
+  const shown = [...list.children].map(el => el.dataset.id || '');
+  if (shown.join('|') !== ids.join('|')) {   // re-order only when needed: moving a node would drop the focus
+    if (ids.length) {
+      list.replaceChildren(...ids.map(id => cards.get(id)));
+    } else {
+      const empty = document.createElement('p');
+      empty.className = 'muted center';
+      empty.textContent = t('noProjects');
+      list.replaceChildren(empty);
+    }
   }
   $('#footer').textContent = t('updated', { t: new Date(state.now * 1000).toLocaleTimeString(lang, { hour: '2-digit', minute: '2-digit', second: '2-digit' }) }) + ' · v' + state.version;
   setConn('ok', t('connected'));
@@ -304,6 +329,7 @@ function handleError(err, loud) {
   // A rejected signature does not unpair: it may be a server restart or a clock being corrected. The user
   // re-pairs when the computer's token really changed (scanning a new code replaces this one).
   if (err && err.status === 401) { setConn('bad', t('unauthorized')); if (loud) toast(t('repairHint')); return; }
+  if (err && err.status === 503) { setConn('bad', t('offline')); if (loud) toast(t('restarting')); return; }
   setConn('bad', t('offline'));
   if (loud) toast(err.message || String(err));
 }
@@ -338,6 +364,7 @@ if (API_BASE) {   // Android app: a way to re-pair from inside, even when the co
   a.textContent = t('pairOther');
 }
 takePairingFromUrl();
+window.addEventListener('hashchange', () => { if (takePairingFromUrl()) { $('#pairView').hidden = true; startPolling(0); } });
 setConn('', '…');
 if (token()) startPolling(0); else showPair();
 if ('serviceWorker' in navigator && window.isSecureContext) {

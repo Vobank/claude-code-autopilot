@@ -473,6 +473,16 @@ class Remote:
                 self.nonces.popitem(last=False)
         return True
 
+    def signed_while_starting(self, method: str, path: str, headers: Any, body: bytes, now: float) -> bool:
+        """A correctly signed request refused only because the server has just (re)started: not a pairing problem."""
+        ts, nonce, sig = (headers.get(h, "") or "" for h in ("X-AR-Time", "X-AR-Nonce", "X-AR-Sig"))
+        if not (re.fullmatch(r"\d{1,12}", ts) and re.fullmatch(r"[0-9a-f]{32}", nonce)
+                and re.fullmatch(r"[0-9a-f]{64}", sig)):
+            return False
+        t = int(ts)
+        return (now - SIG_WINDOW <= t <= now + FUTURE_SKEW and t <= STARTED + FUTURE_SKEW
+                and hmac.compare_digest(sig, signature(self.token, method, path, ts, nonce, body)))
+
     def throttled(self, addr: str, now: float) -> bool:
         with self.lock:
             recent = [t for t in self.failures.get(addr, []) if now - t < AUTH_WINDOW]
@@ -599,6 +609,11 @@ def make_handler(remote: Remote):
             now = time.time()
             if remote.verify(self.command, self.path, self.headers, body, now):
                 return True   # a valid signature is never throttled: only an attacker's guesses are
+            if remote.signed_while_starting(self.command, self.path, self.headers, body, now):
+                self._send(HTTPStatus.SERVICE_UNAVAILABLE,
+                           json.dumps({"error": "the server has just started; try again in a few seconds"}).encode(),
+                           "application/json; charset=utf-8", {"Retry-After": str(FUTURE_SKEW + 1)})
+                return False
             client = self.client_address[0]
             if remote.throttled(client, now):
                 self._error(HTTPStatus.TOO_MANY_REQUESTS, "too many failed attempts; try again later")
@@ -709,8 +724,17 @@ def main(argv: Optional[List[str]] = None) -> int:
     ap.add_argument("--version", action="version", version=__version__)
     args = ap.parse_args(argv)
 
+    # Paths in any language must print even when the output is a pipe (Claude runs the server in the background).
+    for stream in (sys.stdout, sys.stderr):
+        try:
+            stream.reconfigure(encoding="utf-8", errors="replace", line_buffering=True)   # seen live, not at exit
+        except (AttributeError, ValueError):
+            pass
+
     settings = load_settings()
-    token = ensure_token(settings, rotate=args.new_token)
+    token = settings.get("token")
+    if args.new_token or not isinstance(token, str) or len(token) < 32:
+        token = secrets.token_urlsafe(32)   # stored only once this server owns the port (see below)
     if args.project:
         settings["projects"] = [str(Path(p).expanduser().resolve()) for p in args.project]
     for p in args.add_project:
@@ -724,7 +748,6 @@ def main(argv: Optional[List[str]] = None) -> int:
     port = int(settings.get("port") or DEFAULT_PORT)
     if args.host is not None:
         settings["host"] = args.host.strip() or None
-    save_settings(settings)
 
     projects = []
     for r in roots:
@@ -741,8 +764,13 @@ def main(argv: Optional[List[str]] = None) -> int:
     try:
         httpd = serve(projects, token, bind, port)
     except OSError as e:
-        print(f"autopilot-remote: cannot listen on port {port}: {e}. Try --port 8790.", file=sys.stderr)
+        # Nothing was saved: a new token or project list only takes effect once a server really runs with it.
+        print(f"autopilot-remote: cannot listen on port {port}: {e}. autopilot-remote is probably already "
+              "running — stop it first (a second server on another port would keep the old token alive).",
+              file=sys.stderr)
         return 1
+    settings["token"] = token
+    save_settings(settings)
     host = settings.get("host") or ("127.0.0.1" if args.local else lan_address())
     origin = origin_for(host, port)
     page = write_pairing_page(origin, token)

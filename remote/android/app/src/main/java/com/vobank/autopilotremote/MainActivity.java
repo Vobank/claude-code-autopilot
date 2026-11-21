@@ -7,7 +7,6 @@ import android.content.Intent;
 import android.content.SharedPreferences;
 import android.net.Uri;
 import android.os.Bundle;
-import android.webkit.WebResourceError;
 import android.webkit.WebResourceRequest;
 import android.webkit.WebSettings;
 import android.webkit.WebView;
@@ -81,7 +80,15 @@ public class MainActivity extends Activity {
     public void onBackPressed() {
         String url = web.getUrl();
         if (url != null && url.startsWith(APP)) {
-            finish();   // the app page is the top: never step back into a page of a previously paired computer
+            // Back first closes an open dialog on the page (the log, a confirmation); otherwise it leaves the app —
+            // never stepping back into a page of a previously paired computer.
+            web.evaluateJavascript(
+                    "(function(){var d=document.querySelector('dialog[open]');if(d){d.close();return 1}return 0})()",
+                    result -> {
+                        if (!"1".equals(result)) {
+                            finish();
+                        }
+                    });
         } else if (web.canGoBack()) {
             web.goBack();
         } else {
@@ -125,7 +132,7 @@ public class MainActivity extends Activity {
                 .setTitle(current == null || current.equals(origin) ? R.string.pair_title : R.string.switch_title)
                 .setMessage(message)
                 .setPositiveButton(R.string.switch_yes, (d, w) -> pairWith(origin, token))
-                .setNegativeButton(R.string.switch_no, (d, w) -> loadHome())
+                .setNegativeButton(R.string.switch_no, (d, w) -> d.dismiss())   // keep the page (and any draft)
                 .setCancelable(false)
                 .show();
         return true;
@@ -134,7 +141,9 @@ public class MainActivity extends Activity {
     private void pairWith(String origin, String token) {
         prefs().edit().putString(KEY_ORIGIN, origin).apply();
         clearHistoryAfterLoad = true;
-        web.loadUrl(appUrl(origin) + "#pair=" + token);
+        // A fresh query value makes it a real page load even when this computer's page is already open
+        // (a fragment-only change would not reload it).
+        web.loadUrl(appUrl(origin) + "&p=" + Long.toString(System.nanoTime(), 36) + "#pair=" + token);
     }
 
     private void openOutside(Uri uri) {
@@ -177,11 +186,5 @@ public class MainActivity extends Activity {
             }
         }
 
-        @Override
-        public void onReceivedError(WebView view, WebResourceRequest request, WebResourceError error) {
-            if (request.isForMainFrame() && !request.getUrl().toString().startsWith(ASSETS)) {
-                view.loadUrl(LOCAL + "#offline");
-            }
-        }
     }
 }
