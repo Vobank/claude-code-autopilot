@@ -30,6 +30,9 @@ Autopilot now works like a senior engineering team, not just a tireless one.
 - CI: `claude plugin validate --strict`; releases check that the tag matches the plugin version and take notes from this changelog.
 
 ### Changed
+- An unowned flag (session id not substituted) is bound only to the session whose transcript contains the flag's random `nonce=`; a stop without a valid session id never touches an owned run; the status-line marker shows only in the owning session.
+- Start order: limits → branch and snapshot → settings → flag, so autopilot's own settings edits never land in "State before autopilot"; a project `statusLine` override goes to `.claude/settings.local.json`, never the shared `settings.json`.
+- Config values without digits keep the safe defaults; leading zeros are decimal; commas may separate free days.
 - Skill and hook messages are in English; Claude still talks to the user in their language. Trigger words in English and Russian.
 - Flag file format is now `key=value` (`session=`, `until=`); v1 flags (empty or a bare deadline) keep working.
 - Hook reasons carry the absolute log path and are JSON-escaped for any path (quotes, backslashes, Cyrillic).
