@@ -1,0 +1,139 @@
+# Templates
+
+Copy, then delete every section that does not apply. Empty headings are noise.
+
+## `docs/architecture.md`
+
+```markdown
+# <Project> — architecture
+
+Status: living document · last reviewed <YYYY-MM-DD>
+
+## 1. Context and scope
+<What the system does in two or three sentences, and for whom.>
+
+```mermaid
+flowchart LR
+  user([User]) --> app[<Project>]
+  app --> ext1[(External system / store)]
+```
+
+**Non-goals:** <what this deliberately does not do>
+
+## 2. Quality attributes (ranked)
+| # | Attribute | Scenario (measurable) |
+|---|---|---|
+| 1 | Reliability | <stimulus> → <expected response, with a number or exact behaviour> |
+| 2 | Security | … |
+| 3 | Maintainability | … |
+
+When attributes conflict, the higher-ranked one wins.
+
+## 3. Building blocks
+```mermaid
+flowchart TD
+  cli[CLI / UI] --> core[Core domain]
+  core --> port{{Storage port}}
+  adapter[File / DB adapter] --> port
+```
+| Component | Responsibility | Public interface | Depends on |
+|---|---|---|---|
+| core | … | … | nothing outside core |
+
+## 4. Data
+<Entities, invariants, ownership, persistence format, migrations.>
+
+## 5. Key flows
+<The 1–3 most important runtime flows, as numbered steps or a sequence diagram.>
+
+## 6. Cross-cutting decisions
+- **Errors:** <recoverable vs. fatal; what the user sees; what is logged>
+- **Configuration & secrets:** <sources and precedence; where secrets live>
+- **Observability:** <logs, levels, metrics>
+- **Concurrency:** <model>
+- **Dependencies:** <policy>
+
+## 7. Decisions
+See `docs/adr/`. Index: <list of ADR titles>.
+
+## 8. Risks and open questions
+| Risk | Impact | Mitigation / plan item |
+|---|---|---|
+
+## 9. Current state (existing codebases only)
+<As-is map, hot spots, known debt, and the to-be delta.>
+```
+
+## ADR — `docs/adr/NNNN-short-title.md`
+
+```markdown
+# NNNN. <Decision title in imperative form>
+
+Status: accepted · Date: <YYYY-MM-DD>
+
+## Context
+<The forces at play: requirements, quality attributes, constraints. Neutral, factual.>
+
+## Options
+1. **<Option A>** — <how it works>. Pros: … Cons: …
+2. **<Option B>** — … Pros: … Cons: …
+3. **<Option C / do nothing>** — …
+
+## Decision
+<Chosen option and the one or two reasons that decided it, tied to ranked quality attributes.>
+
+## Consequences
+<What becomes easier, what becomes harder, what we must now do, when to revisit.>
+```
+
+## Micro-design (in the log, under a plan item)
+
+```markdown
+- [ ] [major] <Slice title> — ~N h
+  - Outcome: <what the user can do afterwards>
+  - Accept: <criterion 1>; <criterion 2>; <failure case behaves like …>
+  - Approach: <one or two sentences, where it sits in the architecture>
+  - Rejected: <strongest alternative> — <why not>
+  - Risks: <edge cases to handle>
+  - Verify: <tests to add; how to observe it working>
+```
+
+## Autopilot log — `.claude/autopilot/log.md`
+
+```markdown
+# Goal
+(what the user wants, in your own words; who the product is for)
+
+# Bar (definition of a finished professional product)
+(10–30 verifiable criteria — what a strong professional team would ship)
+- [ ] ...
+
+# Quality gates
+(exact commands: format, lint, types, tests, build; baseline warning count)
+
+# Architecture
+(phase status; links to docs/architecture.md and ADRs; top risks)
+
+# Estimate to finished product
+Readiness: NN% (N of M bar criteria met)
+Remaining: about X–Y h of autopilot work
+Pace: actual time runs ×K of estimates
+Updated: DD.MM HH:MM
+
+# Plan (most valuable first)
+- [ ] [major] ... — ~N h   (micro-design underneath when started)
+- [ ] [medium] ... — ~N h
+- [ ] [small stuff] batch: ... — ~N h
+
+# Done (latest; the rest in archive.md)
+- [x] ... — how verified — estimate N h, took M h (HH:MM–HH:MM)
+
+# Decisions to review
+(where you chose without the user, and what you chose)
+
+# Waiting for you
+(what needs a human: push, deploy, payments, access, passwords, taste calls)
+
+# Stuck
+(what failed after 3 attempts, and why)
+```

@@ -1,8 +1,9 @@
 #!/usr/bin/env bash
-# Тесты claude-code-autopilot. Запуск: bash tests/run.sh
-# Работают в Linux, macOS и Git Bash на Windows. Ничего не трогают за пределами временной папки.
-# shellcheck disable=SC2015  # «условие && ok … || bad …» безопасно: ok всегда завершается успешно
+# claude-code-autopilot test suite. Run: bash tests/run.sh
+# Works on Linux, macOS and Git Bash on Windows. Touches nothing outside a temporary directory.
+# shellcheck disable=SC2015  # "cond && ok … || bad …" is safe: ok always succeeds
 set -u
+unset CLAUDE_CONFIG_DIR CLAUDE_PLUGIN_ROOT CLAUDE_PROJECT_DIR   # hermetic: never read the developer's real config
 cd "$(dirname "$0")/.." || exit 1
 REPO="$PWD"
 HOOK="$REPO/scripts/autopilot-stop.sh"
@@ -17,130 +18,209 @@ pass=0; fails=0; n=0
 ok()   { pass=$((pass + 1)); printf '  ✓ %s\n' "$1"; }
 bad()  { fails=$((fails + 1)); printf '  ✗ %s\n      %s\n' "$1" "$2"; }
 
-# Рабочий Python (на Windows вместо python3 бывает заглушка из Microsoft Store, поэтому проверяем запуском).
+# A working Python (on Windows python3 may be a Microsoft Store stub, so probe by running it).
 PY=""
 for c in python3 python; do
   if "$c" -c 'import json' >/dev/null 2>&1; then PY="$c"; break; fi
 done
 utf8() { "$PY" -c "import sys; s = sys.stdin.buffer.read().decode('utf-8'); $1"; }
 
-# Проверка JSON, если есть чем (Python или jq); иначе — только по виду.
+# JSON check with Python or jq if available; otherwise by shape only.
 json_ok() {
   if [ -n "$PY" ]; then printf '%s' "$1" | utf8 'import json; json.loads(s)' 2>/dev/null
   elif jq --version >/dev/null 2>&1; then printf '%s' "$1" | jq -e . >/dev/null 2>&1
   else case "$1" in '{"decision":"block","reason":"'*'"}') return 0 ;; *) return 1 ;; esac
   fi
 }
+json_file_ok() { json_ok "$(cat "$1")"; }
 
-# Подмена дня недели для проверки свободных дней: fakeday <1..7>
+# Fake weekday for free-day tests: fakeday <1..7>
 fakeday() {
   mkdir -p "$ROOT/day$1"
-  # shellcheck disable=SC2016  # $1 и $@ должны попасть в файл как есть
+  # shellcheck disable=SC2016  # $1 and $@ must land in the file literally
   printf '#!/bin/sh\nif [ "$1" = "+%%u" ]; then echo %s; exit 0; fi\nexec "%s" "$@"\n' "$1" "$REAL_DATE" > "$ROOT/day$1/date"
   chmod +x "$ROOT/day$1/date"
   printf '%s' "$ROOT/day$1"
 }
 WED="$(fakeday 3)"; SUN="$(fakeday 7)"
 
-# Новый сценарий: проект с включённым автопилотом и пустая «домашняя папка».
+# New scenario: a project with autopilot on and an empty "home".
 new_case() {
   n=$((n + 1)); C="$ROOT/case$n"; H="$C/home"; P="$C/proj"; A="$P/.claude/autopilot"
-  mkdir -p "$H/.claude" "$A"; touch "$A/on"; echo "# журнал" > "$A/log.md"
+  mkdir -p "$H/.claude" "$A"; touch "$A/on"; echo "# log" > "$A/log.md"
+  SID=""
 }
 usage() { printf 'five_pct=%s\nfive_reset=%s\nweek_pct=%s\nweek_reset=%s\n' "$1" $((NOW + $2)) "$3" $((NOW + $4)) > "$H/.claude/autopilot-usage"; }
-hook() { OUT="$(HOME="$H" CLAUDE_PROJECT_DIR="$P" PATH="${DAYDIR:-$WED}:$PATH" bash "$HOOK")"; CODE=$?; }
+# hook: run the Stop hook; SID (if set) is sent as session_id on stdin, PLUGIN (if set) as CLAUDE_PLUGIN_ROOT.
+hook() {
+  local stdin='{}'
+  [ -n "$SID" ] && stdin="{\"session_id\":\"$SID\",\"hook_event_name\":\"Stop\",\"stop_hook_active\":false}"
+  OUT="$(printf '%s' "$stdin" | HOME="$H" CLAUDE_PROJECT_DIR="$P" CLAUDE_PLUGIN_ROOT="${PLUGIN:-}" PATH="${DAYDIR:-$WED}:$PATH" bash "$HOOK")"; CODE=$?
+}
 flag_on() { [ -f "$A/on" ]; }
 
-# expect <название> <ожидание: release|continue|warn|off> [фрагмент причины]
+# expect <name> <want: release|continue|off> [reason fragment]
 expect() {
   local name="$1" want="$2" frag="${3:-}"
-  if [ "$CODE" != 0 ]; then bad "$name" "код выхода $CODE, ожидался 0"; return; fi
+  if [ "$CODE" != 0 ]; then bad "$name" "exit code $CODE, expected 0"; return; fi
   case "$want" in
     release)
-      if [ -z "$OUT" ]; then ok "$name"; else bad "$name" "хук не должен был ничего выводить: $OUT"; fi; return ;;
+      if [ -z "$OUT" ]; then ok "$name"; else bad "$name" "hook should print nothing: $OUT"; fi; return ;;
   esac
-  if ! json_ok "$OUT"; then bad "$name" "невалидный JSON: $OUT"; return; fi
-  case "$OUT" in *'"decision":"block"'*) ;; *) bad "$name" "нет decision=block: $OUT"; return ;; esac
-  if [ -n "$frag" ]; then case "$OUT" in *"$frag"*) ;; *) bad "$name" "в причине нет «$frag»: $OUT"; return ;; esac; fi
+  if ! json_ok "$OUT"; then bad "$name" "invalid JSON: $OUT"; return; fi
+  case "$OUT" in *'"decision":"block"'*) ;; *) bad "$name" "no decision=block: $OUT"; return ;; esac
+  if [ -n "$frag" ]; then case "$OUT" in *"$frag"*) ;; *) bad "$name" "reason lacks «$frag»: $OUT"; return ;; esac; fi
   case "$want" in
-    continue|warn) if flag_on; then ok "$name"; else bad "$name" "флаг не должен был сниматься"; fi ;;
-    off)           if flag_on; then bad "$name" "флаг должен был сняться"; else ok "$name"; fi ;;
+    continue) if flag_on; then ok "$name"; else bad "$name" "flag must stay"; fi ;;
+    off)      if flag_on; then bad "$name" "flag must be removed"; else ok "$name"; fi ;;
   esac
 }
+ON="AUTOPILOT IS ON"
 
-echo "Stop-хук: основное"
+echo "Stop hook: basics"
 new_case; rm "$A/on"; touch "$A/.stamp" "$A/.idle" "$A/unlocked"; hook
-expect "без флага отпускает" release
-if [ ! -e "$A/.stamp" ] && [ ! -e "$A/.idle" ] && [ ! -e "$A/unlocked" ]; then ok "без флага убирает служебные файлы и разблокировку"; else bad "без флага убирает служебные файлы" "остались: $(ls -A "$A")"; fi
-new_case; hook; expect "с флагом не отпускает" continue "АВТОПИЛОТ ВКЛЮЧЁН"
-new_case; echo $((NOW - 5)) > "$A/on"; hook; expect "срок вышел — выключает" off "Срок автопилота вышел"
-new_case; echo $((NOW + 3600)) > "$A/on"; hook; expect "срок не вышел — работает" continue "АВТОПИЛОТ ВКЛЮЧЁН"
-new_case; P="$C/Мой проект"; A="$P/.claude/autopilot"; mkdir -p "$A"; touch "$A/on"; hook
-expect "путь с пробелами и кириллицей" continue "АВТОПИЛОТ ВКЛЮЧЁН"
+expect "no flag: releases" release
+if [ ! -e "$A/.stamp" ] && [ ! -e "$A/.idle" ] && [ ! -e "$A/unlocked" ]; then ok "no flag: removes service files and unlock"; else bad "no flag cleanup" "left: $(ls -A "$A")"; fi
+new_case; hook; expect "flag: keeps working" continue "$ON"
+new_case; hook; case "$OUT" in *"$A/log.md"*) ok "reason names the absolute log path";; *) bad "absolute log path" "$OUT";; esac
+new_case; echo $((NOW - 5)) > "$A/on"; hook; expect "legacy deadline passed: switches off" off "deadline has passed"
+new_case; echo $((NOW + 3600)) > "$A/on"; hook; expect "legacy deadline ahead: keeps working" continue "$ON"
+new_case; printf 'until=%s\n' $((NOW - 5)) > "$A/on"; hook; expect "until= passed: switches off" off "deadline has passed"
+new_case; printf 'session=abc\nuntil=%s\n' $((NOW + 3600)) > "$A/on"; SID=abc; hook; expect "until= ahead: keeps working" continue "$ON"
+new_case; P="$C/My \"proj\" Мой"; A="$P/.claude/autopilot"; mkdir -p "$A"; touch "$A/on"; hook
+expect "path with spaces, quotes and Cyrillic: valid JSON" continue "$ON"
+new_case; P="$C/back\\slash"; A="$P/.claude/autopilot"; mkdir -p "$A"; touch "$A/on"; hook
+expect "path with a backslash: valid JSON" continue "$ON"
+new_case; OUT="$(HOME="$H" CLAUDE_PROJECT_DIR="$P" PATH="$WED:$PATH" bash "$HOOK" </dev/null)"; CODE=$?
+expect "empty stdin tolerated" continue "$ON"
+new_case; OUT="$(printf 'not json at all' | HOME="$H" CLAUDE_PROJECT_DIR="$P" PATH="$WED:$PATH" bash "$HOOK")"; CODE=$?
+expect "garbage stdin tolerated" continue "$ON"
 
-echo "Stop-хук: буксование"
+echo "Stop hook: session ownership"
+new_case; printf 'session=owner-1\n' > "$A/on"; SID=owner-1; hook; expect "owner session: held" continue "$ON"
+new_case; printf 'session=owner-1\n' > "$A/on"; echo 3 > "$A/.idle"; SID=other-2; hook
+expect "other session: released" release
+[ "$(cat "$A/.idle")" = 3 ] && flag_on && ok "other session: touches no state" || bad "other session state" "idle=$(cat "$A/.idle")"
+new_case; SID=first-3; hook
+grep -q '^session=first-3$' "$A/on" && ok "unowned flag: first stopping session claims it" || bad "claim" "$(cat "$A/on")"
+SID=second-4; hook; expect "after claim: another session is released" release
+new_case; printf 'until=%s\n' $((NOW + 3600)) > "$A/on"; SID=s5; hook
+grep -q "^until=" "$A/on" && grep -q '^session=s5$' "$A/on" && ok "claim keeps the deadline" || bad "claim keeps deadline" "$(cat "$A/on")"
+new_case; printf 'session=x\r\n' > "$A/on"; SID=x; hook; expect "CRLF flag file still matches owner" continue "$ON"
+
+echo "Stop hook: plugin / standalone coexistence"
+new_case; printf '{"enabledPlugins":{"autopilot@vobank":true}}' > "$H/.claude/settings.json"; hook
+expect "standalone copy steps aside when plugin is enabled" release
+new_case; printf '{"enabledPlugins":{"autopilot@vobank":true}}' > "$H/.claude/settings.json"; PLUGIN="$REPO" hook; PLUGIN=""
+expect "plugin hook works when plugin is enabled" continue "$ON"
+new_case; mkdir -p "$C/cfg"; printf '{"enabledPlugins":{"autopilot@vobank":true}}' > "$C/cfg/settings.json"
+OUT="$(printf '{}' | HOME="$H" CLAUDE_CONFIG_DIR="$C/cfg" CLAUDE_PROJECT_DIR="$P" PATH="$WED:$PATH" bash "$HOOK")"; CODE=$?
+expect "CLAUDE_CONFIG_DIR is honoured for the plugin check" release
+new_case; printf '{"enabledPlugins":{"autopilot@vobank":false}}' > "$H/.claude/settings.json"; hook
+expect "standalone copy works when plugin is disabled" continue "$ON"
+
+echo "Stop hook: spinning"
 new_case; res=""
-for _ in 1 2 3 4 5 6 7; do sleep 0.05; hook; case "$OUT" in *"АВТОПИЛОТ ВКЛЮЧЁН"*) res="$res N" ;; *"без продвижения"*) res="$res W" ;; *"буксует"*) res="$res X" ;; *) res="$res ?" ;; esac; done
-# 1-й вызов: журнал есть, отметки нет — это прогресс; дальше счётчик растёт: 1,2 — норма, 3..5 — предупреждение, 6 — выключение
-if [ "$res" = " N N N W W W X" ] && ! flag_on; then ok "предупреждает с 3-й попытки, выключает на 6-й"; else bad "буксование" "получено:$res"; fi
-new_case; hook; hook; sleep 1.1; echo "шаг" >> "$A/log.md"; hook
-if [ "$(cat "$A/.idle")" = 0 ]; then ok "запись в журнал сбрасывает счётчик"; else bad "сброс счётчика" "idle=$(cat "$A/.idle")"; fi
+for _ in 1 2 3 4 5 6 7; do sleep 0.05; hook; case "$OUT" in *"$ON"*) res="$res N" ;; *"without progress"*) res="$res W" ;; *"spinning"*) res="$res X" ;; *) res="$res ?" ;; esac; done
+# 1st call: log exists, no stamp yet — counts as progress; then 1,2 normal, 3..5 warning, 6 switch-off
+if [ "$res" = " N N N W W W X" ] && ! flag_on; then ok "warns from attempt 3, switches off at 6"; else bad "spinning" "got:$res"; fi
+new_case; hook; hook; sleep 1.1; echo "step" >> "$A/log.md"; hook
+if [ "$(cat "$A/.idle")" = 0 ]; then ok "a log write resets the counter"; else bad "counter reset" "idle=$(cat "$A/.idle")"; fi
 
-echo "Stop-хук: лимиты"
-new_case; usage 45 3600 30 432000; hook; expect "5ч 45%, неделя 30% — работает" continue "АВТОПИЛОТ ВКЛЮЧЁН"
-new_case; usage 70 5400 30 432000; hook; expect "5ч ровно 70% — выключает" off "5-часовой лимит занят на 70%"
-case "$OUT" in *"обновится в "[0-9][0-9]:[0-9][0-9]*) ok "в сообщении есть время сброса";; *) bad "время сброса" "$OUT";; esac
-new_case; usage 95 -60 30 432000; hook; expect "5ч 95%, но окно уже сбросилось — работает" continue "АВТОПИЛОТ ВКЛЮЧЁН"
-new_case; usage 10 3600 80 259200; hook; expect "[ср] неделя 80%, без «да-да-да» — выключает" off "Недельный лимит занят на 80%"
-new_case; usage 10 3600 80 259200; touch "$A/unlocked"; hook; expect "[ср] неделя 80% с «да-да-да» — работает" continue "АВТОПИЛОТ ВКЛЮЧЁН"
-new_case; usage 10 3600 80 36000; hook; expect "[ср] неделя 80%, до сброса 10 ч — работает" continue "АВТОПИЛОТ ВКЛЮЧЁН"
-new_case; usage 10 3600 85 259200; DAYDIR="$SUN" hook; expect "[вс] неделя 85% — работает" continue "АВТОПИЛОТ ВКЛЮЧЁН"
-new_case; usage 75 3600 80 259200; touch "$A/unlocked"; hook; expect "5ч 75% останавливает даже с «да-да-да»" off "5-часовой лимит"
-new_case; hook; expect "нет данных о лимитах — работает" continue "АВТОПИЛОТ ВКЛЮЧЁН"
+echo "Stop hook: limits"
+new_case; usage 45 3600 30 432000; hook; expect "5h 45%, week 30%: keeps working" continue "$ON"
+new_case; usage 70 5400 30 432000; hook; expect "5h exactly 70%: switches off" off "5-hour limit is 70% used"
+case "$OUT" in *"resets at "[0-9][0-9]:[0-9][0-9]*) ok "message has the reset time";; *) bad "reset time" "$OUT";; esac
+new_case; usage 95 -60 30 432000; hook; expect "5h 95% but window already reset: keeps working" continue "$ON"
+new_case; usage 10 3600 80 259200; hook; expect "[Wed] week 80% without unlock: switches off" off "weekly limit is 80% used"
+new_case; usage 10 3600 80 259200; touch "$A/unlocked"; hook; expect "[Wed] week 80% with unlock: keeps working" continue "$ON"
+new_case; usage 10 3600 80 36000; hook; expect "[Wed] week 80%, reset in 10 h: keeps working" continue "$ON"
+new_case; usage 10 3600 85 259200; DAYDIR="$SUN" hook; expect "[Sun] week 85%: keeps working" continue "$ON"
+new_case; usage 75 3600 80 259200; touch "$A/unlocked"; hook; expect "5h 75% stops even with unlock" off "5-hour limit"
+new_case; hook; expect "no limit data: keeps working" continue "$ON"
+new_case; printf 'five_pct=abc\nfive_reset=%s\n' $((NOW + 60)) > "$H/.claude/autopilot-usage"; hook
+expect "garbage in usage file: no crash" continue "$ON"
 
-echo "Stop-хук: настройки ~/.claude/autopilot.conf"
+echo "Stop hook: ~/.claude/autopilot.conf"
 new_case; usage 75 3600 10 432000; printf 'five_hour_limit=90\n' > "$H/.claude/autopilot.conf"; hook
-expect "порог 5ч 90%: при 75% работает" continue "АВТОПИЛОТ ВКЛЮЧЁН"
+expect "5h threshold 90%: works at 75%" continue "$ON"
 new_case; usage 99 3600 99 432000; printf 'five_hour_limit = 0\nweekly_limit=0\n' > "$H/.claude/autopilot.conf"; hook
-expect "пороги 0 — правила выключены" continue "АВТОПИЛОТ ВКЛЮЧЁН"
-new_case; usage 10 3600 80 259200; printf '# среда свободна\nweekly_free_days=3 6\n' > "$H/.claude/autopilot.conf"; hook
-expect "свой свободный день (среда)" continue "АВТОПИЛОТ ВКЛЮЧЁН"
+expect "thresholds 0: rules disabled" continue "$ON"
+new_case; usage 10 3600 80 259200; printf '# Wednesday is free\nweekly_free_days=3 6\n' > "$H/.claude/autopilot.conf"; hook
+expect "custom free day (Wednesday)" continue "$ON"
 new_case; usage 10 3600 80 259200; printf 'weekly_free_days=\n' > "$H/.claude/autopilot.conf"; DAYDIR="$SUN" hook
-expect "без свободных дней воскресенье не спасает" off "Недельный лимит"
+expect "no free days: Sunday does not help" off "weekly limit"
 new_case; usage 50 3600 10 432000; printf 'five_hour_limit=50\n' > "$H/.claude/autopilot.conf"; hook
-expect "свой порог 5ч в сообщении" off "(порог 50%)"
+expect "custom 5h threshold in the message" off "(threshold 50%)"
 new_case; printf 'idle_limit=2\n' > "$H/.claude/autopilot.conf"; hook; sleep 0.05; hook; sleep 0.05; hook
-expect "idle_limit=2 — выключает раньше" off "буксует"
+expect "idle_limit=2: switches off sooner" off "spinning"
 new_case; printf 'idle_limit=0\n' > "$H/.claude/autopilot.conf"; for _ in 1 2 3 4 5 6 7 8; do hook; done
-expect "idle_limit=0 — проверка буксования выключена" continue "АВТОПИЛОТ ВКЛЮЧЁН"
+expect "idle_limit=0: spin check disabled" continue "$ON"
 
-echo "Строка состояния"
+echo "Status line"
 new_case
 line() { OUT="$(printf '%s' "$1" | HOME="$H" bash "$LINE")"; }
 line "{\"rate_limits\":{\"five_hour\":{\"used_percentage\":23.5,\"resets_at\":$((NOW + 3600))},\"seven_day\":{\"used_percentage\":41.2,\"resets_at\":$((NOW + 86400))}}}"
-[ "$OUT" = "5ч: 23% · неделя: 41%" ] && ok "компактный JSON: показывает проценты" || bad "компактный JSON" "вывод: $OUT"
+[ "$OUT" = "5h: 23% · week: 41%" ] && ok "compact JSON: shows percentages" || bad "compact JSON" "output: $OUT"
 grep -q '^five_pct=23.5$' "$H/.claude/autopilot-usage" && grep -q '^week_pct=41.2$' "$H/.claude/autopilot-usage" \
-  && ok "записывает проценты в autopilot-usage" || bad "запись процентов" "$(cat "$H/.claude/autopilot-usage" 2>&1)"
+  && ok "writes percentages to autopilot-usage" || bad "percentages written" "$(cat "$H/.claude/autopilot-usage" 2>&1)"
 line "$(printf '{\n  "rate_limits": {\n    "five_hour": {\n      "used_percentage": 71,\n      "resets_at": %s\n    }\n  }\n}' $((NOW + 60)))"
-[ "$OUT" = "5ч: 71%" ] && ok "JSON с переносами строк" || bad "JSON с переносами" "вывод: $OUT"
+[ "$OUT" = "5h: 71%" ] && ok "JSON with newlines" || bad "JSON with newlines" "output: $OUT"
 line '{"model":{"id":"x"},"context_window":{"used_percentage":5}}'
-[ -z "$OUT" ] && grep -q '^five_pct=71$' "$H/.claude/autopilot-usage" && ok "нет rate_limits — файл не трогает" || bad "нет rate_limits" "вывод: $OUT"
+[ -z "$OUT" ] && grep -q '^five_pct=71$' "$H/.claude/autopilot-usage" && ok "no rate_limits: file untouched" || bad "no rate_limits" "output: $OUT"
 line "{\"workspace\":{\"current_dir\":\"C:\\\\Users\\\\Иван\\\\{proj}\"},\"rate_limits\":{\"seven_day\":{\"used_percentage\":88,\"resets_at\":$((NOW + 60))}}}"
-[ "$OUT" = "неделя: 88%" ] && ok "путь Windows и скобки в JSON" || bad "путь Windows" "вывод: $OUT"
-mkdir -p "$H/.claude/hooks"; printf 'echo "своя строка"\n' > "$H/.claude/hooks/autopilot-statusline-orig.sh"
+[ "$OUT" = "week: 88%" ] && ok "Windows path and braces in JSON" || bad "Windows path" "output: $OUT"
+printf 'lang=ru\n' > "$H/.claude/autopilot.conf"
+line "{\"rate_limits\":{\"five_hour\":{\"used_percentage\":7,\"resets_at\":$((NOW + 60))},\"seven_day\":{\"used_percentage\":9,\"resets_at\":$((NOW + 60))}}}"
+[ "$OUT" = "5ч: 7% · неделя: 9%" ] && ok "lang=ru: Russian labels" || bad "lang=ru" "output: $OUT"
+rm "$H/.claude/autopilot.conf"
+line "{\"workspace\":{\"project_dir\":\"$P\"},\"rate_limits\":{\"five_hour\":{\"used_percentage\":7,\"resets_at\":$((NOW + 60))}}}"
+[ "$OUT" = "5h: 7% · ▶ autopilot" ] && ok "marker while autopilot runs in the project" || bad "autopilot marker" "output: $OUT"
+mkdir -p "$H/.claude/hooks"; printf 'echo "my line"\n' > "$H/.claude/hooks/autopilot-statusline-orig.sh"
 line "{\"rate_limits\":{\"five_hour\":{\"used_percentage\":5,\"resets_at\":$((NOW + 60))}}}"
-[ "$OUT" = "своя строка" ] && grep -q '^five_pct=5$' "$H/.claude/autopilot-usage" \
-  && ok "прежняя строка пользователя сохраняется" || bad "прежняя строка" "вывод: $OUT"
+[ "$OUT" = "my line" ] && grep -q '^five_pct=5$' "$H/.claude/autopilot-usage" \
+  && ok "user's previous status line is kept" || bad "previous status line" "output: $OUT"
+line "{\"workspace\":{\"project_dir\":\"$P\"}}"
+[ "$OUT" = "my line · ▶ autopilot" ] && ok "previous line + autopilot marker" || bad "previous line + marker" "output: $OUT"
 
-echo "SKILL.md"
-if bash tools/build.sh --check >/dev/null 2>&1; then ok "скрипты в SKILL.md совпадают с scripts/"; else bad "SKILL.md устарел" "запусти: bash tools/build.sh"; fi
+echo "Skill"
+if bash tools/build.sh --check >/dev/null 2>&1; then ok "embedded scripts match scripts/"; else bad "embedded scripts stale" "run: bash tools/build.sh"; fi
 desc="$(sed -n 's/^description:[[:space:]]*//p' "$SKILL" | head -1)"
 if [ -n "$PY" ]; then len="$(printf '%s' "$desc" | utf8 'print(len(s))' | tr -d '\r')"
 else len="$(printf '%s' "$desc" | LC_ALL=C.UTF-8 wc -m | tr -d ' ')"; fi
-[ "$len" -le 200 ] && ok "описание ≤ 200 символов ($len)" || bad "описание длиннее 200 символов" "$len"
-case "$desc" in *'<'*|*'>'*) bad "в описании угловые скобки" "$desc" ;; *) ok "в описании нет угловых скобок" ;; esac
-grep -q '^name: autopilot$' "$SKILL" && ok "имя навыка совпадает с папкой" || bad "имя навыка" "ожидалось name: autopilot"
+[ "$len" -le 200 ] && ok "description ≤ 200 chars ($len)" || bad "description longer than 200 chars" "$len"
+case "$desc" in *'<'*|*'>'*) bad "angle brackets in description" "$desc" ;; *) ok "no angle brackets in description" ;; esac
+case "$desc" in *autopilot*автопилот*|*автопилот*autopilot*) ok "description has EN and RU trigger words" ;; *) bad "trigger words" "$desc" ;; esac
+grep -q '^name: autopilot$' "$SKILL" && ok "skill name matches its folder" || bad "skill name" "expected name: autopilot"
+missing=""
+for ref in $(grep -o 'references/[a-z-]*\.md' "$SKILL" | sort -u); do [ -f "skills/autopilot/$ref" ] || missing="$missing $ref"; done
+[ -z "$missing" ] && ok "every referenced file exists" || bad "missing references" "$missing"
+grep -q '\${CLAUDE_SESSION_ID}' "$SKILL" && ok "skill binds the flag to the session id" || bad "session id" "no \${CLAUDE_SESSION_ID} in SKILL.md"
+
+echo "Plugin packaging"
+for f in .claude-plugin/plugin.json .claude-plugin/marketplace.json hooks/hooks.json; do
+  if [ ! -f "$f" ]; then bad "$f exists" "missing"; continue; fi
+  json_file_ok "$f" && ok "$f is valid JSON" || bad "$f is valid JSON" "$(head -c 200 "$f")"
+done
+grep -q '"name"[[:space:]]*:[[:space:]]*"autopilot"' .claude-plugin/plugin.json 2>/dev/null && ok "plugin name is autopilot" || bad "plugin name" "expected autopilot"
+pv="$(sed -n 's/.*"version"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p' .claude-plugin/plugin.json 2>/dev/null | head -1)"
+sv="$(sed -n 's/^Version \([0-9.]*\).*/\1/p' "$SKILL" | head -1)"
+hv="$(sed -n 's/.*autopilot v\([0-9.]*\).*/\1/p' "$HOOK" | head -1)"
+lv="$(sed -n 's/.*autopilot v\([0-9.]*\).*/\1/p' "$LINE" | head -1)"
+cv="$(sed -n 's/^## \[\([0-9.]*\)\].*/\1/p' CHANGELOG.md | head -1)"
+[ -n "$pv" ] && [ "$pv" = "$sv" ] && [ "$pv" = "$hv" ] && [ "$pv" = "$lv" ] && [ "$pv" = "$cv" ] \
+  && ok "versions agree everywhere ($pv)" || bad "versions disagree" "plugin=$pv skill=$sv hook=$hv line=$lv changelog=$cv"
+grep -q 'CLAUDE_PLUGIN_ROOT}/scripts/autopilot-stop.sh' hooks/hooks.json 2>/dev/null && ok "hooks.json runs the plugin's stop script" || bad "hooks.json" "no stop script"
+for a in agents/*.md; do
+  [ -f "$a" ] || { bad "agents present" "none"; break; }
+  m="$(sed -n '1,/^---$/{s/^model:[[:space:]]*//p}' "$a" | head -1)"
+  case "$m" in opus|sonnet|haiku) ok "$(basename "$a") pins model ($m)";; *) bad "$(basename "$a") model" "got '$m'";; esac
+done
+for s in skills/*/SKILL.md; do
+  nm="$(sed -n 's/^name:[[:space:]]*//p' "$s" | head -1)"; dir="$(basename "$(dirname "$s")")"
+  [ "$nm" = "$dir" ] && ok "skill $dir: name matches folder" || bad "skill $dir name" "got '$nm'"
+done
 
 echo
-echo "Пройдено: $pass, ошибок: $fails"
+echo "Passed: $pass, failed: $fails"
 [ "$fails" = 0 ]

@@ -1,0 +1,14 @@
+{
+  "name": "vobank",
+  "description": "Claude Code plugins by Vobank",
+  "owner": { "name": "Vobank", "url": "https://github.com/Vobank" },
+  "plugins": [
+    {
+      "name": "autopilot",
+      "source": "./",
+      "description": "Works on your project non-stop until you say stop: architecture-first, quality gates, strict independent review, honest progress estimates.",
+      "category": "productivity",
+      "tags": ["autonomous", "architecture", "quality", "hooks"]
+    }
+  ]
+}
