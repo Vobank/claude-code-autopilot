@@ -1,0 +1,28 @@
+# Contributing
+
+Thanks for helping! Bug reports, ideas and pull requests are welcome.
+
+## Ground rules
+- Read [docs/architecture.md](docs/architecture.md) first; significant changes need an ADR in
+  `docs/adr/` (template: `skills/autopilot/references/templates.md`).
+- The hook must stay dependency-free bash that works on Linux, macOS (BSD tools) and Windows Git Bash,
+  always exits 0 and always prints valid JSON or nothing.
+- Every behaviour change comes with a test in `tests/run.sh`.
+
+## Workflow
+```bash
+bash tools/build.sh        # after editing scripts/ — embeds them into references/standalone-setup.md
+bash tests/run.sh          # must end with "failed: 0"
+shellcheck scripts/*.sh tools/*.sh tests/*.sh
+claude plugin validate .   # if you have Claude Code
+claude plugin eval .       # optional: behavioural evals (see evals/README.md)
+```
+
+## Changing the skill
+The skill is a prompt: small wording changes can change behaviour. Describe in the PR what problem
+you observed in a real run, and prefer adding an eval case in `evals/` that fails before and passes
+after.
+
+## Releases
+Bump the version in `.claude-plugin/plugin.json`, `skills/autopilot/SKILL.md`, both script headers and
+`CHANGELOG.md` (tests enforce they agree), then `git tag vX.Y.Z && git push --tags`.

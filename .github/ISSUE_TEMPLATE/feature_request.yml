@@ -1,0 +1,16 @@
+name: Idea / feature request
+description: Suggest an improvement to how autopilot works
+labels: [enhancement]
+body:
+  - type: textarea
+    id: problem
+    attributes:
+      label: What problem did you see in a real autopilot run?
+    validations:
+      required: true
+  - type: textarea
+    id: proposal
+    attributes:
+      label: What would you like autopilot to do instead?
+    validations:
+      required: true

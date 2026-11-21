@@ -1,188 +1,258 @@
-# Автопилот для Claude Code
+# Autopilot for Claude Code
 
 [![tests](https://github.com/Vobank/claude-code-autopilot/actions/workflows/test.yml/badge.svg)](https://github.com/Vobank/claude-code-autopilot/actions/workflows/test.yml)
 [![license: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
+[![Claude Code plugin](https://img.shields.io/badge/Claude%20Code-plugin-d97757)](https://code.claude.com/docs/en/plugins)
 
-**[English version](README.en.md)**
+**[Русская версия](README.ru.md)**
 
-Навык для [Claude Code](https://code.claude.com), который заставляет Claude работать над проектом **без остановок, пока вы не скажете «стоп»**, и доводить его до уровня готового профессионального продукта, а не подкручивать мелочи.
-
-Знакомая ситуация: говоришь «сделай всё сам», а через 20 минут Claude отвечает «готово», хотя работы ещё непочатый край. Автопилот решает эту проблему.
+**Turn Claude Code into a senior engineering team that works until you say "stop".**
+Autopilot plans the architecture before writing code, builds in verified vertical slices, runs
+your quality gates on every change, calls an independent reviewer to tear the work apart — and
+keeps going for hours, without "Done!" after twenty minutes.
 
 ```
-> включи автопилот
-Автопилот включён. Остановить: Esc, потом «стоп». Узнать, сколько осталось: Esc и вопрос.
+> enable autopilot
+Autopilot is on. To stop: Esc, then "stop". To ask how much is left: Esc and ask.
+
+  ● Discover   read code, ran tests: 3 failing, no CI, no lint config
+  ● Bar        22 criteria for a finished product (benchmarked against 3 similar projects)
+  ● Architect  docs/architecture.md · ADR 0001 storage: SQLite vs JSON files · ADR 0002 CLI framework
+  ● Skeleton   one command builds, tests and lints · CI on Linux/macOS/Windows
+  ● Slice 1/9  import with validation · micro-design → tests → gates green → commit
+  ● Review     independent reviewer: 2 major, 5 minor → added to the plan
+  ...
+  Readiness 64% (14/22) · about 3–5 h left · 5h limit: 41%
 ```
 
-## Что умеет
+## Why
 
-- **Работает, пока не скажете «стоп».** Специальный Stop-хук не даёт Claude закончить ответ и отправляет его работать дальше.
-- **Сначала ставит себе планку, потом работает.** Записывает 10–30 проверяемых критериев: как выглядел бы ваш проект у сильной профессиональной команды. Затем закрывает разрыв, начиная с самого ценного, а не с самого лёгкого.
-- **Проверяет по-настоящему:** тесты, сборка, запуск программы. Периодически зовёт «строгого ревьюера» — отдельного агента, который не видел работы и ищет, к чему придраться.
-- **Отвечает, сколько ещё осталось:** процент готовности по критериям и оценку в часах вилкой. Оценка уточняется по фактической скорости работы.
-- **Бережёт лимиты подписки.** Останавливается, когда 5-часовой лимит доходит до 70%. Если занято больше 70% недельного лимита, сначала спрашивает разрешения: включить можно только ответом «да-да-да».
-- **Экономит токены.** Основная работа идёт на Opus, мелкие задачи помощникам (субагентам) — на Haiku и Sonnet, Fable не используется никогда.
-- **Безопасен.** Ничего не пушит и не деплоит. Перед стартом ставит в git метку для отката всего разом. Сам выключается, если работа встала на месте.
-- **Включается только явно.** Нужна команда со словом «автопилот». Фраза «сделай сам» его не запустит, поэтому другой человек за вашим компьютером ничего бесконечного случайно не включит.
+Ask any coding agent to "do everything yourself" and you get one of two results: it stops early and
+declares victory, or it keeps going and piles up code nobody designed. Autopilot fixes both.
 
-## Как это работает
-
-Одной инструкции «не останавливайся» мало: модель всё равно в какой-то момент решит, что закончила. Поэтому навык опирается на механизмы самого Claude Code:
-
-| Часть | Что делает |
+| Without autopilot | With autopilot |
 |---|---|
-| `SKILL.md` | Сам навык: как ставить планку, выбирать задачи, проверять, вести журнал, когда останавливаться |
-| Stop-хук `autopilot-stop.sh` | Срабатывает каждый раз, когда Claude хочет закончить ответ. Пока в проекте есть флаг `.claude/autopilot/on`, возвращает его к работе. Он же выключает автопилот по сроку, лимитам или при холостом ходе |
-| Строка состояния `autopilot-statusline.sh` | Claude Code передаёт проценты лимитов подписки только строке состояния. Скрипт записывает их в файл, который читает хук, и показывает внизу экрана: `5ч: 23% · неделя: 41%` |
-| Журнал `.claude/autopilot/log.md` | Память между кругами: цель, планка, план, сделанное, оценка времени. Контекст модели за часы работы сожмётся, а журнал останется |
+| "Done!" after 20 minutes, half the work missing | Works until **you** say stop — a Stop hook holds the session |
+| Code first, design never | **Architecture first**: ranked quality attributes, components, ADRs with real alternatives |
+| "Should work" | Every item has acceptance criteria and a **Definition of Done**; tests, linters and a real run before each commit |
+| Grades its own homework | An **independent reviewer** (fresh opus agent) installs it from scratch and tries to break it |
+| Polishes trivia | Picks the **most valuable** item each time; small stuff is batched |
+| "Almost ready" | Readiness in % against a written bar, hours left as a range, corrected by real pace |
+| Burns your subscription | Stops at 70% of the 5-hour limit, asks before eating the weekly one, cheap models for mechanical work |
+
+## Install
+
+**As a plugin (recommended)** — in Claude Code:
+
+```
+/plugin install autopilot --marketplace Vobank/claude-code-autopilot
+```
+
+Or in two steps (works on older Claude Code too):
+
+```
+/plugin marketplace add Vobank/claude-code-autopilot
+/plugin install autopilot@vobank
+```
+
+From a shell: `claude plugin marketplace add Vobank/claude-code-autopilot && claude plugin install autopilot@vobank`.
+
+<details>
+<summary>Other ways: bare skill, claude.ai account, a single project</summary>
+
+Pick **one** — two installs give two copies.
+
+- **claude.ai account** (syncs to all your Claude Code installs): download `autopilot.zip` from
+  [Releases](https://github.com/Vobank/claude-code-autopilot/releases/latest), then in claude.ai
+  open **Customize → Skills → + → Create skill → Upload a skill**. Needs Claude Code v2.1.273+ signed
+  in with claude.ai.
+- **Bare skill on this computer:** unzip the same `autopilot.zip` into `~/.claude/skills/`, so that
+  `~/.claude/skills/autopilot/SKILL.md` exists.
+
+  ```bash
+  curl -fsSL https://github.com/Vobank/claude-code-autopilot/releases/latest/download/autopilot.zip -o /tmp/autopilot.zip \
+    && mkdir -p ~/.claude/skills && unzip -o /tmp/autopilot.zip -d ~/.claude/skills
+  ```
+
+  ```powershell
+  Invoke-WebRequest https://github.com/Vobank/claude-code-autopilot/releases/latest/download/autopilot.zip -OutFile "$env:TEMP\autopilot.zip"
+  Expand-Archive "$env:TEMP\autopilot.zip" "$HOME\.claude\skills" -Force
+  ```
+- **For a whole team in one repository:** copy `skills/autopilot/` to `.claude/skills/autopilot/` in
+  the repo and commit it.
+
+Without the plugin, autopilot installs its Stop hook into `~/.claude/settings.json` on first run.
+</details>
+
+**Requirements:** Claude Code; bash (built into macOS/Linux; on Windows install
+[Git for Windows](https://git-scm.com/download/win)); git is optional (rollback point). The
+limit rules need a claude.ai Pro/Max login — only then does Claude Code report limit usage.
+
+### First run
+
+On the first start autopilot configures Claude Code (it may ask permission):
+- copies its status-line script to `~/.claude/hooks/` and sets `statusLine` in
+  `~/.claude/settings.json` — an existing status line is kept and still shown;
+- sets `env.CLAUDE_CODE_STOP_HOOK_BLOCK_CAP` to `"0"`, because Claude Code otherwise ends a turn after
+  8 consecutive Stop-hook blocks. Autopilot has its own spin protection instead.
+
+## Use
+
+| Say | What happens |
+|---|---|
+| `enable autopilot` · `/autopilot:autopilot` · `включи автопилот` | Starts. If a log exists, continues where it left off |
+| `autopilot for 3 hours` · `autopilot until 8 am` | Starts with a deadline; the hook switches it off on time |
+| Esc → `how much is left?` · `/autopilot:status` | Readiness %, hours left as a range, main remaining blocks, what waits for you, limits. Work continues |
+| Esc → `stop` · `/autopilot:stop` | Saves, commits, and summarises: what was done, decisions to review, what waits for you |
+| `roll everything back` | Shows what would be lost, then (after you confirm) resets to the `autopilot-start-…` tag |
+| `remove autopilot completely` | Removes the hook, restores your status line, deletes its files |
+
+Phrases **without** the word "autopilot" ("do it yourself", "work on your own") do not start it —
+someone else at your keyboard cannot trigger an endless run by accident.
+
+Switch the permission mode with Shift+Tab so autopilot does not sit waiting for approvals.
+
+## What a run looks like
+
+1. **Discover.** Reads the code (search, not full dumps), runs the build and tests, names the user and
+   the job, benchmarks 2–3 best-in-class similar projects, detects the quality gates for your stack.
+2. **Bar.** Writes 10–30 verifiable criteria of a finished professional product — "every form shows
+   a clear error on invalid input", not "good UI".
+3. **Architecture**, sized to the project: design notes for a script, `docs/architecture.md` + ADRs
+   for an app, an as-is map for an existing codebase. Ranked quality attributes with measurable
+   scenarios, components and dependency direction, data, cross-cutting decisions, risks — and at least
+   two real options for every hard-to-reverse decision.
+4. **Pre-mortem.** "Three months from now senior engineers are tearing this apart — what are they
+   saying?" Every answer becomes a plan item.
+5. **Walking skeleton**, then **vertical slices.** Each slice gets a micro-design (outcome, acceptance
+   criteria incl. a failure case, approach, rejected alternative, risks, verification) and must meet the
+   Definition of Done before its commit.
+6. **Strict review** whenever the plan runs empty and every few hours. When the reviewer finds only
+   nits, autopilot **raises the bar** and keeps going.
+
+Everything is recorded in `.claude/autopilot/log.md` — goal, bar, gates, plan, estimates, decisions
+to review, what waits for you. The log survives context compaction; the next run continues from it.
+
+The full method lives in [`skills/autopilot/references/`](skills/autopilot/references/):
+[engineering playbook](skills/autopilot/references/engineering.md) ·
+[quality gates](skills/autopilot/references/quality-gates.md) ·
+[strict review](skills/autopilot/references/review.md) ·
+[templates](skills/autopilot/references/templates.md).
+
+## How it works
+
+A single instruction "don't stop" is not enough: the model eventually decides it is finished. So
+autopilot leans on Claude Code's own mechanisms:
+
+| Part | Role |
+|---|---|
+| Skill `autopilot` | The method: discovery, bar, architecture, slices, gates, review, log, limits, stopping |
+| Stop hook | Fires whenever Claude tries to end its turn. While `.claude/autopilot/on` exists it sends Claude back to work — only in the session that owns the flag. Switches autopilot off on deadline, limits or spinning |
+| Status line | Claude Code exposes limit usage only to the status line, so the script saves it for the hook and shows `5h: 23% · week: 41% · ▶ autopilot` |
+| Agents | `autopilot:architect` (opus) drafts and critiques designs, `autopilot:reviewer` (opus) reviews unanchored, `autopilot:scout` (haiku) does the cheap mechanical work |
+| Log | `.claude/autopilot/log.md` — memory between rounds |
 
 ```mermaid
 flowchart TD
-    A["«включи автопилот»"] --> B{"Проверки при запуске"}
-    B -- "сессия на Fable или 5ч лимит ≥ 70%" --> X["Не включается и объясняет почему"]
-    B -- "недельный лимит ≥ 70%" --> Q{"Ответ «да-да-да»?"}
-    Q -- "нет" --> N["Обычный режим: одна задача"]
-    Q -- "да" --> C
-    B -- "всё в порядке" --> C["Хук, строка состояния, метка отката, флаг"]
-    C --> D["Планка готового продукта и план"]
-    D --> E["Самый ценный пункт → сделать → проверить → коммит → журнал"]
-    E --> F{"Claude хочет закончить ответ"}
-    F --> G{"Stop-хук"}
-    G -- "флаг есть, лимиты в норме" --> E
-    G -- "стоп, срок, лимит или холостой ход" --> H["Итог и остановка"]
+    A["enable autopilot"] --> B{"Start checks"}
+    B -- "Fable session / 5h limit ≥ 70% / another session owns the flag" --> X["Does not start, explains why"]
+    B -- "weekly limit ≥ 70%" --> Q{"reply yes-yes-yes?"}
+    Q -- "no" --> N["Normal mode: one task"]
+    Q -- "yes" --> C
+    B -- "ok" --> C["Status line, rollback tag, flag bound to this session"]
+    C --> D["Discover → bar → architecture → pre-mortem → plan"]
+    D --> E["Most valuable slice: micro-design → build → gates → real run → commit → log"]
+    E --> F{"Claude tries to end the turn"}
+    F --> G{"Stop hook"}
+    G -- "flag present, limits fine, progress" --> E
+    G -- "plan empty" --> R["Strict review → new plan items / raise the bar"] --> E
+    G -- "stop, deadline, limit or spinning" --> H["Summary and stop"]
 ```
 
-## Требования
+More detail: [docs/architecture.md](docs/architecture.md) and the [decision records](docs/adr/).
 
-- Claude Code. Скрипты работают в bash: на macOS и Linux он уже есть, на Windows нужен Git Bash, он входит в [Git for Windows](https://git-scm.com/download/win).
-- git — по желанию, для точки отката. Если в проекте нет репозитория, автопилот заведёт его локально.
-- Для правил лимитов нужен вход через аккаунт claude.ai с подпиской Pro или Max: только тогда Claude Code передаёт проценты лимитов.
+## Subscription limits
 
-## Установка
-
-Выберите **один** способ. Если поставить навык двумя способами сразу, получится две копии.
-
-### Способ 1. В Claude Code на этом компьютере (рекомендуется)
-
-macOS, Linux, Git Bash:
-
-```bash
-mkdir -p ~/.claude/skills/autopilot
-curl -fsSL https://raw.githubusercontent.com/Vobank/claude-code-autopilot/main/skills/autopilot/SKILL.md \
-  -o ~/.claude/skills/autopilot/SKILL.md
-```
-
-Windows PowerShell:
-
-```powershell
-New-Item -ItemType Directory -Force "$HOME\.claude\skills\autopilot" | Out-Null
-Invoke-WebRequest https://raw.githubusercontent.com/Vobank/claude-code-autopilot/main/skills/autopilot/SKILL.md `
-  -OutFile "$HOME\.claude\skills\autopilot\SKILL.md"
-```
-
-### Способ 2. Через аккаунт claude.ai (подтянется во все ваши Claude Code)
-
-1. Скачайте `autopilot.zip` со страницы [Releases](https://github.com/Vobank/claude-code-autopilot/releases/latest).
-2. В claude.ai откройте **Customize → Skills**, нажмите **«+» → Create skill → Upload a skill** и выберите архив.
-3. Claude Code сам скачает навык из аккаунта. Для этого нужен Claude Code v2.1.273 или новее и вход через аккаунт claude.ai. Проверить можно командой `/skills`.
-
-### Способ 3. Для всей команды в одном проекте
-
-Положите `skills/autopilot/SKILL.md` в `.claude/skills/autopilot/SKILL.md` вашего репозитория и закоммитьте.
-
-### Первый запуск
-
-При первом включении автопилот сам настроит Claude Code. Claude Code может спросить разрешение на эти изменения:
-
-- запишет два скрипта в `~/.claude/hooks/`;
-- добавит Stop-хук и строку состояния в `~/.claude/settings.json`, не трогая остальные настройки. Если у вас уже была своя строка состояния, она сохранится и будет показываться как раньше.
-
-## Использование
-
-| Что сказать | Что произойдёт |
+| Situation | Behaviour |
 |---|---|
-| `включи автопилот`, `режим автопилота`, `/autopilot` | Запуск. Если журнал уже есть, продолжит с того же места |
-| `автопилот на 3 часа`, `автопилот до 8 утра` | Запуск со сроком: по истечении времени хук выключит автопилот сам |
-| Esc → `сколько ещё нужно?` | Готовность в процентах, часы до готового продукта вилкой, что осталось, хватит ли лимитов. Потом работа продолжается |
-| Esc → `стоп` | Сохраняет работу, делает коммит и даёт итог: что сделано, что проверить, что ждёт вас |
-| `откати всё` | Покажет, что пропадёт, и после подтверждения вернёт проект к метке `autopilot-start-…` |
-| `удали автопилот совсем` | Уберёт хук, строку состояния (вернёт вашу прежнюю) и свои файлы |
+| 5-hour limit ≥ 70% | Does not start. Crossed during work: finishes or reverts the current change, commits, tells you the reset time |
+| Weekly limit ≥ 70% | Asks first; only the exact reply `yes-yes-yes` (`да-да-да`) unlocks it, for one run |
+| Sunday, or the weekly reset is < 24 h away | Weekly rule does not apply |
+| No limit data (API-key login, first seconds of a session) | Limit rules inactive; autopilot says so at start |
 
-Фразы без слова «автопилот» («делай сам», «работай сам») автопилот **не** включают: Claude просто выполнит задачу в обычном режиме.
+## Configuration
 
-Чтобы автопилот не простаивал в ожидании ваших разрешений на команды, переключите режим разрешений клавишами Shift+Tab.
-
-## Лимиты подписки
-
-| Ситуация | Поведение |
-|---|---|
-| 5-часовой лимит ≥ 70% | Не запускается. Если порог пройден во время работы, доводит текущее изменение до рабочего состояния или откатывает его, делает коммит и называет время сброса |
-| Недельный лимит ≥ 70% | Спрашивает разрешения. Включить можно только ответом `да-да-да`; на «да» или любой другой ответ выполнит одну задачу в обычном режиме. Разрешение действует один запуск |
-| Воскресенье или до сброса недельного лимита меньше суток | Недельное правило не действует |
-| Нет данных о лимитах (вход по API-ключу, первые секунды сессии) | Правила лимитов не действуют, автопилот предупредит об этом при запуске |
-
-## Настройки
-
-Создайте `~/.claude/autopilot.conf`. Все строки необязательны, ниже значения по умолчанию:
+Optional `~/.claude/autopilot.conf` (defaults shown):
 
 ```ini
-# Порог 5-часового лимита, %. 0 — правило выключено
-five_hour_limit=70
-# Порог недельного лимита, %. 0 — правило выключено
-weekly_limit=70
-# Дни без недельного правила: 1 = пн … 7 = вс, через пробел. Пусто — таких дней нет
-weekly_free_days=7
-# Сколько раз подряд Claude может попытаться закончить без записи в журнал, прежде чем автопилот выключится.
-# 0 — проверка выключена
-idle_limit=6
+five_hour_limit=70     # %, 0 disables the rule
+weekly_limit=70        # %, 0 disables the rule
+weekly_free_days=7     # weekdays without the weekly rule, 1 = Mon … 7 = Sun, space-separated; empty = none
+idle_limit=6           # stop attempts without a log change before autopilot switches off; 0 disables
+lang=en                # status-line labels: en or ru
 ```
 
-## Безопасность
+## Safety
 
-- **Ничего необратимого.** Не делает push и деплой, не удаляет ничего за пределами проекта, ничего не отправляет и не покупает. Такие шаги записывает в журнал в раздел «Ждёт тебя».
-- **Откат.** Перед стартом коммитит ваши незакоммиченные изменения отдельно и ставит метку `autopilot-start-…`. Каждый шаг — отдельный локальный коммит.
-- **Честность.** Навык прямо запрещает ослаблять тесты ради зелёного результата, ставить галочки без проверки и завышать готовность.
-- **Защита от холостого хода.** Если Claude 6 раз подряд пытается закончить, а журнал не меняется, хук выключает автопилот, чтобы не жечь лимиты.
-- **Прозрачность.** Все изменения в системе перечислены в разделе «Первый запуск», удаляются одной командой, а код хука и строки состояния открыт и покрыт тестами.
+- **Nothing irreversible.** No push, deploy, deletions outside the project, purchases or messages.
+  Such steps land in "Waiting for you" in the log.
+- **Rollback.** Your uncommitted changes are committed separately first, then tagged
+  `autopilot-start-…`. Every step is its own local commit.
+- **Honesty rules.** Weakening tests or gates, ticking boxes without verification and inflating
+  readiness are explicitly forbidden.
+- **Spin protection.** Six stop attempts in a row without a log change switch autopilot off.
+- **Scoped.** The hook holds only the session that started autopilot; it reads a few small state files,
+  never executes their content and never touches the network. See [SECURITY.md](SECURITY.md).
 
-## Ограничения
+## Limitations
 
-- Включать навык Claude Code решает по описанию. Это очень надёжно, но это инструкция, а не замок. Если автопилот вдруг включится по ошибке, это сразу видно по сообщению «Автопилот включён», и его можно остановить (Esc → «стоп»).
-- Проценты лимитов обновляются вместе со строкой состояния, поэтому порог может сработать на шаг позже, например на 72%.
-- В некоторых версиях Claude Code бывали ошибки, из-за которых проценты лимитов не передавались в строку состояния. Тогда правила лимитов не работают.
-- Хук действует на все сессии Claude Code в папке проекта. Пока работает автопилот, не открывайте в той же папке вторую сессию.
+- Activation is decided by Claude from the skill description: very reliable, but an instruction, not a
+  lock. A wrong start is obvious ("Autopilot is on") and stoppable (Esc → stop).
+- Limit percentages update with the status line, so a threshold may trigger one step late (72%).
+- Some Claude Code versions had bugs that kept limit data from the status line; the limit rules then
+  stay inactive.
+- One autopilot per project folder at a time (other sessions in the folder are left alone).
 
-## Удаление
+## Troubleshooting
 
-Скажите Claude Code `удали автопилот совсем`. Или вручную:
+| Symptom | Fix |
+|---|---|
+| Claude stops after a few rounds anyway | The block-cap env var takes effect in new sessions: restart with `claude --continue` |
+| Status line shows no percentages | Log in with a claude.ai Pro/Max account; API-key sessions get no limit data |
+| `bash: not found` on Windows | Install Git for Windows (Git Bash) |
+| Hook fires twice | Remove the `autopilot-stop.sh` entry from `~/.claude/settings.json` when using the plugin (autopilot does this itself on start) |
 
-1. Удалите запись с `autopilot-stop.sh` из `hooks.Stop` в `~/.claude/settings.json`.
-2. В `statusLine` верните команду из `~/.claude/hooks/autopilot-statusline-orig.sh`. Если такого файла нет, удалите `statusLine` целиком.
-3. Удалите `~/.claude/hooks/autopilot-*`, `~/.claude/autopilot-usage`, `~/.claude/autopilot.conf` и папку навыка `~/.claude/skills/autopilot`.
+## Uninstall
 
-## Разработка
+Say `remove autopilot completely`, or manually: `claude plugin uninstall autopilot@vobank`; remove
+any `autopilot-stop.sh` entry from `hooks.Stop` in `~/.claude/settings.json`; restore `statusLine` from
+`~/.claude/hooks/autopilot-statusline-orig.sh` (or delete `statusLine` if that file does not exist);
+delete `~/.claude/hooks/autopilot-*`, `~/.claude/autopilot-usage`, `~/.claude/autopilot.conf`.
+
+## Development
 
 ```
-skills/autopilot/SKILL.md      навык (скрипты вставлены в него автоматически)
-scripts/autopilot-stop.sh      исходник Stop-хука
-scripts/autopilot-statusline.sh исходник строки состояния
-tests/run.sh                   тесты
-tools/build.sh                 вставляет scripts/*.sh в SKILL.md
-tools/package.sh               собирает dist/autopilot.zip для claude.ai
-.github/workflows/             тесты на Linux, macOS и Windows; релиз по тегу
+skills/autopilot/SKILL.md          the skill
+skills/autopilot/references/       playbook, gates, review, templates, standalone setup (scripts embedded)
+skills/status, skills/stop         /autopilot:status and /autopilot:stop
+agents/                            architect, reviewer, scout
+hooks/hooks.json                   registers the Stop hook in plugin installs
+scripts/                           hook and status-line sources
+tests/run.sh                       test suite (Linux, macOS, Git Bash)
+evals/                             behavioural evals for `claude plugin eval`
+tools/build.sh, tools/package.sh   embed scripts into the skill; build autopilot.zip
 ```
-
-Скрипты живут внутри `SKILL.md`, чтобы навык работал одним файлом, в том числе после загрузки в claude.ai. Правьте их в `scripts/`, затем выполните:
 
 ```bash
-bash tools/build.sh   # обновить SKILL.md
-bash tests/run.sh     # тесты: хук, лимиты, настройки, строка состояния, актуальность SKILL.md
+bash tools/build.sh      # after editing scripts/
+bash tests/run.sh        # hook, ownership, limits, config, status line, packaging, versions
+claude plugin validate . # plugin and marketplace manifests
 ```
 
-Новая версия: обновите номер в `SKILL.md`, в заголовках скриптов и в `CHANGELOG.md`, затем выполните `git tag vX.Y.Z && git push --tags`. GitHub Actions прогонит тесты и выложит `autopilot.zip` в Releases.
+See [CONTRIBUTING.md](CONTRIBUTING.md). Releases: bump the version in `.claude-plugin/plugin.json`,
+`SKILL.md`, the script headers and `CHANGELOG.md` (the tests check they agree), then
+`git tag vX.Y.Z && git push --tags` — CI tests and publishes `autopilot.zip`.
 
-Сообщения об ошибках и идеи — в [Issues](https://github.com/Vobank/claude-code-autopilot/issues).
-
-## Лицензия
+## License
 
 [MIT](LICENSE)
