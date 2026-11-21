@@ -1,6 +1,7 @@
 package com.vobank.autopilotremote;
 
 import android.app.Activity;
+import android.app.AlertDialog;
 import android.content.ActivityNotFoundException;
 import android.content.Intent;
 import android.content.SharedPreferences;
@@ -98,10 +99,26 @@ public class MainActivity extends Activity {
             web.loadUrl(LOCAL + "#bad");
             return true;
         }
+        String current = savedOrigin();
+        if (current == null || current.equals(origin)) {
+            pairWith(origin, token);
+        } else {
+            // Any web page or app can fire autopilotremote://pair: never switch computers silently.
+            new AlertDialog.Builder(this)
+                    .setTitle(R.string.switch_title)
+                    .setMessage(getString(R.string.switch_message, Pairing.hostOf(origin), Pairing.hostOf(current)))
+                    .setPositiveButton(R.string.switch_yes, (d, w) -> pairWith(origin, token))
+                    .setNegativeButton(R.string.switch_no, (d, w) -> loadHome())
+                    .setCancelable(false)
+                    .show();
+        }
+        return true;
+    }
+
+    private void pairWith(String origin, String token) {
         prefs().edit().putString(KEY_ORIGIN, origin).apply();
         web.clearHistory();
         web.loadUrl(origin + "/#pair=" + token);
-        return true;
     }
 
     private void openOutside(Uri uri) {

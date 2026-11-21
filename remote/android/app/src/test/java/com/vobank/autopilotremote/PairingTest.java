@@ -28,6 +28,12 @@ public class PairingTest {
     }
 
     @Test
+    public void hostOfOrigin() {
+        assertEquals("192.168.1.20:8787", Pairing.hostOf("http://192.168.1.20:8787"));
+        assertEquals("pc.tailnet.ts.net", Pairing.hostOf("https://pc.tailnet.ts.net"));
+    }
+
+    @Test
     public void tokenFormat() {
         assertTrue(Pairing.validToken("lwWHN26h3NKAWPEXY7IAwolYaICgnmYELKz1SyWcjV0"));
         assertFalse(Pairing.validToken(null));
