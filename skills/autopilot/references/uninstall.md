@@ -4,7 +4,8 @@
 
 1. If a run is active in this project, stop it first (SKILL.md section 9).
 2. Plugin install: `claude plugin uninstall autopilot@vobank` (or `/plugin` → Installed → uninstall).
-   Optionally `claude plugin marketplace remove vobank`.
+   If `autopilot-panel` is installed, uninstall it too (`/plugin uninstall autopilot-panel@vobank`) before
+   removing the marketplace. Optionally `claude plugin marketplace remove vobank`.
 3. In `~/.claude/settings.json` (carefully, keeping everything else):
    - remove any `hooks.Stop` entry whose command runs `autopilot-stop.sh` (drop the now-empty `Stop`
      array or `hooks` object);

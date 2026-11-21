@@ -295,7 +295,7 @@ lang=en
 
 Say `remove autopilot completely` (the steps live in
 [`skills/autopilot/references/uninstall.md`](skills/autopilot/references/uninstall.md)), or manually:
-`claude plugin uninstall autopilot@vobank`; remove any `autopilot-stop.sh` entry from `hooks.Stop` in
+`claude plugin uninstall autopilot@vobank` (and `/plugin uninstall autopilot-panel@vobank` if you installed the panel, before removing the marketplace); remove any `autopilot-stop.sh` entry from `hooks.Stop` in
 `~/.claude/settings.json`; restore `statusLine` from `~/.claude/hooks/autopilot-statusline-orig.sh` (or
 delete `statusLine` if that file does not exist); in each project where `.claude/autopilot/block-cap-set`
 exists, remove `CLAUDE_CODE_STOP_HOOK_BLOCK_CAP` from that project's `.claude/settings.local.json`; delete

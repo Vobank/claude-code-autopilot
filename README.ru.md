@@ -301,7 +301,7 @@ lang=en
 
 Скажите `удали автопилот совсем` (или `remove autopilot completely`; шаги описаны в
 [`skills/autopilot/references/uninstall.md`](skills/autopilot/references/uninstall.md)) либо вручную:
-`claude plugin uninstall autopilot@vobank`; удалите любую запись `autopilot-stop.sh` из `hooks.Stop` в
+`claude plugin uninstall autopilot@vobank` (и `/plugin uninstall autopilot-panel@vobank`, если ставили панель, до удаления маркетплейса); удалите любую запись `autopilot-stop.sh` из `hooks.Stop` в
 `~/.claude/settings.json`; восстановите `statusLine` из `~/.claude/hooks/autopilot-statusline-orig.sh`
 (или удалите `statusLine`, если такого файла нет); в каждом проекте, где есть
 `.claude/autopilot/block-cap-set`, удалите `CLAUDE_CODE_STOP_HOOK_BLOCK_CAP` из `.claude/settings.local.json`

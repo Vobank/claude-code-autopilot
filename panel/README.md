@@ -12,7 +12,8 @@ It shows:
   time to the reset;
 - buttons to change the thresholds (`five_hour_limit`, `weekly_limit`, `idle_limit`), saved straight
   to `~/.claude/autopilot.conf` (comments and other lines are kept);
-- a **Stop autopilot** button (only in the session that owns the run). It adds `stop=1` to the flag; at
+- a **Stop autopilot** button (only in the session that owns the run). It writes a separate file
+  `.claude/autopilot/stop` (`stop=1`) and never rewrites the flag; at
   the session's next stop the autopilot Stop hook switches the run off and has it finish the current step,
   commit and summarise. Nothing is cut off mid-edit.
 - a notification when the run stops by itself or adds an item under "Waiting for you" (with Remote
@@ -32,7 +33,8 @@ It needs a Claude Code version with function-hook plugins (2.1.330 or newer) and
 `autopilot` plugin or a standalone autopilot install. It reads the project's `.claude/autopilot/` files
 the way the Stop hook does (a linked state directory or file is ignored, only the head of a file is read)
 and writes only two things: `autopilot.conf` when you press a threshold button (comments and other lines
-are kept; a config it cannot read whole is never rewritten) and `stop=1` in the flag when you press Stop.
+are kept; a config it cannot read whole is never rewritten) and `.claude/autopilot/stop` when you press Stop. It ignores a limit window whose reset time is unknown
+(like the hook) and makes no network calls.
 
 ## Development
 
