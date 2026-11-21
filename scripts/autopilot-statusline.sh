@@ -2,33 +2,56 @@
 # claude-code-autopilot v2.0.0 — status line: saves subscription-limit percentages for the autopilot hook
 # and shows the user's previous status line (if any) or the percentages, plus an "autopilot" marker while it runs.
 # https://github.com/Vobank/claude-code-autopilot
+# Pure bash parsing (no sed/grep forks) — status lines refresh often and forks are slow on Windows.
 input="$(cat)"
-flat="$(printf '%s' "$input" | tr -d '\r\n')"
-win() { printf '%s' "$flat" | sed -n "s/.*\"$1\"[[:space:]]*:[[:space:]]*{\([^}]*\)}.*/\1/p"; }
-num() { printf '%s' "$1" | sed -n "s/.*\"$2\"[[:space:]]*:[[:space:]]*\([0-9.]*\).*/\1/p"; }
-str() { printf '%s' "$flat" | sed -n "s/.*\"$1\"[[:space:]]*:[[:space:]]*\"\([^\"]*\)\".*/\1/p" | head -1; }
-five="$(win five_hour)"; week="$(win seven_day)"
-fp="$(num "$five" used_percentage)"; fr="$(num "$five" resets_at)"
-wp="$(num "$week" used_percentage)"; wr="$(num "$week" resets_at)"
-u="$HOME/.claude/autopilot-usage"
+flat="${input//$'\r'/}"; flat="${flat//$'\n'/}"
+cfgdir="${CLAUDE_CONFIG_DIR:-$HOME/.claude}"
+
+# Helpers return their result in R: no command substitution, since every $(...) is a fork (slow on Windows).
+win() {   # win <name> -> R: body of the JSON object "name": { ... } (rate-limit windows have no nested objects)
+  local re="\"$1\"[[:space:]]*:[[:space:]]*\\{([^}]*)\\}"
+  R=""; [[ $flat =~ $re ]] && R="${BASH_REMATCH[1]}"
+}
+num() {   # num <object body> <key> -> R: numeric value
+  local re="\"$2\"[[:space:]]*:[[:space:]]*([0-9.]+)"
+  R=""; [[ $1 =~ $re ]] && R="${BASH_REMATCH[1]}"
+}
+str() {   # str <key> -> R: first string value of key, Windows "\\" turned into "/"
+  local re="\"$1\"[[:space:]]*:[[:space:]]*\"([^\"]*)\"" v=""
+  [[ $flat =~ $re ]] && v="${BASH_REMATCH[1]}"
+  R="${v//\\\\//}"
+}
+win five_hour; five="$R"; win seven_day; week="$R"
+num "$five" used_percentage; fp="$R"; num "$five" resets_at; fr="$R"
+num "$week" used_percentage; wp="$R"; num "$week" resets_at; wr="$R"
+
+u="$cfgdir/autopilot-usage"
 if [ -n "$fp$wp" ]; then
-  printf 'five_pct=%s\nfive_reset=%s\nweek_pct=%s\nweek_reset=%s\nupdated=%s\n' \
-    "$fp" "$fr" "$wp" "$wr" "$(date +%s)" > "$u.tmp" && mv -f "$u.tmp" "$u"
+  new="five_pct=$fp"$'\n'"five_reset=$fr"$'\n'"week_pct=$wp"$'\n'"week_reset=$wr"
+  old=""; [ -f "$u" ] && old="$(< "$u")"
+  if [ "${old%$'\n'updated=*}" != "$new" ]; then   # write only when the numbers change; unique temp file per process
+    printf '%s\nupdated=%s\n' "$new" "$(date +%s)" > "$u.$$" && mv -f "$u.$$" "$u"
+  fi
 fi
 
-# Labels: English by default, lang=ru in ~/.claude/autopilot.conf switches to Russian.
-lang="$(sed -n 's/^[[:space:]]*lang[[:space:]]*=[[:space:]]*//p' "$HOME/.claude/autopilot.conf" 2>/dev/null | head -1 | tr -dc 'a-z')"
+lang=""
+if [ -f "$cfgdir/autopilot.conf" ]; then
+  while IFS= read -r ln; do
+    ln="${ln//[[:space:]]/}"; case "$ln" in lang=*) lang="${ln#lang=}"; break ;; esac
+  done < "$cfgdir/autopilot.conf"
+fi
 if [ "$lang" = ru ]; then l5="5ч"; lw="неделя"; lap="автопилот"; else l5="5h"; lw="week"; lap="autopilot"; fi
 
 # Autopilot marker: the project directory has an active flag.
-proj="$(str project_dir)"; [ -n "$proj" ] || proj="$(str current_dir)"
-proj="$(printf '%s' "$proj" | sed 's/\\\\/\//g')"
+str project_dir; proj="$R"; if [ -z "$proj" ]; then str current_dir; proj="$R"; fi
 mark=""
 [ -n "$proj" ] && [ -f "$proj/.claude/autopilot/on" ] && mark="▶ $lap"
 
-orig="$HOME/.claude/hooks/autopilot-statusline-orig.sh"
-if [ -f "$orig" ]; then
-  prev="$(printf '%s' "$input" | bash "$orig")"
+orig="$cfgdir/hooks/autopilot-statusline-orig.sh"
+if [ -f "$orig" ] && [ -z "${AUTOPILOT_STATUSLINE:-}" ]; then
+  # The user's previous status line. The guard variable stops infinite recursion if that command
+  # turns out to be this very script.
+  prev="$(printf '%s' "$input" | AUTOPILOT_STATUSLINE=1 bash "$orig")"
   if [ -n "$mark" ]; then printf '%s\n' "${prev:+$prev · }$mark"; else printf '%s\n' "$prev"; fi
 else
   out=""

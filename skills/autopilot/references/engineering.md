@@ -134,8 +134,10 @@ What makes people star and recommend a project:
   common tasks, configuration, troubleshooting).
 - Helpful UX: `--help` with examples, sensible defaults, progress for long operations, clear empty,
   loading and error states, accessibility basics for UIs, consistent naming.
-- Repo hygiene: LICENSE, CHANGELOG (Keep a Changelog), CONTRIBUTING, SECURITY, issue/PR templates,
-  `.editorconfig`, formatter + linter config, CI badge, semantic versioning, reproducible release.
+- Repo hygiene, scaled to the audience: any project gets formatter + linter config and a README;
+  code shared with others adds LICENSE, CHANGELOG (Keep a Changelog), CI, semantic versioning and a
+  reproducible release; open-source projects add CONTRIBUTING, SECURITY and issue/PR templates.
+  A personal script needs none of the ceremony.
 
 ## 7. Thinking tools
 
