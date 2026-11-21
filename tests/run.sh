@@ -209,6 +209,12 @@ new_case; usage 50 3600 10 432000; printf 'five_hour_limit=50\n' > "$H/.claude/a
 expect "custom 5h threshold in the message" off "(threshold 50%)"
 new_case; printf 'idle_limit=2\n' > "$H/.claude/autopilot.conf"; hook; sleep 0.05; hook; sleep 0.05; hook
 expect "idle_limit=2: switches off sooner" off "spinning"
+for readme in README.md README.ru.md; do
+  new_case; usage 95 3600 10 432000
+  awk '/^```ini$/ {on=1; next} /^```$/ {if (on) exit} on' "$readme" > "$H/.claude/autopilot.conf"
+  if [ -s "$H/.claude/autopilot.conf" ]; then hook; expect "$readme config block, copied verbatim, keeps the 70% rule" off "5-hour limit is 95% used (threshold 70%)"
+  else bad "$readme config block" "no \`\`\`ini block found"; fi
+done
 new_case; usage 75 3600 10 432000; printf 'five_hour_limit=90\nfive_hour_limit=50\n' > "$H/.claude/autopilot.conf"; hook
 expect "duplicate key: first occurrence wins" continue "$ON"
 new_case; usage 95 3600 95 432000; printf 'five_hour_limit=70  # %%, 0 disables

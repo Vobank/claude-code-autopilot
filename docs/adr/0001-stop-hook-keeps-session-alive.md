@@ -22,9 +22,10 @@ Option 3. It keeps the user in their normal session and gives a deterministic pl
 deadlines, limits and spin protection.
 
 ## Consequences
-The block cap must be raised (the skill sets `CLAUDE_CODE_STOP_HOOK_BLOCK_CAP` to a finite `"500"`,
-not `"0"`, and records `block_cap_set_by_autopilot=1` in `autopilot.conf` so uninstall removes only
-what autopilot set). Autopilot provides its own loop protection (`idle_limit`, with progress meaning a
-log change plus, in git projects, a repository change). The variable takes effect in new sessions, so
+The block cap must be raised (the skill sets `CLAUDE_CODE_STOP_HOOK_BLOCK_CAP` to a finite `"1000"`,
+not `"0"`, only in the project's `.claude/settings.local.json` and creates `.claude/autopilot/block-cap-set`;
+global settings are untouched; uninstall still handles the legacy global `"500"` with
+`block_cap_set_by_autopilot=1`). Autopilot provides its own loop protection (`idle_limit`, with progress meaning a
+log change plus, in git projects, a real file change since the previous stop). The variable takes effect in new sessions, so
 the first run may still end after ~8 rounds; the user resumes it with `claude --continue`. The hook
 must be fast, dependency-free and never crash.
