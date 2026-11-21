@@ -78,6 +78,10 @@ Bash, поэтому измерен метод автопилота без Stop-
 
 Из оболочки: `claude plugin marketplace add Vobank/claude-code-autopilot && claude plugin install autopilot@vobank`.
 
+**Живая панель (по желанию):** `/plugin install autopilot-panel@vobank` добавляет окно рядом с чатом:
+текущий шаг, готовность, полоски лимитов, срок, кнопки порогов и кнопка остановки — в том числе в
+мобильном приложении Claude через Remote Control. Подробнее: [panel/README.md](panel/README.md).
+
 <details>
 <summary>Другие способы: отдельный навык, аккаунт claude.ai, один проект</summary>
 

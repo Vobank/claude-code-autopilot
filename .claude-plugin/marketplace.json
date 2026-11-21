@@ -9,6 +9,13 @@
       "description": "Autonomous mode for Claude Code: works on your project non-stop until you say stop, architecture-first, verified for real, up to professional-product quality. Starts only on an explicit 'autopilot' command.",
       "category": "productivity",
       "tags": ["autonomous", "architecture", "quality", "hooks"]
+    },
+    {
+      "name": "autopilot-panel",
+      "source": "./panel",
+      "description": "Live panel for autopilot: current step, readiness, subscription limits, deadline, threshold controls and a stop button.",
+      "category": "productivity",
+      "tags": ["autopilot", "panel", "dashboard"]
     }
   ]
 }
