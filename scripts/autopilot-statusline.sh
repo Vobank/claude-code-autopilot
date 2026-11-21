@@ -53,7 +53,8 @@ if [ -n "$proj" ] && [ -f "$proj/.claude/autopilot/on" ]; then
     case "$ln" in session=*) owner="${ln#session=}"; owner="${owner%"$cr"}"; break ;; esac
   done < "$proj/.claude/autopilot/on"
   case "$owner" in *[!A-Za-z0-9_-]*) owner="" ;; esac
-  if [ -z "$owner" ] || [ -z "$me" ] || [ "$owner" = "$me" ]; then mark="▶ $lap"; fi
+  # Mirror the hook: owned runs show only in the owner; an unowned flag only where no session id is known.
+  if { [ -n "$owner" ] && [ "$owner" = "$me" ]; } || { [ -z "$owner" ] && [ -z "$me" ]; }; then mark="▶ $lap"; fi
 fi
 
 orig="$cfgdir/hooks/autopilot-statusline-orig.sh"

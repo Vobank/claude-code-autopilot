@@ -94,14 +94,17 @@ claim() {   # bind the flag to this session: under a lock, re-validated, rewritt
   rm -f "$stamp" "$idlef" "$progf"
   owner="$sid"
 }
-# Without a session id we cannot tell who is stopping: hold only legacy (unowned) runs, never someone else's.
-[ -z "$sid" ] && [ -n "$owner" ] && exit 0
+# Without a session id we cannot tell who is stopping: hold only legacy v1 runs (no owner, no nonce), never a
+# run that belongs to, or is waiting to be claimed by, a specific session.
+[ -z "$sid" ] && { [ -n "$owner" ] || [ -n "$nonce" ]; } && exit 0
 if [ -n "$sid" ] && [ "$owner" != "$sid" ]; then
   # Another session owns the run (even if it looks gone: takeover is the skill's job, on explicit request).
   [ -n "$owner" ] && exit 0
-  # Unowned flag (session id was not substituted when the flag was written): bind only the session whose own
-  # transcript contains the flag's random nonce — proof that this session wrote the flag. Others are released.
-  if [ -n "$nonce" ] && [ -n "$tpath" ] && [ -f "$tpath" ] && grep -qF "nonce=$nonce" "$tpath" 2>/dev/null; then
+  # Unowned flag (session id was not substituted when the flag was written): bind only the session that wrote
+  # the flag — its transcript has the exact nonce inside one of its own tool calls ("tool_use" line). Merely
+  # reading the flag (the nonce in a tool *result*) or a longer token that starts with it is not proof.
+  if [ -n "$nonce" ] && [ -n "$tpath" ] && [ -f "$tpath" ] \
+     && grep -E "nonce=$nonce([^A-Za-z0-9_-]|\$)" "$tpath" 2>/dev/null | grep -q '"tool_use"'; then
     claim
   else
     exit 0
@@ -118,7 +121,7 @@ if [ -f "$conf" ]; then
   while IFS= read -r ln || [ -n "$ln" ]; do
     ln="${ln%%#*}"
     case "$ln" in *=*) ;; *) continue ;; esac
-    k="${ln%%=*}"; k="${k//[[:space:]]/}"; v="${ln#*=}"; v="${v//,/ }"; v="${v//[!0-9 ]/}"
+    k="${ln%%=*}"; k="${k//[[:space:]]/}"; v="${ln#*=}"; v="${v//,/ }"; v="${v//[[:space:]]/ }"; v="${v//[!0-9 ]/}"
     case "$seen" in *" $k "*) continue ;; esac
     case "$k" in   # a numeric value without digits (empty, "six") keeps the safe default
       five_hour_limit)  [ -n "${v// /}" ] && five_hour_limit="$v" ;;

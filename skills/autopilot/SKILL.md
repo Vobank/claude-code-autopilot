@@ -61,10 +61,13 @@ set, otherwise `~/.claude`.
    section 5 (discover, bar, architecture before code, slices, Definition of Done) as far as your
    tools allow.
 
-2. **Another session?** If `.claude/autopilot/on` already exists with a `session=` line that is not
-   your session id (`${CLAUDE_SESSION_ID}`), check whether that session is alive: its transcript
-   `~/.claude/projects/*/<that id>.jsonl` modified within the last `stale_minutes` (from
-   `~/.claude/autopilot.conf`, default 30; e.g. `find ~/.claude/projects -name '<id>.jsonl' -mmin -30`).
+2. **Another session?** If `.claude/autopilot/on` already exists, read only its `session=` and
+   `until=` lines (`grep -E '^(session|until)=' .claude/autopilot/on` — never print the whole flag).
+   It belongs to another session if it has a `session=` id that is not yours (`${CLAUDE_SESSION_ID}`),
+   or no valid `session=` line but `.claude/autopilot/log.md` was modified within `stale_minutes`
+   (from `~/.claude/autopilot.conf`, default 30) by a run you did not start. Check whether that session
+   is alive: its transcript `~/.claude/projects/*/<that id>.jsonl` (or, without an id, the log) modified
+   within the last `stale_minutes` (e.g. `find ~/.claude/projects -name '<id>.jsonl' -mmin -30`).
    Alive — another session is running autopilot here: tell the user, do not start, do not touch its
    files. Not alive (stale flag after a crash, a closed terminal or `/clear`) and `stale_minutes` is not
    0 — the user's explicit command is your mandate to take the run over: continue with the steps below,
@@ -126,9 +129,11 @@ set, otherwise `~/.claude`.
    write `.claude/autopilot/on` with one `key=value` per line:
    - `session=${CLAUDE_SESSION_ID}` — so the hook holds only this session. (If that text still looks
      like a placeholder rather than an id, leave the line out.)
-   - `nonce=<12+ random letters and digits you make up now, written literally in the command>` — proof
-     for the hook that this session wrote the flag; it binds an unowned flag only to the session whose
-     transcript contains this exact nonce.
+   - `nonce=<12+ random letters and digits you make up now>` — proof for the hook that this session
+     wrote the flag: it binds an unowned flag only to the session whose own tool call contains this
+     exact nonce. Write it literally in the command text, e.g.
+     `printf 'session=…\nnonce=k3v9q2xw7m4p\n' > .claude/autopilot/on` — not through a variable or a
+     `%s` argument — and never print the flag afterwards.
    - `until=<epoch seconds>` — only with a deadline ("autopilot for 3 hours", "until 8 am"), e.g.
      `until=$(( $(date +%s) + 3*3600 ))`. When it passes, the hook switches autopilot off.
    - If the user just unlocked the weekly limit with "yes-yes-yes", also create

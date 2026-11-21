@@ -57,7 +57,7 @@ taken over by the hook, even when its owner looks dead.
 
 | File | Owner | Format | Lifecycle |
 |---|---|---|---|
-| `<project>/.claude/autopilot/on` | skill creates, hook reads/claims/deletes | `key=value` lines: `session=<id>`, `until=<epoch>`; legacy v1: empty or bare epoch | Exists exactly while autopilot runs |
+| `<project>/.claude/autopilot/on` | skill creates, hook reads/claims/deletes | `key=value` lines: `session=<id>`, `nonce=<random>`, `until=<epoch>`; legacy v1 (empty or bare epoch) is parsed but held only for stops without a session id | Exists exactly while autopilot runs |
 | `<project>/.claude/autopilot/log.md` | model | Markdown sections (template) | Persists across runs; excluded from git |
 | `<project>/.claude/autopilot/archive.md` | model | Markdown | Persists |
 | `.stamp`, `.idle`, `.progress` | hook | mtime marker; integer counter; raw `git status` records (porcelain v2, `.claude/autopilot` excluded); `.stamp` mtime marks file changes | Removed when the flag disappears or is re-claimed |
@@ -71,10 +71,11 @@ for such a session.
 
 ## 5. Key flows
 
-**Activation.** Model reads the skill → checks model, other-session ownership, limits → configures
-status line (and, standalone only, the hook) and the block cap → git snapshot of tracked changes
-(`git add -u`), `autopilot-start-…` tag, new `autopilot/…` branch → writes `on` with `session=` →
-discovers, sets the bar, designs, plans → loop.
+**Activation.** Model reads the skill → checks model, other-session ownership, limits → new
+`autopilot/…` branch, snapshot of tracked changes (`git add -u`) on it, `autopilot-start-…` tag (before
+any file is changed) → configures status line (and, standalone only, the hook) and the project-local
+block cap → writes `on` with `session=` and a literal `nonce=` → discovers, sets the bar, designs,
+plans → loop.
 
 **Stop event.** Claude Code runs the hook with the session id → no flag: clean up, release → flag
 owned by another session (even a dead one): release untouched → unowned flag (blank or placeholder owner counts as

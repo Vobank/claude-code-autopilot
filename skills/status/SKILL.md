@@ -15,7 +15,9 @@ exists in the project root), continue working immediately — this command never
    A window whose reset time has passed does not count. Human time: `date -d @N '+%d.%m %H:%M'`
    (macOS: `date -r N '+%d.%m %H:%M'`).
 3. Report:
-   - **State:** on / off; deadline if `on` has an `until=` line.
+   - **State:** on / off; deadline if `on` has an `until=` line. Read only that line
+     (`grep '^until=' .claude/autopilot/on`) — never print the whole flag: its nonce is private to the
+     session that started the run.
    - **Readiness:** NN% = bar criteria met / total (count the ticked boxes — never estimate by eye).
    - **Left:** hours as a range, from plan estimates corrected by real pace (estimate vs. actual in
      "Done" and the archive).

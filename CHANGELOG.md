@@ -30,11 +30,11 @@ Autopilot now works like a senior engineering team, not just a tireless one.
 - CI: `claude plugin validate --strict`; releases check that the tag matches the plugin version and take notes from this changelog.
 
 ### Changed
-- An unowned flag (session id not substituted) is bound only to the session whose transcript contains the flag's random `nonce=`; a stop without a valid session id never touches an owned run; the status-line marker shows only in the owning session.
+- An unowned flag (session id not substituted) is bound only to the session whose own tool call contains the flag's random `nonce=` (a session that merely read the flag, or loaded autopilot's skill text, is not); a stop without a valid session id never touches an owned run; the status-line marker mirrors the hook (owner only; an unowned flag only where no session id is known).
 - Start order: limits → branch and snapshot → settings → flag, so autopilot's own settings edits never land in "State before autopilot"; a project `statusLine` override goes to `.claude/settings.local.json`, never the shared `settings.json`.
 - Config values without digits keep the safe defaults; leading zeros are decimal; commas may separate free days.
 - Skill and hook messages are in English; Claude still talks to the user in their language. Trigger words in English and Russian.
-- Flag file format is now `key=value` (`session=`, `until=`); v1 flags (empty or a bare deadline) keep working.
+- Flag file format is now `key=value` (`session=`, `until=`); v1 flags (empty or a bare deadline) are still parsed, but such a run is held only for stops without a session id — restart autopilot to bind it to a session.
 - Hook reasons carry the absolute log path and are JSON-escaped for any path (quotes, backslashes, Cyrillic).
 - Spin protection counts progress only when the log changed and, in git projects, the repository changed too (`git status` records differ, or a changed file has a newer mtime, so re-editing counts); the hook also clears the weekly unlock when it switches off.
 - Status line: recursion guard for a wrapped previous status line, per-process temp file, write only on change, pure-bash parsing (~160 ms per refresh on Git Bash, was ~860 ms); `CLAUDE_CONFIG_DIR` is honoured for usage and conf in the status line and the hook.
