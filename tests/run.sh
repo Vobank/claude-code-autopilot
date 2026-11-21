@@ -8,6 +8,7 @@ cd "$(dirname "$0")/.." || exit 1
 REPO="$PWD"
 HOOK="$REPO/scripts/autopilot-stop.sh"
 LINE="$REPO/scripts/autopilot-statusline.sh"
+SH="${TEST_BASH:-bash}"   # shell that runs the hook and status line (CI also tests macOS /bin/bash 3.2)
 SKILL="$REPO/skills/autopilot/SKILL.md"
 ROOT="$(mktemp -d)"
 trap 'rm -rf "$ROOT"' EXIT
@@ -56,7 +57,7 @@ usage() { printf 'five_pct=%s\nfive_reset=%s\nweek_pct=%s\nweek_reset=%s\n' "$1"
 hook() {
   local stdin='{}'
   [ -n "$SID" ] && stdin="{\"session_id\":\"$SID\",\"transcript_path\":\"$TP\",\"hook_event_name\":\"Stop\",\"stop_hook_active\":false}"
-  OUT="$(printf '%s' "$stdin" | HOME="$H" CLAUDE_PROJECT_DIR="$P" CLAUDE_PLUGIN_ROOT="${PLUGIN:-}" PATH="${DAYDIR:-$WED}:$PATH" bash "$HOOK" 2>>"$ERR")"; CODE=$?
+  OUT="$(printf '%s' "$stdin" | HOME="$H" CLAUDE_PROJECT_DIR="$P" CLAUDE_PLUGIN_ROOT="${PLUGIN:-}" PATH="${DAYDIR:-$WED}:$PATH" "$SH" "$HOOK" 2>>"$ERR")"; CODE=$?
 }
 # ago <minutes> <file>: set a file's mtime to N minutes in the past (GNU and BSD date)
 ago() {
@@ -99,9 +100,9 @@ new_case; P="$C/My \"proj\" Мой"; A="$P/.claude/autopilot"; mkdir -p "$A"; to
 expect "path with spaces, quotes and Cyrillic: valid JSON" continue "$ON"
 new_case; P="$C/back\\slash"; A="$P/.claude/autopilot"; mkdir -p "$A"; touch "$A/on"; hook
 expect "path with a backslash: valid JSON" continue "$ON"
-new_case; OUT="$(HOME="$H" CLAUDE_PROJECT_DIR="$P" PATH="$WED:$PATH" bash "$HOOK" </dev/null)"; CODE=$?
+new_case; OUT="$(HOME="$H" CLAUDE_PROJECT_DIR="$P" PATH="$WED:$PATH" "$SH" "$HOOK" </dev/null)"; CODE=$?
 expect "empty stdin tolerated" continue "$ON"
-new_case; OUT="$(printf 'not json at all' | HOME="$H" CLAUDE_PROJECT_DIR="$P" PATH="$WED:$PATH" bash "$HOOK")"; CODE=$?
+new_case; OUT="$(printf 'not json at all' | HOME="$H" CLAUDE_PROJECT_DIR="$P" PATH="$WED:$PATH" "$SH" "$HOOK")"; CODE=$?
 expect "garbage stdin tolerated" continue "$ON"
 
 echo "Stop hook: session ownership"
@@ -123,7 +124,7 @@ new_case; printf 'session=${CLAUDE_SESSION_ID}\n' > "$A/on"; SID=ccc-3; hook
 grep -q '^session=ccc-3$' "$A/on" && ok "unsubstituted placeholder counts as no owner" || bad "placeholder" "$(cat "$A/on")"
 new_case; printf 'session=bad"id\n' > "$A/on"; SID='x"y'; hook; expect "hostile session ids: valid JSON, no crash" continue "$ON"
 new_case; for i in 1 2 3 4 5 6 7 8; do
-  printf '{"session_id":"race-%s"}' "$i" | HOME="$H" CLAUDE_PROJECT_DIR="$P" PATH="$WED:$PATH" bash "$HOOK" >/dev/null 2>>"$ERR" &
+  printf '{"session_id":"race-%s"}' "$i" | HOME="$H" CLAUDE_PROJECT_DIR="$P" PATH="$WED:$PATH" "$SH" "$HOOK" >/dev/null 2>>"$ERR" &
 done; wait
 [ -f "$A/on" ] && [ "$(grep -c '^session=' "$A/on")" = 1 ] && ok "8 concurrent claims: flag survives with exactly one owner" || bad "concurrent claims" "$(cat "$A/on" 2>&1)"
 T="$C/transcripts"; mkdir -p "$T"
@@ -163,7 +164,7 @@ expect "standalone copy steps aside when plugin is enabled" release
 new_case; printf '{"enabledPlugins":{"autopilot@vobank":true}}' > "$H/.claude/settings.json"; PLUGIN="$REPO" hook; PLUGIN=""
 expect "plugin hook works when plugin is enabled" continue "$ON"
 new_case; mkdir -p "$C/cfg"; printf '{"enabledPlugins":{"autopilot@vobank":true}}' > "$C/cfg/settings.json"
-OUT="$(printf '{}' | HOME="$H" CLAUDE_CONFIG_DIR="$C/cfg" CLAUDE_PROJECT_DIR="$P" PATH="$WED:$PATH" bash "$HOOK")"; CODE=$?
+OUT="$(printf '{}' | HOME="$H" CLAUDE_CONFIG_DIR="$C/cfg" CLAUDE_PROJECT_DIR="$P" PATH="$WED:$PATH" "$SH" "$HOOK")"; CODE=$?
 expect "CLAUDE_CONFIG_DIR is honoured for the plugin check" release
 new_case; printf '{"enabledPlugins":{"autopilot@vobank":false}}' > "$H/.claude/settings.json"; hook
 expect "standalone copy works when plugin is disabled" continue "$ON"
@@ -212,7 +213,7 @@ expect "idle_limit=0: spin check disabled" continue "$ON"
 
 echo "Status line"
 new_case
-line() { OUT="$(printf '%s' "$1" | HOME="$H" bash "$LINE")"; }
+line() { OUT="$(printf '%s' "$1" | HOME="$H" "$SH" "$LINE")"; }
 line "{\"rate_limits\":{\"five_hour\":{\"used_percentage\":23.5,\"resets_at\":$((NOW + 3600))},\"seven_day\":{\"used_percentage\":41.2,\"resets_at\":$((NOW + 86400))}}}"
 [ "$OUT" = "5h: 23% · week: 41%" ] && ok "compact JSON: shows percentages" || bad "compact JSON" "output: $OUT"
 grep -q '^five_pct=23.5$' "$H/.claude/autopilot-usage" && grep -q '^week_pct=41.2$' "$H/.claude/autopilot-usage" \
@@ -237,7 +238,7 @@ line "{\"workspace\":{\"project_dir\":\"$P\"}}"
 [ "$OUT" = "my line · ▶ autopilot" ] && ok "previous line + autopilot marker" || bad "previous line + marker" "output: $OUT"
 # The saved "previous" line is the autopilot line itself: must not recurse forever (portable watchdog, no timeout(1) on macOS).
 printf 'bash "%s"\n' "$LINE" > "$H/.claude/hooks/autopilot-statusline-orig.sh"
-( printf '{"rate_limits":{"five_hour":{"used_percentage":3,"resets_at":%s}}}' $((NOW + 60)) | HOME="$H" bash "$LINE" > "$C/rec.out" ) &
+( printf '{"rate_limits":{"five_hour":{"used_percentage":3,"resets_at":%s}}}' $((NOW + 60)) | HOME="$H" "$SH" "$LINE" > "$C/rec.out" ) &
 pid=$!; ( sleep 15; kill "$pid" 2>/dev/null ) & wd=$!
 wait "$pid" 2>/dev/null; rc=$?; kill "$wd" 2>/dev/null
 [ "$rc" = 0 ] && [ "$(cat "$C/rec.out")" = "5h: 3%" ] && ok "self-referencing previous line: no recursion" || bad "recursion guard" "rc=$rc out=$(cat "$C/rec.out" 2>&1)"
@@ -246,7 +247,7 @@ before="$(cat "$H/.claude/autopilot-usage")"; sleep 1.1
 line "{\"rate_limits\":{\"five_hour\":{\"used_percentage\":3,\"resets_at\":$((NOW + 60))}}}"
 [ "$(cat "$H/.claude/autopilot-usage")" = "$before" ] && ok "unchanged numbers: usage file not rewritten" || bad "rewrite on no change" "$(cat "$H/.claude/autopilot-usage")"
 mkdir -p "$C/cfg2"
-OUT="$(printf '{"rate_limits":{"seven_day":{"used_percentage":12,"resets_at":%s}}}' $((NOW + 60)) | HOME="$H" CLAUDE_CONFIG_DIR="$C/cfg2" bash "$LINE")"
+OUT="$(printf '{"rate_limits":{"seven_day":{"used_percentage":12,"resets_at":%s}}}' $((NOW + 60)) | HOME="$H" CLAUDE_CONFIG_DIR="$C/cfg2" "$SH" "$LINE")"
 grep -q '^week_pct=12$' "$C/cfg2/autopilot-usage" 2>/dev/null && ok "CLAUDE_CONFIG_DIR: usage written there" || bad "statusline CLAUDE_CONFIG_DIR" "out=$OUT"
 
 echo "Skill"
