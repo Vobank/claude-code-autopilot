@@ -40,6 +40,21 @@ declares victory, or it keeps going and piles up code nobody designed. Autopilot
 | "Almost ready" | Readiness in % against a written bar, hours left as a range, corrected by real pace |
 | Burns your subscription | Stops at 70% of the 5-hour limit, asks before eating the weekly one, cheap models for mechanical work |
 
+### Measured, not just claimed
+
+The `architecture-first` eval gives Claude a greenfield task ("build a personal-expenses CLI in Python")
+with and without the plugin; an LLM judge reads the resulting `docs/architecture.md`.
+
+| | Architecture doc | Judge: ranked quality attributes, separated I/O, decisions with alternatives | Exact money arithmetic | Score |
+|---|---|---|---|---|
+| Claude Code + autopilot | ✓ | ✓ (3/3 votes) | ✓ | **1.00** |
+| Claude Code alone | ✗ | ✗ | ✓ | 0.25 |
+
+Weighted scores for the current grader set, from one run per arm (Claude Code 2.1.330, Nov 2026). That run also
+had an ADR-file grader that both arms failed (raw 0.80 vs 0.20); it was removed because the method lets a
+small tool record its decisions inside the architecture doc. An early signal, not a benchmark. Reproduce:
+`claude plugin eval . --tag quality --ablation with-without --allow-tools Write Edit`.
+
 ## Install
 
 **As a plugin (recommended)** — in Claude Code:
