@@ -7,6 +7,7 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions follo
 Autopilot now works like a senior engineering team, not just a tireless one.
 
 ### Added
+- `autopilot-panel`, a second plugin in the same marketplace (`panel/`): a live pane with the current step, readiness, limit bars, deadline, threshold buttons and a stop button, on every Claude Code surface including mobile.
 - Engineering playbook (`references/engineering.md`): discover → architecture → walking skeleton → vertical slices → hardening → polish, scaled to project size; pre-mortem, two-options rule, reversibility test, anti-pattern list, safe changes to existing codebases.
 - Architecture artefacts: `docs/architecture.md` with ranked, measurable quality attributes and ADRs with real alternatives (`references/templates.md`).
 - Micro-design and Definition of Done for every plan item.
