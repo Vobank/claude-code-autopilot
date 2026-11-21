@@ -116,10 +116,12 @@ export const parseLog = (text: string): LogView => {
     const h = /^#\s+(.*)$/.exec(ln)
     if (h) {
       const t = h[1]!.toLowerCase()
-      section = /^(goal|цель)/.test(t) ? 'goal'
-        : /^(plan|план)/.test(t) ? 'plan'
-        : /^(done|сделано)/.test(t) ? 'done'
-        : /^(waiting|ждёт|ждет)/.test(t) ? 'waiting'
+      // Whole words (JS \b is ASCII-only, so the end is checked explicitly): "Планка" is not "План".
+      const is = (re: RegExp) => { const m = re.exec(t); return m !== null && !/[\p{L}\p{N}]/u.test(t.charAt(m[0].length)) }
+      section = is(/^(goal|цель)/) ? 'goal'
+        : is(/^(plan|план)/) ? 'plan'
+        : is(/^(done|сделано)/) ? 'done'
+        : is(/^(waiting|ждёт|ждет)/) ? 'waiting'
         : 'other'
       continue
     }

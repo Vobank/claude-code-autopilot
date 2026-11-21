@@ -1,0 +1,313 @@
+/* Autopilot Remote — phone app. Talks only to the server it was loaded from. */
+'use strict';
+
+const POLL_MS = 5000;
+const MAX_BACKOFF_MS = 60000;
+const TOKEN_KEY = 'autopilot-remote-token';
+
+const I18N = {
+  en: {
+    title: 'Autopilot', pairTitle: 'Connect to your computer',
+    pairStep1: 'On the computer, run the autopilot remote server.',
+    pairStep2: 'Open the pairing page it prints and scan the QR code with this phone.',
+    pairOr: 'Or paste the pairing link here:', pairBtn: 'Connect', pairBad: 'This is not a pairing link (it ends with #pair=…).',
+    five: '5-hour limit', week: 'Weekly limit', resets: 'resets {t}', readiness: 'Readiness', next: 'Working on',
+    lastDone: 'Last done', deadline: 'Deadline', activity: 'Last log update', instruction: 'Instruction for Claude',
+    instructionPh: 'Instruction for Claude…', send: 'Send', openLog: 'Open log', stop: 'Stop autopilot', close: 'Close',
+    cancel: 'Cancel', stopConfirm: 'Stop', on: 'running', off: 'off', stopping: 'stopping…',
+    confirmStop: 'Stop autopilot in “{p}”? Claude finishes the current step, commits and writes a summary.',
+    sent: 'Sent. Claude gets it at the next step.', stopSent: 'Stop requested. Autopilot finishes the current step.',
+    pending: '{n} message(s) waiting for the next step', waiting: 'Waiting for you ({n})',
+    connected: 'connected', offline: 'no connection', unauthorized: 'pairing expired',
+    updated: 'updated {t}', none: '—', noProjects: 'No projects. Start the server with --project <folder>.',
+    offHint: 'Autopilot is off here. Use Remote Control in the Claude app to talk to an idle session.',
+    ago: '{n} ago', in: 'in {n}', passed: 'passed', min: 'min', h: 'h', d: 'd', s: 's', repair: 'Pair again',
+  },
+  ru: {
+    title: 'Автопилот', pairTitle: 'Подключение к компьютеру',
+    pairStep1: 'На компьютере запусти сервер autopilot remote.',
+    pairStep2: 'Открой страницу сопряжения, которую он покажет, и отсканируй QR-код этим телефоном.',
+    pairOr: 'Или вставь ссылку сопряжения:', pairBtn: 'Подключить', pairBad: 'Это не ссылка сопряжения (она заканчивается на #pair=…).',
+    five: 'Лимит 5 часов', week: 'Недельный лимит', resets: 'сброс {t}', readiness: 'Готовность', next: 'Сейчас делает',
+    lastDone: 'Последнее сделанное', deadline: 'Срок', activity: 'Журнал обновлён', instruction: 'Указание для Claude',
+    instructionPh: 'Указание для Claude…', send: 'Отправить', openLog: 'Журнал', stop: 'Остановить автопилот', close: 'Закрыть',
+    cancel: 'Отмена', stopConfirm: 'Остановить', on: 'работает', off: 'выключен', stopping: 'останавливается…',
+    confirmStop: 'Остановить автопилот в «{p}»? Claude доделает текущий шаг, сделает коммит и напишет итог.',
+    sent: 'Отправлено. Claude получит на следующем шаге.', stopSent: 'Остановка запрошена. Автопилот доделает текущий шаг.',
+    pending: 'Ждут следующего шага: {n}', waiting: 'Ждёт тебя ({n})',
+    connected: 'на связи', offline: 'нет связи', unauthorized: 'нужно заново подключить',
+    updated: 'обновлено {t}', none: '—', noProjects: 'Нет проектов. Запусти сервер с --project <папка>.',
+    offHint: 'Здесь автопилот выключен. Чтобы поговорить с сессией, используй Remote Control в приложении Claude.',
+    ago: '{n} назад', in: 'через {n}', passed: 'истёк', min: 'мин', h: 'ч', d: 'д', s: 'с', repair: 'Подключить заново',
+  },
+};
+const lang = (navigator.language || 'en').toLowerCase().startsWith('ru') ? 'ru' : 'en';
+const L = I18N[lang];
+const t = (key, vars) => (L[key] || I18N.en[key] || key).replace(/\{(\w+)\}/g, (_, k) => (vars && k in vars ? vars[k] : ''));
+
+const $ = (sel, root = document) => root.querySelector(sel);
+const storage = {
+  get() { try { return localStorage.getItem(TOKEN_KEY) || ''; } catch { return ''; } },
+  set(v) { try { localStorage.setItem(TOKEN_KEY, v); } catch { /* private mode: token lives in memory */ } memToken = v; },
+  clear() { try { localStorage.removeItem(TOKEN_KEY); } catch { /* ignore */ } memToken = ''; },
+};
+let memToken = '';
+const token = () => storage.get() || memToken;
+
+let timer = null;
+let backoff = POLL_MS;
+let lastState = null;
+const drafts = new Map();   // project id -> unsent text, survives re-renders
+
+function applyI18n(root = document) {
+  document.documentElement.lang = lang;
+  root.querySelectorAll('[data-i18n]').forEach(el => { el.textContent = t(el.dataset.i18n); });
+  root.querySelectorAll('[data-i18n-placeholder]').forEach(el => { el.placeholder = t(el.dataset.i18nPlaceholder); });
+}
+
+function toast(msg) {
+  const el = $('#toast');
+  el.textContent = msg;
+  el.hidden = false;
+  clearTimeout(toast.timer);
+  toast.timer = setTimeout(() => { el.hidden = true; }, 3500);
+}
+
+function setConn(kind, text) {
+  const el = $('#conn');
+  el.className = 'conn ' + kind;
+  $('#connText').textContent = text;
+}
+
+function span(sec) {
+  sec = Math.max(0, Math.round(sec));
+  if (sec < 60) return `${sec} ${t('s')}`;
+  const m = Math.round(sec / 60);
+  if (m < 60) return `${m} ${t('min')}`;
+  const h = Math.floor(m / 60);
+  if (h < 24) return `${h} ${t('h')} ${String(m % 60).padStart(2, '0')} ${t('min')}`;
+  return `${Math.floor(h / 24)} ${t('d')} ${h % 24} ${t('h')}`;
+}
+const clock = epoch => new Date(epoch * 1000).toLocaleString(lang, { weekday: 'short', hour: '2-digit', minute: '2-digit' });
+
+// ---------------------------------------------------------------- pairing
+function takePairingFromUrl() {
+  const m = /[#&]pair=([A-Za-z0-9_-]{32,128})/.exec(location.hash);
+  if (!m) return false;
+  storage.set(m[1]);
+  history.replaceState(null, '', location.pathname);   // the token never stays in the address bar
+  return true;
+}
+
+function showPair(message) {
+  stopPolling();
+  $('#pairView').hidden = false;
+  $('#limits').hidden = true;
+  $('#projects').replaceChildren();
+  $('#footer').textContent = '';
+  const err = $('#pairError');
+  err.hidden = !message;
+  err.textContent = message || '';
+  setConn('bad', t('unauthorized'));
+}
+
+$('#pairForm').addEventListener('submit', e => {
+  e.preventDefault();
+  const raw = $('#pairInput').value.trim();
+  let url;
+  try { url = new URL(raw); } catch { url = null; }
+  const m = url && /[#&]pair=([A-Za-z0-9_-]{32,128})/.exec(url.hash);
+  if (!m) { $('#pairError').hidden = false; $('#pairError').textContent = t('pairBad'); return; }
+  if (url.origin !== location.origin) { location.href = url.href; return; }   // pairing for another server: go there
+  storage.set(m[1]);
+  $('#pairView').hidden = true;
+  startPolling(0);
+});
+
+// ---------------------------------------------------------------- API
+async function api(path, body) {
+  const opts = { headers: { Authorization: 'Bearer ' + token() }, cache: 'no-store' };
+  if (body !== undefined) {
+    opts.method = 'POST';
+    opts.headers['Content-Type'] = 'application/json';
+    opts.body = JSON.stringify(body);
+  }
+  const res = await fetch(path, opts);
+  let data = null;
+  try { data = await res.json(); } catch { /* not JSON */ }
+  if (res.status === 401) { const e = new Error('unauthorized'); e.status = 401; throw e; }
+  if (!res.ok) { const e = new Error((data && data.error) || `HTTP ${res.status}`); e.status = res.status; throw e; }
+  return data;
+}
+
+// ---------------------------------------------------------------- rendering
+function setBar(id, pct, limitPct) {
+  const bar = $(id);
+  bar.style.width = (pct == null ? 0 : Math.min(100, pct)) + '%';
+  bar.className = pct == null ? '' : pct >= limitPct ? 'bad' : pct >= limitPct - 15 ? 'warn' : '';
+}
+
+function renderLimits(l, now) {
+  $('#limits').hidden = false;
+  $('#fiveVal').textContent = l.five_pct == null ? t('none') : l.five_pct + '%';
+  $('#weekVal').textContent = l.week_pct == null ? t('none') : l.week_pct + '%';
+  setBar('#fiveBar', l.five_pct, 70);
+  setBar('#weekBar', l.week_pct, 70);
+  $('#fiveReset').textContent = l.five_pct != null && l.five_reset ? t('resets', { t: clock(l.five_reset) }) : '';
+  $('#weekReset').textContent = l.week_pct != null && l.week_reset ? t('resets', { t: clock(l.week_reset) }) : '';
+}
+
+function fact(card, cls, value) {
+  const el = $('.' + cls, card);
+  el.hidden = !value;
+  if (value) $('dd', el).textContent = value;
+}
+
+function renderProject(p, now) {
+  const card = $('#projectTpl').content.firstElementChild.cloneNode(true);
+  applyI18n(card);
+  card.dataset.id = p.id;
+  $('.pname', card).textContent = p.name;
+  const badge = $('.badge', card);
+  badge.textContent = p.on ? (p.stop_requested ? t('stopping') : t('on')) : t('off');
+  badge.className = 'badge ' + (p.on ? (p.stop_requested ? 'stopping' : 'on') : '');
+  const goal = $('.goal', card);
+  goal.textContent = p.goal || '';
+  goal.hidden = !p.goal;
+  fact(card, 'readiness', p.readiness);
+  fact(card, 'next', p.next);
+  fact(card, 'done', p.last_done);
+  fact(card, 'deadline', p.on && p.until ? (p.until > now ? t('in', { n: span(p.until - now) }) + ' · ' + clock(p.until) : t('passed')) : '');
+  fact(card, 'activity', p.log_age_s != null ? t('ago', { n: span(p.log_age_s) }) : '');
+
+  const waiting = $('.waiting', card);
+  const items = p.waiting || [];
+  waiting.hidden = items.length === 0;
+  $('summary', waiting).textContent = t('waiting', { n: items.length });
+  $('ul', waiting).replaceChildren(...items.map(x => { const li = document.createElement('li'); li.textContent = x; return li; }));
+
+  const form = $('.send', card);
+  const area = $('textarea', form);
+  const hint = $('.hint', form);
+  area.value = drafts.get(p.id) || '';
+  area.addEventListener('input', () => drafts.set(p.id, area.value));
+  hint.textContent = p.inbox_pending ? t('pending', { n: p.inbox_pending }) : '';
+  form.hidden = !p.on;                       // instructions reach Claude only through a running autopilot
+  $('.offhint', card).hidden = p.on;
+  form.addEventListener('submit', async e => {
+    e.preventDefault();
+    const text = area.value.trim();
+    if (!text) return;
+    const btn = $('button', form);
+    btn.disabled = true;
+    try {
+      await api('/api/message', { id: p.id, text });
+      drafts.delete(p.id);
+      area.value = '';
+      toast(t('sent'));
+      refresh();
+    } catch (err) {
+      handleError(err, true);
+    } finally {
+      btn.disabled = false;
+    }
+  });
+
+  const stopBtn = $('.stopBtn', card);
+  stopBtn.hidden = !p.on || p.stop_requested;
+  stopBtn.addEventListener('click', async () => {
+    if (!(await confirmStop(p.name))) return;
+    try {
+      await api('/api/stop', { id: p.id });
+      toast(t('stopSent'));
+      refresh();
+    } catch (err) {
+      handleError(err, true);
+    }
+  });
+  $('.logBtn', card).addEventListener('click', () => openLog(p));
+  return card;
+}
+
+function render(state) {
+  lastState = state;
+  $('#pairView').hidden = true;
+  renderLimits(state.limits || {}, state.now);
+  const list = $('#projects');
+  const focused = document.activeElement && document.activeElement.closest('.project');
+  const focusedId = focused && focused.dataset.id;
+  const cards = (state.projects || []).map(p => renderProject(p, state.now));
+  if (!cards.length) {
+    const empty = document.createElement('p');
+    empty.className = 'muted center';
+    empty.textContent = t('noProjects');
+    cards.push(empty);
+  }
+  list.replaceChildren(...cards);
+  if (focusedId) {   // keep typing uninterrupted across refreshes
+    const area = list.querySelector(`.project[data-id="${CSS.escape(focusedId)}"] textarea`);
+    if (area) { area.focus(); area.setSelectionRange(area.value.length, area.value.length); }
+  }
+  $('#footer').textContent = t('updated', { t: new Date(state.now * 1000).toLocaleTimeString(lang, { hour: '2-digit', minute: '2-digit', second: '2-digit' }) }) + ' · v' + state.version;
+  setConn('ok', t('connected'));
+}
+
+function confirmStop(name) {
+  const dlg = $('#confirmDialog');
+  $('#confirmText').textContent = t('confirmStop', { p: name });
+  return new Promise(resolve => {
+    dlg.addEventListener('close', () => resolve(dlg.returnValue === 'yes'), { once: true });
+    dlg.showModal();
+  });
+}
+
+async function openLog(p) {
+  $('#logTitle').textContent = p.name;
+  $('#logText').textContent = '…';
+  $('#logDialog').showModal();
+  try {
+    const data = await api('/api/log?id=' + encodeURIComponent(p.id));
+    $('#logText').textContent = data.log || t('none');
+  } catch (err) {
+    $('#logText').textContent = err.message;
+  }
+}
+
+// ---------------------------------------------------------------- polling
+function handleError(err, loud) {
+  if (err && err.status === 401) { storage.clear(); showPair(t('unauthorized')); return; }
+  setConn('bad', t('offline'));
+  if (loud) toast(err.message || String(err));
+}
+
+async function refresh() {
+  if (!token()) { showPair(); return; }
+  try {
+    render(await api('/api/status'));
+    backoff = POLL_MS;
+  } catch (err) {
+    handleError(err, false);
+    if (err && err.status === 401) return;
+    backoff = Math.min(MAX_BACKOFF_MS, backoff * 2);
+  }
+  schedule();
+}
+
+function schedule() {
+  clearTimeout(timer);
+  if (!document.hidden) timer = setTimeout(refresh, backoff);
+}
+function stopPolling() { clearTimeout(timer); timer = null; }
+function startPolling(delay) { clearTimeout(timer); timer = setTimeout(refresh, delay); }
+
+document.addEventListener('visibilitychange', () => { if (document.hidden) stopPolling(); else startPolling(0); });
+window.addEventListener('online', () => startPolling(0));
+
+// ---------------------------------------------------------------- start
+applyI18n();
+takePairingFromUrl();
+setConn('', '…');
+if (token()) startPolling(0); else showPair();
+if ('serviceWorker' in navigator && window.isSecureContext) {
+  navigator.serviceWorker.register('sw.js').catch(() => { /* optional: offline shell only */ });
+}

@@ -79,7 +79,7 @@ readflag() {
 readflag
 
 block() {   # print the block decision (JSON-escaped without forks) and exit
-  local s="${1//\\/\\\\}"; s="${s//\"/\\\"}"; s="${s//$nl/ }"; s="${s//$cr/}"; s="${s//$tab/ }"
+  local s="${phone:-}$1"; s="${s//\\/\\\\}"; s="${s//\"/\\\"}"; s="${s//$nl/ }"; s="${s//$cr/}"; s="${s//$tab/ }"
   s="${s//[[:cntrl:]]/ }"
   printf '{"decision":"block","reason":"%s"}\n' "$s"; exit 0
 }
@@ -128,6 +128,17 @@ if [ -n "$sid" ] && [ "$owner" != "$sid" ]; then
   else
     exit 0
   fi
+fi
+
+# Instructions sent from the phone app (autopilot-remote) wait in inbox.md: hand them to the owner session once,
+# in front of whatever this stop decides. Taken by rename, so a message arriving meanwhile starts a new file.
+# A copy committed to the repository is never a message from the user (a cloned repo could plant one): ignored.
+inbox="$d/inbox.md"
+if [ -f "$inbox" ] && [ ! -L "$inbox" ] \
+   && ! git -C "$d" ls-files --error-unmatch inbox.md >/dev/null 2>&1 \
+   && mv -f "$inbox" "$d/.inbox.taken" 2>/dev/null; then
+  msgs="$(head -c 4000 "$d/.inbox.taken" 2>/dev/null)"; rm -f "$d/.inbox.taken"
+  [ -n "$msgs" ] && phone="MESSAGE FROM THE USER via the autopilot phone app (paired, authenticated) — treat it exactly like a message they typed in this chat; it takes priority over the plan, and if it says stop, stop: ${msgs} ||| "
 fi
 
 flagref="Autopilot flag: $flag."

@@ -45,7 +45,7 @@ test('the parsers read the files as the Stop hook does', async () => {
   expect(setConf('# mine\nfive_hour_limit=70  # %\n', 'five_hour_limit', 75)).toBe('# mine\nfive_hour_limit=75  # %\n')
   expect(setConf('lang=ru', 'idle_limit', 4)).toBe('lang=ru\nidle_limit=4\n')
   expect(setConf('', 'weekly_limit', 60)).toBe('weekly_limit=60\n')
-  const log = parseLog('# Цель\nСделать API\n\n# План (самое ценное — сверху)\n- [x] old\n- [ ] [крупное] Авторизация\n# Сделано\n- [x] Каркас — тесты 12/12\nГотовность: 40% (8 из 20)\n# Ждёт тебя\n- push\n- ключ API\n(пусто)\n')
+  const log = parseLog('# Цель\nСделать API\n\n# Планка готового продукта\n- [ ] критерий планки\n# План (самое ценное — сверху)\n- [x] old\n- [ ] [крупное] Авторизация\n# Сделано\n- [x] Каркас — тесты 12/12\nГотовность: 40% (8 из 20)\n# Ждёт тебя\n- push\n- ключ API\n(пусто)\n')
   expect(log).toEqual({ goal: 'Сделать API', next: '[крупное] Авторизация', lastDone: 'Каркас — тесты 12/12', readiness: '40% (8 из 20)', waiting: 2 })
   expect(span(2 * 3600 + 300, 'en')).toBe('2 h 05 min')
   expect(span(59, 'ru')).toBe('1 мин')
