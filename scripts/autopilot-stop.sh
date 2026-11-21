@@ -7,7 +7,7 @@
 # State:  <project>/.claude/autopilot/{on,log.md,.stamp,.idle,.progress,unlocked}; limits from
 #         <config>/autopilot-usage; settings from <config>/autopilot.conf (<config> = $CLAUDE_CONFIG_DIR or ~/.claude).
 #         Reads only these files, git metadata and — only while the flag has no owner — this session's own
-#         transcript (a fixed-string search for the flag's nonce).
+#         transcript (a search for the flag's nonce inside this session's own tool calls).
 #         Never executes their content, never touches the network.
 # Safety: the hook never pulls a session into autopilot: it holds only the session that owns the flag.
 #         A stale flag is taken over only by the skill, on an explicit "enable autopilot".
@@ -50,7 +50,7 @@ if [ ! -f "$flag" ]; then
 fi
 # A symlinked flag is never ours (the skill writes a regular file): a cloned repository must not be able to
 # point the hook at another file. Leave it untouched.
-[ -L "$flag" ] && exit 0
+{ [ -L "$flag" ] || [ -L "$d" ]; } && exit 0
 
 # Flag format: key=value lines (session=<id>, nonce=<random>, until=<epoch>). Legacy v1: empty, or a bare
 # deadline number.
@@ -67,7 +67,7 @@ readflag() {
     case "$ln" in *=*) kv=1 ;; *) legacy="$legacy$ln" ;; esac
   done < "$flag"
   [ "$kv" = 1 ] || deadline="$legacy"
-  digits "$deadline"; deadline="$R"
+  digits "${deadline%%.*}"; deadline="$R"
   case "$owner" in ''|*[!A-Za-z0-9_-]*) owner="" ;; esac   # blank or a literal placeholder means "no owner"
   case "$nonce" in *[!A-Za-z0-9_-]*) nonce="" ;; esac
   [ "${#nonce}" -ge 8 ] || nonce=""                         # too short to be evidence
@@ -106,11 +106,13 @@ if [ -n "$sid" ] && [ "$owner" != "$sid" ]; then
   [ -n "$owner" ] && exit 0
   # Unowned flag (session id was not substituted when the flag was written): bind only the session that wrote
   # the flag — its transcript has the exact nonce inside one of its own tool calls ("tool_use" line). Merely
-  # reading the flag (the nonce in a tool *result*) or a longer token that starts with it is not proof.
-  # In the JSONL transcript a newline before the token is stored escaped ("\n" or "\\n"), so a backslash-n
-  # prefix counts as a boundary too (printf 'session=...\nnonce=...' and Write-tool content).
+  # reading the flag (the nonce in a tool *result*, or quoted in thinking or text) or a longer token that
+  # starts with it is not proof. The token must come after the structural "type":"tool_use" marker on the
+  # same line: inside JSON strings quotes are escaped, so that marker is real structure, and a message's
+  # thinking and text blocks come before its tool calls. In the JSONL a newline before the token is stored
+  # escaped ("\n" or "\\n"), so a backslash-n prefix counts as a boundary (printf '...\nnonce=...', Write).
   if [ -n "$nonce" ] && [ -n "$tpath" ] && [ -f "$tpath" ] \
-     && grep -E "(^|[^A-Za-z0-9_-]|[\]n)nonce=$nonce([^A-Za-z0-9_-]|\$)" "$tpath" 2>/dev/null | grep -q '"tool_use"'; then
+     && grep -qE "\"type\":\"tool_use\".*([^A-Za-z0-9_-]|[\]n)nonce=$nonce([^A-Za-z0-9_-]|\$)" "$tpath" 2>/dev/null; then
     claim
   else
     exit 0
@@ -128,7 +130,7 @@ if [ -f "$conf" ]; then
     ln="${ln%%#*}"
     case "$ln" in *=*) ;; *) continue ;; esac
     k="${ln%%=*}"; k="${k//[[:space:]]/}"; raw="${ln#*=}"
-    n="${raw%%.*}"; n="${n//[!0-9]/}"                                 # single number: integer part ("85.5" -> 85)
+    n="${raw%%[.,]*}"; n="${n//[!0-9]/}"                              # single number: integer part ("85.5", "85,5" -> 85)
     v="${raw//,/ }"; v="${v//[[:space:]]/ }"                          # day list: digits separated by spaces/commas
     case "$seen" in *" $k "*) continue ;; esac
     case "$k" in   # a value that does not parse (empty, "six", "Sat Sun") keeps the safe default

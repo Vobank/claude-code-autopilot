@@ -138,7 +138,8 @@ set, otherwise `~/.claude`.
    - `nonce=<12+ random letters and digits you make up now>` — proof for the hook that this session
      wrote the flag, used when the id is unavailable: the hook binds an unowned flag only to the
      session whose own tool call contains this exact nonce. Write it literally in the command text —
-     not through a variable or a `%s` argument — and never print the flag afterwards.
+     not through a variable or a `%s` argument — and never print the flag afterwards. Make up a new one
+     every time; never reuse the example value below.
    - Remove the old flag first (`rm -f` drops a symlink instead of writing through it) and use the
      absolute project path, so a changed shell directory cannot misplace the flag. If
      `.claude/autopilot` itself is a symlink, tell the user and do not start. Example:
