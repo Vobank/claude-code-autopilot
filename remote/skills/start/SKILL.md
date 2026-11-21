@@ -11,13 +11,14 @@ The phone app talks to a small server on this computer. Start it, then let the u
    Bash tool with `run_in_background: true`:
 
    ```bash
-   "${CLAUDE_PLUGIN_ROOT}/bin/autopilot-remote" --project "$PWD"
+   "${CLAUDE_PLUGIN_ROOT}/bin/autopilot-remote" --add-project "$PWD"
    ```
 
    - It opens the pairing page in the browser by itself: a private file,
      `~/.claude/autopilot-remote/pair.html` (or under `$CLAUDE_CONFIG_DIR`). Never read that file or
      `~/.claude/autopilot-remote.json` yourself: the token must not appear in this conversation.
-   - More projects: repeat `--project <folder>`; the list is remembered for next time.
+   - `--add-project` adds this folder to the remembered list (other projects stay watched); `--project <folder>`
+     (repeatable) replaces the list.
    - Already running ("cannot listen on port 8787") — say so; to restart, stop the old one first.
      A different port: `--port 8790`.
    - Away from home: see "Away from home" in the plugin's README (Tailscale; `--local --host https://…`).

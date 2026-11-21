@@ -141,9 +141,11 @@ if [ -n "$sid" ] && [ -d "$ibox" ] && [ ! -L "$ibox" ]; then
   msgs=""; left=0
   for f in "$ibox"/*.msg; do
     [ -f "$f" ] && [ ! -L "$f" ] || continue
+    # Whole messages only, in order, up to a budget: from the first one that does not fit, everything waits
+    # for the next stop (never cut, never lost, never reordered).
+    if [ "$left" -gt 0 ]; then left=$((left + 1)); continue; fi
     m="$(< "$f")"
-    # Whole messages only, up to a budget: the rest stays queued for the next stop (never cut, never lost).
-    if [ -n "$msgs" ] && [ $(( ${#msgs} + ${#m} )) -gt 12000 ]; then left=$((left + 1)); continue; fi
+    if [ -n "$msgs" ] && [ $(( ${#msgs} + ${#m} )) -gt 12000 ]; then left=1; continue; fi
     rm -f "$f"
     msgs="$msgs${msgs:+ | }$m"
   done

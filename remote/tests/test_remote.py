@@ -22,6 +22,7 @@ sys.path.insert(0, str(HERE.parent / "server"))
 import autopilot_remote as ar  # noqa: E402
 
 ar.LOG_REQUESTS = False
+ar.STARTED = 0   # the servers in these tests "started" long ago; the start rule has its own test
 
 REPO = HERE.parent.parent
 HOOK = REPO / "scripts" / "autopilot-stop.sh"
@@ -333,6 +334,18 @@ class Control(ServerCase):
         self.assertEqual(self.req("POST", "/api/stop", {"id": self.project.id})[0], 409)
         self.assertFalse((real / "stop").exists())
 
+    @unittest.skipUnless(os.name == "nt", "directory junctions are a Windows feature")
+    def test_junction_dot_claude_is_ignored(self):
+        other = self.tmp / "other-project" / ".claude" / "autopilot"
+        other.mkdir(parents=True)
+        (other / "on").write_text("session=abcdefgh\n")
+        shutil.rmtree(self.proj / ".claude")
+        subprocess.run(["cmd", "/c", "mklink", "/J", str(self.proj / ".claude"), str(other.parent)],
+                       check=True, capture_output=True)
+        self.assertFalse(self.req("GET", "/api/status")[1]["projects"][0]["on"])
+        self.assertEqual(self.req("POST", "/api/stop", {"id": self.project.id})[0], 409)
+        self.assertFalse((other / "stop").exists())
+
     def test_linked_dot_claude_is_ignored(self):
         other = self.tmp / "other-project" / ".claude" / "autopilot"
         other.mkdir(parents=True)
@@ -366,12 +379,24 @@ class Hardening(ServerCase):
 
     def test_requests_signed_before_the_server_started_are_refused(self):
         old = ar.STARTED
-        ar.STARTED = time.time() + 30   # as if the server had just restarted after this request was signed
+        ar.STARTED = time.time()   # the server just restarted: anything it could not have seen nonces for fails
         try:
             self.assertEqual(self.req("GET", "/api/status")[0], 401)
+            self.assertEqual(self.req("GET", "/api/status", ts=int(time.time()) + ar.FUTURE_SKEW)[0], 401)
         finally:
             ar.STARTED = old
         self.assertEqual(self.req("GET", "/api/status")[0], 200)
+
+    def test_requests_from_the_future_are_refused(self):
+        status, data, _ = self.req("GET", "/api/status", ts=int(time.time()) + ar.FUTURE_SKEW + 30)
+        self.assertEqual(status, 401)
+        self.assertIn("now_sig", data)   # so the phone can correct its clock
+        self.assertEqual(self.req("GET", "/api/status", ts=int(time.time()) + 5)[0], 200)
+
+    def test_a_second_server_cannot_take_the_same_port(self):
+        with self.assertRaises(OSError):
+            ar.serve([self.project], "x" * 43, "127.0.0.1", self.port)
+        self.assertEqual(self.req("GET", "/api/status")[0], 200)   # the first one still answers
 
     def _restart(self, **consts):
         self.httpd.shutdown()

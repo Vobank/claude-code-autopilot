@@ -27,6 +27,7 @@ Run `python3 autopilot_remote.py --help`.
 from __future__ import annotations
 
 import argparse
+import atexit
 import hashlib
 import hmac
 import json
@@ -34,6 +35,7 @@ import os
 import re
 import secrets
 import shutil
+import signal
 import socket
 import sys
 import threading
@@ -54,7 +56,8 @@ MAX_BODY = 16 * 1024         # bytes per request body (a 2000-character message 
 MAX_MESSAGE = 2000           # characters per instruction
 MAX_PENDING = 20             # undelivered instructions per run
 MAX_LOG = 64 * 1024          # bytes of log.md returned / parsed
-SIG_WINDOW = 120             # seconds a signed request stays valid (clock skew tolerance)
+SIG_WINDOW = 120             # seconds a signed request stays valid after it was signed
+FUTURE_SKEW = 10             # seconds a request may be dated ahead of this computer's clock
 AUTH_WINDOW = 600            # seconds over which failed signatures are counted
 AUTH_MAX_FAILURES = 20       # failed signatures per client address per window before throttling
 MAX_CONNECTIONS = 32         # concurrent connections
@@ -453,8 +456,11 @@ class Remote:
         if not (re.fullmatch(r"\d{1,12}", ts) and re.fullmatch(r"[0-9a-f]{32}", nonce)
                 and re.fullmatch(r"[0-9a-f]{64}", sig)):
             return False
-        if abs(now - int(ts)) > SIG_WINDOW or int(ts) < int(STARTED):
-            return False   # too old/new, or signed before this server started (its nonces were not seen)
+        t = int(ts)
+        if t < now - SIG_WINDOW or t > now + FUTURE_SKEW:
+            return False   # too old, or from the future (a phone clock ahead corrects itself from the signed 401)
+        if t <= STARTED + FUTURE_SKEW:
+            return False   # could have been signed before this server started: its nonces were never seen here
         if not hmac.compare_digest(sig, signature(self.token, method, path, ts, nonce, body)):
             return False
         with self.lock:   # each nonce once: a recorded request cannot be replayed
@@ -485,6 +491,14 @@ class BoundedServer(ThreadingHTTPServer):
     """At most MAX_CONNECTIONS connections at a time and MAX_PER_ADDRESS per client address; every connection
     is cut off REQUEST_DEADLINE seconds after it opened, however slowly it trickles bytes."""
     daemon_threads = True
+    # On Windows SO_REUSEADDR lets a second server bind the same port while the first keeps answering, so a
+    # restart with --new-token would silently not revoke anything. Ask for the port exclusively there.
+    allow_reuse_address = os.name != "nt"
+
+    def server_bind(self) -> None:
+        if os.name == "nt" and hasattr(socket, "SO_EXCLUSIVEADDRUSE"):
+            self.socket.setsockopt(socket.SOL_SOCKET, socket.SO_EXCLUSIVEADDRUSE, 1)
+        super().server_bind()
 
     def __init__(self, *args: Any, **kwargs: Any) -> None:
         super().__init__(*args, **kwargs)
@@ -683,6 +697,8 @@ def main(argv: Optional[List[str]] = None) -> int:
     ap = argparse.ArgumentParser(prog="autopilot-remote", description="Watch and steer autopilot from your phone.")
     ap.add_argument("--project", action="append", default=[], metavar="DIR",
                     help="project folder to watch (repeatable; remembered). Default: remembered list or the current folder")
+    ap.add_argument("--add-project", action="append", default=[], metavar="DIR",
+                    help="add a project folder to the remembered list (keeps the others)")
     ap.add_argument("--port", type=int, default=None, help=f"port (default {DEFAULT_PORT}, remembered)")
     ap.add_argument("--local", action="store_true", help="listen on this computer only (use with Tailscale serve / a tunnel)")
     ap.add_argument("--host", default=None, metavar="NAME",
@@ -697,6 +713,11 @@ def main(argv: Optional[List[str]] = None) -> int:
     token = ensure_token(settings, rotate=args.new_token)
     if args.project:
         settings["projects"] = [str(Path(p).expanduser().resolve()) for p in args.project]
+    for p in args.add_project:
+        known = list(settings.get("projects") or [])
+        full = str(Path(p).expanduser().resolve())
+        if full not in known:
+            settings["projects"] = known + [full]
     roots = settings.get("projects") or [str(Path.cwd())]
     if args.port is not None:
         settings["port"] = args.port
@@ -725,6 +746,20 @@ def main(argv: Optional[List[str]] = None) -> int:
     host = settings.get("host") or ("127.0.0.1" if args.local else lan_address())
     origin = origin_for(host, port)
     page = write_pairing_page(origin, token)
+
+    def remove_page(*_: Any) -> None:
+        try:
+            page.unlink()   # the pairing page holds the token: do not leave it behind
+        except OSError:
+            pass
+
+    atexit.register(remove_page)
+    for name in ("SIGTERM", "SIGBREAK", "SIGHUP"):
+        if hasattr(signal, name):
+            try:
+                signal.signal(getattr(signal, name), lambda *_: (remove_page(), os._exit(0)))
+            except (OSError, ValueError):
+                pass
     print(f"autopilot-remote {__version__} — watching {len(projects)} project(s): "
           + ", ".join(p.root.name for p in projects))
     print(f"Pair your phone: open {page} on this computer and scan a QR code (the phone connects to {origin}).")
@@ -744,10 +779,7 @@ def main(argv: Optional[List[str]] = None) -> int:
         pass
     finally:
         httpd.server_close()
-        try:
-            page.unlink()   # the pairing page holds the token: do not leave it behind
-        except OSError:
-            pass
+        remove_page()
     return 0
 
 

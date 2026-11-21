@@ -33,6 +33,7 @@ public class MainActivity extends Activity {
     private static final String APP = ASSETS + "app/index.html";
 
     private WebView web;
+    private boolean clearHistoryAfterLoad;   // set when switching computers: no way "back" to the old one
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
@@ -50,19 +51,24 @@ public class MainActivity extends Activity {
         s.setSupportMultipleWindows(false);
         s.setMixedContentMode(WebSettings.MIXED_CONTENT_NEVER_ALLOW);
         web.setWebViewClient(new Client());
-        if (savedInstanceState != null) {
-            web.restoreState(savedInstanceState);
-        } else {
+        if (savedInstanceState == null || web.restoreState(savedInstanceState) == null) {
             loadHome();
-            handlePairing(getIntent().getData());
+            handleIntent(getIntent());
         }
     }
 
     @Override
     protected void onNewIntent(Intent intent) {
         super.onNewIntent(intent);
-        setIntent(intent);
-        handlePairing(intent.getData());
+        handleIntent(intent);
+    }
+
+    /** A pairing link is handled once: reopening the app from Recents re-delivers the old intent, ignore it. */
+    private void handleIntent(Intent intent) {
+        if (intent != null && (intent.getFlags() & Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY) == 0) {
+            handlePairing(intent.getData());
+        }
+        setIntent(new Intent(Intent.ACTION_MAIN));
     }
 
     @Override
@@ -73,7 +79,10 @@ public class MainActivity extends Activity {
 
     @Override
     public void onBackPressed() {
-        if (web.canGoBack()) {
+        String url = web.getUrl();
+        if (url != null && url.startsWith(APP)) {
+            finish();   // the app page is the top: never step back into a page of a previously paired computer
+        } else if (web.canGoBack()) {
             web.goBack();
         } else {
             super.onBackPressed();
@@ -124,7 +133,7 @@ public class MainActivity extends Activity {
 
     private void pairWith(String origin, String token) {
         prefs().edit().putString(KEY_ORIGIN, origin).apply();
-        web.clearHistory();
+        clearHistoryAfterLoad = true;
         web.loadUrl(appUrl(origin) + "#pair=" + token);
     }
 
@@ -148,7 +157,7 @@ public class MainActivity extends Activity {
                     loadHome();
                 } else if ("forget".equals(action)) {
                     prefs().edit().remove(KEY_ORIGIN).apply();
-                    web.clearHistory();
+                    clearHistoryAfterLoad = true;
                     web.loadUrl(LOCAL + "#welcome");
                 }
                 return true;
@@ -158,6 +167,14 @@ public class MainActivity extends Activity {
             }
             openOutside(uri);   // anything else, the paired computer included, never replaces the app's own code
             return true;
+        }
+
+        @Override
+        public void onPageFinished(WebView view, String url) {
+            if (clearHistoryAfterLoad) {   // clearHistory() only works once the new page is the current one
+                clearHistoryAfterLoad = false;
+                view.clearHistory();
+            }
         }
 
         @Override

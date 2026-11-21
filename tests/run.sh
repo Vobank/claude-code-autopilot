@@ -211,6 +211,12 @@ while [ -n "$(ls -A "$IB")" ] && [ "$rounds" -lt 10 ]; do
 done
 [ "$(echo $got | wc -w | tr -d ' ')" = 20 ] && [ "$rounds" -ge 2 ] \
   && ok "20 long phone messages: all delivered whole over $rounds stops" || bad "phone queue" "delivered: $got in $rounds stops"
+[ "$(echo $got)" = "$(seq -s ' ' 10 29)" ] && ok "phone messages delivered in the order they were sent" || bad "phone order" "$got"
+# A short message after a deferred long one must not overtake it.
+for i in 31 32 33 34 35 36; do printf '2026-11-22 00:%s · m%s %s\n' "$i" "$i" "$long" > "$IB/000000000000000000$i-eeee.msg"; done
+printf '2026-11-22 00:37 · m37 forget m36\n' > "$IB/00000000000000000037-ffff.msg"
+hook; case "$OUT" in *"m37 forget"*) bad "phone order" "a later short message overtook a deferred one" ;; *) ok "a later short message waits behind a deferred long one" ;; esac
+hook; hook; [ -z "$(ls -A "$IB")" ] && ok "deferred messages drain on the following stops" || bad "phone queue" "left: $(ls "$IB")"
 # Once autopilot is off, the session's leftover phone messages are dropped (no stale instructions later).
 printf 'late\n' > "$IB/00000000000000000099-dddd.msg"; rm -f "$A/on"; hook
 [ -z "$(ls -A "$IB")" ] && ok "stale phone messages dropped when autopilot is off" || bad "stale inbox" "$(ls "$IB")"
