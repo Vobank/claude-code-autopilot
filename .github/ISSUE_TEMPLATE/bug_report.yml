@@ -1,0 +1,36 @@
+name: Bug report
+description: Something in autopilot does not work as documented
+labels: [bug]
+body:
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened, and what did you expect?
+    validations:
+      required: true
+  - type: textarea
+    id: repro
+    attributes:
+      label: Steps to reproduce
+      placeholder: "1. enable autopilot in a project with …"
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: Autopilot version and install method
+      placeholder: "2.0.0, plugin (autopilot@vobank) / bare skill / claude.ai upload"
+    validations:
+      required: true
+  - type: input
+    id: cc
+    attributes:
+      label: Claude Code version and OS
+      placeholder: "claude --version; Windows 11 + Git Bash / macOS 15 / Ubuntu 24.04"
+    validations:
+      required: true
+  - type: textarea
+    id: log
+    attributes:
+      label: Relevant part of .claude/autopilot/log.md or hook output (remove anything private)
+      render: markdown

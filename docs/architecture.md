@@ -1,0 +1,111 @@
+# Autopilot — architecture
+
+Status: living document · last reviewed 2026-11-21
+
+## 1. Context and scope
+
+Autopilot makes Claude Code work on a project autonomously for hours and steers that work toward a
+professionally engineered result. It is distributed as a Claude Code plugin and, for compatibility,
+as a bare skill.
+
+```mermaid
+flowchart LR
+  user([Developer]) -- "enable autopilot / stop / how much is left" --> cc[Claude Code session]
+  cc -- loads --> skill[autopilot skill + references]
+  cc -- "on every attempt to end a turn" --> hook[Stop hook]
+  cc -- "every status refresh" --> line[status line script]
+  line -- writes --> usage[(~/.claude/autopilot-usage)]
+  hook -- reads --> usage
+  hook -- reads/writes --> state[(project/.claude/autopilot/)]
+  skill -- instructs model to write --> state
+  cc -- spawns --> agents[architect · reviewer · scout]
+```
+
+**Non-goals:** running without Claude Code; scheduling or cloud execution; pushing, deploying or any
+other irreversible action on the user's behalf; enforcing activation by code (activation is the
+model's decision based on the skill description — see ADR 0003).
+
+## 2. Quality attributes (ranked)
+
+| # | Attribute | Scenario |
+|---|---|---|
+| 1 | Safety | A session that did not start autopilot is never held by the hook; a stuck run switches itself off after `idle_limit` (default 6) stop attempts without a log change; nothing irreversible happens without the user. |
+| 2 | Reliability / portability | The hook produces valid JSON and exits 0 for any project path (spaces, quotes, backslashes, Cyrillic), any stdin (missing, empty, garbage), CRLF files, on Linux, macOS (BSD tools) and Windows Git Bash — verified by `tests/run.sh` in CI on all three. |
+| 3 | Output quality | A run produces an explicit bar, a sized architecture artefact, micro-designs, verified commits and an honest readiness estimate — specified in the skill and its references. |
+| 4 | Token economy | The always-on cost stays ≈ 350 tokens (`claude plugin details`); the main skill body loads only on activation; references load on demand; mechanical work goes to haiku. |
+| 5 | Zero-dependency install | One `/plugin install` line; nothing beyond bash and coreutils at runtime (no jq, Python or Node required by the hook). |
+
+When attributes conflict, the higher one wins: e.g. a flag owned by another session is never touched,
+even if that leaves a run unattended (safety over continuity), and malformed limit data disables the
+limit rule rather than crashing the hook (reliability over enforcement).
+
+## 3. Building blocks
+
+| Component | Responsibility | Interface | Depends on |
+|---|---|---|---|
+| `skills/autopilot/SKILL.md` | The operating procedure: activation rules, start-up, limits, token policy, method, loop, stopping | Loaded by Claude Code on activation; `${CLAUDE_SESSION_ID}`, `${CLAUDE_PLUGIN_ROOT}` substituted | references |
+| `skills/autopilot/references/*.md` | Engineering playbook, quality gates, review protocol, templates, standalone setup | Read by the model on demand | — |
+| `scripts/autopilot-stop.sh` | Decide on every Stop event: release, keep working, or switch off | Stop-hook JSON on stdin → nothing or `{"decision":"block","reason":…}` | state dir, usage file, conf |
+| `scripts/autopilot-statusline.sh` | Persist limit usage for the hook; render the status line | Status-line JSON on stdin → one line on stdout | usage file, conf, optional previous status line |
+| `hooks/hooks.json` | Register the Stop hook in plugin installs | Claude Code plugin hook config | stop script |
+| `agents/*.md` | Specialised subagents with pinned models | Claude Code agent definitions | — |
+| `skills/status`, `skills/stop` | User-invoked commands | `/autopilot:status`, `/autopilot:stop` | state dir |
+| `tools/build.sh` | Embed script sources into `standalone-setup.md` | `--check` for CI | scripts |
+
+## 4. Data
+
+| File | Owner | Format | Lifecycle |
+|---|---|---|---|
+| `<project>/.claude/autopilot/on` | skill creates, hook reads/claims/deletes | `key=value` lines: `session=<id>`, `until=<epoch>`; legacy v1: empty or bare epoch | Exists exactly while autopilot runs |
+| `<project>/.claude/autopilot/log.md` | model | Markdown sections (template) | Persists across runs; excluded from git |
+| `<project>/.claude/autopilot/archive.md` | model | Markdown | Persists |
+| `.stamp`, `.idle` | hook | mtime marker; integer counter | Removed when the flag disappears |
+| `unlocked` | skill creates, hook deletes after the run | empty | One run |
+| `~/.claude/autopilot-usage` | status line writes atomically (tmp + rename), hook reads | `key=value` | Overwritten on each refresh that carries limit data |
+| `~/.claude/autopilot.conf` | user | `key=value`, `#` comments | User-managed |
+
+Invariant: the hook never deletes `on` for a session that does not own it, and never writes anything
+for such a session.
+
+## 5. Key flows
+
+**Activation.** Model reads the skill → checks model, other-session ownership, limits → configures
+status line (and, standalone only, the hook) → git rollback tag → writes `on` with `session=` →
+discovers, sets the bar, designs, plans → loop.
+
+**Stop event.** Claude Code runs the hook with the session id → no flag: clean up, release → flag
+owned by another session: release untouched → unowned flag: claim → deadline passed: switch off →
+limit over threshold: switch off with instructions → idle counter: warn / switch off → otherwise
+block with the "continue" reason pointing at the absolute log path.
+
+## 6. Cross-cutting decisions
+
+- **Errors:** the hook always exits 0; invalid inputs degrade to "no data" (e.g. garbage in the usage
+  file disables the limit rule rather than crashing). A hook error would surface to the user as noise
+  and, worse, could release a session unpredictably.
+- **Language:** model-facing text in English (ADR 0004); the model talks to the user in the user's
+  language; trigger words in English and Russian.
+- **Portability:** POSIX-ish bash with GNU/BSD-neutral flags; `date -d` falls back to `date -r`;
+  no `sed -i`, no `grep -P`, no arrays required.
+- **Security:** state files are read as data, never sourced or executed; the reason string is
+  JSON-escaped; no network access; see [SECURITY.md](../SECURITY.md).
+- **Versioning:** SemVer; one version string in plugin.json, SKILL.md, both script headers and the
+  changelog — enforced by tests.
+
+## 7. Decisions
+
+- [0001 — Keep the session alive with a Stop hook](adr/0001-stop-hook-keeps-session-alive.md)
+- [0002 — Distribute as a plugin, keep the bare skill working](adr/0002-plugin-first-distribution.md)
+- [0003 — Bind a run to the session that started it](adr/0003-session-ownership.md)
+- [0004 — English for model-facing text, the user's language for conversation](adr/0004-english-model-facing-text.md)
+- [0005 — Method in on-demand reference files](adr/0005-progressive-disclosure.md)
+
+## 8. Risks and open questions
+
+| Risk | Impact | Mitigation |
+|---|---|---|
+| Claude Code changes Stop-hook semantics or the block cap | Autopilot stops early or loops | Hook output follows the documented contract; block cap handled via env; spin protection independent of Claude Code |
+| Limit data missing from the status line | Limit rules inactive | Documented; autopilot announces it at start |
+| `${CLAUDE_SESSION_ID}` not substituted (old Claude Code, other hosts) | Ownership falls back to "first session to stop claims it" | Documented fallback; tests cover claiming |
+| Model ignores parts of the method under long contexts | Lower output quality | Log as external memory; hook reason restates the core loop and points to the playbook on every stop |
+| Two autopilots wanted in one folder | Second one refused | Documented limitation; use separate worktrees |
