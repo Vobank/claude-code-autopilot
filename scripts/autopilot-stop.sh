@@ -93,10 +93,12 @@ claim() {   # bind the flag to this session: under a lock, re-validated, rewritt
   if [ ! -f "$flag" ]; then rmdir "$lock" 2>/dev/null; exit 0; fi   # stopped meanwhile: do not resurrect
   readflag
   if [ -n "$owner" ] && [ "$owner" != "$sid" ]; then rmdir "$lock" 2>/dev/null; exit 0; fi
-  printf 'session=%s\n' "$sid" > "$flag.$$"
-  if [ -n "$deadline" ]; then printf 'until=%s\n' "$deadline" >> "$flag.$$"; fi
-  if [ ! -f "$flag" ]; then rm -f "$flag.$$"; rmdir "$lock" 2>/dev/null; exit 0; fi   # stopped meanwhile
-  mv -f "$flag.$$" "$flag"
+  local tmp   # fresh private file: a planted symlink at a predictable name cannot redirect the write
+  tmp="$(mktemp "$d/.on.XXXXXX" 2>/dev/null)" || { rmdir "$lock" 2>/dev/null; exit 0; }
+  printf 'session=%s\n' "$sid" > "$tmp"
+  if [ -n "$deadline" ]; then printf 'until=%s\n' "$deadline" >> "$tmp"; fi
+  if [ ! -f "$flag" ]; then rm -f "$tmp"; rmdir "$lock" 2>/dev/null; exit 0; fi   # stopped meanwhile
+  mv -f "$tmp" "$flag"
   rmdir "$lock" 2>/dev/null
   rm -f "$stamp" "$idlef" "$progf"
   owner="$sid"
@@ -115,8 +117,12 @@ if [ -n "$sid" ] && [ "$owner" != "$sid" ]; then
   # thinking and text blocks come before its tool calls. Only tools that write files count (Bash, PowerShell,
   # Write): quoting the nonce in an Agent prompt or an Edit's old_string is not writing the flag. In the JSONL
   # a newline before the token is stored escaped ("\n", "\\n", PowerShell's `n), so that prefix is a boundary.
+  # Some transcript lines hold several content blocks (parallel tool calls, whole requests), so each line is
+  # first cut at every structural "type":" marker: the match can then never run from one block into the next
+  # (e.g. from a harmless Bash call into a sibling Grep whose pattern quotes the nonce).
   if [ -n "$nonce" ] && [ -n "$tpath" ] && [ -f "$tpath" ] \
-     && grep -qE "\"type\":\"tool_use\",(\"id\":\"[^\"]*\",)?\"name\":\"(Bash|PowerShell|Write)\",.*([^A-Za-z0-9_-]|[\\\`]n)nonce=$nonce([^A-Za-z0-9_-]|\$)" "$tpath" 2>/dev/null; then
+     && awk '{ gsub(/"type":"/, "\n&"); print }' "$tpath" 2>/dev/null \
+        | grep -qE "^\"type\":\"tool_use\",(\"id\":\"[^\"]*\",)?\"name\":\"(Bash|PowerShell|Write)\",.*([^A-Za-z0-9_-]|[\\\`]n)nonce=$nonce([^A-Za-z0-9_-]|\$)"; then
     claim
   else
     exit 0
@@ -193,12 +199,17 @@ fi
 # Spinning: stop attempts in a row without progress. Progress = the log changed AND, in a git repository,
 # the project's files changed since the previous stop: the status (HEAD, set of changed paths) differs, or a
 # changed/untracked file was modified after the previous stop. Log edits alone do not count.
-gitst=""; touched=0
-if top="$(git -C "$root" rev-parse --show-toplevel 2>/dev/null)" && [ -n "$top" ]; then
-  gitst="git"; skip=0
-  while IFS= read -r -d '' rec; do
+# Cost stays bounded with huge untracked trees (an un-ignored node_modules): the status is fingerprinted with
+# one cksum, and only the first $scanmax records are checked for fresh modification times.
+gitst=""; touched=0; scanmax=1000
+if top="$(git -C "$root" rev-parse --show-toplevel 2>/dev/null)" && [ -n "$top" ] \
+   && st="$(mktemp "$d/.status.XXXXXX" 2>/dev/null)"; then
+  git --no-optional-locks -C "$root" status --porcelain=v2 --branch -z --untracked-files=all \
+    -- . ':(exclude).claude/autopilot' > "$st" 2>/dev/null
+  gitst="git $(cksum < "$st")"; skip=0; n=0
+  while [ "$n" -lt "$scanmax" ] && IFS= read -r -d '' rec; do
+    n=$((n + 1))
     if [ "$skip" = 1 ]; then skip=0; continue; fi     # original path of a rename record
-    gitst="$gitst|$rec"
     p=""
     case "$rec" in
       '1 '*) p="$rec"; for _ in 1 2 3 4 5 6 7 8; do p="${p#* }"; done ;;
@@ -207,9 +218,9 @@ if top="$(git -C "$root" rev-parse --show-toplevel 2>/dev/null)" && [ -n "$top" 
       '? '*) p="${rec#? }" ;;
     esac
     case "$p" in ''|.claude/autopilot/*|*/.claude/autopilot/*) continue ;; esac
-    if [ "$touched" = 0 ] && [ -f "$stamp" ] && [ "$top/$p" -nt "$stamp" ]; then touched=1; fi
-  done < <(git --no-optional-locks -C "$root" status --porcelain=v2 --branch -z --untracked-files=all \
-             -- . ':(exclude).claude/autopilot' 2>/dev/null)
+    if [ -f "$stamp" ] && [ "$top/$p" -nt "$stamp" ]; then touched=1; break; fi
+  done < "$st"
+  rm -f "$st"
 fi
 logmoved=0
 if [ -f "$log" ] && { [ ! -f "$stamp" ] || [ "$log" -nt "$stamp" ]; }; then logmoved=1; fi
