@@ -1,0 +1,6 @@
+# Скрипты должны оставаться с переводами строк LF, иначе bash в Windows (Git Bash) на них споткнётся.
+* text=auto eol=lf
+*.sh text eol=lf
+*.md text eol=lf
+*.yml text eol=lf
+*.zip binary
