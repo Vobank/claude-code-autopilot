@@ -347,6 +347,20 @@ for md in *.md docs/*.md docs/adr/*.md examples/*.md evals/*.md skills/*/SKILL.m
 done
 [ -z "$broken" ] && ok "relative links in Markdown resolve" || bad "broken relative links" "$broken"
 
+echo "Release package"
+if [ -n "$PY" ] || command -v zip >/dev/null 2>&1; then
+  pkgout="$(bash tools/package.sh 2>&1)" || bad "package.sh" "$pkgout"
+  if [ -f dist/autopilot.zip ] && [ -n "$PY" ]; then
+    names="$("$PY" -I -c 'import sys, zipfile; print("\n".join(zipfile.ZipFile(sys.argv[1]).namelist()))' dist/autopilot.zip | tr -d '\r')"
+    want="autopilot/SKILL.md"; for f in skills/autopilot/references/*.md; do want="$want autopilot/references/$(basename "$f")"; done
+    miss=""; for w in $want; do printf '%s\n' "$names" | grep -qx "$w" || miss="$miss $w"; done
+    extra="$(printf '%s\n' "$names" | grep -v '^autopilot/' || true)"
+    [ -z "$miss" ] && [ -z "$extra" ] && ok "autopilot.zip holds exactly the skill folder (SKILL.md + all references)" || bad "autopilot.zip contents" "missing:$miss extra:$extra"
+  fi
+else
+  ok "zip/Python unavailable: package check skipped"
+fi
+
 echo "Plugin packaging"
 for f in .claude-plugin/plugin.json .claude-plugin/marketplace.json hooks/hooks.json; do
   if [ ! -f "$f" ]; then bad "$f exists" "missing"; continue; fi
