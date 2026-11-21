@@ -3,7 +3,11 @@
 
 const POLL_MS = 5000;
 const MAX_BACKOFF_MS = 60000;
-const TOKEN_KEY = 'autopilot-remote-token';
+// The Android app runs this page from its own files (file://) and passes the computer's address as ?api=;
+// in a browser the page comes from the computer itself and calls it same-origin.
+const API_BASE = location.protocol === 'file:' ? (new URLSearchParams(location.search).get('api') || '') : '';
+// One token per computer in the Android app (all its pages share one file:// storage).
+const TOKEN_KEY = 'autopilot-remote-token' + (API_BASE ? ':' + API_BASE : '');
 
 const I18N = {
   en: {
@@ -19,7 +23,8 @@ const I18N = {
     sent: 'Sent. Claude gets it at the next step.', stopSent: 'Stop requested. Autopilot finishes the current step.',
     pending: '{n} message(s) waiting for the next step', waiting: 'Waiting for you ({n})',
     connected: 'connected', offline: 'no connection', unauthorized: 'pairing expired',
-    updated: 'updated {t}', none: '—', noProjects: 'No projects. Start the server with --project <folder>.',
+    updated: 'updated {t}', repairHint: 'This computer no longer accepts the app: scan its pairing code again.',
+    pairOther: 'Pair with another computer', none: '—', noProjects: 'No projects. Start the server with --project <folder>.',
     offHint: 'Autopilot is off here. Use Remote Control in the Claude app to talk to an idle session.',
     ago: '{n} ago', in: 'in {n}', passed: 'passed', min: 'min', h: 'h', d: 'd', s: 's', repair: 'Pair again',
   },
@@ -36,7 +41,8 @@ const I18N = {
     sent: 'Отправлено. Claude получит на следующем шаге.', stopSent: 'Остановка запрошена. Автопилот доделает текущий шаг.',
     pending: 'Ждут следующего шага: {n}', waiting: 'Ждёт тебя ({n})',
     connected: 'на связи', offline: 'нет связи', unauthorized: 'нужно заново подключить',
-    updated: 'обновлено {t}', none: '—', noProjects: 'Нет проектов. Запусти сервер с --project <папка>.',
+    updated: 'обновлено {t}', repairHint: 'Компьютер больше не принимает приложение: отсканируй его код сопряжения заново.',
+    pairOther: 'Подключить другой компьютер', none: '—', noProjects: 'Нет проектов. Запусти сервер с --project <папка>.',
     offHint: 'Здесь автопилот выключен. Чтобы поговорить с сессией, используй Remote Control в приложении Claude.',
     ago: '{n} назад', in: 'через {n}', passed: 'истёк', min: 'мин', h: 'ч', d: 'д', s: 'с', repair: 'Подключить заново',
   },
@@ -95,7 +101,7 @@ function takePairingFromUrl() {
   const m = /[#&]pair=([A-Za-z0-9_-]{32,128})/.exec(location.hash);
   if (!m) return false;
   storage.set(m[1]);
-  history.replaceState(null, '', location.pathname);   // the token never stays in the address bar
+  history.replaceState(null, '', location.pathname + location.search);   // drop the token, keep ?api=
   return true;
 }
 
@@ -130,9 +136,6 @@ $('#pairForm').addEventListener('submit', e => {
 
 // ---------------------------------------------------------------- API
 // Every call is signed (sign.js): the token itself never leaves the phone.
-// The Android app runs this page from its own files (file://) and passes the computer's address as ?api=;
-// in a browser the page comes from the computer itself and calls it same-origin.
-const API_BASE = location.protocol === 'file:' ? (new URLSearchParams(location.search).get('api') || '') : '';
 let clockOffsetMs = 0;   // computer's clock minus the phone's, learned from a signed 401 reply
 async function api(path, body, retried) {
   const method = body === undefined ? 'GET' : 'POST';
@@ -298,7 +301,9 @@ async function openLog(p) {
 
 // ---------------------------------------------------------------- polling
 function handleError(err, loud) {
-  if (err && err.status === 401) { storage.clear(); showPair(t('unauthorized')); return; }
+  // A rejected signature does not unpair: it may be a server restart or a clock being corrected. The user
+  // re-pairs when the computer's token really changed (scanning a new code replaces this one).
+  if (err && err.status === 401) { setConn('bad', t('unauthorized')); if (loud) toast(t('repairHint')); return; }
   setConn('bad', t('offline'));
   if (loud) toast(err.message || String(err));
 }
@@ -310,7 +315,6 @@ async function refresh() {
     backoff = POLL_MS;
   } catch (err) {
     handleError(err, false);
-    if (err && err.status === 401) return;
     backoff = Math.min(MAX_BACKOFF_MS, backoff * 2);
   }
   schedule();
@@ -328,6 +332,11 @@ window.addEventListener('online', () => startPolling(0));
 
 // ---------------------------------------------------------------- start
 applyI18n();
+if (API_BASE) {   // Android app: a way to re-pair from inside, even when the computer is unreachable
+  const a = $('#pairOther');
+  a.hidden = false;
+  a.textContent = t('pairOther');
+}
 takePairingFromUrl();
 setConn('', '…');
 if (token()) startPolling(0); else showPair();
