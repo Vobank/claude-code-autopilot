@@ -325,6 +325,10 @@ for a in agents/*.md; do
   m="$(sed -n '2,/^---$/{s/^model:[[:space:]]*//p;}' "$a" | head -1)"
   case "$m" in opus|sonnet|haiku) ok "$(basename "$a") pins model ($m)";; *) bad "$(basename "$a") model" "got '$m'";; esac
 done
+for s in skills/status/SKILL.md skills/stop/SKILL.md; do
+  grep -q '^disable-model-invocation: true$' "$s" && ok "$(basename "$(dirname "$s")") runs only when the user invokes it" \
+    || bad "$s" "must have disable-model-invocation: true (never triggered by the model)"
+done
 for s in skills/*/SKILL.md; do
   nm="$(sed -n 's/^name:[[:space:]]*//p' "$s" | head -1)"; dir="$(basename "$(dirname "$s")")"
   [ "$nm" = "$dir" ] && ok "skill $dir: name matches folder" || bad "skill $dir name" "got '$nm'"
