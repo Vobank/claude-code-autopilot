@@ -1,7 +1,9 @@
 #!/usr/bin/env bash
 # claude-code-autopilot test suite. Run: bash tests/run.sh
 # Works on Linux, macOS and Git Bash on Windows. Touches nothing outside a temporary directory.
-# shellcheck disable=SC2015  # "cond && ok … || bad …" is safe: ok always succeeds
+# shellcheck disable=SC2015,SC2016,SC2013
+#   SC2015: "cond && ok … || bad …" is safe (ok always succeeds); SC2016: literal $… in single quotes is intended
+#   (test data and grep patterns); SC2013: word-splitting file names that never contain spaces is intended
 set -u
 unset CLAUDE_CONFIG_DIR CLAUDE_PLUGIN_ROOT CLAUDE_PROJECT_DIR   # hermetic: never read the developer's real config
 cd "$(dirname "$0")/.." || exit 1

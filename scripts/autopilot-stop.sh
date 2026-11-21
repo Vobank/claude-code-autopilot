@@ -49,7 +49,7 @@ fi
 readflag() {
   owner=""; deadline=""; local kv=0 legacy="" ln
   while IFS= read -r ln || [ -n "$ln" ]; do
-    ln="${ln%$cr}"
+    ln="${ln%"$cr"}"
     case "$ln" in
       session=*) [ -z "$owner" ] && owner="${ln#session=}" ;;
       until=*)   deadline="${ln#until=}" ;;
@@ -135,7 +135,7 @@ u="$cfgdir/autopilot-usage"
 if [ -f "$u" ]; then
   fp=""; fr=""; wp=""; wr=""
   while IFS= read -r ln || [ -n "$ln" ]; do
-    ln="${ln%$cr}"
+    ln="${ln%"$cr"}"
     case "$ln" in
       five_pct=*)   fp="${ln#*=}" ;;   five_reset=*) fr="${ln#*=}" ;;
       week_pct=*)   wp="${ln#*=}" ;;   week_reset=*) wr="${ln#*=}" ;;
