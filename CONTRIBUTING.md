@@ -13,7 +13,8 @@ Thanks for helping! Bug reports, ideas and pull requests are welcome.
 ```bash
 bash tools/build.sh        # after editing scripts/ — embeds them into references/standalone-setup.md
 bash tests/run.sh          # must end with "failed: 0"
-shellcheck scripts/*.sh tools/*.sh tests/*.sh
+shellcheck scripts/*.sh tools/*.sh tests/*.sh   # no shellcheck? python -m venv .venv && .venv/bin/pip install shellcheck-py
+TEST_BASH=/bin/bash bash tests/run.sh             # macOS: also run the hook under the system bash 3.2
 claude plugin validate .   # if you have Claude Code
 claude plugin eval .       # optional: behavioural evals (see evals/README.md)
 ```
