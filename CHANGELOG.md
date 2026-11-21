@@ -40,6 +40,8 @@ Autopilot now works like a senior engineering team, not just a tireless one.
 
 ### Fixed
 - Inline `#` comments in `autopilot.conf` were misparsed as digits; `#` now starts a comment anywhere on a line.
+  The README config blocks are now regression-tested verbatim.
+- Repository hygiene: ShellCheck-clean scripts, `.editorconfig`, Dependabot for GitHub Actions.
 
 ## [1.0.0] — 2026-11-21
 
