@@ -9,8 +9,10 @@
    - remove any `hooks.Stop` entry whose command runs `autopilot-stop.sh` (drop the now-empty `Stop`
      array or `hooks` object);
    - `statusLine`: if `~/.claude/hooks/autopilot-statusline-orig.sh` exists, put its text back as the
-     `command`; otherwise remove `statusLine` entirely. Do the same in the project's
-     `.claude/settings.json` if autopilot changed it there.
+     `command`; otherwise remove `statusLine` entirely. In the project's `.claude/settings.local.json`
+     (where autopilot puts its status line when the shared settings have their own), remove a
+     `statusLine` that runs `autopilot-statusline.sh`, so the project falls back to its own line. Older
+     versions edited the project's `.claude/settings.json` directly: restore it there the same way.
    - In the current project (and any project the user names): if `.claude/autopilot/block-cap-set`
      exists, remove `env.CLAUDE_CODE_STOP_HOOK_BLOCK_CAP` from that project's
      `.claude/settings.local.json` and delete the marker. Older versions set it globally: remove it from

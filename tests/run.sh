@@ -152,6 +152,15 @@ SID=esc-1; TP="$C/tr/esc-1.jsonl"; hook; expect "creator via printf 'session=...
 new_case; unowned; mkdir -p "$C/tr"
 printf '{"type":"assistant","message":{"content":[{"type":"tool_use","name":"Write","input":{"file_path":"on","content":"until=1\\nnonce=%s\\n"}}]}}\n' "$NONCE" > "$C/tr/esc-2.jsonl"
 SID=esc-2; TP="$C/tr/esc-2.jsonl"; hook; expect "creator via the Write tool (escaped newline before nonce=): claimed" continue "$ON"
+# A reader whose own message quotes the flag in thinking or text, on the same JSONL line as an unrelated tool call.
+new_case; unowned; mkdir -p "$C/tr"
+printf '{"type":"assistant","message":{"content":[{"type":"thinking","thinking":"The flag reads session=\\nnonce=%s here"},{"type":"tool_use","name":"Bash","input":{"command":"ls"}}]}}\n' "$NONCE" > "$C/tr/rd-11.jsonl"
+SID=rd-11; TP="$C/tr/rd-11.jsonl"; hook; expect "reader quoting the flag in thinking (escaped newline) + another tool call: released" release
+printf '{"type":"assistant","message":{"content":[{"type":"text","text":"it says nonce=%s ok"},{"type":"tool_use","name":"Bash","input":{"command":"ls"}}]}}\n' "$NONCE" > "$C/tr/rd-12.jsonl"
+SID=rd-12; TP="$C/tr/rd-12.jsonl"; hook; expect "reader quoting the flag in text + another tool call: released" release
+grep -q '^session=' "$A/on" && bad "reader claimed the flag" "$(cat "$A/on")" || ok "quoted nonce never claims the flag"
+new_case; printf 'session=fr-1\nuntil=%s.5\n' $((NOW + 3600)) > "$A/on"; SID=fr-1; hook
+expect "fractional deadline in the future: still on" continue "$ON"
 new_case; head -c 300000 /dev/zero | tr '\0' 'a' > "$A/on"; SID=big-1; s0=$SECONDS; hook
 [ $((SECONDS - s0)) -lt 5 ] && [ "$CODE" = 0 ] && ok "300 KB garbage flag: hook stays fast" || bad "huge flag" "took $((SECONDS - s0)) s, code $CODE"
 new_case; printf 'session=lnk-1\n' > "$C/real-on"; rm -f "$A/on"
@@ -276,6 +285,8 @@ new_case; usage 75 3600 10 432000; printf 'five_hour_limit=90\nfive_hour_limit=5
 expect "duplicate key: first occurrence wins" continue "$ON"
 new_case; usage 90 3600 10 432000; printf 'five_hour_limit=85.5\n' > "$H/.claude/autopilot.conf"; hook
 expect "fractional threshold 85.5 means 85 (not 855)" off "(threshold 85%)"
+new_case; usage 90 3600 10 432000; printf 'five_hour_limit=85,5\n' > "$H/.claude/autopilot.conf"; hook
+expect "decimal comma 85,5 means 85 too" off "(threshold 85%)"
 new_case; usage 10 3600 80 259200; printf 'weekly_free_days=Sat Sun\n' > "$H/.claude/autopilot.conf"; DAYDIR="$SUN" hook
 expect "unparseable free days keep the default (Sunday free)" continue "$ON"
 new_case; printf 'five_pct=95\nfive_reset=%s.0\nweek_pct=10\nweek_reset=%s\n' $((NOW - 60)) $((NOW + 432000)) > "$H/.claude/autopilot-usage"; hook
