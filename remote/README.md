@@ -48,7 +48,9 @@ Without Claude Code plugins: `python3 remote/server/autopilot_remote.py --projec
 3. Phone and computer must be on the same network. On Windows allow Python through the firewall for
    **private networks** when asked.
 
-To unpair every phone, restart the server with `--new-token`.
+To unpair every phone, stop the server and start it again with `--new-token`. Only one server can listen on a port (on Windows too), so a second start fails with "cannot listen on port" instead of running beside the old one; once the old server is stopped, the new token really revokes the old one.
+
+In the Android app there is one token per computer, and a "Pair with another computer" link. Back on the app page closes the app (it never returns to a previously paired computer), and a pairing link reopened from Recents is ignored. If the computer stops accepting the app, it shows "pairing expired" and keeps trying; it does not unpair itself. Scanning a new code replaces the token.
 
 ## What you can do
 
@@ -81,7 +83,8 @@ tunnel's access control as well.
 
 | Option | Meaning |
 |---|---|
-| `--project DIR` | Project to watch; repeat for several. Remembered in `~/.claude/autopilot-remote.json`. Default: remembered list, else the current folder |
+| `--project DIR` | Project to watch; repeat for several. **Replaces** the remembered list in `~/.claude/autopilot-remote.json`. Default: remembered list, else the current folder |
+| `--add-project DIR` | Add a project to the remembered list, keeping the others (the start skill uses this) |
 | `--port N` | Port (default 8787, remembered) |
 | `--local` | Listen on 127.0.0.1 only (behind Tailscale serve or a tunnel); without `--host` the QR codes point to 127.0.0.1 |
 | `--host NAME` | Address for pairing links: a name/IP, or a full origin such as `https://pc.tailnet.ts.net` (remembered) |
@@ -94,12 +97,13 @@ tunnel's access control as well.
   mode 600) is shared once through the pairing QR code (in the URL fragment, which browsers never send or log).
   After that every API call is signed: headers `X-AR-Time`, `X-AR-Nonce` (16 random bytes, hex) and
   `X-AR-Sig` = HMAC-SHA256(token, `METHOD\nPATH(+query)\nTIME\nNONCE\nSHA256hex(BODY)`), compared in constant
-  time. A request is valid within ±120 s and each nonce is accepted once, so someone listening on the Wi-Fi sees
+  time. A request is valid for 120 s after it was signed (and may be dated at most 10 s ahead of the computer) and each nonce is accepted once, so someone listening on the Wi-Fi sees
   signatures, not the token, and can neither replay nor alter requests. The phone computes the HMAC in plain
   JavaScript (`sign.js`) because WebCrypto is unavailable on http pages of a LAN. A 401 carries the server time,
   signed with the token over the request's nonce, so a phone with a wrong clock corrects itself and a man in the
-  middle cannot push a false clock onto it. Requests signed before the server started are refused (nonces are
-  remembered in memory only).
+  middle cannot push a false clock onto it. Nonces are remembered in memory only, so for
+  about 10 s after every (re)start all requests are refused: nothing signed before the start can be replayed. Phones whose clock is
+  further ahead correct themselves from the signed 401.
 - **Not encrypted — be aware.** Status, log text and your instructions travel as plain HTTP on the LAN and can
   be read by someone sniffing the Wi-Fi. On networks you do not trust, use Tailscale (encrypted).
 - **Use the Android app rather than the browser on networks you do not control.** The Android app carries its
@@ -121,7 +125,7 @@ tunnel's access control as well.
   that a server answers). The web app itself is not shared cross-origin.
 - **Instructions live outside the project:** `<config>/autopilot-remote/inbox/<session id>/*.msg`, one file per
   message, written atomically; at most 20 undelivered, 2000 characters each, and only once the run's flag has a
-  session owner. The Stop hook delivers whole messages only (up to ~12000 characters per stop; the rest arrive at
+  session owner. The Stop hook delivers whole messages only, strictly in order (up to ~12000 characters per stop; from the first message that does not fit, all later ones wait for
   the next stop) and drops a session's leftover messages once its autopilot is off. Nothing inside the project is ever treated as a phone message, so a cloned repository cannot
   plant one; a linked `.claude` folder is ignored by the server and the hook.
 - **Narrow write surface:** the server writes only those message files and `stop` (in the projects you listed,
@@ -135,7 +139,7 @@ tunnel's access control as well.
   address included, opens in the browser; no JavaScript bridge; no backups of app data; cleartext HTTP is
   allowed because LAN servers have no certificate. Any web page or app can fire a pairing link
   (`autopilotremote://pair`), so every pairing asks for confirmation and shows the computer's address.
-- **Pairing page lifetime:** the server deletes `pair.html` when it stops. On Windows "mode 600" does not apply:
+- **Pairing page lifetime:** the server deletes `pair.html` on Ctrl+C, SIGTERM and console close. A hard kill (for example Task Manager) cannot be caught: the page then stays until the next start overwrites it; delete it by hand or use `--new-token` if that worries you. On Windows "mode 600" does not apply:
   the files inherit the permissions of your user profile folder.
 
 ## Build the Android app yourself

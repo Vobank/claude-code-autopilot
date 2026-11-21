@@ -23,14 +23,14 @@
   network (plain HTTP on the local network by default; `--local` limits it to 127.0.0.1). Threat model, in short:
   a random 256-bit token (`~/.claude/autopilot-remote.json`, mode 600) is shared once through the pairing QR code and
   never travels over the network again: every API call is signed (`X-AR-Time`, `X-AR-Nonce`, `X-AR-Sig` =
-  HMAC-SHA256 over method, path, time, nonce and body hash; ±120 s window; each nonce accepted once; 401 replies carry a server clock signed with the token, and requests signed before the server started are refused), so a listener
+  HMAC-SHA256 over method, path, time, nonce and body hash; valid 120 s after signing and at most 10 s ahead of the computer's clock; each nonce accepted once; 401 replies carry a server clock signed with the token, and for about 10 s after every (re)start all requests are refused, so nothing signed before the start can be replayed; only one server can hold a port, also on Windows, so `--new-token` really revokes once the old server is stopped), so a listener
   on the Wi-Fi sees signatures, not the token, and cannot replay or alter requests. Caveat: status, log text and
   instructions are not encrypted on the LAN and can be read by someone sniffing the Wi-Fi; use Tailscale on
   untrusted networks. Only failing signatures are throttled (20 per address per 10 minutes; a valid signature is
   never locked out); at most 32 connections (8 per address), 15 s idle timeout, 30 s total deadline per connection, 16 KB bodies. There is no pairing endpoint: the
-  server writes a private local file (`<config>/autopilot-remote/pair.html`) and opens it in the browser; it deletes the file when it stops. On Windows file modes do not apply (files inherit the profile folder's permissions). The write
+  server writes a private local file (`<config>/autopilot-remote/pair.html`) and opens it in the browser; it deletes the file on Ctrl+C, SIGTERM and console close (a hard kill cannot be caught: the file then stays until the next start; delete it by hand or use `--new-token`). On Windows file modes do not apply (files inherit the profile folder's permissions). The write
   surface is narrow: it writes one message file per instruction to `<config>/autopilot-remote/inbox/<session id>/`
-  (outside the project; 2000 characters each, 20 undelivered, only once the run has a session owner; the Stop hook delivers whole messages within a ~12000-character budget per stop and drops leftover messages once autopilot is off) and creates
+  (outside the project; 2000 characters each, 20 undelivered, only once the run has a session owner; the Stop hook delivers whole messages strictly in order within a ~12000-character budget per stop, later ones waiting from the first that does not fit and drops leftover messages once autopilot is off) and creates
   `stop`, only while autopilot runs in a listed project; it never runs commands and never reads other files.
   Nothing inside the project is treated as a phone message, so a cloned repository cannot plant one, and a linked
   `.claude` folder is ignored by server and hook. Instructions are trusted input by design: whoever holds the token
