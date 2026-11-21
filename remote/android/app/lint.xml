@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<lint>
+    <!-- The app is a shell for the autopilot-remote web app, which needs JavaScript. The WebView only loads the
+         paired origin and bundled pages; there is no JavaScript bridge (see MainActivity). -->
+    <issue id="SetJavaScriptEnabled" severity="ignore" />
+    <!-- The server runs on the user's own computer on the local network, where there is no certificate; the
+         pairing token protects it. Away from home the README recommends Tailscale (encrypted, HTTPS). -->
+    <issue id="InsecureBaseConfiguration" severity="ignore" />
+</lint>

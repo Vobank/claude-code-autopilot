@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The autopilot-remote server runs on the user's own computer on the local network, usually over plain
+     HTTP (there is no certificate for a LAN address). Access is protected by the pairing token; for use away
+     from home the README recommends Tailscale (encrypted, and `tailscale serve` adds HTTPS). -->
+<network-security-config>
+    <base-config cleartextTrafficPermitted="true">
+        <trust-anchors>
+            <certificates src="system" />
+        </trust-anchors>
+    </base-config>
+</network-security-config>

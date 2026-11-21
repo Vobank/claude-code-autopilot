@@ -33,3 +33,10 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: gh release create "$GITHUB_REF_NAME" dist/autopilot.zip dist/autopilot.zip.sha256 --title "$GITHUB_REF_NAME" --notes-file notes.md
+
+  android:
+    needs: release
+    uses: ./.github/workflows/android.yml
+    with:
+      release_tag: ${{ github.ref_name }}
+    secrets: inherit
