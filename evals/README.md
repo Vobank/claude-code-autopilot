@@ -14,9 +14,15 @@ claude plugin eval . --tag activation
 claude plugin eval . --case 'ignores-*' --runs 5
 ```
 
-Each case is `evals/<case>/prompt.md` (the user message) plus `graders/skill.md`, a `tool_used` grader
-that counts calls of the `Skill` tool with the `autopilot` skill (`min: 1` for activation cases,
-`max: 0` for the negative ones). Results land in `evals/results/` (git-ignored).
+Each case is `evals/<case>/prompt.md` (the user message) plus graders. Activation cases use a
+`tool_used` grader on the `Skill` tool with the `autopilot` skill (`min: 1` for activation cases,
+`max: 0` for the negative ones). `architecture-first` uses `file_exists`, an LLM judge with
+`focus: {source: file, path: docs/architecture.md}`, and a regex on the trace. Results land in
+`evals/results/` (git-ignored).
+
+On native Windows `--allow-tools Bash` is unavailable (there is no OS sandbox), so the quality case
+there measures the method without the Stop hook. For a full-run measurement use Linux, macOS or WSL2
+and add `Bash` to the case's allowed tools.
 
 Add a case whenever you change the skill description or activation rules: write it so it fails before
 your change and passes after.

@@ -4,7 +4,8 @@
 # https://github.com/Vobank/claude-code-autopilot
 # Pure bash parsing (no sed/grep forks) — status lines refresh often and forks are slow on Windows.
 input="$(cat)"
-flat="${input//$'\r'/}"; flat="${flat//$'\n'/}"
+cr=$'\r'; nl=$'\n'   # ANSI-C quotes only outside ${...}: bash 3.2 does not expand them inside
+flat="${input//$cr/}"; flat="${flat//$nl/}"
 cfgdir="${CLAUDE_CONFIG_DIR:-$HOME/.claude}"
 
 # Helpers return their result in R: no command substitution, since every $(...) is a fork (slow on Windows).
@@ -27,9 +28,9 @@ num "$week" used_percentage; wp="$R"; num "$week" resets_at; wr="$R"
 
 u="$cfgdir/autopilot-usage"
 if [ -n "$fp$wp" ]; then
-  new="five_pct=$fp"$'\n'"five_reset=$fr"$'\n'"week_pct=$wp"$'\n'"week_reset=$wr"
+  new="five_pct=$fp${nl}five_reset=$fr${nl}week_pct=$wp${nl}week_reset=$wr"
   old=""; [ -f "$u" ] && old="$(< "$u")"
-  if [ "${old%$'\n'updated=*}" != "$new" ]; then   # write only when the numbers change; unique temp file per process
+  if [ "${old%"${nl}"updated=*}" != "$new" ]; then   # write only when the numbers change; unique temp file per process
     printf '%s\nupdated=%s\n' "$new" "$(date +%s)" > "$u.$$" && mv -f "$u.$$" "$u"
   fi
 fi
@@ -37,7 +38,7 @@ fi
 lang=""
 if [ -f "$cfgdir/autopilot.conf" ]; then
   while IFS= read -r ln; do
-    ln="${ln//[[:space:]]/}"; case "$ln" in lang=*) lang="${ln#lang=}"; break ;; esac
+    ln="${ln%%#*}"; ln="${ln//[[:space:]]/}"; case "$ln" in lang=*) lang="${ln#lang=}"; break ;; esac
   done < "$cfgdir/autopilot.conf"
 fi
 if [ "$lang" = ru ]; then l5="5ч"; lw="неделя"; lap="автопилот"; else l5="5h"; lw="week"; lap="autopilot"; fi

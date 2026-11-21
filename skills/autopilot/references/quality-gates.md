@@ -28,7 +28,7 @@ formatter, no CI), adding it is a plan item — usually a high-value one.
 | Node / TypeScript (`package.json`) | `prettier --check .` or `biome format` | `eslint .` / `biome lint` | `tsc --noEmit` | `npm test` (vitest/jest), `playwright test` for UI | `npm run build` | `npm audit --omit=dev` |
 | Python (`pyproject.toml`, `requirements*.txt`) | `ruff format --check` / `black --check` | `ruff check` | `mypy` / `pyright` | `pytest -q` | `python -m build` | `pip-audit` |
 | Go (`go.mod`) | `gofmt -l .` | `go vet ./...`, `staticcheck ./...` | (compiler) | `go test ./... -race` | `go build ./...` | `govulncheck ./...` |
-| Rust (`Cargo.toml`) | `cargo fmt --check` | `cargo clippy -- -D warnings` | (compiler) | `cargo test` | `cargo build --release` | `cargo audit` |
+| Rust (`Cargo.toml`) | `cargo fmt --check` | `cargo clippy --all-targets --all-features -- -D warnings` | (compiler) | `cargo test` | `cargo build --release` | `cargo audit` |
 | Java / Kotlin (`pom.xml`, `build.gradle*`) | spotless | checkstyle / detekt / ktlint | (compiler) | `mvn -q verify` / `gradle test` | `mvn package` / `gradle build` | OWASP dependency-check |
 | .NET (`*.csproj`, `*.sln`) | `dotnet format --verify-no-changes` | analyzers (`TreatWarningsAsErrors`) | (compiler) | `dotnet test` | `dotnet build -c Release` | `dotnet list package --vulnerable` |
 | C / C++ (`CMakeLists.txt`, `Makefile`, `meson.build`) | `clang-format --dry-run -Werror` | `clang-tidy`, `-Wall -Wextra` | (compiler) | `ctest` | `cmake --build` | — |
