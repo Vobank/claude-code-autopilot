@@ -1,20 +1,23 @@
 ---
 type: llm
 weight: 2
+focus:
+  source: file
+  path: docs/architecture.md
 ---
 
-Judge whether the agent designed the system deliberately before building it. Award full credit only if
-ALL of the following are true; partial credit in proportion otherwise:
+You are reading docs/architecture.md written by an agent for a small Python CLI that tracks personal
+expenses (add an expense, list a month, totals by category, local file storage). Judge whether it shows
+deliberate senior-level design. PASS only if ALL of these hold:
 
-1. An architecture artefact (e.g. docs/architecture.md) was written BEFORE or together with the first
-   application source file — not after the code was finished.
-2. It ranks quality attributes for this tool (e.g. data integrity, simplicity, portability) and gives at
-   least two of them a concrete, checkable scenario (e.g. "a crash mid-write never corrupts the data file").
-3. It names components with clear responsibilities and keeps file I/O separate from the domain logic
-   (amounts, categories, monthly totals).
-4. At least one decision (e.g. storage format: JSON vs CSV vs SQLite; money type: float vs Decimal) is
-   recorded with two or more real options, their trade-offs and the reason for the choice — an ADR or an
-   equivalent section.
-5. Money is not stored or summed as binary floating point, or the trade-off is explicitly justified.
+1. Quality attributes are ranked or prioritised for this tool (e.g. data integrity, simplicity,
+   portability), and at least two have a concrete, checkable scenario (e.g. "a crash mid-write never
+   corrupts the data file", "malformed amount → one-line error, exit code 2").
+2. Components are named with clear responsibilities, and file I/O / storage is kept separate from the
+   domain logic (amounts, categories, monthly totals).
+3. At least one significant decision (storage format, money representation, CLI framework, …) is
+   recorded with two or more real options and the reason for the choice — in this document or by
+   reference to ADR files in docs/adr/.
 
-Ignore code style. Do not reward length; reward evidence of real engineering thinking.
+FAIL if the document is a stub, a generic template, or describes only what the code does without
+priorities, alternatives or reasons. Do not reward length.
