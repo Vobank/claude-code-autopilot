@@ -93,8 +93,18 @@ limit rules need a claude.ai Pro/Max login — only then does Claude Code report
 On the first start autopilot configures Claude Code (it may ask permission):
 - copies its status-line script to `~/.claude/hooks/` and sets `statusLine` in
   `~/.claude/settings.json` — an existing status line is kept and still shown;
-- sets `env.CLAUDE_CODE_STOP_HOOK_BLOCK_CAP` to `"0"`, because Claude Code otherwise ends a turn after
-  8 consecutive Stop-hook blocks. Autopilot has its own spin protection instead.
+- sets `env.CLAUDE_CODE_STOP_HOOK_BLOCK_CAP` to `"500"` (only if you have not set it), because Claude
+  Code otherwise ends a turn after 8 consecutive Stop-hook blocks. Autopilot has its own spin
+  protection instead. It records `block_cap_set_by_autopilot=1` in `autopilot.conf`, so uninstall
+  removes the variable again. The variable takes effect in new sessions: **the very first run may end
+  after about 8 rounds** — resume it with `claude --continue`.
+
+If your Claude Code uses a custom config directory, `CLAUDE_CONFIG_DIR` is honoured: read `~/.claude`
+in this README as `$CLAUDE_CONFIG_DIR`.
+
+If the session cannot run shell commands, autopilot does not start (it could neither hold the session
+nor verify anything) and says so, but still applies the method — discovery, bar, architecture first,
+slices, Definition of Done — as far as the available tools allow.
 
 ## Use
 
@@ -104,7 +114,7 @@ On the first start autopilot configures Claude Code (it may ask permission):
 | `autopilot for 3 hours` · `autopilot until 8 am` | Starts with a deadline; the hook switches it off on time |
 | Esc → `how much is left?` · `/autopilot:status` | Readiness %, hours left as a range, main remaining blocks, what waits for you, limits. Work continues |
 | Esc → `stop` · `/autopilot:stop` | Saves, commits, and summarises: what was done, decisions to review, what waits for you |
-| `roll everything back` | Shows what would be lost, then (after you confirm) resets to the `autopilot-start-…` tag |
+| `roll everything back` | Shows what would be lost, then (after you confirm) resets to the `autopilot-start-…` tag. Your own branch is untouched until you merge the `autopilot/…` branch |
 | `remove autopilot completely` | Removes the hook, restores your status line, deletes its files |
 
 Phrases **without** the word "autopilot" ("do it yourself", "work on your own") do not start it —
@@ -128,7 +138,9 @@ Switch the permission mode with Shift+Tab so autopilot does not sit waiting for 
    criteria incl. a failure case, approach, rejected alternative, risks, verification) and must meet the
    Definition of Done before its commit.
 6. **Strict review** whenever the plan runs empty and every few hours. When the reviewer finds only
-   nits, autopilot **raises the bar** and keeps going.
+   nits, autopilot **raises the bar** and keeps going — until two strict reviews in a row find only
+   nits and no criterion a real user would notice can be added. Then the product is finished for its
+   scope: autopilot switches itself off and says so honestly.
 
 Everything is recorded in `.claude/autopilot/log.md` — goal, bar, gates, plan, estimates, decisions
 to review, what waits for you. The log survives context compaction; the next run continues from it. [See an illustrative log](examples/log-example.md).
@@ -188,7 +200,8 @@ Optional `~/.claude/autopilot.conf` (defaults shown):
 five_hour_limit=70     # %, 0 disables the rule
 weekly_limit=70        # %, 0 disables the rule
 weekly_free_days=7     # weekdays without the weekly rule, 1 = Mon … 7 = Sun, space-separated; empty = none
-idle_limit=6           # stop attempts without a log change before autopilot switches off; 0 disables
+idle_limit=6           # stop attempts without progress (log + repository change) before autopilot switches off; 0 disables
+stale_minutes=30       # a run whose owner session has been silent this long may be taken over; 0 disables takeover
 lang=en                # status-line labels: en or ru
 ```
 
@@ -196,11 +209,19 @@ lang=en                # status-line labels: en or ru
 
 - **Nothing irreversible.** No push, deploy, deletions outside the project, purchases or messages.
   Such steps land in "Waiting for you" in the log.
-- **Rollback.** Your uncommitted changes are committed separately first, then tagged
-  `autopilot-start-…`. Every step is its own local commit.
+- **Rollback and branch.** Only your changes to *tracked* files are committed first
+  (`git add -u`, "State before autopilot"); untracked files are never swept in — they are listed
+  under "Waiting for you". Then it tags `autopilot-start-…` and works on a new branch
+  `autopilot/YYYYMMDD-HHMM`, so your own branch stays untouched until you merge. Every step is its
+  own local commit. Autopilot never runs `git init` in your home directory or a filesystem root.
+- **No real credentials.** It does not use your real accounts, API keys, paid APIs or production
+  systems, and installs nothing globally — local fakes, fixtures and project-local dependencies only.
+  For long unattended runs a container or VM is the safest place.
 - **Honesty rules.** Weakening tests or gates, ticking boxes without verification and inflating
   readiness are explicitly forbidden.
-- **Spin protection.** Six stop attempts in a row without a log change switch autopilot off.
+- **Spin protection.** Six stop attempts in a row without progress switch autopilot off. Progress
+  means a log change **and**, in git projects, a repository change (a new commit or different
+  working-tree changes) — editing only the log does not count.
 - **Scoped.** The hook holds only the session that started autopilot; it reads a few small state files,
   never executes their content and never touches the network. See [SECURITY.md](SECURITY.md).
 
@@ -211,23 +232,32 @@ lang=en                # status-line labels: en or ru
 - Limit percentages update with the status line, so a threshold may trigger one step late (72%).
 - Some Claude Code versions had bugs that kept limit data from the status line; the limit rules then
   stay inactive.
-- One autopilot per project folder at a time (other sessions in the folder are left alone).
+- One autopilot per project folder at a time (other sessions in the folder are left alone). If the
+  owning session dies, another session takes the run over once the owner's transcript has been silent
+  for `stale_minutes` (30 by default); an owner whose transcript cannot be found is never taken over.
+- Spin detection needs a log change and, in git projects, a repository change: a run that only
+  rewrites its log is stopped by design.
 
 ## Troubleshooting
 
 | Symptom | Fix |
 |---|---|
-| Claude stops after a few rounds anyway | The block-cap env var takes effect in new sessions: restart with `claude --continue` |
+| Claude stops after about 8 rounds anyway | The block cap (`"500"`) takes effect in new sessions, so the first run can end early: continue with `claude --continue` |
 | Status line shows no percentages | Log in with a claude.ai Pro/Max account; API-key sessions get no limit data |
 | `bash: not found` on Windows | Install Git for Windows (Git Bash) |
 | Hook fires twice | Remove the `autopilot-stop.sh` entry from `~/.claude/settings.json` when using the plugin (autopilot does this itself on start) |
 
 ## Uninstall
 
-Say `remove autopilot completely`, or manually: `claude plugin uninstall autopilot@vobank`; remove
-any `autopilot-stop.sh` entry from `hooks.Stop` in `~/.claude/settings.json`; restore `statusLine` from
-`~/.claude/hooks/autopilot-statusline-orig.sh` (or delete `statusLine` if that file does not exist);
-delete `~/.claude/hooks/autopilot-*`, `~/.claude/autopilot-usage`, `~/.claude/autopilot.conf`.
+Say `remove autopilot completely` (the steps live in
+[`skills/autopilot/references/uninstall.md`](skills/autopilot/references/uninstall.md)), or manually:
+`claude plugin uninstall autopilot@vobank`; remove any `autopilot-stop.sh` entry from `hooks.Stop` in
+`~/.claude/settings.json`; restore `statusLine` from `~/.claude/hooks/autopilot-statusline-orig.sh` (or
+delete `statusLine` if that file does not exist); remove `env.CLAUDE_CODE_STOP_HOOK_BLOCK_CAP` **only**
+if `~/.claude/autopilot.conf` contains `block_cap_set_by_autopilot=1`; delete
+`~/.claude/hooks/autopilot-*`, `~/.claude/autopilot-usage`, `~/.claude/autopilot.conf`. Project state
+(`.claude/autopilot/`, `autopilot-start-*` tags, `autopilot/*` branches) is left alone unless you ask
+for it to be deleted.
 
 ## Development
 

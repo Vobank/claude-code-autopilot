@@ -29,7 +29,7 @@ model's decision based on the skill description — see ADR 0003).
 
 | # | Attribute | Scenario |
 |---|---|---|
-| 1 | Safety | A session that did not start autopilot is never held by the hook; a stuck run switches itself off after `idle_limit` (default 6) stop attempts without a log change; nothing irreversible happens without the user. |
+| 1 | Safety | A session that did not start autopilot is never held by the hook; a stuck run switches itself off after `idle_limit` (default 6) stop attempts without progress (a log change and, in git projects, a repository change); nothing irreversible happens without the user. |
 | 2 | Reliability / portability | The hook produces valid JSON and exits 0 for any project path (spaces, quotes, backslashes, Cyrillic), any stdin (missing, empty, garbage), CRLF files, on Linux, macOS (BSD tools) and Windows Git Bash — verified by `tests/run.sh` in CI on all three. |
 | 3 | Output quality | A run produces an explicit bar, a sized architecture artefact, micro-designs, verified commits and an honest readiness estimate — specified in the skill and its references. |
 | 4 | Token economy | The always-on cost stays ≈ 350 tokens (`claude plugin details`); the main skill body loads only on activation; references load on demand; mechanical work goes to haiku. |
@@ -37,7 +37,8 @@ model's decision based on the skill description — see ADR 0003).
 
 When attributes conflict, the higher one wins: e.g. a flag owned by another session is never touched,
 even if that leaves a run unattended (safety over continuity), and malformed limit data disables the
-limit rule rather than crashing the hook (reliability over enforcement).
+limit rule rather than crashing the hook (reliability over enforcement), and an owner whose transcript
+cannot be found is never taken over.
 
 ## 3. Building blocks
 
@@ -59,7 +60,8 @@ limit rule rather than crashing the hook (reliability over enforcement).
 | `<project>/.claude/autopilot/on` | skill creates, hook reads/claims/deletes | `key=value` lines: `session=<id>`, `until=<epoch>`; legacy v1: empty or bare epoch | Exists exactly while autopilot runs |
 | `<project>/.claude/autopilot/log.md` | model | Markdown sections (template) | Persists across runs; excluded from git |
 | `<project>/.claude/autopilot/archive.md` | model | Markdown | Persists |
-| `.stamp`, `.idle` | hook | mtime marker; integer counter | Removed when the flag disappears |
+| `.stamp`, `.idle`, `.progress` | hook | mtime marker; integer counter; git fingerprint (`HEAD` + checksum of `git status --porcelain`) | Removed when the flag disappears or is re-claimed |
+| `.claim.lock` | hook | empty directory used as a `mkdir` lock | Exists only during a claim; a lock older than a minute is broken |
 | `unlocked` | skill creates, hook deletes after the run | empty | One run |
 | `~/.claude/autopilot-usage` | status line writes atomically (tmp + rename), hook reads | `key=value` | Overwritten on each refresh that carries limit data |
 | `~/.claude/autopilot.conf` | user | `key=value`, `#` comments | User-managed |
@@ -70,13 +72,17 @@ for such a session.
 ## 5. Key flows
 
 **Activation.** Model reads the skill → checks model, other-session ownership, limits → configures
-status line (and, standalone only, the hook) → git rollback tag → writes `on` with `session=` →
+status line (and, standalone only, the hook) and the block cap → git snapshot of tracked changes
+(`git add -u`), `autopilot-start-…` tag, new `autopilot/…` branch → writes `on` with `session=` →
 discovers, sets the bar, designs, plans → loop.
 
 **Stop event.** Claude Code runs the hook with the session id → no flag: clean up, release → flag
-owned by another session: release untouched → unowned flag: claim → deadline passed: switch off →
-limit over threshold: switch off with instructions → idle counter: warn / switch off → otherwise
-block with the "continue" reason pointing at the absolute log path.
+owned by another live session: release untouched → unowned flag (blank or placeholder owner counts as
+none): claim atomically (`.claim.lock` via `mkdir`, rewrite through a temp file) → owner whose
+transcript has been silent for `stale_minutes` (default 30): take over; owner transcript missing:
+release untouched → deadline passed: switch off →
+limit over threshold: switch off with instructions → idle counter (progress = log change and, in git
+projects, a repository change): warn / switch off → otherwise block with the "continue" reason pointing at the absolute log path.
 
 ## 6. Cross-cutting decisions
 
@@ -109,3 +115,5 @@ block with the "continue" reason pointing at the absolute log path.
 | `${CLAUDE_SESSION_ID}` not substituted (old Claude Code, other hosts) | Ownership falls back to "first session to stop claims it" | Documented fallback; tests cover claiming |
 | Model ignores parts of the method under long contexts | Lower output quality | Log as external memory; hook reason restates the core loop and points to the playbook on every stop |
 | Two autopilots wanted in one folder | Second one refused | Documented limitation; use separate worktrees |
+| Owner session dies and leaves a flag | Run stays unattended | Takeover after `stale_minutes` of transcript silence; a missing transcript is never taken over |
+| Status line slow or self-recursive | Laggy UI, runaway process | Pure-bash parsing (~160 ms per refresh on Git Bash, was ~860 ms), recursion guard on the wrapped previous status line, `CLAUDE_CONFIG_DIR` honoured |

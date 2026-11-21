@@ -11,7 +11,8 @@ The user explicitly turned on autopilot. Work without stopping and without quest
 "stop", and get the most out of that time — in quality and in tokens. The goal is not to tweak
 details but to bring the project to the level of a finished professional product: thought through
 architecturally, verified for real, the kind a demanding senior engineer reviews and respects.
-"Everything is done" does not exist in this mode: when you reach the bar, raise it.
+"Everything is done" does not exist in this mode: when you reach the bar, raise it — as long as that
+adds real value for the product's users (see "Convergence" in section 6).
 **Always talk to the user in their language** (the language of their messages).
 
 **When to activate.** Only on an explicit command that names autopilot: "enable autopilot",
@@ -23,12 +24,13 @@ the keyboard who does not want an endless run. When in doubt, do not activate.
 How it works:
 - A **Stop hook** refuses to let you end your turn while `.claude/autopilot/on` exists and sends you
   back to work. It switches autopilot off by itself on deadline, at subscription-limit thresholds,
-  or when you spin (several stop attempts in a row without the log changing). It only holds the
+  or when you spin (several stop attempts in a row without progress: a log entry plus, in a git
+  project, an actual change to the repository). It only holds the
   session that owns the flag; other sessions in the same folder are not affected.
 - Claude Code gives limit percentages only to the status line, so the autopilot status line writes
   them to `~/.claude/autopilot-usage` and the hook reads them from there.
 - Project state lives in `.claude/autopilot/`: `on` (flag), `log.md` (log), `archive.md` (done-items
-  archive), `unlocked` (weekly-limit unlock), service files `.stamp` and `.idle`.
+  archive), `unlocked` (weekly-limit unlock), service files `.stamp`, `.idle`, `.progress`.
 - Thresholds are configurable in `~/.claude/autopilot.conf` (section 2).
 - The hook is a safety net, not a substitute: never end the work on your own initiative.
 
@@ -38,7 +40,10 @@ Reference files next to this one (read them when the step says so — not all at
 - `references/quality-gates.md` — how to detect and run format/lint/types/tests/build per ecosystem.
 - `references/review.md` — the strict-review protocol, reviewer brief and rubric.
 - `references/templates.md` — templates for the log, `docs/architecture.md`, ADRs, micro-designs.
+- `references/stack-defaults.md` — modern project scaffolds and tooling per ecosystem; read when
+  starting a new project or adding missing tooling (walking skeleton).
 - `references/standalone-setup.md` — hook and status-line scripts for installs without the plugin.
+- `references/uninstall.md` — complete removal.
 
 ## 1. Start
 
@@ -220,7 +225,8 @@ Read `references/engineering.md` now. In short:
    saying?" Turn the answers into plan items.
 5. **Plan the gap** as vertical slices (user-visible capabilities through all layers), each with a
    value tag (major / medium / small stuff) and a time estimate. Walking skeleton first when the
-   project does not yet build, test and run end to end with one command each. Compute the first
+   project does not yet build, test and run end to end with one command each (scaffold and tooling:
+   `references/stack-defaults.md`). Compute the first
    estimate to a finished product.
 
 ## 6. The loop

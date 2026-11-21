@@ -57,4 +57,6 @@ scratch directory, follow the README from zero as a new user, and work through t
 - Blockers and majors go to the top of the plan; minors and nits are batched into one "small stuff"
   item.
 - If the review found only nits, the bar is met: **raise it** — add next-level criteria (what the
-  very best projects of this kind do that this one does not yet) and continue.
+  very best projects of this kind do that this one does not yet, and a real user would notice) and
+  continue. If this is the second review in a row with only nits and no such criterion exists, the
+  product has converged: switch autopilot off and report (SKILL.md, section 6, "Convergence").
