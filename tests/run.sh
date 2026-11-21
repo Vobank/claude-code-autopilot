@@ -347,6 +347,13 @@ for md in *.md docs/*.md docs/adr/*.md examples/*.md evals/*.md skills/*/SKILL.m
 done
 [ -z "$broken" ] && ok "relative links in Markdown resolve" || bad "broken relative links" "$broken"
 
+mirror=""
+for pat in '^#' '^```' '^|' '^- '; do
+  en="$(grep -c "$pat" README.md)"; ru="$(grep -c "$pat" README.ru.md)"
+  [ "$en" = "$ru" ] || mirror="$mirror $pat: en=$en ru=$ru;"
+done
+[ -z "$mirror" ] && ok "README.ru.md mirrors README.md structure (headings, code blocks, tables, lists)" || bad "README.ru.md mirrors README.md" "$mirror"
+
 echo "Release package"
 if [ -n "$PY" ] || command -v zip >/dev/null 2>&1; then
   pkgout="$(bash tools/package.sh 2>&1)" || bad "package.sh" "$pkgout"
