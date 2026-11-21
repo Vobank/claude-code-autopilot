@@ -24,5 +24,7 @@ Answer in the user's language.
    - what waits for the user;
    - what would come next;
    - how to roll everything back at once if needed: `git reset --hard autopilot-start-…` (show the
-     actual tag name from `git tag -l 'autopilot-start-*'`) — only after the user confirms.
+     actual tag name from `git tag -l 'autopilot-start-*'`) — only after the user confirms, and with
+     the warning that files added to git after the tag (`git diff --name-only --diff-filter=A
+     <tag> HEAD`) disappear from disk; name them.
 4. Mention that "enable autopilot" continues from the log next time.

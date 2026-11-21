@@ -6,8 +6,11 @@ disable-model-invocation: true
 
 # Autopilot status
 
-Answer in the user's language, briefly and honestly. Then, if autopilot is on (`.claude/autopilot/on`
-exists in the project root), continue working immediately — this command never stops autopilot.
+Answer in the user's language, briefly and honestly. This command never stops autopilot. Afterwards,
+continue working only if the run is this session's own: `.claude/autopilot/on` exists and its
+`session=` line equals this session's id (`grep '^session=' .claude/autopilot/on`; compare with
+`$CLAUDE_CODE_SESSION_ID` in the Bash tool, `${CLAUDE_SESSION_ID}` where substituted). If another session owns the run, just answer and end your turn — two
+sessions editing the same tree would collide.
 
 1. Read `.claude/autopilot/log.md` (and `archive.md` for pace data). If there is no log, say that
    autopilot has not run in this project and how to start it ("enable autopilot" or `/autopilot:autopilot`).

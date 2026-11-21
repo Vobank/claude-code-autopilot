@@ -30,7 +30,7 @@ How it works:
 - Claude Code gives limit percentages only to the status line, so the autopilot status line writes
   them to `~/.claude/autopilot-usage` and the hook reads them from there.
 - Project state lives in `.claude/autopilot/`: `on` (flag), `log.md` (log), `archive.md` (done-items
-  archive), `unlocked` (weekly-limit unlock), service files `.stamp`, `.idle`, `.progress`.
+  archive), `unlocked` (weekly-limit unlock), `stop` (Stop pressed in the panel), service files `.stamp`, `.idle`, `.progress`.
 - Thresholds are configurable in `~/.claude/autopilot.conf` (section 2).
 - The hook is a safety net, not a substitute: never end the work on your own initiative.
 
@@ -81,9 +81,14 @@ set, otherwise `~/.claude`.
 4. **Branch and rollback point** — before you change any file, so the snapshot holds only the user's
    work. If git is not installed, skip this and note it in the log.
    - Never run `git init` in the home directory or a filesystem root — if the project root is one of
-     those, skip git and note it in the log.
+     those, skip git and note it in the log. The same goes for an enclosing repository: if
+     `git rev-parse --show-toplevel` is the home directory or a filesystem root (a dotfiles repo at
+     `~`), do not branch, commit or reset in it — skip git and note it in the log.
    - No repository: `git init` (local only). Before the first commit create a `.gitignore` if there
-     is none: dependencies, build output, `.env` and other secrets.
+     is none: dependencies, build output, `.env` and other secrets. Then commit the project's files as
+     "State before autopilot" — after checking that nothing secret is staged (`.env*`, keys,
+     credentials, tokens: leave those untracked and list them under "Waiting for you"). If there is
+     nothing to commit, make the commit with `--allow-empty`: the tag below needs a commit to point at.
    - Add `.claude/autopilot/` to the repository's exclude file unless it is already there. Find the
      file with `git rev-parse --git-path info/exclude` (in a worktree `.git` is a file). If the project
      is a subdirectory of the repository, write the path from the repository root
@@ -94,6 +99,10 @@ set, otherwise `~/.claude`.
      untouched; never commit untracked files — list them under "Waiting for you", they may be secrets
      or scratch files; (3) tag `autopilot-start-YYYYMMDD-HHMM` — everything can be rolled back to it
      at once. Continuing a run: stay on its branch.
+   - Later, before you edit a file the user already had **untracked** when the run started, commit its
+     original content first, on its own ("Original <path> before autopilot"), unless it is secret —
+     then copy it to `.claude/autopilot/originals/` instead. Otherwise the user's version exists
+     nowhere, and a rollback would delete the file.
 
 5. **Hook and status line.** Find out how you were installed. Plugin root: `${CLAUDE_PLUGIN_ROOT}`.
    - **Plugin install** (the line above shows a real path): the plugin already registers the Stop
@@ -130,7 +139,7 @@ set, otherwise `~/.claude`.
 
 6. **Flag.** In the project root (the directory Claude Code was started in — your initial working
    directory):
-   `mkdir -p .claude/autopilot && rm -f .claude/autopilot/.stamp .claude/autopilot/.idle .claude/autopilot/.progress`,
+   `mkdir -p .claude/autopilot && rm -f .claude/autopilot/.stamp .claude/autopilot/.idle .claude/autopilot/.progress .claude/autopilot/stop`,
    also remove `.claude/autopilot/unlocked` unless the user has just unlocked the weekly limit, then
    write `.claude/autopilot/on` with one `key=value` per line:
    - `session=<your session id>` — so the hook holds only this session. The Bash tool has it in
@@ -316,7 +325,10 @@ Do not invent work to stay busy.
 - **Another request or a new task** — this is not "stop". Do what they ask, adjust the goal and plan
   in the log, and continue on autopilot.
 - **"Roll everything back" / «откати всё»** — show which `autopilot-start-…` tag you will roll back
-  to and what will be lost. `git reset --hard` only after their confirmation.
+  to and what will be lost. `git reset --hard` only after their confirmation. Files added to git
+  after the tag (`git diff --name-only --diff-filter=A <tag> HEAD`) are deleted from disk by the
+  reset: list them, and for any that existed before the run (see the "Original … before autopilot"
+  commits and `.claude/autopilot/originals/`) restore the user's version after the reset.
 
 ## 8. Rules
 
