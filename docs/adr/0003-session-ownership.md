@@ -24,3 +24,12 @@ not happen.
 The flag becomes `key=value` lines; v1 flags (empty or a bare deadline) still parse. Sessions that do
 not own the flag are released without touching any state. A second autopilot in the same folder is
 refused by the skill rather than silently sharing state.
+
+Hardening: a blank or placeholder owner (anything but `[A-Za-z0-9_-]`) counts as no owner. Claims are
+atomic: the claimer takes a `.claim.lock` directory (`mkdir`, a lock older than a minute is broken),
+rewrites the flag through a temp file and renames it, never appends; a session that loses the race
+stays out of the way. A dead owner is taken over: if the owner's transcript
+(`<transcripts dir>/<id>.jsonl`, next to the caller's own `transcript_path`) has not been modified for
+`stale_minutes` (default 30, 0 disables takeover), the next session that tries to stop claims the run.
+A missing owner transcript is **not** taken over: absence of evidence is not death, so safety wins
+over continuity.

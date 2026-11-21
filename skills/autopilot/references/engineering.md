@@ -84,7 +84,8 @@ A stale architecture doc is worse than none.
 
 ## 3. Phase 2 — Walking skeleton
 
-Before features, build the thinnest end-to-end path that exercises every architectural boundary:
+Before features, build the thinnest end-to-end path that exercises every architectural boundary
+(new project or missing tooling: take the scaffold and gates from `stack-defaults.md`):
 input → core → output/storage, with build, one real test, lint and CI wired. It proves the
 architecture and the toolchain work together, and every later slice lands on green infrastructure.
 For an existing project this phase is "make the gates run with one command and pass".

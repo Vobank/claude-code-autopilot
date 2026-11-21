@@ -258,6 +258,17 @@ missing=""
 for ref in $(grep -o 'references/[a-z-]*\.md' "$SKILL" | sort -u); do [ -f "skills/autopilot/$ref" ] || missing="$missing $ref"; done
 [ -z "$missing" ] && ok "every referenced file exists" || bad "missing references" "$missing"
 grep -q '\${CLAUDE_SESSION_ID}' "$SKILL" && ok "skill binds the flag to the session id" || bad "session id" "no \${CLAUDE_SESSION_ID} in SKILL.md"
+unknown="$(grep -o '\${CLAUDE_[A-Z_]*}' skills/*/SKILL.md | sed 's/.*://' | sort -u | grep -vE '^\$\{CLAUDE_(SESSION_ID|PLUGIN_ROOT|PLUGIN_DATA|SKILL_DIR)\}$')"
+[ -z "$unknown" ] && ok "only placeholders Claude Code substitutes" || bad "unknown placeholders" "$unknown"
+orphans=""
+for f in skills/autopilot/references/*.md; do
+  b="references/$(basename "$f")"; grep -q "$b" "$SKILL" || orphans="$orphans $b"
+done
+[ -z "$orphans" ] && ok "every reference file is linked from SKILL.md" || bad "orphan references" "$orphans"
+for f in skills/autopilot/references/*.md; do
+  fences="$(grep -c '^```' "$f")"
+  [ $((fences % 2)) = 0 ] || bad "balanced code fences in $(basename "$f")" "$fences fence lines"
+done; ok "code fences balanced in references"
 
 echo "Plugin packaging"
 for f in .claude-plugin/plugin.json .claude-plugin/marketplace.json hooks/hooks.json; do
