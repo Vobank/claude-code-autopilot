@@ -18,6 +18,9 @@ Autopilot now works like a senior engineering team, not just a tireless one.
 - Session ownership: the hook holds only the session that switched autopilot on; other sessions in the same folder are free.
 - Status-line marker `▶ autopilot` while a run is active; `lang=ru` setting for Russian labels.
 - Guidance to lift Claude Code's consecutive Stop-block cap (`CLAUDE_CODE_STOP_HOOK_BLOCK_CAP`).
+- Behavioural evals for `claude plugin eval`: activation (EN/RU/deadline; "do it yourself" and questions must not start it) and an `architecture-first` quality case with a no-plugin baseline.
+- `docs/architecture.md` and ADRs for autopilot itself; SECURITY.md, CONTRIBUTING.md, issue/PR templates; an illustrative log in `examples/`; plugin icon.
+- CI: `claude plugin validate --strict`; releases check that the tag matches the plugin version and take notes from this changelog.
 
 ### Changed
 - Skill and hook messages are in English; Claude still talks to the user in their language. Trigger words in English and Russian.
