@@ -9,7 +9,7 @@ reviewer or paying customer would object to. Run one:
 ## How to run it
 
 Best: a fresh subagent that has **not** seen your work, on the strongest non-Fable model (opus).
-With the autopilot plugin installed use the `autopilot-reviewer` agent; otherwise launch a
+With the autopilot plugin installed use the `autopilot:reviewer` agent; otherwise launch a
 general-purpose subagent with `model: opus` and the brief below. Give it the project path, the goal
 and the bar from the log — **not** your opinion of how good the work is, and not the list of what you
 did. You want an unanchored read.

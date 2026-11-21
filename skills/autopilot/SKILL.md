@@ -47,18 +47,29 @@ it. Do not rebuild the bar and plan from scratch — update them. If files from 
 (`.claude/autopilot.on`, `.claude/autopilot-log.md`), move the log to `.claude/autopilot/log.md` and
 delete the old flag.
 
-1. **Model.** If you are Fable or Mythos, do not start autopilot (section 3).
+`~/.claude` below means your Claude Code config directory: `$CLAUDE_CONFIG_DIR` if that variable is
+set, otherwise `~/.claude`.
 
-2. **Another session?** If `.claude/autopilot/on` already exists and contains a `session=` line that
-   is not your session id (`${CLAUDE_SESSION_ID}`), another session is running autopilot in this
-   folder. Tell the user, do not start, do not touch its files.
+1. **Model and tools.** If you are Fable or Mythos, do not start autopilot (section 3). If you cannot
+   run shell commands in this session, autopilot cannot hold the session or verify anything: tell the
+   user so in one line, do **not** create the flag — but still do the task with the method from
+   section 5 (discover, bar, architecture before code, slices, Definition of Done) as far as your
+   tools allow.
+
+2. **Another session?** If `.claude/autopilot/on` already exists with a `session=` line that is not
+   your session id (`${CLAUDE_SESSION_ID}`), check whether that session is alive: its transcript
+   `~/.claude/projects/*/<that id>.jsonl` modified within the last 30 minutes
+   (`find ~/.claude/projects -name '<id>.jsonl' -mmin -30`). Alive — another session is running
+   autopilot here: tell the user, do not start, do not touch its files. Not alive (stale flag after a
+   crash or `/clear`) — take it over: continue with the steps below, which rewrite the flag.
 
 3. **Hook and status line.** Find out how you were installed. Plugin root: `${CLAUDE_PLUGIN_ROOT}`.
    - **Plugin install** (the line above shows a real path): the plugin already registers the Stop
      hook. If `~/.claude/settings.json` still has a `hooks.Stop` entry running `autopilot-stop.sh`
      (left over from a standalone install), remove that entry — otherwise the hook runs twice. Copy
-     `${CLAUDE_PLUGIN_ROOT}/scripts/autopilot-statusline.sh` to `~/.claude/hooks/` (a stable path that
-     survives plugin updates) and configure the status line as below.
+     `${CLAUDE_PLUGIN_ROOT}/scripts/autopilot-statusline.sh` to `~/.claude/hooks/` if the copy there is
+     missing or differs (a stable path that survives plugin updates) and configure the status line as
+     below.
    - **Standalone install** (the line above still shows the literal placeholder): follow
      `references/standalone-setup.md` — it writes both scripts to `~/.claude/hooks/` and registers
      the Stop hook.
@@ -68,29 +79,39 @@ delete the old flag.
      `{"type": "command", "command": "bash \"$HOME/.claude/hooks/autopilot-statusline.sh\""}`. If it
      runs a different command, save that command text verbatim to
      `~/.claude/hooks/autopilot-statusline-orig.sh` (the autopilot line will display its output, the
-     user loses nothing) and replace only `command`. If the project's `.claude/settings.json` also
-     sets `statusLine`, do the same there, or it overrides the global one.
+     user loses nothing) and replace only `command` — but never save a command that itself mentions
+     `autopilot-statusline` (that would make the line call itself). If the project's
+     `.claude/settings.json` also sets `statusLine`, do the same there, or it overrides the global one.
    - **Block cap.** Claude Code ends a turn after a fixed number of consecutive Stop-hook blocks
      (8 by default), which would cut autopilot short. If `~/.claude/settings.json` has no
-     `env.CLAUDE_CODE_STOP_HOOK_BLOCK_CAP`, set it to `"0"` (no cap; the autopilot hook has its own
-     spin protection). It takes effect in new sessions; if the current turn ends unexpectedly, tell
-     the user to restart with `claude --continue`.
+     `env.CLAUDE_CODE_STOP_HOOK_BLOCK_CAP`, set it to `"500"` and write `block_cap_set_by_autopilot=1`
+     to `~/.claude/autopilot.conf` (so uninstall knows to remove it). Autopilot's own spin protection
+     stops a stuck run long before that. The variable takes effect in new sessions: when you set it
+     now, tell the user that this first run may end after about 8 rounds and can be resumed with
+     `claude --continue`.
    - Settings changes are picked up automatically. On Windows the scripts need Git Bash.
 
 4. **Limits.** Check section 2: autopilot may not be allowed right now, or may need the "yes-yes-yes"
    unlock first.
 
-5. **Rollback point.** If git is not installed, skip this and note it in the log.
+5. **Rollback point and branch.** If git is not installed, skip this and note it in the log.
+   - Never run `git init` in the home directory or a filesystem root — if the project root is one of
+     those, skip git and note it in the log.
    - No repository: `git init` (local only). Before the first commit create a `.gitignore` if there
      is none: dependencies, build output, `.env` and other secrets.
-   - Commit the user's uncommitted changes separately: "State before autopilot".
-   - Tag: `git tag autopilot-start-YYYYMMDD-HHMM` — everything can be rolled back to it at once.
-   - Append `.claude/autopilot/` to `.git/info/exclude`.
+   - Existing repository: commit only the user's changes to **tracked** files (`git add -u`) as
+     "State before autopilot". Do not commit untracked files — list them under "Waiting for you"
+     instead; they may be secrets or scratch files.
+   - Tag `autopilot-start-YYYYMMDD-HHMM` — everything can be rolled back to it at once — and work on a
+     new branch `autopilot/YYYYMMDD-HHMM`, so the user's branch is untouched until they merge.
+     (Continuing a run: stay on its branch.)
+   - Add `.claude/autopilot/` to `.git/info/exclude` unless it is already there.
 
 6. **Flag.** In the project root (the directory Claude Code was started in — your initial working
    directory):
-   `mkdir -p .claude/autopilot && rm -f .claude/autopilot/.stamp .claude/autopilot/.idle`, then write
-   `.claude/autopilot/on` with one `key=value` per line:
+   `mkdir -p .claude/autopilot && rm -f .claude/autopilot/.stamp .claude/autopilot/.idle .claude/autopilot/.progress`,
+   also remove `.claude/autopilot/unlocked` unless the user has just unlocked the weekly limit, then
+   write `.claude/autopilot/on` with one `key=value` per line:
    - `session=${CLAUDE_SESSION_ID}` — so the hook holds only this session. (If that text still looks
      like a placeholder rather than an id, leave the line out: the hook then binds to the first
      session that tries to stop.)
@@ -105,7 +126,9 @@ delete the old flag.
 
 8. **Tell the user briefly, in their language, and start immediately:** "Autopilot is on. To stop:
    Esc, then "stop". To ask how much is left: Esc and ask." If Claude Code asks permission for
-   commands, add: "So I don't sit waiting for permissions, switch the mode with Shift+Tab." If there
+   commands, add: "So I don't sit waiting for permissions, allow the routine commands for this project
+   or switch the mode with Shift+Tab — for long unattended runs a container or VM is the safest
+   place." If there
    is no limit data (`~/.claude/autopilot-usage` is missing), add: "No limit data yet — the limit
    rules start working as soon as it appears."
 
@@ -234,7 +257,12 @@ hours, run a strict review per `references/review.md`: an independent opus subag
 seen your work (`autopilot:reviewer` with the plugin), given the goal and the bar but not your
 opinion. Verify its findings, then put them in the plan by value. When the reviewer finds only nits,
 the bar is met: raise it (add next-level criteria — what the very best products in this area do
-that this one does not yet) and continue.
+that this one does not yet, and that a real user of *this* product would notice) and continue.
+
+**Convergence.** Raising the bar is for real value, not gold-plating. If two strict reviews in a row
+find only nits and you cannot name a new criterion a real user would notice, the product is
+finished for its scope: switch autopilot off per section 9 and say so honestly in the summary.
+Do not invent work to stay busy.
 
 ## 7. If the user writes during work
 
@@ -267,6 +295,9 @@ that this one does not yet) and continue.
   without verification. Never inflate readiness. If something broke, write that down.
 - **Nothing irreversible.** No push, no deploy, no deleting anything outside the project, nothing
   sent, nothing bought. Such steps go to "Waiting for you".
+- **No real credentials or production systems.** Do not use the user's real accounts, API keys,
+  paid APIs, production databases or services; use local fakes, fixtures and containers. Do not
+  install software globally — use project-local dev dependencies.
 - **Stay on task.** Do not change the essence of the project, its technologies or language; do not
   rewrite from scratch without a strong reason recorded in an ADR. Add features nobody asked for only
   if without them a product of this kind looks unfinished, and record that in "Decisions to review".
@@ -280,8 +311,9 @@ that this one does not yet) and continue.
 
 When the user asks to stop:
 
-1. Delete `.claude/autopilot/on` — this switches the hook off (it cleans up service files and the
-   unlock itself).
+1. Delete the flag `.claude/autopilot/on` in the project root — the hook's messages show its absolute path; use
+   that path, since your shell may have changed directory. This switches the hook off (it cleans up its
+   service files and the unlock itself).
 2. Update the log; if there is git — a final commit.
 3. Give a short summary in the user's language:
    - what was done (the essentials, not everything);
@@ -296,10 +328,4 @@ The next "enable autopilot" continues from the log.
 
 ## Uninstall completely
 
-If the user asks to remove autopilot: with the plugin, `claude plugin uninstall autopilot@vobank`
-(or `/plugin` → uninstall). Remove the entry running `autopilot-stop.sh` from `hooks.Stop` in
-`~/.claude/settings.json` if present; in `statusLine` restore the command from
-`~/.claude/hooks/autopilot-statusline-orig.sh`, or remove `statusLine` entirely if that file does not
-exist; remove `env.CLAUDE_CODE_STOP_HOOK_BLOCK_CAP` if autopilot added it. Then delete
-`~/.claude/hooks/autopilot-*`, `~/.claude/autopilot-usage`, `~/.claude/autopilot.conf` and, for a
-standalone install, `~/.claude/skills/autopilot`.
+If the user asks to remove autopilot, follow `references/uninstall.md`.

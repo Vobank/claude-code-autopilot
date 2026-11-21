@@ -231,6 +231,19 @@ line "{\"rate_limits\":{\"five_hour\":{\"used_percentage\":5,\"resets_at\":$((NO
   && ok "user's previous status line is kept" || bad "previous status line" "output: $OUT"
 line "{\"workspace\":{\"project_dir\":\"$P\"}}"
 [ "$OUT" = "my line · ▶ autopilot" ] && ok "previous line + autopilot marker" || bad "previous line + marker" "output: $OUT"
+# The saved "previous" line is the autopilot line itself: must not recurse forever (portable watchdog, no timeout(1) on macOS).
+printf 'bash "%s"\n' "$LINE" > "$H/.claude/hooks/autopilot-statusline-orig.sh"
+( printf '{"rate_limits":{"five_hour":{"used_percentage":3,"resets_at":%s}}}' $((NOW + 60)) | HOME="$H" bash "$LINE" > "$C/rec.out" ) &
+pid=$!; ( sleep 15; kill "$pid" 2>/dev/null ) & wd=$!
+wait "$pid" 2>/dev/null; rc=$?; kill "$wd" 2>/dev/null
+[ "$rc" = 0 ] && [ "$(cat "$C/rec.out")" = "5h: 3%" ] && ok "self-referencing previous line: no recursion" || bad "recursion guard" "rc=$rc out=$(cat "$C/rec.out" 2>&1)"
+rm -f "$H/.claude/hooks/autopilot-statusline-orig.sh"
+before="$(cat "$H/.claude/autopilot-usage")"; sleep 1.1
+line "{\"rate_limits\":{\"five_hour\":{\"used_percentage\":3,\"resets_at\":$((NOW + 60))}}}"
+[ "$(cat "$H/.claude/autopilot-usage")" = "$before" ] && ok "unchanged numbers: usage file not rewritten" || bad "rewrite on no change" "$(cat "$H/.claude/autopilot-usage")"
+mkdir -p "$C/cfg2"
+OUT="$(printf '{"rate_limits":{"seven_day":{"used_percentage":12,"resets_at":%s}}}' $((NOW + 60)) | HOME="$H" CLAUDE_CONFIG_DIR="$C/cfg2" bash "$LINE")"
+grep -q '^week_pct=12$' "$C/cfg2/autopilot-usage" 2>/dev/null && ok "CLAUDE_CONFIG_DIR: usage written there" || bad "statusline CLAUDE_CONFIG_DIR" "out=$OUT"
 
 echo "Skill"
 if bash tools/build.sh --check >/dev/null 2>&1; then ok "embedded scripts match scripts/"; else bad "embedded scripts stale" "run: bash tools/build.sh"; fi

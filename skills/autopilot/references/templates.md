@@ -4,7 +4,7 @@ Copy, then delete every section that does not apply. Empty headings are noise.
 
 ## `docs/architecture.md`
 
-```markdown
+~~~markdown
 # <Project> — architecture
 
 Status: living document · last reviewed <YYYY-MM-DD>
@@ -62,7 +62,7 @@ See `docs/adr/`. Index: <list of ADR titles>.
 
 ## 9. Current state (existing codebases only)
 <As-is map, hot spots, known debt, and the to-be delta.>
-```
+~~~
 
 ## ADR — `docs/adr/NNNN-short-title.md`
 
