@@ -2,6 +2,18 @@
 
 Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions follow [SemVer](https://semver.org/).
 
+## [Unreleased]
+
+### Changed
+- Stop hook spin check is bounded: `.progress` holds a fingerprint (`git <cksum>` of the porcelain v2 status) and only the first 1000 records are checked for fresh modification times; the snapshot is a `mktemp` file `.status.XXXXXX`, removed after use (20k untracked files: 105 s to 0.8 s).
+- Unowned-flag claim: transcript lines are cut at every `"type":"` marker, so the nonce must appear inside the same Bash, PowerShell or Write tool call; the new flag is written through `mktemp .on.XXXXXX` then `mv`.
+- Panel Stop button writes a separate file `.claude/autopilot/stop` (`stop=1`) instead of appending to the flag; the hook honours both and removes `stop` when the flag is gone or the run is switched off. The panel never rewrites the flag.
+- Panel ignores a limit window whose reset time is unknown, like the hook.
+- Skill: rollback point in a fresh repository (commit after `.gitignore` and a secrets check, `--allow-empty` if nothing), originals of untracked user files committed before editing, no git use in an enclosing repository rooted at `~` or `/`; rollback warns that files added after the tag are deleted by the reset. `/autopilot:status` continues only if the run's `session=` is this session.
+
+### Documentation
+- SECURITY.md and `docs/architecture.md` describe the panel plugin, the project settings files the hook reads, the `stop` file and the `.progress` format; uninstall steps now include `autopilot-panel`.
+
 ## [2.0.0] — 2026-11-21
 
 Autopilot now works like a senior engineering team, not just a tireless one.

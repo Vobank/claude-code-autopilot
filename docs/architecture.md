@@ -17,6 +17,9 @@ flowchart LR
   line -- writes --> usage[(~/.claude/autopilot-usage)]
   hook -- reads --> usage
   hook -- reads/writes --> state[(project/.claude/autopilot/)]
+  panel[autopilot-panel plugin] -- "reads; writes stop file" --> state
+  panel -- "reads; threshold buttons write" --> conf[(~/.claude/autopilot.conf)]
+  panel -- reads --> usage
   skill -- instructs model to write --> state
   cc -- spawns --> agents[architect · reviewer · scout]
 ```
@@ -48,6 +51,7 @@ taken over by the hook, even when its owner looks dead.
 | `skills/autopilot/references/*.md` | Engineering playbook, quality gates, review protocol, templates, standalone setup | Read by the model on demand | — |
 | `scripts/autopilot-stop.sh` | Decide on every Stop event: release, keep working, or switch off | Stop-hook JSON on stdin → nothing or `{"decision":"block","reason":…}` | state dir, usage file, conf |
 | `scripts/autopilot-statusline.sh` | Persist limit usage for the hook; render the status line | Status-line JSON on stdin → one line on stdout | usage file, conf, optional previous status line |
+| `panel/` (plugin `autopilot-panel`) | Live pane: status, limits, threshold buttons, Stop button | Reads `.claude/autopilot/{on,log.md,unlocked,stop}`, `~/.claude/autopilot-usage`, `autopilot.conf`; writes `autopilot.conf` and `.claude/autopilot/stop`; ignores a symlinked state dir; no network | state dir, usage file, conf |
 | `hooks/hooks.json` | Register the Stop hook in plugin installs | Claude Code plugin hook config | stop script |
 | `agents/*.md` | Specialised subagents with pinned models | Claude Code agent definitions | — |
 | `skills/status`, `skills/stop` | User-invoked commands | `/autopilot:status`, `/autopilot:stop` | state dir |
@@ -57,10 +61,11 @@ taken over by the hook, even when its owner looks dead.
 
 | File | Owner | Format | Lifecycle |
 |---|---|---|---|
-| `<project>/.claude/autopilot/on` | skill creates, hook reads/claims/deletes | `key=value` lines: `session=<id>`, `nonce=<random>`, `until=<epoch>`; legacy v1 (empty or bare epoch) is parsed but held only for stops without a session id | Exists exactly while autopilot runs |
+| `<project>/.claude/autopilot/on` | skill creates, hook reads/claims/deletes | `key=value` lines: `session=<id>`, `nonce=<random>`, `until=<epoch>`; a legacy `stop=1` line (older panels) is honoured; legacy v1 (empty or bare epoch) is parsed but held only for stops without a session id | Exists exactly while autopilot runs |
 | `<project>/.claude/autopilot/log.md` | model | Markdown sections (template) | Persists across runs; excluded from git |
 | `<project>/.claude/autopilot/archive.md` | model | Markdown | Persists |
-| `.stamp`, `.idle`, `.progress` | hook | mtime marker; integer counter; raw `git status` records (porcelain v2, `.claude/autopilot` excluded); `.stamp` mtime marks file changes | Removed when the flag disappears or is re-claimed |
+| `stop` | panel writes (`stop=1`), hook deletes | one line `stop=1` | Honoured at the owner's next stop; removed when the flag is gone or the run is switched off |
+| `.stamp`, `.idle`, `.progress` | hook | mtime marker; integer counter; fingerprint `git <cksum of git status porcelain v2 output>` (`.claude/autopilot` excluded; temp snapshot `.status.XXXXXX`, removed after use); `.stamp` mtime marks file changes (only the first 1000 status records are checked) | Removed when the flag disappears or is re-claimed |
 | `.claim.lock` | hook | empty directory used as a `mkdir` lock | Exists only during a claim; a lock older than a minute is broken |
 | `unlocked` | skill creates, hook deletes after the run | empty | One run |
 | `~/.claude/autopilot-usage` | status line writes atomically (tmp + rename), hook reads | `key=value` | Overwritten on each refresh that carries limit data |
@@ -79,9 +84,8 @@ plans → loop.
 
 **Stop event.** Claude Code runs the hook with the session id → no flag: clean up, release → flag
 owned by another session (even a dead one): release untouched → unowned flag (blank or placeholder owner counts as
-none): bind only if this session's own transcript contains the flag's random `nonce=` value (written by the skill), else release;
-the claim runs under a `.claim.lock` (`mkdir`), re-validates the flag and rewrites it through a temp
-file + rename → deadline passed: switch off →
+none): bind only if this session's own transcript has the flag's random `nonce=` value inside one Bash/PowerShell/Write tool call (regex over lines cut at each `"type":"` marker), else release;
+the claim runs under a `.claim.lock` (`mkdir`), re-validates the flag and rewrites it through `mktemp .on.XXXXXX` + rename → deadline passed: switch off →
 limit over threshold: switch off with instructions → idle counter (progress = log change and, in git
 projects, a real file change since the previous stop): warn / switch off → otherwise block with the "continue" reason pointing at the absolute log path.
 
