@@ -1,47 +1,51 @@
-# Публикация на GitHub (инструкция для Claude Code)
+# Публикация на GitHub (задание для Claude Code)
 
-Этот файл — задание для Claude Code. Откройте Claude Code в этой папке и напишите:
+Откройте Claude Code в этой папке и напишите:
 
 > Прочитай PUBLISH.md и опубликуй репозиторий по этой инструкции.
 
-После публикации этот файл можно удалить или оставить: он не мешает.
-
 ---
 
-## Для Claude Code
+## For Claude Code
 
-Опубликуй этот репозиторий как `Vobank/claude-code-autopilot` (публичный). Иди по шагам и останавливайся с понятным объяснением, если какой-то шаг не проходит.
+Publish this repository as `Vobank/claude-code-autopilot` (public) and release v2.0.0. Go step by step;
+if a step fails, stop and explain clearly. Talk to the user in Russian.
 
-1. **Проверь, что всё работает.**
-   - `bash tests/run.sh` — должно быть «ошибок: 0».
-   - `bash tools/build.sh --check` — «SKILL.md актуален».
-   - Если установлен `shellcheck`: `shellcheck scripts/*.sh tools/*.sh tests/*.sh` — без замечаний.
+1. **Verify everything works.**
+   - `bash tests/run.sh` → `failed: 0`; `bash tools/build.sh --check` → current.
+   - `claude plugin validate . --strict` → passed.
+   - If `shellcheck` is installed: `shellcheck scripts/*.sh tools/*.sh tests/*.sh` → clean.
+   - Make sure `.claude/autopilot/` and `evals/results/` are not tracked (`git status --ignored`).
 
-2. **Проверь доступ к GitHub.**
-   - `gh --version`. Если `gh` не установлен — помоги пользователю установить GitHub CLI (https://cli.github.com).
-   - `gh auth status`. Если вход не выполнен — попроси пользователя выполнить `gh auth login` (это интерактивная команда, её он вводит сам) и дождись.
-   - `gh api user --jq .login` должен вернуть `Vobank`. Если логин другой — спроси пользователя, публиковать ли под этим аккаунтом. Если да — замени `Vobank` на настоящий логин во всех файлах (`README.md`, `README.en.md`, `CHANGELOG.md`, `LICENSE`, `skills/autopilot/SKILL.md`, `scripts/*.sh`, `PUBLISH.md`), затем `bash tools/build.sh` и снова `bash tests/run.sh`.
-   - Если репозиторий `claude-code-autopilot` у этого аккаунта уже существует (`gh repo view <логин>/claude-code-autopilot`) — ничего не перезаписывай, спроси пользователя, что делать.
+2. **Check GitHub access.**
+   - `gh auth status`; if not logged in, ask the user to run `! gh auth login` themselves.
+   - `gh api user --jq .login` must be `Vobank`. If it differs, ask whether to publish under that
+     account; if yes, replace `Vobank` with the real login in all files (`grep -rl Vobank .`), also the
+     marketplace `owner`, then `bash tools/build.sh` and `bash tests/run.sh` again.
+   - If `gh repo view <login>/claude-code-autopilot` already exists — overwrite nothing, ask the user.
 
-3. **Создай репозиторий и отправь код.**
+3. **Create the repository and push** (the local repo already has history on `main`).
    ```bash
-   git init -b main
-   git add -A
-   git commit -m "claude-code-autopilot 1.0.0"
    gh repo create Vobank/claude-code-autopilot --public --source . --remote origin --push \
-     --description "Автопилот для Claude Code: работает над проектом без остановок, пока не скажете «стоп»"
-   gh repo edit Vobank/claude-code-autopilot --add-topic claude-code,claude,claude-skills,autopilot,ai-agent,hooks
+     --description "Autopilot for Claude Code: works until you say stop — architecture-first, verified, reviewed"
+   gh repo edit Vobank/claude-code-autopilot --homepage "https://github.com/Vobank/claude-code-autopilot" \
+     --add-topic claude-code,claude-code-plugin,claude,claude-skills,autopilot,ai-agent,autonomous-agents,software-architecture,hooks
    ```
 
-4. **Выпусти версию 1.0.0.** Тег запускает workflow `release`, который прогоняет тесты и выкладывает `autopilot.zip` в Releases.
+4. **Release v2.0.0.** The tag triggers the `release` workflow: tests, `autopilot.zip`, GitHub Release.
    ```bash
-   git tag v1.0.0
-   git push origin v1.0.0
+   git tag v2.0.0 && git push origin v2.0.0
    ```
 
-5. **Убедись, что GitHub Actions прошли.**
-   - `gh run list --limit 5`, затем `gh run watch <id>` для каждого запуска `tests` и `release`.
-   - Если что-то упало — посмотри лог (`gh run view <id> --log-failed`), исправь, закоммить, отправь. Если упал `release`, после исправления удали тег и выпусти заново: `git tag -d v1.0.0 && git push origin :refs/tags/v1.0.0`, затем шаг 4.
-   - Проверь, что в релизе есть файл: `gh release view v1.0.0`.
+5. **Check GitHub Actions.** `gh run list --limit 5`, then `gh run watch <id>` for `tests` and `release`.
+   On failure: `gh run view <id> --log-failed`, fix, commit, push. If `release` failed, after the fix:
+   `git tag -d v2.0.0 && git push origin :refs/tags/v2.0.0`, then step 4 again.
+   `gh release view v2.0.0` must list `autopilot.zip`.
 
-6. **Сообщи пользователю** ссылку на репозиторий и на релиз, и что значок `tests` в README зелёный.
+6. **Smoke-test the public install** in a throwaway config so the user's setup is untouched:
+   ```bash
+   CLAUDE_CONFIG_DIR="$(mktemp -d)" bash -c 'claude plugin marketplace add Vobank/claude-code-autopilot && claude plugin install autopilot@vobank && claude plugin details autopilot@vobank'
+   ```
+
+7. **Tell the user** the repository and release links, that the `tests` badge is green, and the install
+   line: `/plugin install autopilot --marketplace Vobank/claude-code-autopilot`.

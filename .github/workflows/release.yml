@@ -1,7 +1,8 @@
 name: release
 
-# Новая версия: git tag v1.2.3 && git push --tags
-# Workflow прогонит тесты, соберёт autopilot.zip для claude.ai и выложит его в GitHub Releases.
+# New version: git tag vX.Y.Z && git push --tags
+# Runs the tests, checks the tag matches the plugin version, builds autopilot.zip (bare-skill package
+# for claude.ai upload / ~/.claude/skills) and publishes a GitHub Release with the changelog section.
 on:
   push:
     tags: ['v*']
@@ -14,11 +15,20 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - name: Тесты
+      - name: Tests
         run: bash tests/run.sh
-      - name: Собрать autopilot.zip
+      - name: Tag matches plugin version
+        run: |
+          v="$(sed -n 's/.*"version"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p' .claude-plugin/plugin.json | head -1)"
+          [ "v$v" = "$GITHUB_REF_NAME" ] || { echo "tag $GITHUB_REF_NAME != plugin version $v"; exit 1; }
+      - name: Build autopilot.zip
         run: bash tools/package.sh
-      - name: Опубликовать релиз
+      - name: Release notes from CHANGELOG.md
+        run: |
+          v="${GITHUB_REF_NAME#v}"
+          awk -v h="## [$v]" 'index($0, h) == 1 {on=1; next} /^## \[/ {on=0} /^\[[0-9.]+\]: / {on=0} on' CHANGELOG.md > notes.md
+          [ -s notes.md ] || echo "See CHANGELOG.md" > notes.md
+      - name: Publish release
         env:
           GH_TOKEN: ${{ github.token }}
-        run: gh release create "$GITHUB_REF_NAME" dist/autopilot.zip --title "$GITHUB_REF_NAME" --generate-notes
+        run: gh release create "$GITHUB_REF_NAME" dist/autopilot.zip --title "$GITHUB_REF_NAME" --notes-file notes.md
