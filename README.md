@@ -131,7 +131,7 @@ Switch the permission mode with Shift+Tab so autopilot does not sit waiting for 
    nits, autopilot **raises the bar** and keeps going.
 
 Everything is recorded in `.claude/autopilot/log.md` — goal, bar, gates, plan, estimates, decisions
-to review, what waits for you. The log survives context compaction; the next run continues from it.
+to review, what waits for you. The log survives context compaction; the next run continues from it. [See an illustrative log](examples/log-example.md).
 
 The full method lives in [`skills/autopilot/references/`](skills/autopilot/references/):
 [engineering playbook](skills/autopilot/references/engineering.md) ·
