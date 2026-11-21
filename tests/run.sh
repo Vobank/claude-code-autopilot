@@ -48,15 +48,23 @@ WED="$(fakeday 3)"; SUN="$(fakeday 7)"
 new_case() {
   n=$((n + 1)); C="$ROOT/case$n"; H="$C/home"; P="$C/proj"; A="$P/.claude/autopilot"
   mkdir -p "$H/.claude" "$A"; touch "$A/on"; echo "# log" > "$A/log.md"
-  SID=""
+  SID=""; TP=""; ERR="$C/stderr"
 }
 usage() { printf 'five_pct=%s\nfive_reset=%s\nweek_pct=%s\nweek_reset=%s\n' "$1" $((NOW + $2)) "$3" $((NOW + $4)) > "$H/.claude/autopilot-usage"; }
-# hook: run the Stop hook; SID (if set) is sent as session_id on stdin, PLUGIN (if set) as CLAUDE_PLUGIN_ROOT.
+# hook: run the Stop hook; SID/TP (if set) are sent as session_id/transcript_path on stdin,
+# PLUGIN (if set) as CLAUDE_PLUGIN_ROOT. Stderr goes to $ERR (the hook must never write there).
 hook() {
   local stdin='{}'
-  [ -n "$SID" ] && stdin="{\"session_id\":\"$SID\",\"hook_event_name\":\"Stop\",\"stop_hook_active\":false}"
-  OUT="$(printf '%s' "$stdin" | HOME="$H" CLAUDE_PROJECT_DIR="$P" CLAUDE_PLUGIN_ROOT="${PLUGIN:-}" PATH="${DAYDIR:-$WED}:$PATH" bash "$HOOK")"; CODE=$?
+  [ -n "$SID" ] && stdin="{\"session_id\":\"$SID\",\"transcript_path\":\"$TP\",\"hook_event_name\":\"Stop\",\"stop_hook_active\":false}"
+  OUT="$(printf '%s' "$stdin" | HOME="$H" CLAUDE_PROJECT_DIR="$P" CLAUDE_PLUGIN_ROOT="${PLUGIN:-}" PATH="${DAYDIR:-$WED}:$PATH" bash "$HOOK" 2>>"$ERR")"; CODE=$?
 }
+# ago <minutes> <file>: set a file's mtime to N minutes in the past (GNU and BSD date)
+ago() {
+  local t=$((NOW - $1 * 60)) s
+  s="$(date -d "@$t" +%Y%m%d%H%M.%S 2>/dev/null || date -r "$t" +%Y%m%d%H%M.%S)"
+  touch -t "$s" "$2"
+}
+gitq() { git -C "$P" -c user.name=t -c user.email=t@t -c commit.gpgsign=false "$@" >/dev/null 2>&1; }
 flag_on() { [ -f "$A/on" ]; }
 
 # expect <name> <want: release|continue|off> [reason fragment]
@@ -108,7 +116,48 @@ new_case; printf 'until=%s\n' $((NOW + 3600)) > "$A/on"; SID=s5; hook
 grep -q "^until=" "$A/on" && grep -q '^session=s5$' "$A/on" && ok "claim keeps the deadline" || bad "claim keeps deadline" "$(cat "$A/on")"
 new_case; printf 'session=x\r\n' > "$A/on"; SID=x; hook; expect "CRLF flag file still matches owner" continue "$ON"
 
+new_case; printf 'session=\n' > "$A/on"; SID=aaa-1; hook; expect "blank owner: first session claims" continue "$ON"
+[ "$(grep -c '^session=' "$A/on")" = 1 ] && grep -q '^session=aaa-1$' "$A/on" && ok "claim rewrites, never appends" || bad "claim rewrite" "$(cat "$A/on")"
+SID=bbb-2; hook; expect "blank owner claimed: other session released" release
+new_case; printf 'session=${CLAUDE_SESSION_ID}\n' > "$A/on"; SID=ccc-3; hook
+grep -q '^session=ccc-3$' "$A/on" && ok "unsubstituted placeholder counts as no owner" || bad "placeholder" "$(cat "$A/on")"
+new_case; printf 'session=bad"id\n' > "$A/on"; SID='x"y'; hook; expect "hostile session ids: valid JSON, no crash" continue "$ON"
+new_case; for i in 1 2 3 4 5 6 7 8; do
+  printf '{"session_id":"race-%s"}' "$i" | HOME="$H" CLAUDE_PROJECT_DIR="$P" PATH="$WED:$PATH" bash "$HOOK" >/dev/null 2>>"$ERR" &
+done; wait
+[ -f "$A/on" ] && [ "$(grep -c '^session=' "$A/on")" = 1 ] && ok "8 concurrent claims: flag survives with exactly one owner" || bad "concurrent claims" "$(cat "$A/on" 2>&1)"
+T="$C/transcripts"; mkdir -p "$T"
+new_case; T="$C/transcripts"; mkdir -p "$T"; printf 'session=old-1\n' > "$A/on"; touch "$T/old-1.jsonl"; ago 120 "$T/old-1.jsonl"
+SID=new-2; TP="$T/new-2.jsonl"; hook; expect "dead owner (transcript silent 2 h): takeover" continue "$ON"
+grep -q '^session=new-2$' "$A/on" && ok "takeover rewrites the owner" || bad "takeover owner" "$(cat "$A/on")"
+new_case; T="$C/transcripts"; mkdir -p "$T"; printf 'session=live-1\n' > "$A/on"; touch "$T/live-1.jsonl"
+SID=new-2; TP="$T/new-2.jsonl"; hook; expect "live owner (transcript fresh): other session released" release
+new_case; T="$C/transcripts"; mkdir -p "$T"; printf 'session=gone-1\n' > "$A/on"
+SID=new-2; TP="$T/new-2.jsonl"; hook; expect "owner transcript missing: no takeover (safe)" release
+new_case; T="$C/transcripts"; mkdir -p "$T"; printf 'session=old-1\n' > "$A/on"; touch "$T/old-1.jsonl"; ago 120 "$T/old-1.jsonl"
+printf 'stale_minutes=0\n' > "$H/.claude/autopilot.conf"; SID=new-2; TP="$T/new-2.jsonl"; hook
+expect "stale_minutes=0: takeover disabled" release
+new_case; printf 'session=w-1\nuntil=999999999999999999999\n' > "$A/on"; SID=w-1; hook
+expect "absurd deadline: no crash" continue "$ON"
+[ ! -s "$ERR" ] && ok "hook wrote nothing to stderr in these cases" || bad "stderr noise" "$(head -3 "$ERR")"
+
+echo "Stop hook: progress needs real changes in git projects"
+if git --version >/dev/null 2>&1; then
+  new_case; gitq init; echo a > "$P/f"; gitq add f; gitq commit -m one
+  hook; [ "$(cat "$A/.idle")" = 0 ] && ok "first stop counts as progress" || bad "first stop" "idle=$(cat "$A/.idle")"
+  sleep 1.1; echo "only the log" >> "$A/log.md"; hook
+  [ "$(cat "$A/.idle")" = 1 ] && ok "log edit alone is not progress" || bad "log-only progress" "idle=$(cat "$A/.idle")"
+  sleep 1.1; echo b >> "$P/f"; echo "real step" >> "$A/log.md"; hook
+  [ "$(cat "$A/.idle")" = 0 ] && ok "log entry + working-tree change is progress" || bad "real progress" "idle=$(cat "$A/.idle")"
+  sleep 1.1; gitq commit -am two; hook
+  [ "$(cat "$A/.idle")" = 1 ] && ok "commit without a log entry is not progress" || bad "commit-only" "idle=$(cat "$A/.idle")"
+else
+  ok "git not installed: progress tests skipped"
+fi
+
 echo "Stop hook: plugin / standalone coexistence"
+new_case; mkdir -p "$P/.claude"; printf '{"enabledPlugins":{"autopilot@vobank":true}}' > "$P/.claude/settings.local.json"; hook
+expect "standalone copy steps aside when plugin is enabled in project settings" release
 new_case; printf '{"enabledPlugins":{"autopilot@vobank":true}}' > "$H/.claude/settings.json"; hook
 expect "standalone copy steps aside when plugin is enabled" release
 new_case; printf '{"enabledPlugins":{"autopilot@vobank":true}}' > "$H/.claude/settings.json"; PLUGIN="$REPO" hook; PLUGIN=""
@@ -121,7 +170,7 @@ expect "standalone copy works when plugin is disabled" continue "$ON"
 
 echo "Stop hook: spinning"
 new_case; res=""
-for _ in 1 2 3 4 5 6 7; do sleep 0.05; hook; case "$OUT" in *"$ON"*) res="$res N" ;; *"without progress"*) res="$res W" ;; *"spinning"*) res="$res X" ;; *) res="$res ?" ;; esac; done
+for _ in 1 2 3 4 5 6 7; do sleep 0.05; hook; case "$OUT" in *"$ON"*) res="$res N" ;; *"spinning"*) res="$res X" ;; *"without progress"*) res="$res W" ;; *) res="$res ?" ;; esac; done
 # 1st call: log exists, no stamp yet — counts as progress; then 1,2 normal, 3..5 warning, 6 switch-off
 if [ "$res" = " N N N W W W X" ] && ! flag_on; then ok "warns from attempt 3, switches off at 6"; else bad "spinning" "got:$res"; fi
 new_case; hook; hook; sleep 1.1; echo "step" >> "$A/log.md"; hook
@@ -213,7 +262,7 @@ cv="$(sed -n 's/^## \[\([0-9.]*\)\].*/\1/p' CHANGELOG.md | head -1)"
 grep -q 'CLAUDE_PLUGIN_ROOT}/scripts/autopilot-stop.sh' hooks/hooks.json 2>/dev/null && ok "hooks.json runs the plugin's stop script" || bad "hooks.json" "no stop script"
 for a in agents/*.md; do
   [ -f "$a" ] || { bad "agents present" "none"; break; }
-  m="$(sed -n '1,/^---$/{s/^model:[[:space:]]*//p}' "$a" | head -1)"
+  m="$(sed -n '2,/^---$/{s/^model:[[:space:]]*//p;}' "$a" | head -1)"
   case "$m" in opus|sonnet|haiku) ok "$(basename "$a") pins model ($m)";; *) bad "$(basename "$a") model" "got '$m'";; esac
 done
 for s in skills/*/SKILL.md; do
