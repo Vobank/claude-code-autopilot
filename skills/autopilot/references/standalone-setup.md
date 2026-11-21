@@ -83,13 +83,14 @@ if [ -z "${CLAUDE_PLUGIN_ROOT:-}" ]; then
   done
 fi
 
+# A symlinked state directory or flag is never ours (the skill writes a regular file in a real directory): a
+# cloned repository must not be able to point the hook's reads or deletions at another place. Leave it alone.
+[ -L "$d" ] && exit 0
 if [ ! -f "$flag" ]; then
   rm -f "$stamp" "$idlef" "$progf" "$unl" 2>/dev/null
   exit 0
 fi
-# A symlinked flag is never ours (the skill writes a regular file): a cloned repository must not be able to
-# point the hook at another file. Leave it untouched.
-{ [ -L "$flag" ] || [ -L "$d" ]; } && exit 0
+[ -L "$flag" ] && exit 0
 
 # Flag format: key=value lines (session=<id>, nonce=<random>, until=<epoch>). Legacy v1: empty, or a bare
 # deadline number.
@@ -106,7 +107,7 @@ readflag() {
     case "$ln" in *=*) kv=1 ;; *) legacy="$legacy$ln" ;; esac
   done < "$flag"
   [ "$kv" = 1 ] || deadline="$legacy"
-  digits "${deadline%%.*}"; deadline="$R"
+  digits "${deadline%%[.,]*}"; deadline="$R"   # "1795.5" and a decimal comma ("1795,5") both mean 1795
   case "$owner" in ''|*[!A-Za-z0-9_-]*) owner="" ;; esac   # blank or a literal placeholder means "no owner"
   case "$nonce" in *[!A-Za-z0-9_-]*) nonce="" ;; esac
   [ "${#nonce}" -ge 8 ] || nonce=""                         # too short to be evidence
@@ -148,10 +149,11 @@ if [ -n "$sid" ] && [ "$owner" != "$sid" ]; then
   # reading the flag (the nonce in a tool *result*, or quoted in thinking or text) or a longer token that
   # starts with it is not proof. The token must come after the structural "type":"tool_use" marker on the
   # same line: inside JSON strings quotes are escaped, so that marker is real structure, and a message's
-  # thinking and text blocks come before its tool calls. In the JSONL a newline before the token is stored
-  # escaped ("\n" or "\\n"), so a backslash-n prefix counts as a boundary (printf '...\nnonce=...', Write).
+  # thinking and text blocks come before its tool calls. Only tools that write files count (Bash, PowerShell,
+  # Write): quoting the nonce in an Agent prompt or an Edit's old_string is not writing the flag. In the JSONL
+  # a newline before the token is stored escaped ("\n", "\\n", PowerShell's `n), so that prefix is a boundary.
   if [ -n "$nonce" ] && [ -n "$tpath" ] && [ -f "$tpath" ] \
-     && grep -qE "\"type\":\"tool_use\".*([^A-Za-z0-9_-]|[\]n)nonce=$nonce([^A-Za-z0-9_-]|\$)" "$tpath" 2>/dev/null; then
+     && grep -qE "\"type\":\"tool_use\",(\"id\":\"[^\"]*\",)?\"name\":\"(Bash|PowerShell|Write)\",.*([^A-Za-z0-9_-]|[\\\`]n)nonce=$nonce([^A-Za-z0-9_-]|\$)" "$tpath" 2>/dev/null; then
     claim
   else
     exit 0

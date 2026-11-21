@@ -159,6 +159,21 @@ SID=rd-11; TP="$C/tr/rd-11.jsonl"; hook; expect "reader quoting the flag in thin
 printf '{"type":"assistant","message":{"content":[{"type":"text","text":"it says nonce=%s ok"},{"type":"tool_use","name":"Bash","input":{"command":"ls"}}]}}\n' "$NONCE" > "$C/tr/rd-12.jsonl"
 SID=rd-12; TP="$C/tr/rd-12.jsonl"; hook; expect "reader quoting the flag in text + another tool call: released" release
 grep -q '^session=' "$A/on" && bad "reader claimed the flag" "$(cat "$A/on")" || ok "quoted nonce never claims the flag"
+# A reader that repeats the nonce in a non-writing tool call of its own (Agent prompt, Edit old_string).
+printf '{"type":"assistant","message":{"content":[{"type":"tool_use","id":"a1","name":"Agent","input":{"prompt":"the flag reads nonce=%s"}}]}}\n' "$NONCE" > "$C/tr/rd-13.jsonl"
+SID=rd-13; TP="$C/tr/rd-13.jsonl"; hook; expect "nonce quoted in an Agent prompt: released" release
+printf '{"type":"assistant","message":{"content":[{"type":"tool_use","id":"e1","name":"Edit","input":{"file_path":"on","old_string":"nonce=%s","new_string":"x"}}]}}\n' "$NONCE" > "$C/tr/rd-14.jsonl"
+SID=rd-14; TP="$C/tr/rd-14.jsonl"; hook; expect "nonce in an Edit old_string: released" release
+# PowerShell creator: `n before the token.
+new_case; unowned; mkdir -p "$C/tr"
+printf '{"type":"assistant","message":{"content":[{"type":"tool_use","id":"p1","name":"PowerShell","input":{"command":"Set-Content on \\"session=`nnonce=%s\\""}}]}}\n' "$NONCE" > "$C/tr/ps-1.jsonl"
+SID=ps-1; TP="$C/tr/ps-1.jsonl"; hook; expect "PowerShell creator (\`n before nonce=): claimed" continue "$ON"
+new_case; printf 'session=dc-1\nuntil=%s,11834\n' $((NOW - 60)) > "$A/on"; SID=dc-1; hook
+expect "deadline with a decimal comma in the past: switched off" off "deadline"
+new_case; rm -rf "$A"; mkdir -p "$C/elsewhere"; touch "$C/elsewhere/.idle"
+if ln -s "$C/elsewhere" "$A" 2>/dev/null && [ -L "$A" ]; then
+  SID=sl-1; hook; [ -f "$C/elsewhere/.idle" ] && ok "symlinked state dir: nothing deleted through it" || bad "symlinked state dir" "state file deleted"
+else mkdir -p "$A"; touch "$A/on"; ok "symlinked state dir (skipped: no symlinks here)"; fi
 new_case; printf 'session=fr-1\nuntil=%s.5\n' $((NOW + 3600)) > "$A/on"; SID=fr-1; hook
 expect "fractional deadline in the future: still on" continue "$ON"
 new_case; head -c 300000 /dev/zero | tr '\0' 'a' > "$A/on"; SID=big-1; s0=$SECONDS; hook
@@ -169,8 +184,8 @@ if ln -s "$C/real-on" "$A/on" 2>/dev/null && [ -L "$A/on" ]; then
   [ "$(cat "$C/real-on")" = "session=lnk-1" ] && ok "symlink target untouched" || bad "symlink target" "$(cat "$C/real-on")"
 else ok "symlinked flag (skipped: no symlinks here)"; fi
 new_case; unowned; mkdir -p "$C/tr"; for i in 1 2 3 4 5 6 7 8; do
-  printf '{"type":"tool_use","input":"nonce=%s"}
-' "$NONCE" > "$C/tr/race-$i.jsonl"
+  printf '{"type":"tool_use","id":"t%s","name":"Bash","input":{"command":"echo nonce=%s"}}
+' "$i" "$NONCE" > "$C/tr/race-$i.jsonl"
   printf '{"session_id":"race-%s","transcript_path":"%s"}' "$i" "$C/tr/race-$i.jsonl" | HOME="$H" CLAUDE_PROJECT_DIR="$P" PATH="$WED:$PATH" "$SH" "$HOOK" >/dev/null 2>>"$ERR" &
 done; wait
 [ -f "$A/on" ] && [ "$(grep -c '^session=' "$A/on")" = 1 ] && ok "8 concurrent claims: flag survives with exactly one owner" || bad "concurrent claims" "$(cat "$A/on" 2>&1)"
