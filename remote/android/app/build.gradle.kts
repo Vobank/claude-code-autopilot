@@ -2,6 +2,36 @@ plugins {
     id("com.android.application")
 }
 
+// The web app (remote/web) is bundled into the APK, so the code that holds the pairing token always comes from
+// the app itself — never from whatever answers on the network at the paired address.
+abstract class CopyWebApp : DefaultTask() {
+    @get:InputDirectory
+    abstract val webDir: DirectoryProperty
+
+    @get:OutputDirectory
+    abstract val outputDir: DirectoryProperty
+
+    @TaskAction
+    fun copy() {
+        val out = outputDir.get().asFile.resolve("app")
+        out.deleteRecursively()
+        out.mkdirs()
+        for (name in listOf("index.html", "app.js", "sign.js", "style.css", "icon.svg", "icon-192.png")) {
+            webDir.get().asFile.resolve(name).copyTo(out.resolve(name), overwrite = true)
+        }
+    }
+}
+
+val copyWebApp = tasks.register<CopyWebApp>("copyWebApp") {
+    webDir.set(layout.projectDirectory.dir("../../web"))
+}
+
+androidComponents {
+    onVariants { variant ->
+        variant.sources.assets?.addGeneratedSourceDirectory(copyWebApp, CopyWebApp::outputDir)
+    }
+}
+
 // Release signing comes from the environment (GitHub Actions secrets); without it the release build
 // falls back to the debug key so that a fork can still produce an installable APK.
 val keystorePath: String? = System.getenv("ANDROID_KEYSTORE_PATH")

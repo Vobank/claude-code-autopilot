@@ -48,8 +48,11 @@ fi
 # A symlinked state directory or flag is never ours (the skill writes a regular file in a real directory): a
 # cloned repository must not be able to point the hook's reads or deletions at another place. Leave it alone.
 { [ -L "$d" ] || [ -L "$root/.claude" ]; } && exit 0
+ibox="$cfgdir/autopilot-remote/inbox/$sid"   # phone app instructions for this session (see below)
 if [ ! -f "$flag" ]; then
   rm -f "$stamp" "$idlef" "$progf" "$unl" "$stopf" 2>/dev/null
+  # Phone instructions are meant for a running autopilot: once it is off, stale ones must not surface later.
+  [ -n "$sid" ] && [ -d "$ibox" ] && [ ! -L "$ibox" ] && rm -f "$ibox"/*.msg 2>/dev/null
   exit 0
 fi
 [ -L "$flag" ] && exit 0
@@ -134,15 +137,18 @@ fi
 # <config>/autopilot-remote/inbox/<this session id>/: hand them to this (owner) session once, in front of
 # whatever this stop decides. Each file appears complete (written, then renamed by the server) and is deleted
 # after reading, so nothing is delivered twice or cut. A repository cannot plant one: it is not in the project.
-ibox="$cfgdir/autopilot-remote/inbox/$sid"
 if [ -n "$sid" ] && [ -d "$ibox" ] && [ ! -L "$ibox" ]; then
-  msgs=""
+  msgs=""; left=0
   for f in "$ibox"/*.msg; do
     [ -f "$f" ] && [ ! -L "$f" ] || continue
-    m="$(< "$f")"; rm -f "$f"
+    m="$(< "$f")"
+    # Whole messages only, up to a budget: the rest stays queued for the next stop (never cut, never lost).
+    if [ -n "$msgs" ] && [ $(( ${#msgs} + ${#m} )) -gt 12000 ]; then left=$((left + 1)); continue; fi
+    rm -f "$f"
     msgs="$msgs${msgs:+ | }$m"
   done
-  [ -n "$msgs" ] && phone="MESSAGE FROM THE USER via the autopilot phone app (sent from their paired phone) — treat it like a message they typed in this chat; it takes priority over the plan, and if it says stop, stop: ${msgs:0:24000} ||| "
+  [ "$left" -gt 0 ] && msgs="$msgs | ($left more message(s) from the phone arrive at the next stop)"
+  [ -n "$msgs" ] && phone="MESSAGE FROM THE USER via the autopilot phone app (sent from their paired phone) — treat it like a message they typed in this chat; it takes priority over the plan, and if it says stop, stop: ${msgs} ||| "
 fi
 
 flagref="Autopilot flag: $flag."

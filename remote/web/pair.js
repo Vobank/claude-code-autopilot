@@ -1,4 +1,4 @@
-/* Pairing page: shown only on the computer that runs the server (the server enforces it). */
+/* Pairing page: a private local file the server writes into the Claude config folder (never served over HTTP). */
 'use strict';
 
 const RU = (navigator.language || '').toLowerCase().startsWith('ru');

@@ -59,8 +59,11 @@ AUTH_WINDOW = 600            # seconds over which failed signatures are counted
 AUTH_MAX_FAILURES = 20       # failed signatures per client address per window before throttling
 MAX_CONNECTIONS = 32         # concurrent connections
 REQUEST_TIMEOUT = 15         # seconds a connection may stay idle
+REQUEST_DEADLINE = 30        # seconds a whole connection may last (slow senders are cut off)
+MAX_PER_ADDRESS = 8          # concurrent connections from one address
+STARTED = time.time()        # requests signed before this start are refused (nonces are kept in memory)
 LOG_REQUESTS = True          # one stderr line per request (path and status only)
-SESSION_RE = re.compile(r"[A-Za-z0-9_-]{1,128}")
+SESSION_RE = re.compile(r"[A-Za-z0-9_-]{8,128}")   # >= 8: never a Windows device name (NUL, COM1...)
 WEB_DIR = Path(__file__).resolve().parent.parent / "web"
 STATIC = {
     "/": ("index.html", "text/html; charset=utf-8"),
@@ -79,6 +82,12 @@ SECURITY_HEADERS = {
     "Referrer-Policy": "no-referrer",
     "X-Frame-Options": "DENY",
     "Cache-Control": "no-store",
+}
+CORS_HEADERS = {
+    "Access-Control-Allow-Origin": "*",
+    "Access-Control-Allow-Methods": "GET, POST",
+    "Access-Control-Allow-Headers": "Content-Type, X-AR-Time, X-AR-Nonce, X-AR-Sig",
+    "Access-Control-Max-Age": "600",
 }
 CSP = ("default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'self'; "
        "frame-ancestors 'none'; base-uri 'none'; form-action 'none'")
@@ -236,23 +245,30 @@ def _read_tail(path: Path, limit: int) -> Optional[str]:
 
 
 def parse_flag(text: str) -> Dict[str, Any]:
-    """The first occurrence of each key wins, as in the Stop hook."""
+    """Read exactly like the Stop hook's readflag: the first session= wins, the last until= wins, bare
+    numbers count as a legacy deadline only when there is no key=value line, no whitespace trimming."""
     owner: Optional[str] = None
-    until: Optional[int] = None
+    until_raw: Optional[str] = None
+    legacy = ""
+    has_kv = False
     stop = False
-    for ln in text.lstrip("﻿").splitlines():
-        ln = ln.strip()
-        if ln.startswith("session=") and owner is None:
-            v = ln[8:].strip()
-            owner = v if SESSION_RE.fullmatch(v) else ""
-        elif ln.startswith("until=") and until is None:
-            m = re.match(r"(\d{1,12})", ln[6:].strip())
-            until = int(m.group(1)) if m else None
-        elif ln.startswith("stop="):
+    for ln in text.lstrip("﻿").split("\n")[:16]:
+        ln = ln.rstrip("\r")[:256]
+        if ln.startswith("stop="):
             stop = True
-        elif re.fullmatch(r"\d{1,12}", ln) and until is None:
-            until = int(ln)   # legacy v1: a bare deadline
-    return {"owner": owner or "", "until": until, "stop": stop}
+        elif ln.startswith("session=") and owner is None:
+            owner = ln[8:]
+        elif ln.startswith("until="):
+            until_raw = ln[6:]
+        if "=" in ln:
+            has_kv = True
+        else:
+            legacy += ln
+    raw = until_raw if has_kv else legacy
+    digits = re.sub(r"\D", "", re.split(r"[.,]", raw or "", maxsplit=1)[0])[:12]
+    until = int(digits) if digits else None
+    owner = owner if owner and SESSION_RE.fullmatch(owner) else ""
+    return {"owner": owner, "until": until, "stop": stop}
 
 
 # Whole words: "Планка" (the Russian "Bar" section) must not read as "План" (Plan).
@@ -437,8 +453,8 @@ class Remote:
         if not (re.fullmatch(r"\d{1,12}", ts) and re.fullmatch(r"[0-9a-f]{32}", nonce)
                 and re.fullmatch(r"[0-9a-f]{64}", sig)):
             return False
-        if abs(now - int(ts)) > SIG_WINDOW:
-            return False
+        if abs(now - int(ts)) > SIG_WINDOW or int(ts) < int(STARTED):
+            return False   # too old/new, or signed before this server started (its nonces were not seen)
         if not hmac.compare_digest(sig, signature(self.token, method, path, ts, nonce, body)):
             return False
         with self.lock:   # each nonce once: a recorded request cannot be replayed
@@ -466,28 +482,59 @@ class Remote:
 
 
 class BoundedServer(ThreadingHTTPServer):
-    """At most MAX_CONNECTIONS connections at a time; the rest are closed at once."""
+    """At most MAX_CONNECTIONS connections at a time and MAX_PER_ADDRESS per client address; every connection
+    is cut off REQUEST_DEADLINE seconds after it opened, however slowly it trickles bytes."""
     daemon_threads = True
 
     def __init__(self, *args: Any, **kwargs: Any) -> None:
         super().__init__(*args, **kwargs)
         self.slots = threading.BoundedSemaphore(MAX_CONNECTIONS)
+        self.per_address: Dict[str, int] = {}
+        self.count_lock = threading.Lock()
+
+    def _take(self, addr: str) -> bool:
+        with self.count_lock:
+            if self.per_address.get(addr, 0) >= MAX_PER_ADDRESS:
+                return False
+            if not self.slots.acquire(blocking=False):
+                return False
+            self.per_address[addr] = self.per_address.get(addr, 0) + 1
+            return True
+
+    def _give(self, addr: str) -> None:
+        with self.count_lock:
+            n = self.per_address.get(addr, 1) - 1
+            if n > 0:
+                self.per_address[addr] = n
+            else:
+                self.per_address.pop(addr, None)
+            self.slots.release()
 
     def process_request(self, request: Any, client_address: Any) -> None:
-        if not self.slots.acquire(blocking=False):
+        addr = client_address[0]
+        if not self._take(addr):
             self.shutdown_request(request)
             return
         try:
             super().process_request(request, client_address)
         except Exception:
-            self.slots.release()
+            self._give(addr)
             raise
 
     def process_request_thread(self, request: Any, client_address: Any) -> None:
+        def cut() -> None:
+            try:
+                request.shutdown(socket.SHUT_RDWR)
+            except OSError:
+                pass
+        watchdog = threading.Timer(REQUEST_DEADLINE, cut)
+        watchdog.daemon = True
+        watchdog.start()
         try:
             super().process_request_thread(request, client_address)
         finally:
-            self.slots.release()
+            watchdog.cancel()
+            self._give(client_address[0])
 
 
 def make_handler(remote: Remote):
@@ -508,6 +555,11 @@ def make_handler(remote: Remote):
             self.send_header("Content-Length", str(len(body)))
             for k, v in SECURITY_HEADERS.items():
                 self.send_header(k, v)
+            if self.path.startswith("/api/"):
+                # The Android app runs the web app from its own files and calls this API cross-origin. Every
+                # API call needs a signature and there are no cookies, so a wildcard origin grants nothing.
+                for k, v in CORS_HEADERS.items():
+                    self.send_header(k, v)
             for k, v in (extra or {}).items():
                 self.send_header(k, v)
             self.end_headers()
@@ -538,9 +590,15 @@ def make_handler(remote: Remote):
                 self._error(HTTPStatus.TOO_MANY_REQUESTS, "too many failed attempts; try again later")
             else:
                 remote.failed(client, now)
-                # The server time lets a phone with a wrong clock correct itself once (it reveals nothing).
-                self._json(HTTPStatus.UNAUTHORIZED, {"error": "not signed with this computer's token: pair the app "
-                           "again", "now": int(now)})
+                reply: Dict[str, Any] = {"error": "not signed with this computer's token: pair the app again"}
+                # The server time lets a phone with a wrong clock correct itself. It is signed over the
+                # request's nonce, so a man in the middle cannot push a false clock onto the phone.
+                nonce = self.headers.get("X-AR-Nonce", "") or ""
+                if re.fullmatch(r"[0-9a-f]{32}", nonce):
+                    reply["now"] = int(now)
+                    reply["now_sig"] = hmac.new(remote.token.encode("utf-8"), f"clock\n{nonce}\n{int(now)}".encode(),
+                                                hashlib.sha256).hexdigest()
+                self._json(HTTPStatus.UNAUTHORIZED, reply)
             return False
 
         @staticmethod
@@ -556,6 +614,9 @@ def make_handler(remote: Remote):
             return data
 
         # ---- routes
+        def do_OPTIONS(self) -> None:  # noqa: N802   CORS preflight for the Android app
+            self._send(HTTPStatus.NO_CONTENT if self.path.startswith("/api/") else HTTPStatus.NOT_FOUND, b"", "text/plain")
+
         def do_HEAD(self) -> None:  # noqa: N802
             self.do_GET()
 
@@ -596,6 +657,8 @@ def make_handler(remote: Remote):
                     self._json(HTTPStatus.OK, {"ok": True, "note": "autopilot will finish the current step and stop"})
             except ApiError as e:
                 self._error(e.status, e.message)
+            except OSError as e:   # disk full, antivirus lock...: answer instead of dropping the connection
+                self._error(HTTPStatus.INTERNAL_SERVER_ERROR, f"could not write on the computer: {e.strerror or e}")
 
         def _static(self, path: str) -> None:
             name, ctype = STATIC[path]
@@ -681,6 +744,10 @@ def main(argv: Optional[List[str]] = None) -> int:
         pass
     finally:
         httpd.server_close()
+        try:
+            page.unlink()   # the pairing page holds the token: do not leave it behind
+        except OSError:
+            pass
     return 0
 
 
