@@ -14,11 +14,12 @@ shared one spin counter.
    reach the transcript via tool output.
 3. **Session id in the flag** — the skill writes `session=${CLAUDE_SESSION_ID}` (substituted by Claude
    Code inside skill bodies); the hook compares it with `session_id` from its stdin. If the flag has
-   no owner, the first session that tries to stop claims it.
+   an owner that is not this session, the hook releases untouched. If it has no valid owner, the hook
+   binds only a session whose own transcript contains `.claude/autopilot/on`; others are released.
 
 ## Decision
-Option 3: exact, O(1), no transcript parsing. The claim fallback covers hosts where substitution does
-not happen.
+Option 3: exact and O(1). For hosts where substitution does not happen, a narrow fallback greps this
+session's own transcript once for a fixed string as evidence it wrote the flag.
 
 ## Consequences
 The flag becomes `key=value` lines; v1 flags (empty or a bare deadline) still parse. Sessions that do
@@ -27,9 +28,9 @@ refused by the skill rather than silently sharing state.
 
 Hardening: a blank or placeholder owner (anything but `[A-Za-z0-9_-]`) counts as no owner. Claims are
 atomic: the claimer takes a `.claim.lock` directory (`mkdir`, a lock older than a minute is broken),
-rewrites the flag through a temp file and renames it, never appends; a session that loses the race
-stays out of the way. A dead owner is taken over: if the owner's transcript
-(`<transcripts dir>/<id>.jsonl`, next to the caller's own `transcript_path`) has not been modified for
-`stale_minutes` (default 30, 0 disables takeover), the next session that tries to stop claims the run.
-A missing owner transcript is **not** taken over: absence of evidence is not death, so safety wins
-over continuity.
+re-reads and re-validates the flag (aborts if it was deleted meanwhile or got another owner), rewrites
+it through a temp file and renames it, never appends; a session that loses the race stays out of the
+way. The hook never takes over a run and never pulls an unrelated session in: a flag owned by another
+session is released untouched even if that owner looks dead. Takeover of a stale run happens only in
+the skill, on an explicit "enable autopilot": if the owner's transcript has been silent for
+`stale_minutes` (autopilot.conf, default 30, 0 = never), the new session rewrites the flag.

@@ -5,8 +5,8 @@
 - The **Stop hook** (`scripts/autopilot-stop.sh`) runs on every attempt of Claude to end a turn. It
   reads `<project>/.claude/autopilot/*`, `~/.claude/autopilot-usage`, `~/.claude/autopilot.conf` and
   `~/.claude/settings.json` (only to check whether the plugin is enabled), plus git metadata
-  (`HEAD` and `git status`) and, to judge whether another session is still alive, the modification
-  time of that session's transcript. (`~/.claude` is `$CLAUDE_CONFIG_DIR` when that is set.) It writes
+  (`HEAD` and `git status`) and, only for an unowned flag, this session's own transcript (one grep for a fixed string). It
+  never reads other sessions' transcripts. (`~/.claude` is `$CLAUDE_CONFIG_DIR` when that is set.) It writes
   only inside `<project>/.claude/autopilot/`. It never executes file contents, never sources
   configuration and never accesses the network.
 - The **status line** (`scripts/autopilot-statusline.sh`) writes only `~/.claude/autopilot-usage`. If
@@ -18,8 +18,9 @@
   model, not technical controls: keep Claude Code's permission system configured to your comfort, and
   review what autopilot did (every step is a local commit on an `autopilot/…` branch; the run starts
   with an `autopilot-start-…` tag). For long unattended runs use a container or VM.
-- The skill also sets `env.CLAUDE_CODE_STOP_HOOK_BLOCK_CAP` to `"500"` in `~/.claude/settings.json` when
-  you have not set it, and records that in `autopilot.conf` so uninstall removes only what it added.
+- The skill also sets `env.CLAUDE_CODE_STOP_HOOK_BLOCK_CAP` to `"1000"` only in the project's
+  `.claude/settings.local.json` and creates `.claude/autopilot/block-cap-set`; global settings are not
+  touched for this (uninstall still cleans up the legacy global `"500"`).
 
 ## Reporting a vulnerability
 
