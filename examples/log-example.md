@@ -61,6 +61,9 @@ Updated: 14.03 16:40
 - [x] Walking skeleton: src layout, pyproject, CI matrix, one e2e test — est 0.5 h, took 0.6 h
 
 # Decisions to review
+- Working on branch `autopilot/20260314-1410`; your uncommitted `main.py` edits are its first commit
+  ("State before autopilot"); rollback point: tag `autopilot-start-20260314-1410`.
+- Untracked files left alone (not committed): `scratch.ipynb`, `.env.local`.
 - Chose DuckDB (ADR 0001): +18 MB install size, in exchange for streaming and correct typing.
 - Dropped the undocumented `--sheet` flag from the prototype (XLSX is a non-goal; noted in CHANGELOG).
 
