@@ -31,6 +31,10 @@ jobs:
       - name: Run tests with macOS system bash 3.2
         if: runner.os == 'macOS'
         run: /bin/bash --version | head -1 && TEST_BASH=/bin/bash bash tests/run.sh
+      - name: Phone app server tests (autopilot-remote)
+        run: |
+          py="$(command -v python3 || command -v python)"
+          "$py" -m unittest discover -s remote/tests -v
 
   shellcheck:
     name: ShellCheck
@@ -56,3 +60,4 @@ jobs:
           claude plugin validate . --strict
           claude plugin validate panel
           claude plugin test panel
+          claude plugin validate remote --strict
