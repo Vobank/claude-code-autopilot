@@ -381,8 +381,12 @@ class Hardening(ServerCase):
         old = ar.STARTED
         ar.STARTED = time.time()   # the server just restarted: anything it could not have seen nonces for fails
         try:
-            self.assertEqual(self.req("GET", "/api/status")[0], 401)
-            self.assertEqual(self.req("GET", "/api/status", ts=int(time.time()) + ar.FUTURE_SKEW)[0], 401)
+            status, data, headers = self.req("GET", "/api/status")
+            self.assertEqual(status, 503)            # correctly signed: "try again", not "pair again"
+            self.assertIn("just started", data["error"])
+            self.assertTrue(headers.get("Retry-After"))
+            self.assertEqual(self.req("GET", "/api/status", ts=int(time.time()) + ar.FUTURE_SKEW)[0], 503)
+            self.assertEqual(self.req("GET", "/api/status", token="x" * 43)[0], 401)   # a wrong token stays 401
         finally:
             ar.STARTED = old
         self.assertEqual(self.req("GET", "/api/status")[0], 200)
@@ -454,6 +458,50 @@ class Hardening(ServerCase):
         self.assertEqual(ar.parse_flag("session=abcdefgh \n")["owner"], "")   # trailing space: unowned, as in bash
         self.assertEqual(ar.parse_flag("1795\n")["until"], 1795)               # legacy bare deadline
         self.assertIsNone(ar.parse_flag("session=abcdefgh\n1795\n")["until"])   # bare number ignored next to key=value
+
+
+class Startup(unittest.TestCase):
+    """The real program, as Claude starts it: in the background, output to a pipe."""
+
+    def run_main(self, cfg, *args, timeout=4):
+        env = dict(os.environ, CLAUDE_CONFIG_DIR=str(cfg))
+        env.pop("PYTHONIOENCODING", None)
+        env.pop("PYTHONUTF8", None)
+        proc = subprocess.Popen([sys.executable, str(HERE.parent / "server" / "autopilot_remote.py"), "--no-browser",
+                                 *args], stdout=subprocess.PIPE, stderr=subprocess.PIPE, env=env)
+        try:
+            out, err = proc.communicate(timeout=timeout)
+        except subprocess.TimeoutExpired:
+            proc.kill()
+            out, err = proc.communicate()
+        return proc.returncode, out.decode("utf-8", "replace"), err.decode("utf-8", "replace")
+
+    def test_non_ascii_project_names_print_to_a_pipe(self):
+        with tempfile.TemporaryDirectory() as d:
+            proj = Path(d) / "мой-сайт 🚀"
+            proj.mkdir()
+            with socket.socket() as s:
+                s.bind(("127.0.0.1", 0))
+                port = s.getsockname()[1]
+            code, out, err = self.run_main(Path(d) / "cfg", "--local", "--project", str(proj), "--port", str(port))
+            self.assertNotIn("Traceback", err)
+            self.assertIn("мой-сайт", out)
+
+    def test_busy_port_changes_nothing(self):
+        with tempfile.TemporaryDirectory() as d:
+            cfg = Path(d) / "cfg"
+            cfg.mkdir()
+            (cfg / "autopilot-remote.json").write_text(json.dumps({"token": TOKEN, "projects": [d]}))
+            with socket.socket() as busy:
+                busy.bind(("127.0.0.1", 0))
+                busy.listen(1)
+                port = busy.getsockname()[1]
+                code, out, err = self.run_main(cfg, "--local", "--new-token", "--port", str(port), "--project", str(cfg))
+            self.assertEqual(code, 1)
+            self.assertIn("already running", err)
+            saved = json.loads((cfg / "autopilot-remote.json").read_text())
+            self.assertEqual(saved["token"], TOKEN)        # the old token was not replaced
+            self.assertEqual(saved["projects"], [d])       # nor the project list
 
 
 class Settings(unittest.TestCase):

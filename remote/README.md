@@ -4,7 +4,7 @@ Watch what [autopilot](../README.md) is doing and steer it from your phone: curr
 subscription limits, what waits for you, the full log — plus **send Claude an instruction** or **stop the run**.
 
 - **Android app** (APK from [GitHub Releases](https://github.com/Vobank/claude-code-autopilot/releases)) or
-  **any phone browser** (installable to the home screen as a PWA; iPhone too).
+  **any phone browser** (can be added to the home screen; on iPhone the home-screen icon has its own storage, so paste the pairing link into it once).
 - **No cloud, no account:** a small server on your computer (Python 3.9+, standard library only) serves the app
   and answers only paired phones.
 - **English and Russian** interface, light and dark theme.
