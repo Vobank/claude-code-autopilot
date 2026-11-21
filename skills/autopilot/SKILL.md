@@ -63,10 +63,12 @@ set, otherwise `~/.claude`.
 
 2. **Another session?** If `.claude/autopilot/on` already exists with a `session=` line that is not
    your session id (`${CLAUDE_SESSION_ID}`), check whether that session is alive: its transcript
-   `~/.claude/projects/*/<that id>.jsonl` modified within the last 30 minutes
-   (`find ~/.claude/projects -name '<id>.jsonl' -mmin -30`). Alive — another session is running
-   autopilot here: tell the user, do not start, do not touch its files. Not alive (stale flag after a
-   crash or `/clear`) — take it over: continue with the steps below, which rewrite the flag.
+   `~/.claude/projects/*/<that id>.jsonl` modified within the last `stale_minutes` (from
+   `~/.claude/autopilot.conf`, default 30; e.g. `find ~/.claude/projects -name '<id>.jsonl' -mmin -30`).
+   Alive — another session is running autopilot here: tell the user, do not start, do not touch its
+   files. Not alive (stale flag after a crash, a closed terminal or `/clear`) and `stale_minutes` is not
+   0 — the user's explicit command is your mandate to take the run over: continue with the steps below,
+   which rewrite the flag. (The hook itself never takes a run over from another session.)
 
 3. **Hook and status line.** Find out how you were installed. Plugin root: `${CLAUDE_PLUGIN_ROOT}`.
    - **Plugin install** (the line above shows a real path): the plugin already registers the Stop
@@ -79,38 +81,41 @@ set, otherwise `~/.claude`.
      `references/standalone-setup.md` — it writes both scripts to `~/.claude/hooks/` and registers
      the Stop hook.
    - **Status line, both modes.** In `~/.claude/settings.json` (carefully, overwriting nothing; create
-     the file if missing) `statusLine` must run
-     `bash "$HOME/.claude/hooks/autopilot-statusline.sh"`. If `statusLine` is missing, add
-     `{"type": "command", "command": "bash \"$HOME/.claude/hooks/autopilot-statusline.sh\""}`. If it
-     runs a different command, save that command text verbatim to
-     `~/.claude/hooks/autopilot-statusline-orig.sh` (the autopilot line will display its output, the
-     user loses nothing) and replace only `command` — but never save a command that itself mentions
-     `autopilot-statusline` (that would make the line call itself). If the project's
-     `.claude/settings.json` also sets `statusLine`, do the same there, or it overrides the global one.
+     the file if missing) `statusLine` must run the copied script:
+     `bash "<config>/hooks/autopilot-statusline.sh"`, where `<config>` is `$HOME/.claude` — or, if
+     `CLAUDE_CONFIG_DIR` is set, its absolute path written out literally. If `statusLine` is missing,
+     add `{"type": "command", "command": "<that command>"}`. If it runs a different command, save that
+     command text verbatim to `~/.claude/hooks/autopilot-statusline-orig.sh` (the autopilot line will
+     display its output, the user loses nothing) and replace only `command` — but never save a command
+     that itself mentions `autopilot-statusline` (that would make the line call itself). If the
+     project's `.claude/settings.json` also sets `statusLine`, do the same there, or it overrides the
+     global one.
    - **Block cap.** Claude Code ends a turn after a fixed number of consecutive Stop-hook blocks
-     (8 by default), which would cut autopilot short. If `~/.claude/settings.json` has no
-     `env.CLAUDE_CODE_STOP_HOOK_BLOCK_CAP`, set it to `"500"` and write `block_cap_set_by_autopilot=1`
-     to `~/.claude/autopilot.conf` (so uninstall knows to remove it). Autopilot's own spin protection
-     stops a stuck run long before that. The variable takes effect in new sessions: when you set it
-     now, tell the user that this first run may end after about 8 rounds and can be resumed with
-     `claude --continue`.
+     (8 by default), which would cut autopilot short. Raise it **for this project only**: if the
+     project's `.claude/settings.local.json` (personal, not committed) has no
+     `env.CLAUDE_CODE_STOP_HOOK_BLOCK_CAP`, set it to `"1000"` there and create the marker file
+     `.claude/autopilot/block-cap-set` (so uninstall removes exactly what autopilot added). Never touch
+     the global settings for this: other projects and sessions keep the default. Autopilot's own spin
+     protection stops a stuck run long before 1000 rounds. The variable takes effect in new sessions:
+     when you set it now, tell the user that this first run may end after about 8 rounds and can be
+     resumed with `claude --continue`.
    - Settings changes are picked up automatically. On Windows the scripts need Git Bash.
 
 4. **Limits.** Check section 2: autopilot may not be allowed right now, or may need the "yes-yes-yes"
    unlock first.
 
-5. **Rollback point and branch.** If git is not installed, skip this and note it in the log.
+5. **Branch and rollback point.** If git is not installed, skip this and note it in the log.
    - Never run `git init` in the home directory or a filesystem root — if the project root is one of
      those, skip git and note it in the log.
    - No repository: `git init` (local only). Before the first commit create a `.gitignore` if there
      is none: dependencies, build output, `.env` and other secrets.
-   - Existing repository: commit only the user's changes to **tracked** files (`git add -u`) as
-     "State before autopilot". Do not commit untracked files — list them under "Waiting for you"
-     instead; they may be secrets or scratch files.
-   - Tag `autopilot-start-YYYYMMDD-HHMM` — everything can be rolled back to it at once — and work on a
-     new branch `autopilot/YYYYMMDD-HHMM`, so the user's branch is untouched until they merge.
-     (Continuing a run: stay on its branch.)
    - Add `.claude/autopilot/` to `.git/info/exclude` unless it is already there.
+   - In this order: (1) create and switch to a new branch `autopilot/YYYYMMDD-HHMM`; (2) if the user
+     has uncommitted changes to **tracked** files, commit them there (`git add -u`) as "State before
+     autopilot" — their work is preserved as the first commit of this branch, and their own branch is
+     untouched; never commit untracked files — list them under "Waiting for you", they may be secrets
+     or scratch files; (3) tag `autopilot-start-YYYYMMDD-HHMM` — everything can be rolled back to it
+     at once. Continuing a run: stay on its branch.
 
 6. **Flag.** In the project root (the directory Claude Code was started in — your initial working
    directory):
@@ -118,8 +123,8 @@ set, otherwise `~/.claude`.
    also remove `.claude/autopilot/unlocked` unless the user has just unlocked the weekly limit, then
    write `.claude/autopilot/on` with one `key=value` per line:
    - `session=${CLAUDE_SESSION_ID}` — so the hook holds only this session. (If that text still looks
-     like a placeholder rather than an id, leave the line out: the hook then binds to the first
-     session that tries to stop.)
+     like a placeholder rather than an id, leave the line out: the hook then binds the session whose
+     transcript shows it wrote the flag — this one.)
    - `until=<epoch seconds>` — only with a deadline ("autopilot for 3 hours", "until 8 am"), e.g.
      `until=$(( $(date +%s) + 3*3600 ))`. When it passes, the hook switches autopilot off.
    - If the user just unlocked the weekly limit with "yes-yes-yes", also create
@@ -130,12 +135,11 @@ set, otherwise `~/.claude`.
    and who it is for.
 
 8. **Tell the user briefly, in their language, and start immediately:** "Autopilot is on. To stop:
-   Esc, then "stop". To ask how much is left: Esc and ask." If Claude Code asks permission for
+   Esc, then 'stop'. To ask how much is left: Esc and ask." If Claude Code asks permission for
    commands, add: "So I don't sit waiting for permissions, allow the routine commands for this project
    or switch the mode with Shift+Tab — for long unattended runs a container or VM is the safest
-   place." If there
-   is no limit data (`~/.claude/autopilot-usage` is missing), add: "No limit data yet — the limit
-   rules start working as soon as it appears."
+   place." If there is no limit data (`~/.claude/autopilot-usage` is missing), add: "No limit data
+   yet — the limit rules start working as soon as it appears."
 
 ## 2. Limits
 
@@ -144,9 +148,12 @@ Data is in `~/.claude/autopilot-usage`: `five_pct` and `five_reset` — the 5-ho
 time has passed does not count.
 
 Defaults: 70% for both limits, free day — Sunday. The user can change them in
-`~/.claude/autopilot.conf`: `five_hour_limit`, `weekly_limit` (percent; 0 disables the rule),
-`weekly_free_days` (weekdays separated by spaces, 1 = Mon … 7 = Sun; empty — no free days),
-`idle_limit` (stop attempts without a log change that count as spinning; 0 disables the check).
+`~/.claude/autopilot.conf` (`key=value` lines, `#` starts a comment): `five_hour_limit`,
+`weekly_limit` (percent; 0 disables the rule), `weekly_free_days` (weekdays separated by spaces,
+1 = Mon … 7 = Sun; empty — no free days), `idle_limit` (stop attempts in a row without progress —
+a log entry plus a real change to the project — before autopilot switches off; 0 disables),
+`stale_minutes` (when another session's run counts as abandoned, start step 2; 0 — never take over),
+`lang` (status-line labels, `en` or `ru`).
 
 See everything at once: `cat ~/.claude/autopilot-usage ~/.claude/autopilot.conf 2>/dev/null; date +%s; date +%u`.
 Human-readable reset time: `date -d @N '+%d.%m %H:%M'` (macOS: `date -r N '+%d.%m %H:%M'`).
@@ -245,7 +252,9 @@ Repeat without end:
    look (screenshot, browser) — do not just read the code. "Should work" is not verification.
 4. Mark it in the log: what was done, how it was verified, estimate vs. actual time; tick the bar
    criteria it satisfies; update the architecture doc/ADRs if the design moved. If there is git —
-   commit with a message that explains why (no push).
+   stage only the files you changed (`git add <paths>`; never `git add -A` or `git add .`, which
+   would sweep in the user's scratch files or secrets) and commit with a message that explains why
+   (no push).
 5. Every few items update the "Estimate to finished product".
 6. Go straight to the next item.
 

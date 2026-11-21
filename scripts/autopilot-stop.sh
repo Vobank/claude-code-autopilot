@@ -6,14 +6,18 @@
 # Output: nothing (let Claude stop) or {"decision":"block","reason":"..."} (keep working). Always exits 0.
 # State:  <project>/.claude/autopilot/{on,log.md,.stamp,.idle,.progress,unlocked}; limits from
 #         <config>/autopilot-usage; settings from <config>/autopilot.conf (<config> = $CLAUDE_CONFIG_DIR or ~/.claude).
-#         Reads only these files and git metadata, never executes their content, never touches the network.
-# Speed:  runs on every stop, so the hot path uses bash builtins only (each fork costs ~30 ms on Windows);
-#         external commands are limited to one `git status` and the rare switch-off / takeover paths.
+#         Reads only these files, git metadata and (once, to bind an unowned flag) this session's transcript.
+#         Never executes their content, never touches the network.
+# Safety: the hook never pulls a session into autopilot: it holds only the session that owns the flag.
+#         A stale flag is taken over only by the skill, on an explicit "enable autopilot".
+# Speed:  runs on every stop, so the hot path uses bash builtins; external commands are limited to git and
+#         the rare switch-off / claim paths (each fork costs ~30 ms on Windows).
 # Compat: bash 3.2+ (macOS), GNU and BSD userlands, Git Bash on Windows.
 
+cr=$'\r'; nl=$'\n'; tab=$'\t'
 input=""
 [ -t 0 ] || input="$(cat)"
-flat="${input//$'\r'/}"; flat="${flat//$'\n'/}"
+flat="${input//$cr/}"; flat="${flat//$nl/}"
 jstr() {   # jstr <key> -> R: string value of a JSON key, Windows "\\" turned into "/"
   local re="\"$1\"[[:space:]]*:[[:space:]]*\"([^\"]*)\"" v=""
   [[ $flat =~ $re ]] && v="${BASH_REMATCH[1]}"
@@ -42,31 +46,66 @@ if [ ! -f "$flag" ]; then
 fi
 
 # Flag format: key=value lines (session=<id>, until=<epoch>). Legacy v1: empty, or a bare deadline number.
-owner=""; deadline=""; kv=0; legacy=""
-while IFS= read -r ln || [ -n "$ln" ]; do
-  ln="${ln%$'\r'}"
-  case "$ln" in
-    session=*) [ -z "$owner" ] && owner="${ln#session=}" ;;
-    until=*)   deadline="${ln#until=}" ;;
-  esac
-  case "$ln" in *=*) kv=1 ;; *) legacy="$legacy$ln" ;; esac
-done < "$flag"
-[ "$kv" = 1 ] || deadline="$legacy"
-digits "$deadline"; deadline="$R"
-case "$owner" in ''|*[!A-Za-z0-9_-]*) owner="" ;; esac   # blank or a literal placeholder means "no owner"
+readflag() {
+  owner=""; deadline=""; local kv=0 legacy="" ln
+  while IFS= read -r ln || [ -n "$ln" ]; do
+    ln="${ln%$cr}"
+    case "$ln" in
+      session=*) [ -z "$owner" ] && owner="${ln#session=}" ;;
+      until=*)   deadline="${ln#until=}" ;;
+    esac
+    case "$ln" in *=*) kv=1 ;; *) legacy="$legacy$ln" ;; esac
+  done < "$flag"
+  [ "$kv" = 1 ] || deadline="$legacy"
+  digits "$deadline"; deadline="$R"
+  case "$owner" in ''|*[!A-Za-z0-9_-]*) owner="" ;; esac   # blank or a literal placeholder means "no owner"
+}
+readflag
 
 block() {   # print the block decision (JSON-escaped without forks) and exit
-  local s="${1//\\/\\\\}"; s="${s//\"/\\\"}"; s="${s//$'\n'/ }"; s="${s//$'\r'/}"; s="${s//$'\t'/ }"
+  local s="${1//\\/\\\\}"; s="${s//\"/\\\"}"; s="${s//$nl/ }"; s="${s//$cr/}"; s="${s//$tab/ }"
+  s="${s//[[:cntrl:]]/ }"
   printf '{"decision":"block","reason":"%s"}\n' "$s"; exit 0
 }
 off() { rm -f "$flag" "$stamp" "$idlef" "$progf" "$unl"; }
 now="${EPOCHSECONDS:-}"; [ -n "$now" ] || now="$(date +%s)"
 
-# Settings: <config>/autopilot.conf, key=value lines; the first occurrence of a key wins; missing -> default.
-five_hour_limit=70; weekly_limit=70; weekly_free_days=7; idle_limit=6; stale_minutes=30; seen=" "
+# Session ownership.
+claim() {   # bind the flag to this session: under a lock, re-validated, rewritten atomically
+  local lock="$d/.claim.lock"
+  [ -n "$(find "$lock" -maxdepth 0 -mmin +1 2>/dev/null)" ] && rmdir "$lock" 2>/dev/null
+  mkdir "$lock" 2>/dev/null || exit 0                     # someone else is claiming right now
+  if [ ! -f "$flag" ]; then rmdir "$lock" 2>/dev/null; exit 0; fi   # stopped meanwhile: do not resurrect
+  readflag
+  if [ -n "$owner" ] && [ "$owner" != "$sid" ]; then rmdir "$lock" 2>/dev/null; exit 0; fi
+  printf 'session=%s\n' "$sid" > "$flag.$$"
+  if [ -n "$deadline" ]; then printf 'until=%s\n' "$deadline" >> "$flag.$$"; fi
+  mv -f "$flag.$$" "$flag"
+  rmdir "$lock" 2>/dev/null
+  rm -f "$stamp" "$idlef" "$progf"
+  owner="$sid"
+}
+if [ -n "$sid" ] && [ "$owner" != "$sid" ]; then
+  # Another session owns the run (even if it looks gone: takeover is the skill's job, on explicit request).
+  [ -n "$owner" ] && exit 0
+  # Unowned flag (session id was not substituted when the flag was written): bind only the session whose own
+  # transcript shows it switched autopilot on. Any other session is released untouched.
+  if [ -n "$tpath" ] && [ -f "$tpath" ] && grep -qF '.claude/autopilot/on' "$tpath" 2>/dev/null; then
+    claim
+  else
+    exit 0
+  fi
+fi
+
+flagref="Autopilot flag: $flag."
+logref="the autopilot log ($log)"
+
+# Settings: <config>/autopilot.conf, key=value lines; '#' starts a comment; the first occurrence of a key wins.
+five_hour_limit=70; weekly_limit=70; weekly_free_days=7; idle_limit=6; seen=" "
 conf="$cfgdir/autopilot.conf"
 if [ -f "$conf" ]; then
   while IFS= read -r ln || [ -n "$ln" ]; do
+    ln="${ln%%#*}"
     case "$ln" in *=*) ;; *) continue ;; esac
     k="${ln%%=*}"; k="${k//[[:space:]]/}"; v="${ln#*=}"; v="${v//[!0-9 ]/}"
     case "$seen" in *" $k "*) continue ;; esac
@@ -75,7 +114,6 @@ if [ -f "$conf" ]; then
       weekly_limit)     weekly_limit="$v" ;;
       weekly_free_days) weekly_free_days="$v" ;;
       idle_limit)       idle_limit="$v" ;;
-      stale_minutes)    stale_minutes="$v" ;;
       *) continue ;;
     esac
     seen="$seen$k "
@@ -85,35 +123,6 @@ digits "$five_hour_limit"; lim5="${R:-0}"      # 5-hour limit threshold, %; 0 di
 digits "$weekly_limit";    limw="${R:-0}"      # weekly limit threshold, %; 0 disables the rule
 free=" $weekly_free_days "                     # weekdays without the weekly rule: 1 = Mon ... 7 = Sun
 digits "$idle_limit";      idlemax="${R:-0}"   # stop attempts without progress; 0 disables the check
-digits "$stale_minutes";   stalemin="${R:-0}"  # owner idle this long (transcript untouched) may be taken over
-
-# Session ownership: only the session that switched autopilot on is held; other sessions are released untouched.
-claim() {   # rewrite the flag with this session as owner, atomically and under a lock
-  local lock="$d/.claim.lock"
-  [ -n "$(find "$lock" -maxdepth 0 -mmin +1 2>/dev/null)" ] && rmdir "$lock" 2>/dev/null
-  mkdir "$lock" 2>/dev/null || exit 0           # someone else is claiming right now: stay out of the way
-  printf 'session=%s\n' "$sid" > "$flag.$$"
-  if [ -n "$deadline" ]; then printf 'until=%s\n' "$deadline" >> "$flag.$$"; fi
-  mv -f "$flag.$$" "$flag"
-  rmdir "$lock" 2>/dev/null
-  rm -f "$stamp" "$idlef" "$progf"
-  owner="$sid"
-}
-if [ -n "$sid" ] && [ "$owner" != "$sid" ]; then
-  if [ -z "$owner" ]; then
-    claim                                       # unowned flag: the first session that tries to stop owns the run
-  else
-    otr=""; [ -n "$tpath" ] && otr="${tpath%/*}/$owner.jsonl"
-    if [ -n "$otr" ] && [ -f "$otr" ] && [ "$stalemin" -gt 0 ] && [ -n "$(find "$otr" -mmin +"$stalemin" 2>/dev/null)" ]; then
-      claim                                     # the owner's transcript has been silent for long: its session is gone
-    else
-      exit 0                                    # another live session owns this run
-    fi
-  fi
-fi
-
-flagref="Autopilot flag: $flag."
-logref="the autopilot log ($log)"
 
 # Deadline.
 if [ -n "$deadline" ] && [ "$now" -ge "$deadline" ]; then
@@ -126,7 +135,7 @@ u="$cfgdir/autopilot-usage"
 if [ -f "$u" ]; then
   fp=""; fr=""; wp=""; wr=""
   while IFS= read -r ln || [ -n "$ln" ]; do
-    ln="${ln%$'\r'}"
+    ln="${ln%$cr}"
     case "$ln" in
       five_pct=*)   fp="${ln#*=}" ;;   five_reset=*) fr="${ln#*=}" ;;
       week_pct=*)   wp="${ln#*=}" ;;   week_reset=*) wr="${ln#*=}" ;;
@@ -147,28 +156,46 @@ if [ -f "$u" ]; then
   fi
 fi
 
-# Spinning: stop attempts in a row without progress. Progress = the log changed and, in a git repository,
-# the repository state changed too (a new commit or different working-tree changes) — log edits alone do not count.
-gitst=""
-if st="$(git -C "$root" status --porcelain=v2 --branch 2>/dev/null)"; then gitst="git:$st"; fi
+# Spinning: stop attempts in a row without progress. Progress = the log changed AND, in a git repository,
+# the project's files changed since the previous stop: the status (HEAD, set of changed paths) differs, or a
+# changed/untracked file was modified after the previous stop. Log edits alone do not count.
+gitst=""; touched=0
+if top="$(git -C "$root" rev-parse --show-toplevel 2>/dev/null)" && [ -n "$top" ]; then
+  gitst="git"; skip=0
+  while IFS= read -r -d '' rec; do
+    if [ "$skip" = 1 ]; then skip=0; continue; fi     # original path of a rename record
+    gitst="$gitst|$rec"
+    p=""
+    case "$rec" in
+      '1 '*) p="$rec"; for _ in 1 2 3 4 5 6 7 8; do p="${p#* }"; done ;;
+      '2 '*) p="$rec"; for _ in 1 2 3 4 5 6 7 8 9; do p="${p#* }"; done; skip=1 ;;
+      'u '*) p="$rec"; for _ in 1 2 3 4 5 6 7 8 9 10; do p="${p#* }"; done ;;
+      '? '*) p="${rec#? }" ;;
+    esac
+    case "$p" in ''|*.claude/autopilot/*) continue ;; esac
+    if [ "$touched" = 0 ] && [ -f "$stamp" ] && [ "$top/$p" -nt "$stamp" ]; then touched=1; fi
+  done < <(git --no-optional-locks -C "$root" status --porcelain=v2 --branch -z --untracked-files=all \
+             -- . ':(exclude).claude/autopilot' 2>/dev/null)
+fi
 logmoved=0
 if [ -f "$log" ] && { [ ! -f "$stamp" ] || [ "$log" -nt "$stamp" ]; }; then logmoved=1; fi
 gitmoved=1
-if [ -n "$gitst" ] && [ -f "$progf" ]; then
+if [ -n "$gitst" ] && [ -f "$progf" ] && [ "$touched" = 0 ]; then
   prev="$(< "$progf")"; [ "$prev" = "$gitst" ] && gitmoved=0
 fi
 idle=0
 [ -f "$idlef" ] && read -r idle < "$idlef"
 digits "$idle"; idle="${R:-0}"
 if [ "$logmoved" = 1 ] && [ "$gitmoved" = 1 ]; then idle=0; else idle=$((idle + 1)); fi
-: > "$stamp"; echo "$idle" > "$idlef"; [ -n "$gitst" ] && printf '%s' "$gitst" > "$progf"
+[ -n "$gitst" ] && printf '%s' "$gitst" > "$progf"
+echo "$idle" > "$idlef"; : > "$stamp"
 
 if [ "$idlemax" -gt 0 ] && [ "$idle" -ge "$idlemax" ]; then
   off
-  block "$idle stop attempts in a row without progress (log and repository unchanged): autopilot is spinning and is now OFF to save limits. Update $logref and briefly explain to the user, in their language, what blocks progress and what you need from them."
+  block "$idle stop attempts in a row without progress (no log entry or no change to the project's files): autopilot is spinning and is now OFF to save limits. Update $logref and briefly explain to the user, in their language, what blocks progress and what you need from them."
 fi
 if [ "$idlemax" -gt 0 ] && [ "$idle" -ge $(((idlemax + 1) / 2)) ]; then
   block "Autopilot is ON, but you are trying to stop without progress ($idle attempts in a row; progress means real changes to the project plus a log entry). Do not stop: take the most valuable plan item or run a strict review and find new work. If something depends on the user, put it under 'Waiting for you' and do what does not. $flagref"
 fi
 
-block "AUTOPILOT IS ON: the user has not said stop, so you must not end your turn. If they wrote 'stop' (or 'стоп', 'хватит') — switch autopilot off per section 9 of the autopilot skill. If they asked a question (e.g. how much is left) — answer from the log and continue. Otherwise open $logref, take the most valuable unfinished plan item (empty plan: run a strict review and add items), write its micro-design, build it to professional level, verify it for real against the quality gates, record it in the log with the time spent and commit. Architecture first, vertical slices, no fake verification. Save tokens: subagents get the cheapest model that will certainly cope, never Fable. Forgot the rules? Reopen the autopilot skill and its references/engineering.md. No trivia, no questions, no final reports, never say 'done'. $flagref"
+block "AUTOPILOT IS ON: the user has not said stop, so you must not end your turn. If they wrote 'stop' (or 'стоп', 'хватит') — switch autopilot off per section 9 of the autopilot skill. If they asked a question (e.g. how much is left) — answer from the log and continue. Otherwise open $logref, take the most valuable unfinished plan item (empty plan: run a strict review and add items), write its micro-design, build it to professional level, verify it for real against the quality gates, record it in the log with the time spent and commit only the files you changed (never git add -A). Architecture first, vertical slices, no fake verification. Save tokens: subagents get the cheapest model that will certainly cope, never Fable. Forgot the rules? Reopen the autopilot skill and its references/engineering.md. No trivia, no questions, no final reports, never say 'done'. $flagref"

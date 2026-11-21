@@ -23,6 +23,9 @@ missing a formatter, linter, type checker, tests or CI. Gate *detection* lives i
   later costs weeks.
 - **Dev tools are project-local** (dev dependencies, `uv run`, `npx`/`pnpm exec`, `go tool`), never
   global installs.
+- **Missing preferred tool.** If the preferred tool (uv, pnpm, …) is not installed, use what is
+  available in the project's ecosystem (venv + pip, npm) and put "install <tool>" under "Waiting for
+  you". Never install it globally on your own.
 
 ## 2. Per-ecosystem scaffold
 
@@ -35,11 +38,11 @@ tests/test_<area>.py
 - Create with `uv init --package <name>` (src layout, `[build-system]` set). Add dev tools to
   `[dependency-groups] dev` with `uv add --dev ruff mypy pytest`.
 - Put all tool config in `pyproject.toml`: `[tool.ruff]` (line-length, `target-version`;
-  `lint.select` at least `E,F,W,I,B,UP,SIM,RUF`), `[tool.mypy] strict = true` or
+  `lint.select` at least `E,F,W,I,B,UP,SIM,RUF`), `[tool.mypy] strict = true` with `files = ["src", "tests"]` (without it `uv run mypy` errors "Missing target module…") or
   `[tool.pyright] typeCheckingMode = "strict"`, `[tool.pytest.ini_options]` with `testpaths`,
   `addopts = "-ra --strict-markers"`.
 - Gates: `uv sync --locked` · `uv run ruff format --check .` · `uv run ruff check .` ·
-  `uv run mypy` · `uv run pytest -q` · `uv build` · `uv run pip-audit`.
+  `uv run mypy` · `uv run pytest -q` · `uv build` · `uvx pip-audit`.
 - Use Hypothesis for parsers, serialisers and anything with a large input space. Use pre-commit
   hooks for ruff (`astral-sh/ruff-pre-commit`) and for whitespace/EOF fixes.
 - Pro touches: typed config (`pydantic-settings` or a frozen dataclass built from env at startup);

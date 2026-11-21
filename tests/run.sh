@@ -105,39 +105,37 @@ expect "empty stdin tolerated" continue "$ON"
 new_case; OUT="$(printf 'not json at all' | HOME="$H" CLAUDE_PROJECT_DIR="$P" PATH="$WED:$PATH" "$SH" "$HOOK")"; CODE=$?
 expect "garbage stdin tolerated" continue "$ON"
 
-echo "Stop hook: session ownership"
+echo "Stop hook: session ownership (the hook never pulls a session in)"
+# creator <sid>: a transcript showing this session wrote the flag; bystander <sid>: an unrelated transcript
+creator()   { mkdir -p "$C/tr"; printf '{"cmd":"printf session=... > .claude/autopilot/on"}\n' > "$C/tr/$1.jsonl"; SID="$1"; TP="$C/tr/$1.jsonl"; }
+bystander() { mkdir -p "$C/tr"; printf '{"msg":"what does this function do?"}\n' > "$C/tr/$1.jsonl"; SID="$1"; TP="$C/tr/$1.jsonl"; }
 new_case; printf 'session=owner-1\n' > "$A/on"; SID=owner-1; hook; expect "owner session: held" continue "$ON"
-new_case; printf 'session=owner-1\n' > "$A/on"; echo 3 > "$A/.idle"; SID=other-2; hook
+new_case; printf 'session=owner-1\n' > "$A/on"; echo 3 > "$A/.idle"; bystander other-2; hook
 expect "other session: released" release
 [ "$(cat "$A/.idle")" = 3 ] && flag_on && ok "other session: touches no state" || bad "other session state" "idle=$(cat "$A/.idle")"
-new_case; SID=first-3; hook
-grep -q '^session=first-3$' "$A/on" && ok "unowned flag: first stopping session claims it" || bad "claim" "$(cat "$A/on")"
-SID=second-4; hook; expect "after claim: another session is released" release
-new_case; printf 'until=%s\n' $((NOW + 3600)) > "$A/on"; SID=s5; hook
-grep -q "^until=" "$A/on" && grep -q '^session=s5$' "$A/on" && ok "claim keeps the deadline" || bad "claim keeps deadline" "$(cat "$A/on")"
-new_case; printf 'session=x\r\n' > "$A/on"; SID=x; hook; expect "CRLF flag file still matches owner" continue "$ON"
-
-new_case; printf 'session=\n' > "$A/on"; SID=aaa-1; hook; expect "blank owner: first session claims" continue "$ON"
+new_case; bystander by-3; hook; expect "unowned flag + unrelated session: released" release
+[ ! -s "$A/on" ] && ok "unrelated session does not claim" || bad "bystander claimed" "$(cat "$A/on")"
+SID=no-tp-4; TP="$C/tr/missing.jsonl"; hook; expect "unowned flag + no transcript: released" release
+creator first-5; hook; expect "unowned flag + creator session: claimed and held" continue "$ON"
+grep -q '^session=first-5$' "$A/on" && ok "claim writes the owner" || bad "claim" "$(cat "$A/on")"
+bystander second-6; hook; expect "after claim: another session is released" release
+new_case; printf 'until=%s\n' $((NOW + 3600)) > "$A/on"; creator s7; hook
+grep -q "^until=" "$A/on" && grep -q '^session=s7$' "$A/on" && ok "claim keeps the deadline" || bad "claim keeps deadline" "$(cat "$A/on")"
+new_case; printf 'session=xx-1\r\n' > "$A/on"; SID=xx-1; hook; expect "CRLF flag file still matches owner" continue "$ON"
+[ "$(tr -d '\r' < "$A/on")" = "session=xx-1" ] && ok "CRLF owner matched without a re-claim" || bad "CRLF re-claim" "$(cat "$A/on")"
+new_case; printf 'session=\n' > "$A/on"; creator aaa-1; hook; expect "blank owner: creator claims" continue "$ON"
 [ "$(grep -c '^session=' "$A/on")" = 1 ] && grep -q '^session=aaa-1$' "$A/on" && ok "claim rewrites, never appends" || bad "claim rewrite" "$(cat "$A/on")"
-SID=bbb-2; hook; expect "blank owner claimed: other session released" release
-new_case; printf 'session=${CLAUDE_SESSION_ID}\n' > "$A/on"; SID=ccc-3; hook
+new_case; printf 'session=${CLAUDE_SESSION_ID}\n' > "$A/on"; creator ccc-3; hook
 grep -q '^session=ccc-3$' "$A/on" && ok "unsubstituted placeholder counts as no owner" || bad "placeholder" "$(cat "$A/on")"
-new_case; printf 'session=bad"id\n' > "$A/on"; SID='x"y'; hook; expect "hostile session ids: valid JSON, no crash" continue "$ON"
-new_case; for i in 1 2 3 4 5 6 7 8; do
-  printf '{"session_id":"race-%s"}' "$i" | HOME="$H" CLAUDE_PROJECT_DIR="$P" PATH="$WED:$PATH" "$SH" "$HOOK" >/dev/null 2>>"$ERR" &
+new_case; printf 'session=bad"id\n' > "$A/on"; SID='x"y'; hook; expect "hostile session ids: no crash, unrelated session released" release
+new_case; mkdir -p "$C/tr"; for i in 1 2 3 4 5 6 7 8; do
+  printf 'x .claude/autopilot/on\n' > "$C/tr/race-$i.jsonl"
+  printf '{"session_id":"race-%s","transcript_path":"%s"}' "$i" "$C/tr/race-$i.jsonl" | HOME="$H" CLAUDE_PROJECT_DIR="$P" PATH="$WED:$PATH" "$SH" "$HOOK" >/dev/null 2>>"$ERR" &
 done; wait
 [ -f "$A/on" ] && [ "$(grep -c '^session=' "$A/on")" = 1 ] && ok "8 concurrent claims: flag survives with exactly one owner" || bad "concurrent claims" "$(cat "$A/on" 2>&1)"
-T="$C/transcripts"; mkdir -p "$T"
-new_case; T="$C/transcripts"; mkdir -p "$T"; printf 'session=old-1\n' > "$A/on"; touch "$T/old-1.jsonl"; ago 120 "$T/old-1.jsonl"
-SID=new-2; TP="$T/new-2.jsonl"; hook; expect "dead owner (transcript silent 2 h): takeover" continue "$ON"
-grep -q '^session=new-2$' "$A/on" && ok "takeover rewrites the owner" || bad "takeover owner" "$(cat "$A/on")"
-new_case; T="$C/transcripts"; mkdir -p "$T"; printf 'session=live-1\n' > "$A/on"; touch "$T/live-1.jsonl"
-SID=new-2; TP="$T/new-2.jsonl"; hook; expect "live owner (transcript fresh): other session released" release
-new_case; T="$C/transcripts"; mkdir -p "$T"; printf 'session=gone-1\n' > "$A/on"
-SID=new-2; TP="$T/new-2.jsonl"; hook; expect "owner transcript missing: no takeover (safe)" release
-new_case; T="$C/transcripts"; mkdir -p "$T"; printf 'session=old-1\n' > "$A/on"; touch "$T/old-1.jsonl"; ago 120 "$T/old-1.jsonl"
-printf 'stale_minutes=0\n' > "$H/.claude/autopilot.conf"; SID=new-2; TP="$T/new-2.jsonl"; hook
-expect "stale_minutes=0: takeover disabled" release
+new_case; mkdir -p "$C/tr"; printf 'session=old-1\n' > "$A/on"; touch "$C/tr/old-1.jsonl"; ago 120 "$C/tr/old-1.jsonl"
+creator new-2; hook; expect "owner silent for 2 h: the hook still does not take over" release
+grep -q '^session=old-1$' "$A/on" && ok "stale flag left for the skill to take over explicitly" || bad "stale takeover" "$(cat "$A/on")"
 new_case; printf 'session=w-1\nuntil=999999999999999999999\n' > "$A/on"; SID=w-1; hook
 expect "absurd deadline: no crash" continue "$ON"
 [ ! -s "$ERR" ] && ok "hook wrote nothing to stderr in these cases" || bad "stderr noise" "$(head -3 "$ERR")"
@@ -150,6 +148,13 @@ if git --version >/dev/null 2>&1; then
   [ "$(cat "$A/.idle")" = 1 ] && ok "log edit alone is not progress" || bad "log-only progress" "idle=$(cat "$A/.idle")"
   sleep 1.1; echo b >> "$P/f"; echo "real step" >> "$A/log.md"; hook
   [ "$(cat "$A/.idle")" = 0 ] && ok "log entry + working-tree change is progress" || bad "real progress" "idle=$(cat "$A/.idle")"
+  res=""; for _ in 1 2 3; do sleep 1.1; echo more >> "$P/f"; echo "next step" >> "$A/log.md"; hook; res="$res$(cat "$A/.idle")"; done
+  [ "$res" = 000 ] && ok "editing the same modified file again (with log entries) keeps counting as progress" || bad "re-edit progress" "idle sequence $res"
+  sleep 1.1; echo new > "$P/untracked.txt"; echo "added file" >> "$A/log.md"; hook
+  [ "$(cat "$A/.idle")" = 0 ] && ok "new untracked file is progress" || bad "untracked progress" "idle=$(cat "$A/.idle")"
+  sleep 1.1; echo "+" >> "$P/untracked.txt"; echo "edited it" >> "$A/log.md"; hook
+  [ "$(cat "$A/.idle")" = 0 ] && ok "editing an untracked file again is progress" || bad "untracked re-edit" "idle=$(cat "$A/.idle")"
+  gitq add f untracked.txt; gitq commit -m three
   sleep 1.1; gitq commit -am two; hook
   [ "$(cat "$A/.idle")" = 1 ] && ok "commit without a log entry is not progress" || bad "commit-only" "idle=$(cat "$A/.idle")"
 else
@@ -206,6 +211,12 @@ new_case; printf 'idle_limit=2\n' > "$H/.claude/autopilot.conf"; hook; sleep 0.0
 expect "idle_limit=2: switches off sooner" off "spinning"
 new_case; usage 75 3600 10 432000; printf 'five_hour_limit=90\nfive_hour_limit=50\n' > "$H/.claude/autopilot.conf"; hook
 expect "duplicate key: first occurrence wins" continue "$ON"
+new_case; usage 95 3600 95 432000; printf 'five_hour_limit=70  # %%, 0 disables
+weekly_limit=70 # %%
+idle_limit=6   # attempts
+weekly_free_days=7  # 1 = Mon … 7 = Sun
+' > "$H/.claude/autopilot.conf"; hook
+expect "inline # comments are ignored (70 stays 70, not 700)" off "5-hour limit is 95% used (threshold 70%)"
 new_case; printf 'five_hour_limit=$(touch %s/pwned)\nidle_limit=`touch %s/pwned2`\n' "$C" "$C" > "$H/.claude/autopilot.conf"; hook
 [ ! -e "$C/pwned" ] && [ ! -e "$C/pwned2" ] && ok "config content is never executed" || bad "config injection" "command ran"
 new_case; printf 'idle_limit=0\n' > "$H/.claude/autopilot.conf"; for _ in 1 2 3 4 5 6 7 8; do hook; done
