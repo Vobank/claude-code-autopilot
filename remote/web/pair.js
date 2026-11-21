@@ -7,7 +7,7 @@ if (RU) {
   const set = (id, text) => { document.getElementById(id).textContent = text; };
   document.title = 'Подключение телефона — Autopilot Remote';
   set('h', 'Подключение телефона');
-  set('intro', 'Отсканируй один из кодов телефоном. Телефон и компьютер должны быть в одной сети (или связаны через Tailscale).');
+  set('intro', 'Отсканируй один из кодов телефоном. Телефон и компьютер должны быть в одной сети (или связаны через Tailscale). Эта страница — личный файл на этом компьютере: никому её не показывай.');
   set('hApp', 'Android-приложение');
   set('appNote', 'Сначала установи APK из GitHub Releases, затем отсканируй камерой телефона.');
   set('hWeb', 'Браузер / главный экран');
@@ -22,19 +22,16 @@ function draw(id, text) {
   new QRCode(el, { text, width: 220, height: 220, correctLevel: QRCode.CorrectLevel.M });
 }
 
-fetch('/pair/info', { cache: 'no-store' })
-  .then(r => r.ok ? r.json() : r.json().then(d => Promise.reject(new Error(d.error || r.status))))
-  .then(info => {
-    const token = /#pair=(.+)$/.exec(info.url)[1];
-    const base = info.origin;
-    // The Android app registers the autopilotremote:// scheme; the browser code is a plain link.
-    const appLink = `autopilotremote://pair?url=${encodeURIComponent(base)}&token=${encodeURIComponent(token)}`;
-    draw('qrWeb', info.url);
-    draw('qrApp', appLink);
-    document.getElementById('link').textContent = info.url;
-  })
-  .catch(err => {
-    const e = document.getElementById('err');
-    e.hidden = false;
-    e.textContent = String(err.message || err);
-  });
+try {
+  // Written into this private local file by the server; never served over the network.
+  const info = JSON.parse(document.getElementById('pair-data').textContent);
+  // The Android app registers the autopilotremote:// scheme; the browser code is a plain link.
+  const appLink = `autopilotremote://pair?url=${encodeURIComponent(info.origin)}&token=${encodeURIComponent(info.token)}`;
+  draw('qrWeb', info.url);
+  draw('qrApp', appLink);
+  document.getElementById('link').textContent = info.url;
+} catch (err) {
+  const e = document.getElementById('err');
+  e.hidden = false;
+  e.textContent = 'Pairing data missing: start the server again. (' + String(err.message || err) + ')';
+}

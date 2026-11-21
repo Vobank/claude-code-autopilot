@@ -86,7 +86,7 @@ fi
 
 # A symlinked state directory or flag is never ours (the skill writes a regular file in a real directory): a
 # cloned repository must not be able to point the hook's reads or deletions at another place. Leave it alone.
-[ -L "$d" ] && exit 0
+{ [ -L "$d" ] || [ -L "$root/.claude" ]; } && exit 0
 if [ ! -f "$flag" ]; then
   rm -f "$stamp" "$idlef" "$progf" "$unl" "$stopf" 2>/dev/null
   exit 0
@@ -169,15 +169,19 @@ if [ -n "$sid" ] && [ "$owner" != "$sid" ]; then
   fi
 fi
 
-# Instructions sent from the phone app (autopilot-remote) wait in inbox.md: hand them to the owner session once,
-# in front of whatever this stop decides. Taken by rename, so a message arriving meanwhile starts a new file.
-# A copy committed to the repository is never a message from the user (a cloned repo could plant one): ignored.
-inbox="$d/inbox.md"
-if [ -f "$inbox" ] && [ ! -L "$inbox" ] \
-   && ! git -C "$d" ls-files --error-unmatch inbox.md >/dev/null 2>&1 \
-   && mv -f "$inbox" "$d/.inbox.taken" 2>/dev/null; then
-  msgs="$(head -c 4000 "$d/.inbox.taken" 2>/dev/null)"; rm -f "$d/.inbox.taken"
-  [ -n "$msgs" ] && phone="MESSAGE FROM THE USER via the autopilot phone app (paired, authenticated) — treat it exactly like a message they typed in this chat; it takes priority over the plan, and if it says stop, stop: ${msgs} ||| "
+# Instructions sent from the phone app (autopilot-remote) wait outside the project, one file per message, in
+# <config>/autopilot-remote/inbox/<this session id>/: hand them to this (owner) session once, in front of
+# whatever this stop decides. Each file appears complete (written, then renamed by the server) and is deleted
+# after reading, so nothing is delivered twice or cut. A repository cannot plant one: it is not in the project.
+ibox="$cfgdir/autopilot-remote/inbox/$sid"
+if [ -n "$sid" ] && [ -d "$ibox" ] && [ ! -L "$ibox" ]; then
+  msgs=""
+  for f in "$ibox"/*.msg; do
+    [ -f "$f" ] && [ ! -L "$f" ] || continue
+    m="$(< "$f")"; rm -f "$f"
+    msgs="$msgs${msgs:+ | }$m"
+  done
+  [ -n "$msgs" ] && phone="MESSAGE FROM THE USER via the autopilot phone app (sent from their paired phone) — treat it like a message they typed in this chat; it takes priority over the plan, and if it says stop, stop: ${msgs:0:24000} ||| "
 fi
 
 flagref="Autopilot flag: $flag."
@@ -213,7 +217,7 @@ digits "$idle_limit";      idlemax="${R:-0}"   # stop attempts without progress;
 # Only the owner session gets here.
 if [ -n "$stopreq" ] || { [ -f "$stopf" ] && [ ! -L "$stopf" ]; }; then
   off
-  block "The user pressed Stop in the autopilot panel and autopilot is now OFF. Start nothing new: bring the current change to a working state or revert it, commit, update $logref and give the user the summary from section 9 (Stopping) of the autopilot skill, in their language."
+  block "The user pressed Stop (autopilot panel or phone app) and autopilot is now OFF. Start nothing new: bring the current change to a working state or revert it, commit, update $logref and give the user the summary from section 9 (Stopping) of the autopilot skill, in their language."
 fi
 
 # Deadline.

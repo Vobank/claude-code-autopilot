@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Автопилот</string>
+    <string name="switch_title">Подключиться к другому компьютеру?</string>
+    <string name="switch_message">Ссылка сопряжения просит переключиться на %1$s. Сейчас подключён %2$s. Переключайся, только если ты сам только что отсканировал код на своём компьютере.</string>
+    <string name="switch_yes">Переключить</string>
+    <string name="switch_no">Оставить</string>
+</resources>

@@ -30,7 +30,7 @@ How it works:
 - Claude Code gives limit percentages only to the status line, so the autopilot status line writes
   them to `~/.claude/autopilot-usage` and the hook reads them from there.
 - Project state lives in `.claude/autopilot/`: `on` (flag), `log.md` (log), `archive.md` (done-items
-  archive), `unlocked` (weekly-limit unlock), `stop` (Stop pressed in the panel or the phone app), `inbox.md` (instructions from the phone app, delivered by the hook), service files `.stamp`, `.idle`, `.progress`.
+  archive), `unlocked` (weekly-limit unlock), `stop` (Stop pressed in the panel or the phone app), service files `.stamp`, `.idle`, `.progress`.
 - Thresholds are configurable in `~/.claude/autopilot.conf` (section 2).
 - The hook is a safety net, not a substitute: never end the work on your own initiative.
 
@@ -139,7 +139,7 @@ set, otherwise `~/.claude`.
 
 6. **Flag.** In the project root (the directory Claude Code was started in — your initial working
    directory):
-   `mkdir -p .claude/autopilot && rm -f .claude/autopilot/.stamp .claude/autopilot/.idle .claude/autopilot/.progress .claude/autopilot/stop .claude/autopilot/inbox.md`,
+   `mkdir -p .claude/autopilot && rm -f .claude/autopilot/.stamp .claude/autopilot/.idle .claude/autopilot/.progress .claude/autopilot/stop`,
    also remove `.claude/autopilot/unlocked` unless the user has just unlocked the weekly limit, then
    write `.claude/autopilot/on` with one `key=value` per line:
    - `session=<your session id>` — so the hook holds only this session. The Bash tool has it in

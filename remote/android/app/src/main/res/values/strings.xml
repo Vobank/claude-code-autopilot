@@ -1,4 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="app_name">Autopilot</string>
+    <string name="switch_title">Connect to another computer?</string>
+    <string name="switch_message">A pairing link asks to switch to %1$s. You are paired with %2$s now. Switch only if you just scanned the code on your own computer.</string>
+    <string name="switch_yes">Switch</string>
+    <string name="switch_no">Keep current</string>
 </resources>

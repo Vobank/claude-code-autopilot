@@ -125,17 +125,28 @@ $('#pairForm').addEventListener('submit', e => {
 });
 
 // ---------------------------------------------------------------- API
-async function api(path, body) {
-  const opts = { headers: { Authorization: 'Bearer ' + token() }, cache: 'no-store' };
+// Every call is signed (sign.js): the token itself never leaves the phone.
+let clockOffsetMs = 0;   // computer's clock minus the phone's, learned from a rejected request
+async function api(path, body, retried) {
+  const method = body === undefined ? 'GET' : 'POST';
+  const payload = body === undefined ? '' : JSON.stringify(body);
+  const opts = { method, headers: ArSign.headers(token(), method, path, payload, Date.now() + clockOffsetMs), cache: 'no-store' };
   if (body !== undefined) {
-    opts.method = 'POST';
     opts.headers['Content-Type'] = 'application/json';
-    opts.body = JSON.stringify(body);
+    opts.body = payload;
   }
   const res = await fetch(path, opts);
   let data = null;
   try { data = await res.json(); } catch { /* not JSON */ }
-  if (res.status === 401) { const e = new Error('unauthorized'); e.status = 401; throw e; }
+  if (res.status === 401) {
+    // A phone clock off by minutes fails the signature: correct it once before declaring the pairing gone.
+    const offset = data && typeof data.now === 'number' ? data.now * 1000 - Date.now() : 0;
+    if (!retried && Math.abs(offset - clockOffsetMs) > 60000) {
+      clockOffsetMs = offset;
+      return api(path, body, true);
+    }
+    const e = new Error('unauthorized'); e.status = 401; throw e;
+  }
   if (!res.ok) { const e = new Error((data && data.error) || `HTTP ${res.status}`); e.status = res.status; throw e; }
   return data;
 }
@@ -151,8 +162,8 @@ function renderLimits(l, now) {
   $('#limits').hidden = false;
   $('#fiveVal').textContent = l.five_pct == null ? t('none') : l.five_pct + '%';
   $('#weekVal').textContent = l.week_pct == null ? t('none') : l.week_pct + '%';
-  setBar('#fiveBar', l.five_pct, 70);
-  setBar('#weekBar', l.week_pct, 70);
+  setBar('#fiveBar', l.five_pct, l.lim5 || 70);   // thresholds from autopilot.conf, as the Stop hook uses them
+  setBar('#weekBar', l.week_pct, l.limw || 70);
   $('#fiveReset').textContent = l.five_pct != null && l.five_reset ? t('resets', { t: clock(l.five_reset) }) : '';
   $('#weekReset').textContent = l.week_pct != null && l.week_reset ? t('resets', { t: clock(l.week_reset) }) : '';
 }

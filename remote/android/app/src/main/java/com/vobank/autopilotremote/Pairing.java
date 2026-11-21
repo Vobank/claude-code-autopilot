@@ -34,6 +34,12 @@ final class Pairing {
         }
     }
 
+    /** "host[:port]" of an origin, for showing to the user. */
+    static String hostOf(String origin) {
+        int i = origin.indexOf("://");
+        return i < 0 ? origin : origin.substring(i + 3);
+    }
+
     static boolean validToken(String token) {
         return token != null && TOKEN.matcher(token).matches();
     }

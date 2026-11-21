@@ -1,9 +1,13 @@
 """Tests for the autopilot-remote server. Run: python -m unittest discover -s remote/tests"""
 
+import hashlib
+import hmac
 import http.client
 import json
 import os
+import secrets
 import shutil
+import socket
 import subprocess
 import sys
 import tempfile
@@ -22,6 +26,14 @@ ar.LOG_REQUESTS = False
 REPO = HERE.parent.parent
 HOOK = REPO / "scripts" / "autopilot-stop.sh"
 TOKEN = "t" * 43
+
+
+def signed(method, path, body=b"", token=TOKEN, ts=None, nonce=None):
+    ts = str(int(time.time()) if ts is None else ts)
+    nonce = nonce or secrets.token_hex(16)
+    canonical = "\n".join([method, path, ts, nonce, hashlib.sha256(body).hexdigest()])
+    sig = hmac.new(token.encode(), canonical.encode(), hashlib.sha256).hexdigest()
+    return {"X-AR-Time": ts, "X-AR-Nonce": nonce, "X-AR-Sig": sig}
 
 
 class ServerCase(unittest.TestCase):
@@ -55,15 +67,15 @@ class ServerCase(unittest.TestCase):
     def turn_on(self, flag="session=abcdef123456\n"):
         (self.state / "on").write_text(flag, encoding="utf-8")
 
-    def req(self, method, path, body=None, token=TOKEN, headers=None, raw=None):
+    def req(self, method, path, body=None, token=TOKEN, headers=None, raw=None, sign=True, **sig):
         conn = http.client.HTTPConnection("127.0.0.1", self.port, timeout=5)
         h = dict(headers or {})
-        if token:
-            h["Authorization"] = "Bearer " + token
         data = raw
         if body is not None:
             data = json.dumps(body).encode()
             h.setdefault("Content-Type", "application/json")
+        if sign:
+            h.update(signed(method, path, data or b"", token, **sig))
         conn.request(method, path, body=data, headers=h)
         res = conn.getresponse()
         payload = res.read()
@@ -74,61 +86,148 @@ class ServerCase(unittest.TestCase):
             parsed = payload
         return res.status, parsed, dict(res.getheaders())
 
+    def inbox(self, session="abcdef123456"):
+        return sorted((self.cfg / "autopilot-remote" / "inbox" / session).glob("*.msg"))
+
 
 class StaticAndAuth(ServerCase):
-    def test_app_shell_is_public_with_security_headers(self):
-        status, body, headers = self.req("GET", "/", token=None)
+    def test_app_shell_is_public_with_strict_csp(self):
+        status, body, headers = self.req("GET", "/", sign=False)
         self.assertEqual(status, 200)
         self.assertIn(b"Autopilot", body)
-        self.assertIn("default-src 'self'", headers["Content-Security-Policy"])
+        csp = headers["Content-Security-Policy"]
+        self.assertIn("default-src 'self'", csp)
+        self.assertNotIn("http", csp)   # no third-party origins at all
         self.assertEqual(headers["X-Content-Type-Options"], "nosniff")
-        for path in ("/app.js", "/style.css", "/manifest.webmanifest", "/sw.js", "/icon.svg", "/icon-192.png",
-                     "/pair.js", "/vendor/qrcode.min.js"):
-            self.assertEqual(self.req("GET", path, token=None)[0], 200, path)
+        for path in ("/app.js", "/sign.js", "/style.css", "/manifest.webmanifest", "/sw.js", "/icon.svg", "/icon-192.png"):
+            self.assertEqual(self.req("GET", path, sign=False)[0], 200, path)
+
+    def test_no_pairing_or_token_endpoint_exists(self):
+        # The token is never served over HTTP, whatever the headers (proxies, forwarders, Host tricks).
+        for path in ("/pair", "/pair/info", "/pair.html", "/pair.js", "/vendor/qrcode.min.js"):
+            for h in ({}, {"Host": "localhost"}, {"Host": f"127.0.0.1:{self.port}"}):
+                status, body, _ = self.req("GET", path, sign=False, headers=h)
+                self.assertEqual(status, 404, (path, h))
+                self.assertNotIn(TOKEN.encode(), body if isinstance(body, bytes) else json.dumps(body).encode())
 
     def test_unknown_paths_and_traversal_are_404(self):
         for path in ("/../server/autopilot_remote.py", "/%2e%2e/server/autopilot_remote.py", "/web/app.js", "/api/nope"):
             self.assertEqual(self.req("GET", path)[0], 404, path)
 
-    def test_api_requires_the_token(self):
-        self.assertEqual(self.req("GET", "/api/status", token=None)[0], 401)
+    def test_api_requires_a_valid_signature(self):
+        self.assertEqual(self.req("GET", "/api/status", sign=False)[0], 401)
+        self.assertEqual(self.req("GET", "/api/status", sign=False, headers={"Authorization": "Bearer " + TOKEN})[0], 401)
         self.assertEqual(self.req("GET", "/api/status", token="x" * 43)[0], 401)
-        self.assertEqual(self.req("POST", "/api/stop", {"id": self.project.id}, token=None)[0], 401)
+        self.assertEqual(self.req("POST", "/api/stop", {"id": self.project.id}, sign=False)[0], 401)
         self.assertEqual(self.req("GET", "/api/status")[0], 200)
 
-    def test_failed_tokens_are_throttled(self):
+    def test_signature_binds_method_path_and_body(self):
+        self.turn_on()
+        body = json.dumps({"id": self.project.id, "text": "harmless"}).encode()
+        h = signed("POST", "/api/message", body)
+        evil = json.dumps({"id": self.project.id, "text": "rm -rf everything"}).encode()
+        conn = http.client.HTTPConnection("127.0.0.1", self.port, timeout=5)
+        conn.request("POST", "/api/message", body=evil, headers=dict(h, **{"Content-Type": "application/json"}))
+        self.assertEqual(conn.getresponse().status, 401)
+        conn.close()
+        h2 = signed("GET", "/api/status")
+        conn = http.client.HTTPConnection("127.0.0.1", self.port, timeout=5)
+        conn.request("GET", f"/api/log?id={self.project.id}", headers=h2)
+        self.assertEqual(conn.getresponse().status, 401)
+        conn.close()
+        self.assertEqual(self.inbox(), [])
+
+    def test_replayed_or_stale_requests_are_rejected(self):
+        nonce = secrets.token_hex(16)
+        self.assertEqual(self.req("GET", "/api/status", nonce=nonce)[0], 200)
+        self.assertEqual(self.req("GET", "/api/status", nonce=nonce)[0], 401)                 # replay
+        self.assertEqual(self.req("GET", "/api/status", ts=int(time.time()) - 600)[0], 401)   # too old
+        status, data, _ = self.req("GET", "/api/status", ts=int(time.time()) + 600)           # phone clock ahead
+        self.assertEqual(status, 401)
+        self.assertAlmostEqual(data["now"], time.time(), delta=5)   # lets the app correct its clock once
+
+    def test_guessing_is_throttled_but_never_locks_out_the_owner(self):
         for _ in range(ar.AUTH_MAX_FAILURES):
             self.assertEqual(self.req("GET", "/api/status", token="wrong-token-" + "x" * 32)[0], 401)
         self.assertEqual(self.req("GET", "/api/status", token="wrong-token-" + "x" * 32)[0], 429)
-        self.assertEqual(self.req("GET", "/api/status")[0], 429)   # even the right token waits out the window
+        self.assertEqual(self.req("GET", "/api/status")[0], 200)   # a valid signature always passes
 
-    def test_pairing_page_only_for_a_local_browser(self):
-        status, info, _ = self.req("GET", "/pair/info", token=None, headers={"Host": f"127.0.0.1:{self.port}"})
-        self.assertEqual(status, 200)
-        self.assertTrue(info["url"].endswith("#pair=" + TOKEN))
-        self.assertEqual(self.req("GET", "/pair", token=None, headers={"Host": f"localhost:{self.port}"})[0], 200)
-        # A reverse proxy also connects from 127.0.0.1: forwarded headers or a foreign Host mean "not local".
-        for h in ({"Host": f"127.0.0.1:{self.port}", "X-Forwarded-For": "203.0.113.9"},
-                  {"Host": f"127.0.0.1:{self.port}", "Tailscale-User-Login": "someone@example.com"},
-                  {"Host": f"127.0.0.1:{self.port}", "Cf-Connecting-Ip": "203.0.113.9"},
-                  {"Host": "pc.tailnet.ts.net"}, {"Host": "evil.example:8787"}):
-            self.assertEqual(self.req("GET", "/pair/info", token=None, headers=h)[0], 403, h)
+    def test_bad_content_length_is_refused(self):
+        conn = http.client.HTTPConnection("127.0.0.1", self.port, timeout=5)
+        conn.putrequest("POST", "/api/message")
+        conn.putheader("Content-Length", "-1")
+        conn.putheader("Content-Type", "application/json")
+        conn.endheaders()
+        self.assertEqual(conn.getresponse().status, 400)
+        conn.close()
+        self.assertEqual(self.req("POST", "/api/message", raw=b"x" * (ar.MAX_BODY + 1),
+                                  headers={"Content-Type": "application/json"})[0], 413)
 
-    def test_pairing_link_uses_a_public_origin_when_given(self):
+    def test_idle_connections_time_out_and_are_capped(self):
+        old_timeout, old_max = ar.REQUEST_TIMEOUT, ar.MAX_CONNECTIONS
+        self.httpd.shutdown()
+        self.httpd.server_close()
+        ar.REQUEST_TIMEOUT, ar.MAX_CONNECTIONS = 1, 3
+        try:
+            self.httpd = ar.serve([self.project], TOKEN, "127.0.0.1", 0)
+            self.port = self.httpd.server_address[1]
+            threading.Thread(target=self.httpd.serve_forever, daemon=True).start()
+            idle = [socket.create_connection(("127.0.0.1", self.port)) for _ in range(3)]
+            for s in idle:
+                s.sendall(b"GET / HTTP/1.1\r\n")   # never finishes the request
+            time.sleep(0.3)
+            extra = socket.create_connection(("127.0.0.1", self.port))
+            extra.settimeout(3)
+            self.assertEqual(extra.recv(1), b"")    # over the cap: closed at once
+            extra.close()
+            time.sleep(1.5)                          # idle ones are dropped after the timeout
+            self.assertEqual(self.req("GET", "/", sign=False)[0], 200)
+            for s in idle:
+                s.close()
+        finally:
+            ar.REQUEST_TIMEOUT, ar.MAX_CONNECTIONS = old_timeout, old_max
+
+
+class Pairing(unittest.TestCase):
+    def test_pairing_page_is_a_private_local_file(self):
+        with tempfile.TemporaryDirectory() as d:
+            old = os.environ.get("CLAUDE_CONFIG_DIR")
+            os.environ["CLAUDE_CONFIG_DIR"] = d
+            try:
+                page = ar.write_pairing_page("http://192.168.1.5:8787", TOKEN)
+                html = page.read_text(encoding="utf-8")
+                data = json.loads(html.split('type="application/json">', 1)[1].split("</script>", 1)[0])
+                self.assertEqual(data["url"], "http://192.168.1.5:8787/#pair=" + TOKEN)
+                self.assertEqual(data["origin"], "http://192.168.1.5:8787")
+                for name in ("pair.js", "style.css", "vendor/qrcode.min.js"):
+                    self.assertTrue((page.parent / name).is_file(), name)
+                if os.name == "posix":
+                    self.assertEqual(os.stat(page).st_mode & 0o777, 0o600)
+                # Data that looks like markup cannot close the <script> element.
+                html2 = ar.write_pairing_page("https://x</script><script>alert(1)//", TOKEN).read_text(encoding="utf-8")
+                self.assertEqual(html2.count("</script>"), html.count("</script>"))
+            finally:
+                if old is None:
+                    os.environ.pop("CLAUDE_CONFIG_DIR", None)
+                else:
+                    os.environ["CLAUDE_CONFIG_DIR"] = old
+
+    def test_origins(self):
         self.assertEqual(ar.origin_for("192.168.1.5", 8787), "http://192.168.1.5:8787")
+        self.assertEqual(ar.origin_for("127.0.0.1", 8787), "http://127.0.0.1:8787")
         self.assertEqual(ar.origin_for("https://pc.tailnet.ts.net/", 8787), "https://pc.tailnet.ts.net")
         self.assertEqual(ar.pairing_url("http://h:1", "abc"), "http://h:1/#pair=abc")
 
 
 class Status(ServerCase):
     def test_status_reads_the_log_like_the_panel(self):
-        self.turn_on("session=abcdef123456\nnonce=secretnonce99\nuntil=1999999999\n")
+        self.turn_on("session=abcdef123456\nsession=other\nnonce=secretnonce99\nuntil=1999999999\n")
         status, data, _ = self.req("GET", "/api/status")
         self.assertEqual(status, 200)
         p = data["projects"][0]
         self.assertEqual(p["name"], "my-app")
         self.assertTrue(p["on"])
-        self.assertEqual(p["owner"], "abcdef12")            # shortened
+        self.assertEqual(p["owner"], "abcdef12")            # first session= wins, as in the hook; shortened
         self.assertNotIn("secretnonce99", json.dumps(data))   # the nonce never leaves the computer
         self.assertEqual(p["until"], 1999999999)
         self.assertEqual(p["goal"], "Ship the API")
@@ -139,6 +238,13 @@ class Status(ServerCase):
         self.assertFalse(p["stop_requested"])
         self.assertNotIn(str(self.proj), json.dumps(data))   # no absolute paths sent to the phone
 
+    def test_long_log_is_parsed_from_the_top(self):
+        (self.state / "log.md").write_text("# Goal\nShip it\n# Plan\n- [ ] Next thing\n# Done\n"
+                                           + "".join(f"- [x] item {i} " + "x" * 200 + "\n" for i in range(2000)),
+                                           encoding="utf-8")
+        p = self.req("GET", "/api/status")[1]["projects"][0]
+        self.assertEqual((p["goal"], p["next"]), ("Ship it", "Next thing"))
+
     def test_russian_log_headings(self):
         (self.state / "log.md").write_text("# Цель\nСделать сайт\n# Планка готового продукта\n- [ ] Критерий планки\n"
                                            "# План (самое ценное — сверху)\n- [ ] Форма входа\n# Ждёт тебя\n- Оплата\n"
@@ -147,16 +253,17 @@ class Status(ServerCase):
         self.assertEqual((p["goal"], p["next"], p["waiting"], p["readiness"]),
                          ("Сделать сайт", "Форма входа", ["Оплата"], "10%"))
 
-    def test_off_and_linked_state(self):
-        p = self.req("GET", "/api/status")[1]["projects"][0]
-        self.assertFalse(p["on"])
+    def test_off(self):
+        self.assertFalse(self.req("GET", "/api/status")[1]["projects"][0]["on"])
 
-    def test_limits_ignore_expired_or_unknown_windows(self):
+    def test_limits_and_thresholds_like_the_hook(self):
         now = int(time.time())
         (self.cfg / "autopilot-usage").write_text(
             f"five_pct=41\nfive_reset={now + 3600}\nweek_pct=72\nweek_reset={now - 5}\nupdated={now}\n")
+        (self.cfg / "autopilot.conf").write_text("five_hour_limit=50  # comment\nfive_hour_limit=90\nweekly_limit=85,5\n")
         limits = self.req("GET", "/api/status")[1]["limits"]
         self.assertEqual((limits["five_pct"], limits["week_pct"]), (41, None))
+        self.assertEqual((limits["lim5"], limits["limw"]), (50, 85))
         self.assertEqual(ar.parse_usage("five_pct=50\n", now)["five_pct"], None)
 
     def test_log_endpoint(self):
@@ -167,20 +274,23 @@ class Status(ServerCase):
 
 
 class Control(ServerCase):
-    def test_message_needs_a_running_autopilot(self):
+    def test_message_needs_a_running_owned_autopilot(self):
+        self.assertEqual(self.req("POST", "/api/message", {"id": self.project.id, "text": "hi"})[0], 409)
+        self.turn_on("nonce=k3v9q2xw7m4p\n")   # started, not yet claimed by its session
         status, data, _ = self.req("POST", "/api/message", {"id": self.project.id, "text": "hi"})
         self.assertEqual(status, 409)
-        self.assertFalse((self.state / "inbox.md").exists())
+        self.assertIn("starting", data["error"])
 
-    def test_message_is_appended_on_one_line(self):
+    def test_messages_land_outside_the_project_one_file_each(self):
         self.turn_on()
-        status, _, _ = self.req("POST", "/api/message", {"id": self.project.id, "text": "  add dark mode\n\nthen tests\x07 "})
-        self.assertEqual(status, 200)
-        self.req("POST", "/api/message", {"id": self.project.id, "text": "второе"})
-        lines = (self.state / "inbox.md").read_text(encoding="utf-8").splitlines()
-        self.assertEqual(len(lines), 2)
-        self.assertRegex(lines[0], r"^- \d{4}-\d\d-\d\d \d\d:\d\d · add dark mode / then tests$")
-        self.assertTrue(lines[1].endswith("· второе"))
+        self.assertEqual(self.req("POST", "/api/message", {"id": self.project.id, "text": "  add dark mode\n\nthen tests\x07 "})[0], 200)
+        self.assertEqual(self.req("POST", "/api/message", {"id": self.project.id, "text": "второе"})[0], 200)
+        files = self.inbox()
+        self.assertEqual(len(files), 2)
+        first, second = (f.read_text(encoding="utf-8") for f in files)
+        self.assertRegex(first, r"^\d{4}-\d\d-\d\d \d\d:\d\d · add dark mode / then tests\n$")
+        self.assertTrue(second.rstrip().endswith("· второе"))
+        self.assertFalse(any(p.name.lower().startswith("inbox") for p in self.state.iterdir()))
         self.assertEqual(self.req("GET", "/api/status")[1]["projects"][0]["inbox_pending"], 2)
 
     def test_message_limits_and_validation(self):
@@ -191,12 +301,13 @@ class Control(ServerCase):
         self.assertEqual(self.req("POST", "/api/message", {"id": pid, "text": 5})[0], 400)
         self.assertEqual(self.req("POST", "/api/message", {"id": "other", "text": "x"})[0], 404)
         self.assertEqual(self.req("POST", "/api/message", raw=b"{oops", headers={"Content-Type": "application/json"})[0], 400)
+        self.assertEqual(self.req("POST", "/api/message", raw=b"[" * 3000 + b"]" * 3000,
+                                  headers={"Content-Type": "application/json"})[0], 400)
         self.assertEqual(self.req("POST", "/api/message", raw=b"{}", headers={"Content-Type": "text/plain"})[0], 415)
-        self.assertEqual(self.req("POST", "/api/message", raw=b"x" * (ar.MAX_BODY + 1),
-                                  headers={"Content-Type": "application/json"})[0], 413)
-        codes = {self.req("POST", "/api/message", {"id": pid, "text": "y" * 1900})[0] for _ in range(12)}
-        self.assertIn(429, codes)   # undelivered inbox is capped
-        self.assertLessEqual((self.state / "inbox.md").stat().st_size, ar.MAX_INBOX)
+        codes = [self.req("POST", "/api/message", {"id": pid, "text": "м" * 1999})[0] for _ in range(ar.MAX_PENDING + 2)]
+        self.assertEqual(codes.count(200), ar.MAX_PENDING)
+        self.assertEqual(codes[-1], 429)
+        self.assertEqual(len(self.inbox()), ar.MAX_PENDING)
 
     def test_stop_writes_the_stop_file_only_while_running(self):
         self.assertEqual(self.req("POST", "/api/stop", {"id": self.project.id})[0], 409)
@@ -206,18 +317,31 @@ class Control(ServerCase):
         self.assertEqual((self.state / "stop").read_text(), "stop=1\n")
         self.assertTrue(self.req("GET", "/api/status")[1]["projects"][0]["stop_requested"])
 
-    def test_symlinked_state_dir_is_ignored(self):
+    def _link(self, target, link):
+        try:
+            os.symlink(target, link, target_is_directory=True)
+        except (OSError, NotImplementedError):
+            self.skipTest("symlinks unavailable")
+
+    def test_linked_state_dir_is_ignored(self):
         real = self.tmp / "elsewhere"
         real.mkdir()
         (real / "on").write_text("session=x\n")
         shutil.rmtree(self.state)
-        try:
-            os.symlink(real, self.state, target_is_directory=True)
-        except (OSError, NotImplementedError):
-            self.skipTest("symlinks unavailable")
+        self._link(real, self.state)
         self.assertFalse(self.req("GET", "/api/status")[1]["projects"][0]["on"])
         self.assertEqual(self.req("POST", "/api/stop", {"id": self.project.id})[0], 409)
         self.assertFalse((real / "stop").exists())
+
+    def test_linked_dot_claude_is_ignored(self):
+        other = self.tmp / "other-project" / ".claude" / "autopilot"
+        other.mkdir(parents=True)
+        (other / "on").write_text("session=x\n")
+        shutil.rmtree(self.proj / ".claude")
+        self._link(other.parent, self.proj / ".claude")
+        self.assertFalse(self.req("GET", "/api/status")[1]["projects"][0]["on"])
+        self.assertEqual(self.req("POST", "/api/stop", {"id": self.project.id})[0], 409)
+        self.assertFalse((other / "stop").exists())
 
 
 class Settings(unittest.TestCase):
@@ -226,10 +350,8 @@ class Settings(unittest.TestCase):
             old = os.environ.get("CLAUDE_CONFIG_DIR")
             os.environ["CLAUDE_CONFIG_DIR"] = d
             try:
-                s = ar.load_settings()
-                t1 = ar.ensure_token(s)
-                t2 = ar.ensure_token(ar.load_settings())
-                self.assertEqual(t1, t2)
+                t1 = ar.ensure_token(ar.load_settings())
+                self.assertEqual(ar.ensure_token(ar.load_settings()), t1)
                 self.assertGreaterEqual(len(t1), 40)
                 self.assertNotEqual(ar.ensure_token(ar.load_settings(), rotate=True), t1)
                 if os.name == "posix":
@@ -241,9 +363,25 @@ class Settings(unittest.TestCase):
                     os.environ["CLAUDE_CONFIG_DIR"] = old
 
 
+@unittest.skipUnless(shutil.which("node"), "node not available")
+class JsSigning(unittest.TestCase):
+    """The phone's JavaScript HMAC (sign.js, no WebCrypto) must match the server's."""
+
+    def test_js_signature_is_accepted_by_the_server(self):
+        script = ("const S=require(process.argv[1]);"
+                  "process.stdout.write(JSON.stringify(S.headers(process.argv[2],'post','/api/message',process.argv[3])))")
+        body = json.dumps({"id": "x", "text": "привет 🚀"}, ensure_ascii=False)
+        out = subprocess.run(["node", "-e", script, str(HERE.parent / "web" / "sign.js"), TOKEN, body],
+                             capture_output=True, text=True, encoding="utf-8", timeout=30)
+        h = json.loads(out.stdout)
+        remote = ar.Remote([], TOKEN)
+        self.assertTrue(remote.verify("POST", "/api/message", h, body.encode("utf-8"), time.time()))
+        self.assertFalse(remote.verify("POST", "/api/message", h, body.encode("utf-8"), time.time()))   # replay
+
+
 @unittest.skipUnless(shutil.which("bash"), "bash not available")
 class EndToEnd(ServerCase):
-    """Phone -> server -> inbox.md -> Stop hook -> the reason Claude reads."""
+    """Phone -> server -> inbox -> Stop hook -> the reason Claude reads."""
 
     def hook(self, session):
         env = dict(os.environ, HOME=str(self.tmp), CLAUDE_PROJECT_DIR=str(self.proj), CLAUDE_CONFIG_DIR=str(self.cfg))
@@ -253,24 +391,29 @@ class EndToEnd(ServerCase):
             git_bash = Path(os.environ.get("ProgramFiles", r"C:\Program Files")) / "Git" / "bin" / "bash.exe"
             bash = str(git_bash) if git_bash.exists() else bash
         out = subprocess.run([bash, str(HOOK)], input=json.dumps({"session_id": session}), capture_output=True,
-                             text=True, env=env, timeout=30)
+                             text=True, encoding="utf-8", env=env, timeout=30)
         return out.stdout
 
-    def test_phone_message_reaches_the_owner_session(self):
+    def test_phone_messages_reach_only_the_owner_session_once_and_whole(self):
         self.turn_on("session=sess-owner\n")
-        self.assertEqual(self.req("POST", "/api/message", {"id": self.project.id, "text": 'use "Postgres" please'})[0], 200)
+        long_ru = "я" * 1990
+        for text in ('use "Postgres" please', long_ru, "then stop"):
+            self.assertEqual(self.req("POST", "/api/message", {"id": self.project.id, "text": text})[0], 200)
         self.assertEqual(self.hook("someone-else"), "")
         reason = json.loads(self.hook("sess-owner"))["reason"]
         self.assertIn("MESSAGE FROM THE USER via the autopilot phone app", reason)
-        self.assertIn('use "Postgres" please', reason)
-        self.assertFalse((self.state / "inbox.md").exists())
+        i1, i2, i3 = reason.index('use "Postgres" please'), reason.index(long_ru), reason.index("then stop")
+        self.assertLess(i1, i2)
+        self.assertLess(i2, i3)
+        self.assertEqual(self.inbox("sess-owner"), [])
         self.assertEqual(self.req("GET", "/api/status")[1]["projects"][0]["inbox_pending"], 0)
+        self.assertNotIn("MESSAGE FROM THE USER", json.loads(self.hook("sess-owner"))["reason"])
 
     def test_phone_stop_switches_autopilot_off(self):
         self.turn_on("session=sess-owner\n")
         self.req("POST", "/api/stop", {"id": self.project.id})
         reason = json.loads(self.hook("sess-owner"))["reason"]
-        self.assertIn("pressed Stop", reason)
+        self.assertIn("pressed Stop (autopilot panel or phone app)", reason)
         self.assertFalse((self.state / "on").exists())
         self.assertFalse((self.state / "stop").exists())
         self.assertFalse(self.req("GET", "/api/status")[1]["projects"][0]["on"])

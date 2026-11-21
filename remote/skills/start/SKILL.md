@@ -14,18 +14,17 @@ The phone app talks to a small server on this computer. Start it, then let the u
    "${CLAUDE_PLUGIN_ROOT}/bin/autopilot-remote" --project "$PWD"
    ```
 
+   - It opens the pairing page in the browser by itself: a private file,
+     `~/.claude/autopilot-remote/pair.html` (or under `$CLAUDE_CONFIG_DIR`). Never read that file or
+     `~/.claude/autopilot-remote.json` yourself: the token must not appear in this conversation.
    - More projects: repeat `--project <folder>`; the list is remembered for next time.
-   - Already running ("cannot listen on port 8787") — it is fine, say so; to restart, stop the old one first.
+   - Already running ("cannot listen on port 8787") — say so; to restart, stop the old one first.
      A different port: `--port 8790`.
-   - Away from home: add `--host https://<machine>.<tailnet>.ts.net` after setting up `tailscale serve`
-     (see the README of the autopilot-remote plugin), or `--local` to listen on this computer only.
-   - Never run it with `--print-pairing` and never read `~/.claude/autopilot-remote.json`: the token must
-     not appear in this conversation.
+   - Away from home: see "Away from home" in the plugin's README (Tailscale; `--local --host https://…`).
 
 2. **Tell the user, in their language:**
-   - open **http://127.0.0.1:8787/pair** on this computer (it only opens here) and scan a QR code:
-     *Android app* (APK from the GitHub Releases page of Vobank/claude-code-autopilot) or *Browser* (then
-     "Add to Home screen");
+   - scan a QR code on the pairing page that just opened: *Android app* (APK from the GitHub Releases page
+     of Vobank/claude-code-autopilot) or *Browser* (then "Add to Home screen");
    - the phone must be on the same Wi-Fi, or connected through Tailscale when away from home;
    - on Windows, allow Python through the firewall for **private networks** when asked;
    - instructions sent from the phone reach Claude at the next step of a running autopilot; Stop finishes

@@ -2,17 +2,23 @@
 """autopilot-remote: watch and steer autopilot runs from your phone.
 
 A small HTTP server that runs on the computer where Claude Code works. It serves a phone app (a PWA,
-also wrapped as an Android APK) and a JSON API:
+also wrapped as an Android APK) and a JSON API, every call signed with the pairing token:
 
-    GET  /api/status            runs, their current step, readiness, limits      (token required)
-    GET  /api/log?id=<project>  the run's log.md                                  (token required)
-    POST /api/message           {"id", "text"}: an instruction for the run        (token required)
-    POST /api/stop              {"id"}: ask the run to stop cleanly               (token required)
-    GET  /pair                  pairing page with a QR code — only from this computer
+    GET  /api/status            runs, their current step, readiness, limits
+    GET  /api/log?id=<project>  the run's log.md
+    POST /api/message           {"id", "text"}: an instruction for the run
+    POST /api/stop              {"id"}: ask the run to stop cleanly
 
-How instructions reach Claude: the server appends them to `<project>/.claude/autopilot/inbox.md`;
-autopilot's Stop hook hands them to the owning session at its next step and deletes the file.
-Stop writes `<project>/.claude/autopilot/stop`, the same file the autopilot panel's Stop button uses.
+Security model (details in README.md, "Security"):
+- The token never travels over the network. Each request carries X-AR-Time, X-AR-Nonce and
+  X-AR-Sig = HMAC-SHA256(token, METHOD \\n PATH \\n TIME \\n NONCE \\n SHA256(BODY)); old timestamps and
+  repeated nonces are rejected, so a listener on the Wi-Fi can neither learn the token nor replay calls.
+- Pairing happens through a local file (pair.html in the config folder) that this server writes and
+  opens in the browser; there is no pairing URL on the server.
+- Instructions go to the config folder, not the project: autopilot-remote/inbox/<session id>/*.msg, one
+  file per message, written atomically. Autopilot's Stop hook hands them to that session at its next
+  step and deletes them. A repository can therefore never plant an "instruction from the user".
+- Stop writes <project>/.claude/autopilot/stop, the file the autopilot panel's Stop button uses.
 
 Python 3.9+ standard library only. Nothing is sent anywhere: the server only answers requests.
 Run `python3 autopilot_remote.py --help`.
@@ -27,41 +33,46 @@ import json
 import os
 import re
 import secrets
+import shutil
 import socket
 import sys
 import threading
 import time
+import webbrowser
+from collections import OrderedDict
 from datetime import datetime
 from http import HTTPStatus
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
-from typing import Any, Dict, List, Optional, Tuple
+from typing import Any, Dict, List, Optional
 from urllib.parse import parse_qs, urlparse
 
-__version__ = "0.1.0"
+__version__ = "0.2.0"
 
 DEFAULT_PORT = 8787
-MAX_BODY = 8 * 1024          # bytes per request body
+MAX_BODY = 16 * 1024         # bytes per request body (a 2000-character message escaped as \uXXXX is ~12 KB)
 MAX_MESSAGE = 2000           # characters per instruction
-MAX_INBOX = 16 * 1024        # undelivered instructions per project, bytes
-MAX_LOG = 64 * 1024          # bytes of log.md returned
-AUTH_WINDOW = 600            # seconds
-AUTH_MAX_FAILURES = 10       # failed token checks per client address per window
+MAX_PENDING = 20             # undelivered instructions per run
+MAX_LOG = 64 * 1024          # bytes of log.md returned / parsed
+SIG_WINDOW = 120             # seconds a signed request stays valid (clock skew tolerance)
+AUTH_WINDOW = 600            # seconds over which failed signatures are counted
+AUTH_MAX_FAILURES = 20       # failed signatures per client address per window before throttling
+MAX_CONNECTIONS = 32         # concurrent connections
+REQUEST_TIMEOUT = 15         # seconds a connection may stay idle
 LOG_REQUESTS = True          # one stderr line per request (path and status only)
+SESSION_RE = re.compile(r"[A-Za-z0-9_-]{1,128}")
 WEB_DIR = Path(__file__).resolve().parent.parent / "web"
 STATIC = {
     "/": ("index.html", "text/html; charset=utf-8"),
     "/index.html": ("index.html", "text/html; charset=utf-8"),
     "/app.js": ("app.js", "text/javascript; charset=utf-8"),
+    "/sign.js": ("sign.js", "text/javascript; charset=utf-8"),
     "/style.css": ("style.css", "text/css; charset=utf-8"),
     "/manifest.webmanifest": ("manifest.webmanifest", "application/manifest+json"),
     "/sw.js": ("sw.js", "text/javascript; charset=utf-8"),
     "/icon.svg": ("icon.svg", "image/svg+xml"),
     "/icon-192.png": ("icon-192.png", "image/png"),
     "/icon-512.png": ("icon-512.png", "image/png"),
-    "/pair.html": ("pair.html", "text/html; charset=utf-8"),
-    "/pair.js": ("pair.js", "text/javascript; charset=utf-8"),
-    "/vendor/qrcode.min.js": ("vendor/qrcode.min.js", "text/javascript; charset=utf-8"),
 }
 SECURITY_HEADERS = {
     "X-Content-Type-Options": "nosniff",
@@ -69,10 +80,8 @@ SECURITY_HEADERS = {
     "X-Frame-Options": "DENY",
     "Cache-Control": "no-store",
 }
-PROXY_HEADERS = ("X-Forwarded-For", "X-Forwarded-Host", "Forwarded", "X-Real-Ip", "Cf-Connecting-Ip",
-                 "Tailscale-User-Login", "True-Client-Ip")
-CSP = ("default-src 'self'; script-src 'self' https://cdnjs.cloudflare.com; style-src 'self'; "
-       "img-src 'self' data:; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'")
+CSP = ("default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'self'; "
+       "frame-ancestors 'none'; base-uri 'none'; form-action 'none'")
 
 
 # ------------------------------------------------------------------------------------------- config
@@ -85,6 +94,24 @@ def settings_path() -> Path:
     return config_dir() / "autopilot-remote.json"
 
 
+def data_dir() -> Path:
+    """Folder for the pairing page and the instruction inboxes."""
+    return config_dir() / "autopilot-remote"
+
+
+def inbox_dir(session: str) -> Path:
+    return data_dir() / "inbox" / session
+
+
+def _write_private(path: Path, text: str) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    tmp = path.with_name(f".{path.name}.{secrets.token_hex(4)}.tmp")
+    fd = os.open(str(tmp), os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+    with os.fdopen(fd, "w", encoding="utf-8", newline="\n") as fh:
+        fh.write(text)
+    os.replace(str(tmp), str(path))
+
+
 def load_settings() -> Dict[str, Any]:
     try:
         data = json.loads(settings_path().read_text(encoding="utf-8"))
@@ -94,15 +121,9 @@ def load_settings() -> Dict[str, Any]:
 
 
 def save_settings(data: Dict[str, Any]) -> None:
-    path = settings_path()
-    path.parent.mkdir(parents=True, exist_ok=True)
-    tmp = path.with_name(path.name + ".tmp")
-    fd = os.open(str(tmp), os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
-    with os.fdopen(fd, "w", encoding="utf-8") as fh:
-        json.dump(data, fh, indent=2)
-    os.replace(str(tmp), str(path))
+    _write_private(settings_path(), json.dumps(data, indent=2))
     try:
-        os.chmod(str(path), 0o600)
+        os.chmod(str(settings_path()), 0o600)
     except OSError:
         pass
 
@@ -128,16 +149,83 @@ def lan_address() -> str:
         s.close()
 
 
+def origin_for(host: str, port: int) -> str:
+    """`--host` may be a bare name/address (http on our port) or a full origin such as
+    https://pc.tailnet.ts.net when a proxy (tailscale serve, a tunnel) fronts the server."""
+    if "://" in host:
+        return host.rstrip("/")
+    return f"http://{host}:{port}"
+
+
+def pairing_url(origin: str, token: str) -> str:
+    # The token travels in the URL fragment: browsers never send it to the server or put it in logs.
+    return f"{origin}/#pair={token}"
+
+
+def write_pairing_page(origin: str, token: str, web_dir: Path = WEB_DIR) -> Path:
+    """A private local HTML file with the QR codes; never served over HTTP."""
+    out = data_dir()
+    out.mkdir(parents=True, exist_ok=True)
+    for name in ("pair.js", "style.css", "icon.svg"):
+        shutil.copyfile(str(web_dir / name), str(out / name))
+    (out / "vendor").mkdir(exist_ok=True)
+    shutil.copyfile(str(web_dir / "vendor" / "qrcode.min.js"), str(out / "vendor" / "qrcode.min.js"))
+    data = json.dumps({"url": pairing_url(origin, token), "origin": origin, "token": token})
+    data = data.replace("<", "\\u003c")   # cannot close the <script> element
+    html = (web_dir / "pair.html").read_text(encoding="utf-8").replace("{{PAIR_DATA}}", data)
+    page = out / "pair.html"
+    _write_private(page, html)
+    return page
+
+
+def read_thresholds() -> Dict[str, int]:
+    """five_hour_limit / weekly_limit from autopilot.conf, read like the Stop hook (first occurrence)."""
+    out = {"lim5": 70, "limw": 70}
+    keys = {"five_hour_limit": "lim5", "weekly_limit": "limw"}
+    seen = set()
+    text = _read_head(config_dir() / "autopilot.conf", 16384) or ""
+    for ln in text.splitlines():
+        ln = ln.split("#", 1)[0]
+        if "=" not in ln:
+            continue
+        k, v = ln.split("=", 1)
+        k = re.sub(r"\s", "", k)
+        if k not in keys or k in seen:
+            continue
+        seen.add(k)
+        m = re.match(r"\s*(\d+)", v)
+        if m:
+            out[keys[k]] = int(m.group(1))
+    return out
+
+
 # ------------------------------------------------------------------------------------------ reading
 def project_id(path: Path) -> str:
     return hashlib.sha256(str(path).encode("utf-8")).hexdigest()[:12]
 
 
-def _read_text(path: Path, limit: int) -> Optional[str]:
-    """A regular, non-linked file's text (at most `limit` bytes from the end), or None."""
+def _regular(path: Path) -> bool:
     try:
-        if path.is_symlink() or not path.is_file():
-            return None
+        return path.is_file() and not path.is_symlink()
+    except OSError:
+        return False
+
+
+def _read_head(path: Path, limit: int) -> Optional[str]:
+    """The first `limit` bytes of a regular, non-linked file, or None."""
+    if not _regular(path):
+        return None
+    try:
+        with open(path, "rb") as fh:
+            return fh.read(limit).decode("utf-8", "replace").lstrip("﻿")
+    except OSError:
+        return None
+
+
+def _read_tail(path: Path, limit: int) -> Optional[str]:
+    if not _regular(path):
+        return None
+    try:
         with open(path, "rb") as fh:
             size = os.fstat(fh.fileno()).st_size
             if size > limit:
@@ -148,20 +236,23 @@ def _read_text(path: Path, limit: int) -> Optional[str]:
 
 
 def parse_flag(text: str) -> Dict[str, Any]:
-    owner, until, stop = "", None, False
+    """The first occurrence of each key wins, as in the Stop hook."""
+    owner: Optional[str] = None
+    until: Optional[int] = None
+    stop = False
     for ln in text.lstrip("﻿").splitlines():
         ln = ln.strip()
-        if ln.startswith("session="):
+        if ln.startswith("session=") and owner is None:
             v = ln[8:].strip()
-            owner = v if re.fullmatch(r"[A-Za-z0-9_-]{1,128}", v) else ""
-        elif ln.startswith("until="):
+            owner = v if SESSION_RE.fullmatch(v) else ""
+        elif ln.startswith("until=") and until is None:
             m = re.match(r"(\d{1,12})", ln[6:].strip())
             until = int(m.group(1)) if m else None
         elif ln.startswith("stop="):
             stop = True
-        elif re.fullmatch(r"\d{1,12}", ln):
+        elif re.fullmatch(r"\d{1,12}", ln) and until is None:
             until = int(ln)   # legacy v1: a bare deadline
-    return {"owner": owner, "until": until, "stop": stop}
+    return {"owner": owner or "", "until": until, "stop": stop}
 
 
 # Whole words: "Планка" (the Russian "Bar" section) must not read as "План" (Plan).
@@ -220,6 +311,13 @@ def parse_usage(text: str, now: int) -> Dict[str, Optional[int]]:
     return out
 
 
+def pending_messages(session: str) -> List[Path]:
+    d = inbox_dir(session)
+    if not session or not d.is_dir() or d.is_symlink():
+        return []
+    return sorted(p for p in d.glob("*.msg") if _regular(p))
+
+
 class Project:
     def __init__(self, root: Path) -> None:
         self.root = root.resolve()
@@ -229,34 +327,45 @@ class Project:
 
     @property
     def state_ok(self) -> bool:
-        """A linked state directory is never ours (same rule as the Stop hook)."""
-        return self.state.is_dir() and not self.state.is_symlink()
+        """The state folder is a real folder inside the project: no link anywhere on the way (a cloned
+        `.claude -> ../other` must not redirect anything into another project)."""
+        try:
+            if not self.state.is_dir():
+                return False
+            real = os.path.normcase(os.path.realpath(str(self.state)))
+            expected = os.path.normcase(os.path.join(os.path.realpath(str(self.root)), ".claude", "autopilot"))
+            return real == expected
+        except OSError:
+            return False
+
+    def flag(self) -> Optional[Dict[str, Any]]:
+        text = _read_head(self.state / "on", 4096) if self.state_ok else None
+        return None if text is None else parse_flag(text)
 
     def status(self, now: int) -> Dict[str, Any]:
         out: Dict[str, Any] = {"id": self.id, "name": self.root.name or str(self.root), "on": False}
         if not self.state_ok:
             return out
-        flag = _read_text(self.state / "on", 4096)
-        log_text = _read_text(self.state / "log.md", MAX_LOG) or ""
-        out.update(parse_log(log_text))
-        if flag is not None:
-            f = parse_flag(flag)
+        out.update(parse_log(_read_head(self.state / "log.md", MAX_LOG) or ""))
+        f = self.flag()
+        if f is not None:
             out.update(on=True, owner=f["owner"][:8], until=f["until"],
-                       stop_requested=f["stop"] or (self.state / "stop").is_file())
+                       stop_requested=f["stop"] or _regular(self.state / "stop"))
+            out["inbox_pending"] = len(pending_messages(f["owner"])) if f["owner"] else 0
         try:
             out["log_age_s"] = max(0, now - int((self.state / "log.md").stat().st_mtime))
         except OSError:
             out["log_age_s"] = None
-        inbox = _read_text(self.state / "inbox.md", MAX_INBOX)
-        out["inbox_pending"] = len([ln for ln in (inbox or "").splitlines() if ln.startswith("- ")])
         return out
 
     def log(self) -> str:
-        return (_read_text(self.state / "log.md", MAX_LOG) or "") if self.state_ok else ""
+        return (_read_tail(self.state / "log.md", MAX_LOG) or "") if self.state_ok else ""
 
-    def _require_on(self) -> None:
-        if not self.state_ok or _read_text(self.state / "on", 4096) is None:
+    def _running_owner(self) -> str:
+        f = self.flag()
+        if f is None:
             raise ApiError(HTTPStatus.CONFLICT, "autopilot is not running in this project")
+        return f["owner"]
 
     def add_message(self, text: str, now: float) -> None:
         text = " / ".join(part.strip() for part in text.replace("\r", "").split("\n") if part.strip())
@@ -266,23 +375,21 @@ class Project:
         if len(text) > MAX_MESSAGE:
             raise ApiError(HTTPStatus.REQUEST_ENTITY_TOO_LARGE, f"message longer than {MAX_MESSAGE} characters")
         with self.lock:
-            self._require_on()
-            path = self.state / "inbox.md"
-            if path.is_symlink():
+            owner = self._running_owner()
+            if not owner:
+                raise ApiError(HTTPStatus.CONFLICT, "autopilot is just starting; try again in a minute")
+            d = inbox_dir(owner)
+            if d.is_symlink():
                 raise ApiError(HTTPStatus.CONFLICT, "inbox is a link; refusing to write")
-            try:
-                size = path.stat().st_size
-            except OSError:
-                size = 0
-            line = f"- {datetime.fromtimestamp(now).strftime('%Y-%m-%d %H:%M')} · {text}\n"
-            if size + len(line.encode("utf-8")) > MAX_INBOX:
+            if len(pending_messages(owner)) >= MAX_PENDING:
                 raise ApiError(HTTPStatus.TOO_MANY_REQUESTS, "too many undelivered messages; wait for the next step")
-            with open(path, "a", encoding="utf-8", newline="\n") as fh:
-                fh.write(line)
+            stamp = datetime.fromtimestamp(now).strftime("%Y-%m-%d %H:%M")
+            # One file per message, written then renamed: the hook only ever sees complete messages.
+            _write_private(d / f"{time.time_ns():020d}-{secrets.token_hex(4)}.msg", f"{stamp} · {text}\n")
 
     def request_stop(self) -> None:
         with self.lock:
-            self._require_on()
+            self._running_owner()
             path = self.state / "stop"
             if path.is_symlink():
                 raise ApiError(HTTPStatus.CONFLICT, "stop file is a link; refusing to write")
@@ -297,16 +404,20 @@ class ApiError(Exception):
         self.message = message
 
 
+def signature(token: str, method: str, path: str, ts: str, nonce: str, body: bytes) -> str:
+    canonical = "\n".join([method.upper(), path, ts, nonce, hashlib.sha256(body).hexdigest()])
+    return hmac.new(token.encode("utf-8"), canonical.encode("utf-8"), hashlib.sha256).hexdigest()
+
+
 class Remote:
-    def __init__(self, projects: List[Project], token: str, web_dir: Path = WEB_DIR,
-                 public_host: Optional[str] = None) -> None:
+    def __init__(self, projects: List[Project], token: str, web_dir: Path = WEB_DIR) -> None:
         self.projects = {p.id: p for p in projects}
         self.order = [p.id for p in projects]
         self.token = token
         self.web_dir = web_dir
-        self.public_host = public_host   # e.g. a Tailscale name, for the pairing link
-        self.failures: Dict[str, List[float]] = {}
-        self.fail_lock = threading.Lock()
+        self.failures: "OrderedDict[str, List[float]]" = OrderedDict()
+        self.nonces: "OrderedDict[str, float]" = OrderedDict()
+        self.lock = threading.Lock()
 
     def project(self, pid: Any) -> Project:
         p = self.projects.get(pid) if isinstance(pid, str) else None
@@ -316,33 +427,79 @@ class Remote:
 
     def status(self) -> Dict[str, Any]:
         now = int(time.time())
-        usage = parse_usage(_read_text(config_dir() / "autopilot-usage", 4096) or "", now)
+        usage: Dict[str, Any] = parse_usage(_read_head(config_dir() / "autopilot-usage", 4096) or "", now)
+        usage.update(read_thresholds())
         return {"version": __version__, "now": now, "limits": usage,
                 "projects": [self.projects[i].status(now) for i in self.order]}
 
-    # Failed-token throttling per client address.
-    def blocked(self, addr: str, now: float) -> bool:
-        with self.fail_lock:
+    def verify(self, method: str, path: str, headers: Any, body: bytes, now: float) -> bool:
+        ts, nonce, sig = (headers.get(h, "") or "" for h in ("X-AR-Time", "X-AR-Nonce", "X-AR-Sig"))
+        if not (re.fullmatch(r"\d{1,12}", ts) and re.fullmatch(r"[0-9a-f]{32}", nonce)
+                and re.fullmatch(r"[0-9a-f]{64}", sig)):
+            return False
+        if abs(now - int(ts)) > SIG_WINDOW:
+            return False
+        if not hmac.compare_digest(sig, signature(self.token, method, path, ts, nonce, body)):
+            return False
+        with self.lock:   # each nonce once: a recorded request cannot be replayed
+            for k in [k for k, t in self.nonces.items() if now - t > 2 * SIG_WINDOW]:
+                del self.nonces[k]
+            if nonce in self.nonces:
+                return False
+            self.nonces[nonce] = now
+            while len(self.nonces) > 50_000:
+                self.nonces.popitem(last=False)
+        return True
+
+    def throttled(self, addr: str, now: float) -> bool:
+        with self.lock:
             recent = [t for t in self.failures.get(addr, []) if now - t < AUTH_WINDOW]
             self.failures[addr] = recent
             return len(recent) >= AUTH_MAX_FAILURES
 
     def failed(self, addr: str, now: float) -> None:
-        with self.fail_lock:
+        with self.lock:
             self.failures.setdefault(addr, []).append(now)
+            self.failures.move_to_end(addr)
+            while len(self.failures) > 1000:
+                self.failures.popitem(last=False)
 
-    def check_token(self, presented: str) -> bool:
-        return bool(presented) and hmac.compare_digest(presented.encode("utf-8"), self.token.encode("utf-8"))
+
+class BoundedServer(ThreadingHTTPServer):
+    """At most MAX_CONNECTIONS connections at a time; the rest are closed at once."""
+    daemon_threads = True
+
+    def __init__(self, *args: Any, **kwargs: Any) -> None:
+        super().__init__(*args, **kwargs)
+        self.slots = threading.BoundedSemaphore(MAX_CONNECTIONS)
+
+    def process_request(self, request: Any, client_address: Any) -> None:
+        if not self.slots.acquire(blocking=False):
+            self.shutdown_request(request)
+            return
+        try:
+            super().process_request(request, client_address)
+        except Exception:
+            self.slots.release()
+            raise
+
+    def process_request_thread(self, request: Any, client_address: Any) -> None:
+        try:
+            super().process_request_thread(request, client_address)
+        finally:
+            self.slots.release()
 
 
 def make_handler(remote: Remote):
     class Handler(BaseHTTPRequestHandler):
         server_version = f"autopilot-remote/{__version__}"
         sys_version = ""
+        timeout = REQUEST_TIMEOUT
 
-        def log_message(self, fmt: str, *args: Any) -> None:   # never log query strings or tokens
+        def log_message(self, fmt: str, *args: Any) -> None:   # never log query strings or headers
             if LOG_REQUESTS:
-                sys.stderr.write(f"{self.address_string()} {self.command} {urlparse(self.path).path} {args[1] if len(args) > 1 else ''}\n")
+                sys.stderr.write(f"{self.address_string()} {self.command} {urlparse(self.path).path} "
+                                 f"{args[1] if len(args) > 1 else ''}\n")
 
         # ---- helpers
         def _send(self, status: int, body: bytes, ctype: str, extra: Optional[Dict[str, str]] = None) -> None:
@@ -363,44 +520,36 @@ def make_handler(remote: Remote):
         def _error(self, status: int, message: str) -> None:
             self._json(status, {"error": message})
 
-        def _client(self) -> str:
-            return self.client_address[0]
-
-        def _is_local_user(self) -> bool:
-            """A browser on this very computer — not a reverse proxy (tailscale serve, cloudflared, nginx)
-            that also connects from 127.0.0.1 on behalf of remote clients."""
-            if self._client() not in ("127.0.0.1", "::1", "::ffff:127.0.0.1"):
-                return False
-            if any(self.headers.get(h) for h in PROXY_HEADERS):
-                return False
-            host = (self.headers.get("Host") or "").lower()
-            return re.fullmatch(r"(localhost|127\.0\.0\.1|\[::1\])(:\d+)?", host) is not None
-
-        def _authorized(self) -> bool:
-            now = time.time()
-            if remote.blocked(self._client(), now):
-                self._error(HTTPStatus.TOO_MANY_REQUESTS, "too many failed attempts; try again later")
-                return False
-            auth = self.headers.get("Authorization", "")
-            presented = auth[7:].strip() if auth.lower().startswith("bearer ") else ""
-            if remote.check_token(presented):
-                return True
-            remote.failed(self._client(), now)
-            self._error(HTTPStatus.UNAUTHORIZED, "missing or wrong token: pair the app again")
-            return False
-
-        def _body(self) -> Dict[str, Any]:
-            try:
-                length = int(self.headers.get("Content-Length", "0"))
-            except ValueError:
+        def _read_body(self) -> bytes:
+            raw = self.headers.get("Content-Length", "0") or "0"
+            if not re.fullmatch(r"\d{1,9}", raw.strip()):
                 raise ApiError(HTTPStatus.BAD_REQUEST, "bad Content-Length")
+            length = int(raw)
             if length > MAX_BODY:
                 raise ApiError(HTTPStatus.REQUEST_ENTITY_TOO_LARGE, "request too large")
-            if "application/json" not in self.headers.get("Content-Type", ""):
+            return self.rfile.read(length) if length else b""
+
+        def _authorized(self, body: bytes) -> bool:
+            now = time.time()
+            if remote.verify(self.command, self.path, self.headers, body, now):
+                return True   # a valid signature is never throttled: only an attacker's guesses are
+            client = self.client_address[0]
+            if remote.throttled(client, now):
+                self._error(HTTPStatus.TOO_MANY_REQUESTS, "too many failed attempts; try again later")
+            else:
+                remote.failed(client, now)
+                # The server time lets a phone with a wrong clock correct itself once (it reveals nothing).
+                self._json(HTTPStatus.UNAUTHORIZED, {"error": "not signed with this computer's token: pair the app "
+                           "again", "now": int(now)})
+            return False
+
+        @staticmethod
+        def _json_body(body: bytes, ctype: str) -> Dict[str, Any]:
+            if "application/json" not in ctype:
                 raise ApiError(HTTPStatus.UNSUPPORTED_MEDIA_TYPE, "send application/json")
             try:
-                data = json.loads(self.rfile.read(length).decode("utf-8") or "{}")
-            except (ValueError, UnicodeDecodeError):
+                data = json.loads(body.decode("utf-8") or "{}")
+            except (ValueError, UnicodeDecodeError, RecursionError):
                 raise ApiError(HTTPStatus.BAD_REQUEST, "invalid JSON")
             if not isinstance(data, dict):
                 raise ApiError(HTTPStatus.BAD_REQUEST, "expected a JSON object")
@@ -413,20 +562,16 @@ def make_handler(remote: Remote):
         def do_GET(self) -> None:  # noqa: N802
             url = urlparse(self.path)
             try:
-                if url.path in ("/pair", "/pair/info"):
-                    return self._pair(info=url.path == "/pair/info")
                 if url.path in STATIC:
                     return self._static(url.path)
+                if url.path not in ("/api/status", "/api/log"):
+                    return self._error(HTTPStatus.NOT_FOUND, "not found")
+                if not self._authorized(b""):
+                    return
                 if url.path == "/api/status":
-                    if self._authorized():
-                        self._json(HTTPStatus.OK, remote.status())
-                    return
-                if url.path == "/api/log":
-                    if self._authorized():
-                        pid = parse_qs(url.query).get("id", [""])[0]
-                        self._json(HTTPStatus.OK, {"id": pid, "log": remote.project(pid).log()})
-                    return
-                self._error(HTTPStatus.NOT_FOUND, "not found")
+                    return self._json(HTTPStatus.OK, remote.status())
+                pid = parse_qs(url.query).get("id", [""])[0]
+                self._json(HTTPStatus.OK, {"id": pid, "log": remote.project(pid).log()})
             except ApiError as e:
                 self._error(e.status, e.message)
 
@@ -435,16 +580,17 @@ def make_handler(remote: Remote):
             try:
                 if url.path not in ("/api/message", "/api/stop"):
                     return self._error(HTTPStatus.NOT_FOUND, "not found")
-                if not self._authorized():
+                body = self._read_body()
+                if not self._authorized(body):
                     return
-                data = self._body()
+                data = self._json_body(body, self.headers.get("Content-Type", ""))
                 project = remote.project(data.get("id"))
                 if url.path == "/api/message":
                     text = data.get("text")
                     if not isinstance(text, str):
                         raise ApiError(HTTPStatus.BAD_REQUEST, "text must be a string")
                     project.add_message(text, time.time())
-                    self._json(HTTPStatus.OK, {"ok": True, "note": "delivered to Claude at the run's next step"})
+                    self._json(HTTPStatus.OK, {"ok": True, "note": "queued: Claude gets it at the run's next step"})
                 else:
                     project.request_stop()
                     self._json(HTTPStatus.OK, {"ok": True, "note": "autopilot will finish the current step and stop"})
@@ -462,37 +608,12 @@ def make_handler(remote: Remote):
                 extra["Service-Worker-Allowed"] = "/"
             self._send(HTTPStatus.OK, body, ctype, extra)
 
-        def _pair(self, info: bool) -> None:
-            # The pairing page reveals the token: only someone sitting at this computer may open it.
-            if not self._is_local_user():
-                return self._error(HTTPStatus.FORBIDDEN, "open the pairing page on the computer that runs the server")
-            if not info:
-                return self._static("/pair.html")
-            origin = origin_for(remote.public_host or lan_address(), self.server.server_address[1])
-            self._json(HTTPStatus.OK, {"url": pairing_url(origin, remote.token), "origin": origin})
-
     return Handler
 
 
 # --------------------------------------------------------------------------------------------- main
-def origin_for(host: str, port: int) -> str:
-    """`--host` may be a bare name/address (http on our port) or a full origin such as
-    https://pc.tailnet.ts.net when a proxy (tailscale serve, a tunnel) fronts the server."""
-    if "://" in host:
-        return host.rstrip("/")
-    return f"http://{host}:{port}"
-
-
-def pairing_url(origin: str, token: str) -> str:
-    # The token travels in the URL fragment: browsers never send it to the server or put it in logs.
-    return f"{origin}/#pair={token}"
-
-
-def serve(projects: List[Project], token: str, bind: str, port: int,
-          public_host: Optional[str] = None) -> ThreadingHTTPServer:
-    httpd = ThreadingHTTPServer((bind, port), make_handler(Remote(projects, token, public_host=public_host)))
-    httpd.daemon_threads = True
-    return httpd
+def serve(projects: List[Project], token: str, bind: str, port: int) -> BoundedServer:
+    return BoundedServer((bind, port), make_handler(Remote(projects, token)))
 
 
 def main(argv: Optional[List[str]] = None) -> int:
@@ -502,24 +623,23 @@ def main(argv: Optional[List[str]] = None) -> int:
     ap.add_argument("--port", type=int, default=None, help=f"port (default {DEFAULT_PORT}, remembered)")
     ap.add_argument("--local", action="store_true", help="listen on this computer only (use with Tailscale serve / a tunnel)")
     ap.add_argument("--host", default=None, metavar="NAME",
-                    help="address the phone should use in the pairing link (e.g. your Tailscale name; remembered)")
+                    help="address the phone should use in the pairing link: a name/IP or a full origin such as "
+                         "https://pc.tailnet.ts.net (remembered; empty string to forget)")
     ap.add_argument("--new-token", action="store_true", help="issue a new token: every paired phone must pair again")
-    ap.add_argument("--print-pairing", action="store_true", help="print the pairing link and exit")
+    ap.add_argument("--no-browser", action="store_true", help="do not open the pairing page automatically")
     ap.add_argument("--version", action="version", version=__version__)
     args = ap.parse_args(argv)
 
     settings = load_settings()
     token = ensure_token(settings, rotate=args.new_token)
     if args.project:
-        roots = [str(Path(p).expanduser().resolve()) for p in args.project]
-        settings["projects"] = roots
+        settings["projects"] = [str(Path(p).expanduser().resolve()) for p in args.project]
     roots = settings.get("projects") or [str(Path.cwd())]
     if args.port is not None:
         settings["port"] = args.port
     port = int(settings.get("port") or DEFAULT_PORT)
     if args.host is not None:
         settings["host"] = args.host.strip() or None
-    public_host = settings.get("host") or None
     save_settings(settings)
 
     projects = []
@@ -533,23 +653,28 @@ def main(argv: Optional[List[str]] = None) -> int:
         print("autopilot-remote: no project folders to watch (use --project DIR)", file=sys.stderr)
         return 2
 
-    host = public_host or ("127.0.0.1" if args.local else lan_address())
-    if args.print_pairing:
-        print(pairing_url(origin_for(host, port), token))
-        return 0
     bind = "127.0.0.1" if args.local else "0.0.0.0"
     try:
-        httpd = serve(projects, token, bind, port, public_host=public_host)
+        httpd = serve(projects, token, bind, port)
     except OSError as e:
         print(f"autopilot-remote: cannot listen on port {port}: {e}. Try --port 8790.", file=sys.stderr)
         return 1
+    host = settings.get("host") or ("127.0.0.1" if args.local else lan_address())
+    origin = origin_for(host, port)
+    page = write_pairing_page(origin, token)
     print(f"autopilot-remote {__version__} — watching {len(projects)} project(s): "
           + ", ".join(p.root.name for p in projects))
-    print(f"Pair your phone: open http://127.0.0.1:{port}/pair on THIS computer and scan the QR code.")
-    print(f"(The phone will connect to {origin_for(host, port)}.)")
-    if not args.local:
-        print("Listening on your local network. Only devices with the token can see or control anything.")
+    print(f"Pair your phone: open {page} on this computer and scan a QR code (the phone connects to {origin}).")
+    if args.local and not settings.get("host"):
+        print("Note: --local without --host — only this computer can connect (set --host for Tailscale/tunnels).")
+    elif not args.local:
+        print("Listening on your local network. Every request must be signed with the pairing token.")
     print("Stop the server with Ctrl+C.")
+    if not args.no_browser:
+        try:
+            webbrowser.open(page.as_uri())
+        except Exception:
+            pass
     try:
         httpd.serve_forever()
     except KeyboardInterrupt:
