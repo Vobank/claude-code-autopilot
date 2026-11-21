@@ -14,17 +14,23 @@ import android.webkit.WebView;
 import android.webkit.WebViewClient;
 
 /**
- * A thin shell around the autopilot-remote web app served by the user's own computer.
+ * Autopilot Remote for Android.
+ *
+ * The web app (remote/web) is bundled in the APK and runs from {@code file:///android_asset/app/}; it calls the
+ * paired computer's signed API across origins. So the code that holds the pairing token never comes from the
+ * network: a different machine answering at the same address (another Wi-Fi, a spoofed LAN host) can neither
+ * read the token nor change the app. The token lives in this app's private WebView storage.
  *
  * Pairing: the QR code on the computer encodes {@code autopilotremote://pair?url=<origin>&token=<token>}.
- * The app remembers the origin and opens {@code <origin>/#pair=<token>}; the web app keeps the token.
- * The WebView only ever shows that origin and the bundled local pages; any other link opens in the browser.
- * There is no JavaScript bridge into the app.
+ * Any web page or app can fire that link, so every pairing is confirmed by the user, showing the address.
+ * The WebView shows only the bundled pages; every other link opens in the browser. No JavaScript bridge.
  */
 public class MainActivity extends Activity {
     private static final String PREFS = "autopilot-remote";
     private static final String KEY_ORIGIN = "origin";
-    private static final String LOCAL = "file:///android_asset/local.html";
+    private static final String ASSETS = "file:///android_asset/";
+    private static final String LOCAL = ASSETS + "local.html";
+    private static final String APP = ASSETS + "app/index.html";
 
     private WebView web;
 
@@ -35,17 +41,20 @@ public class MainActivity extends Activity {
         setContentView(web);
         WebSettings s = web.getSettings();
         s.setJavaScriptEnabled(true);
-        s.setDomStorageEnabled(true);           // the web app keeps its token in localStorage
-        s.setAllowFileAccess(false);            // bundled pages come from android_asset, which this does not affect
+        s.setDomStorageEnabled(true);           // the web app keeps its token in (app-private) localStorage
+        s.setAllowFileAccess(false);            // android_asset pages are not affected by this
         s.setAllowContentAccess(false);
+        s.setAllowFileAccessFromFileURLs(false);
+        s.setAllowUniversalAccessFromFileURLs(false);   // API calls stay subject to CORS
         s.setGeolocationEnabled(false);
         s.setSupportMultipleWindows(false);
         s.setMixedContentMode(WebSettings.MIXED_CONTENT_NEVER_ALLOW);
         web.setWebViewClient(new Client());
         if (savedInstanceState != null) {
             web.restoreState(savedInstanceState);
-        } else if (!handlePairing(getIntent().getData())) {
+        } else {
             loadHome();
+            handlePairing(getIntent().getData());
         }
     }
 
@@ -79,13 +88,13 @@ public class MainActivity extends Activity {
         return prefs().getString(KEY_ORIGIN, null);
     }
 
+    private static String appUrl(String origin) {
+        return APP + "?api=" + Uri.encode(origin);
+    }
+
     private void loadHome() {
         String origin = savedOrigin();
-        if (origin == null) {
-            web.loadUrl(LOCAL + "#welcome");
-        } else {
-            web.loadUrl(origin + "/");
-        }
+        web.loadUrl(origin == null ? LOCAL + "#welcome" : appUrl(origin));
     }
 
     /** Handles autopilotremote://pair?url=...&token=... ; returns false if the URI is not a pairing link. */
@@ -100,25 +109,23 @@ public class MainActivity extends Activity {
             return true;
         }
         String current = savedOrigin();
-        if (current == null || current.equals(origin)) {
-            pairWith(origin, token);
-        } else {
-            // Any web page or app can fire autopilotremote://pair: never switch computers silently.
-            new AlertDialog.Builder(this)
-                    .setTitle(R.string.switch_title)
-                    .setMessage(getString(R.string.switch_message, Pairing.hostOf(origin), Pairing.hostOf(current)))
-                    .setPositiveButton(R.string.switch_yes, (d, w) -> pairWith(origin, token))
-                    .setNegativeButton(R.string.switch_no, (d, w) -> loadHome())
-                    .setCancelable(false)
-                    .show();
-        }
+        String message = current == null || current.equals(origin)
+                ? getString(R.string.pair_message, Pairing.hostOf(origin))
+                : getString(R.string.switch_message, Pairing.hostOf(origin), Pairing.hostOf(current));
+        new AlertDialog.Builder(this)
+                .setTitle(current == null || current.equals(origin) ? R.string.pair_title : R.string.switch_title)
+                .setMessage(message)
+                .setPositiveButton(R.string.switch_yes, (d, w) -> pairWith(origin, token))
+                .setNegativeButton(R.string.switch_no, (d, w) -> loadHome())
+                .setCancelable(false)
+                .show();
         return true;
     }
 
     private void pairWith(String origin, String token) {
         prefs().edit().putString(KEY_ORIGIN, origin).apply();
         web.clearHistory();
-        web.loadUrl(origin + "/#pair=" + token);
+        web.loadUrl(appUrl(origin) + "#pair=" + token);
     }
 
     private void openOutside(Uri uri) {
@@ -133,8 +140,7 @@ public class MainActivity extends Activity {
         @Override
         public boolean shouldOverrideUrlLoading(WebView view, WebResourceRequest request) {
             Uri uri = request.getUrl();
-            String scheme = uri.getScheme();
-            if ("autopilotremote".equals(scheme)) {
+            if ("autopilotremote".equals(uri.getScheme())) {
                 String action = uri.getHost();
                 if ("pair".equals(action)) {
                     handlePairing(uri);
@@ -147,20 +153,16 @@ public class MainActivity extends Activity {
                 }
                 return true;
             }
-            String origin = savedOrigin();
-            if (origin != null && origin.equals(Pairing.origin(uri.toString()))) {
-                return false;   // the paired server: stay in the app
+            if (uri.toString().startsWith(ASSETS)) {
+                return false;   // the bundled pages
             }
-            if (uri.toString().startsWith(LOCAL)) {
-                return false;
-            }
-            openOutside(uri);
+            openOutside(uri);   // anything else, the paired computer included, never replaces the app's own code
             return true;
         }
 
         @Override
         public void onReceivedError(WebView view, WebResourceRequest request, WebResourceError error) {
-            if (request.isForMainFrame() && !request.getUrl().toString().startsWith(LOCAL)) {
+            if (request.isForMainFrame() && !request.getUrl().toString().startsWith(ASSETS)) {
                 view.loadUrl(LOCAL + "#offline");
             }
         }

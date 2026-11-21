@@ -344,6 +344,93 @@ class Control(ServerCase):
         self.assertFalse((other / "stop").exists())
 
 
+class Hardening(ServerCase):
+    def test_cors_for_the_bundled_android_app(self):
+        conn = http.client.HTTPConnection("127.0.0.1", self.port, timeout=5)
+        conn.request("OPTIONS", "/api/status", headers={"Origin": "null", "Access-Control-Request-Method": "GET"})
+        res = conn.getresponse(); res.read(); conn.close()
+        self.assertEqual(res.status, 204)
+        self.assertEqual(res.getheader("Access-Control-Allow-Origin"), "*")
+        self.assertIn("X-AR-Sig", res.getheader("Access-Control-Allow-Headers"))
+        _, _, h = self.req("GET", "/api/status")
+        self.assertEqual(h.get("Access-Control-Allow-Origin"), "*")
+        _, _, h = self.req("GET", "/", sign=False)
+        self.assertNotIn("Access-Control-Allow-Origin", h)   # the web app itself is never shared cross-origin
+
+    def test_server_time_in_a_401_is_signed_over_the_nonce(self):
+        nonce = secrets.token_hex(16)
+        status, data, _ = self.req("GET", "/api/status", ts=int(time.time()) + 3600, nonce=nonce)
+        self.assertEqual(status, 401)
+        expected = hmac.new(TOKEN.encode(), f"clock\n{nonce}\n{data['now']}".encode(), hashlib.sha256).hexdigest()
+        self.assertEqual(data["now_sig"], expected)
+
+    def test_requests_signed_before_the_server_started_are_refused(self):
+        old = ar.STARTED
+        ar.STARTED = time.time() + 30   # as if the server had just restarted after this request was signed
+        try:
+            self.assertEqual(self.req("GET", "/api/status")[0], 401)
+        finally:
+            ar.STARTED = old
+        self.assertEqual(self.req("GET", "/api/status")[0], 200)
+
+    def _restart(self, **consts):
+        self.httpd.shutdown()
+        self.httpd.server_close()
+        saved = {k: getattr(ar, k) for k in consts}
+        for k, v in consts.items():
+            setattr(ar, k, v)
+        self.addCleanup(lambda: [setattr(ar, k, v) for k, v in saved.items()])
+        self.httpd = ar.serve([self.project], TOKEN, "127.0.0.1", 0)
+        self.port = self.httpd.server_address[1]
+        threading.Thread(target=self.httpd.serve_forever, daemon=True).start()
+
+    def test_slow_trickle_is_cut_off_and_one_address_cannot_take_every_slot(self):
+        self._restart(REQUEST_DEADLINE=1, MAX_PER_ADDRESS=2, REQUEST_TIMEOUT=5)
+        socks = [socket.create_connection(("127.0.0.1", self.port)) for _ in range(2)]
+        extra = socket.create_connection(("127.0.0.1", self.port))
+        extra.settimeout(3)
+        self.assertEqual(extra.recv(1), b"")   # third connection from the same address: closed at once
+        extra.close()
+        start = time.time()
+        closed = False
+        socks[0].settimeout(0.3)
+        while time.time() - start < 4 and not closed:
+            try:
+                socks[0].sendall(b"X-Slow: 1\r\n")   # a header line now and then, never finishing
+                closed = socks[0].recv(1) == b""
+            except socket.timeout:
+                pass
+            except OSError:
+                closed = True
+        self.assertTrue(closed, "a trickling connection must be cut at the deadline")
+        self.assertLess(time.time() - start, 3)
+        for s in socks:
+            s.close()
+
+    def test_disk_errors_get_a_reply(self):
+        self.turn_on("session=abcdef123456\n")
+        blocker = self.cfg / "autopilot-remote" / "inbox" / "abcdef123456"
+        blocker.parent.mkdir(parents=True)
+        blocker.write_text("not a folder")
+        status, data, _ = self.req("POST", "/api/message", {"id": self.project.id, "text": "hi"})
+        self.assertEqual(status, 500)
+        self.assertIn("could not write", data["error"])
+
+    def test_short_or_device_name_sessions_are_not_owners(self):
+        for sid in ("NUL", "CON", "COM1", "aux", "abc"):
+            self.turn_on(f"session={sid}\n")
+            status, data, _ = self.req("POST", "/api/message", {"id": self.project.id, "text": "hi"})
+            self.assertEqual(status, 409, sid)
+        self.assertFalse((self.cfg / "autopilot-remote" / "inbox").exists())
+
+    def test_flag_is_read_exactly_like_the_hook(self):
+        f = ar.parse_flag("session=first-123\nsession=second-12\nuntil=100\nuntil=200,5\n")
+        self.assertEqual((f["owner"], f["until"]), ("first-123", 200))     # first session, last until
+        self.assertEqual(ar.parse_flag("session=abcdefgh \n")["owner"], "")   # trailing space: unowned, as in bash
+        self.assertEqual(ar.parse_flag("1795\n")["until"], 1795)               # legacy bare deadline
+        self.assertIsNone(ar.parse_flag("session=abcdefgh\n1795\n")["until"])   # bare number ignored next to key=value
+
+
 class Settings(unittest.TestCase):
     def test_token_is_created_once_and_kept_private(self):
         with tempfile.TemporaryDirectory() as d:

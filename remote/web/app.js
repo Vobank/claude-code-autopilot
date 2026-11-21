@@ -118,6 +118,10 @@ $('#pairForm').addEventListener('submit', e => {
   try { url = new URL(raw); } catch { url = null; }
   const m = url && /[#&]pair=([A-Za-z0-9_-]{32,128})/.exec(url.hash);
   if (!m) { $('#pairError').hidden = false; $('#pairError').textContent = t('pairBad'); return; }
+  if (location.protocol === 'file:') {   // inside the Android app: let the app store the computer and confirm it
+    location.href = `autopilotremote://pair?url=${encodeURIComponent(url.origin)}&token=${encodeURIComponent(m[1])}`;
+    return;
+  }
   if (url.origin !== location.origin) { location.href = url.href; return; }   // pairing for another server: go there
   storage.set(m[1]);
   $('#pairView').hidden = true;
@@ -126,23 +130,31 @@ $('#pairForm').addEventListener('submit', e => {
 
 // ---------------------------------------------------------------- API
 // Every call is signed (sign.js): the token itself never leaves the phone.
-let clockOffsetMs = 0;   // computer's clock minus the phone's, learned from a rejected request
+// The Android app runs this page from its own files (file://) and passes the computer's address as ?api=;
+// in a browser the page comes from the computer itself and calls it same-origin.
+const API_BASE = location.protocol === 'file:' ? (new URLSearchParams(location.search).get('api') || '') : '';
+let clockOffsetMs = 0;   // computer's clock minus the phone's, learned from a signed 401 reply
 async function api(path, body, retried) {
   const method = body === undefined ? 'GET' : 'POST';
   const payload = body === undefined ? '' : JSON.stringify(body);
-  const opts = { method, headers: ArSign.headers(token(), method, path, payload, Date.now() + clockOffsetMs), cache: 'no-store' };
+  const headers = ArSign.headers(token(), method, path, payload, Date.now() + clockOffsetMs);
+  const opts = { method, headers, cache: 'no-store' };
   if (body !== undefined) {
     opts.headers['Content-Type'] = 'application/json';
     opts.body = payload;
   }
-  const res = await fetch(path, opts);
+  const res = await fetch(API_BASE + path, opts);
   let data = null;
   try { data = await res.json(); } catch { /* not JSON */ }
   if (res.status === 401) {
-    // A phone clock off by minutes fails the signature: correct it once before declaring the pairing gone.
-    const offset = data && typeof data.now === 'number' ? data.now * 1000 - Date.now() : 0;
-    if (!retried && Math.abs(offset - clockOffsetMs) > 60000) {
-      clockOffsetMs = offset;
+    if (!retried) {
+      // A wrong phone clock fails the signature: adopt the computer's time only if it is signed with our
+      // token over our nonce (a man in the middle cannot fake it), then try once more before unpairing.
+      const n = data && data.now;
+      if (typeof n === 'number' && typeof data.now_sig === 'string'
+          && data.now_sig === ArSign.hmacHex(token(), `clock\n${headers['X-AR-Nonce']}\n${n}`)) {
+        clockOffsetMs = n * 1000 - Date.now();
+      }
       return api(path, body, true);
     }
     const e = new Error('unauthorized'); e.status = 401; throw e;
