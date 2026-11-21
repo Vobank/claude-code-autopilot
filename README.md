@@ -233,7 +233,7 @@ stale_minutes=30
 lang=en
 ```
 
-Inline comments after a value are ignored, but keep comments on their own lines.
+`#` starts a comment anywhere on a line, so inline comments after a value are fine too.
 
 ## Safety
 

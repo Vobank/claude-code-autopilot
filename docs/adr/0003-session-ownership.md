@@ -15,11 +15,11 @@ shared one spin counter.
 3. **Session id in the flag** — the skill writes `session=${CLAUDE_SESSION_ID}` (substituted by Claude
    Code inside skill bodies); the hook compares it with `session_id` from its stdin. If the flag has
    an owner that is not this session, the hook releases untouched. If it has no valid owner, the hook
-   binds only a session whose own transcript contains `.claude/autopilot/on`; others are released.
+   binds only a session whose own transcript contains the flag's random `nonce=` value — the skill writes it literally in the command that creates the flag, so only the creating session has it (autopilot's own skill text mentions the flag path, which is why the path itself is not evidence); others are released.
 
 ## Decision
 Option 3: exact and O(1). For hosts where substitution does not happen, a narrow fallback greps this
-session's own transcript once for a fixed string as evidence it wrote the flag.
+session's own transcript for the flag's nonce, and only while the flag has no owner.
 
 ## Consequences
 The flag becomes `key=value` lines; v1 flags (empty or a bare deadline) still parse. Sessions that do
