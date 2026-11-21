@@ -25,6 +25,8 @@ export type Snapshot = {
   lastDone: string | null
   /** The log's readiness line. */
   readiness: string | null
+  /** Items under "Waiting for you" in the log. */
+  waiting: number
   /** Minutes since the log last changed; null without a log. */
   logAgeMin: number | null
   /** Epoch seconds of this reading. */
