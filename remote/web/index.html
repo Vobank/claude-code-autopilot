@@ -1,0 +1,97 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#0f1115" media="(prefers-color-scheme: dark)">
+  <meta name="theme-color" content="#f6f7f9" media="(prefers-color-scheme: light)">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-title" content="Autopilot">
+  <title>Autopilot Remote</title>
+  <link rel="manifest" href="manifest.webmanifest">
+  <link rel="icon" href="icon.svg" type="image/svg+xml">
+  <link rel="apple-touch-icon" href="icon-192.png">
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <header class="top">
+    <div class="brand"><img src="icon.svg" alt="" width="28" height="28"><span data-i18n="title">Autopilot</span></div>
+    <div class="conn" id="conn" role="status" aria-live="polite"><span class="dot"></span><span id="connText"></span></div>
+  </header>
+
+  <main id="app">
+    <section id="pairView" class="card pair" hidden>
+      <h1 data-i18n="pairTitle">Connect to your computer</h1>
+      <ol class="steps">
+        <li data-i18n="pairStep1">On the computer, run the autopilot remote server.</li>
+        <li data-i18n="pairStep2">Open the pairing page it prints and scan the QR code with this phone.</li>
+      </ol>
+      <p class="muted" data-i18n="pairOr">Or paste the pairing link here:</p>
+      <form id="pairForm" class="row">
+        <input id="pairInput" type="url" inputmode="url" autocomplete="off" spellcheck="false" placeholder="http://192.168.1.20:8787/#pair=…" aria-label="Pairing link">
+        <button type="submit" class="primary" data-i18n="pairBtn">Connect</button>
+      </form>
+      <p class="error" id="pairError" role="alert" hidden></p>
+    </section>
+
+    <section id="limits" class="card limits" hidden>
+      <div class="limit"><div class="lrow"><span data-i18n="five">5-hour limit</span><span id="fiveVal">—</span></div><div class="bar"><i id="fiveBar"></i></div><div class="muted small" id="fiveReset"></div></div>
+      <div class="limit"><div class="lrow"><span data-i18n="week">Weekly limit</span><span id="weekVal">—</span></div><div class="bar"><i id="weekBar"></i></div><div class="muted small" id="weekReset"></div></div>
+    </section>
+
+    <div id="projects"></div>
+    <p class="muted center small" id="footer"></p>
+  </main>
+
+  <template id="projectTpl">
+    <section class="card project">
+      <div class="phead">
+        <h2 class="pname"></h2>
+        <span class="badge"></span>
+      </div>
+      <p class="goal muted"></p>
+      <dl class="facts">
+        <div class="fact readiness"><dt data-i18n="readiness">Readiness</dt><dd></dd></div>
+        <div class="fact next"><dt data-i18n="next">Working on</dt><dd></dd></div>
+        <div class="fact done"><dt data-i18n="lastDone">Last done</dt><dd></dd></div>
+        <div class="fact deadline"><dt data-i18n="deadline">Deadline</dt><dd></dd></div>
+        <div class="fact activity"><dt data-i18n="activity">Last log update</dt><dd></dd></div>
+      </dl>
+      <details class="waiting">
+        <summary></summary>
+        <ul></ul>
+      </details>
+      <p class="muted small offhint" data-i18n="offHint" hidden></p>
+      <form class="send">
+        <label class="sr-only" data-i18n="instruction">Instruction for Claude</label>
+        <textarea rows="2" maxlength="2000" data-i18n-placeholder="instructionPh" placeholder="Instruction for Claude…"></textarea>
+        <div class="row">
+          <span class="muted small hint"></span>
+          <button type="submit" class="primary" data-i18n="send">Send</button>
+        </div>
+      </form>
+      <div class="actions">
+        <button type="button" class="ghost logBtn" data-i18n="openLog">Open log</button>
+        <button type="button" class="danger stopBtn" data-i18n="stop">Stop autopilot</button>
+      </div>
+    </section>
+  </template>
+
+  <dialog id="logDialog">
+    <form method="dialog" class="dhead"><h2 id="logTitle"></h2><button class="ghost" value="close" data-i18n="close">Close</button></form>
+    <pre id="logText"></pre>
+  </dialog>
+  <dialog id="confirmDialog">
+    <form method="dialog">
+      <p id="confirmText"></p>
+      <div class="row end">
+        <button class="ghost" value="no" data-i18n="cancel">Cancel</button>
+        <button class="danger" value="yes" data-i18n="stopConfirm">Stop</button>
+      </div>
+    </form>
+  </dialog>
+  <div id="toast" role="status" aria-live="polite" hidden></div>
+
+  <script src="app.js"></script>
+</body>
+</html>
