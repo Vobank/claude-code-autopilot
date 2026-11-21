@@ -100,9 +100,9 @@ async function readAll($: EngineInterface): Promise<void> {
   const dirStat = await $.fs.stat(dir).catch(() => null)
   const isDirOk = dirStat !== null && !dirStat.isLink && dirStat.kind === 'dir'
   const own = (name: string) => (isDirOk ? readOwn($, `${dir}/${name}`) : Promise.resolve(null))
-  const [flagText, logText, unlockedText, usageText, conf, me] = await Promise.all([
+  const [flagText, logText, unlockedText, usageText, conf, me, stopText] = await Promise.all([
     own('on'), own('log.md'), own('unlocked'), readOwn($, `${cfg}/autopilot-usage`), readConf($),
-    $.session.id().catch(() => ''),
+    $.session.id().catch(() => ''), own('stop'),
   ])
   const flag = parseFlag(flagText ?? '')
   const settings = conf.kind === 'file' ? parseConf(conf.text) : CONF_DEFAULTS
@@ -116,9 +116,9 @@ async function readAll($: EngineInterface): Promise<void> {
       if (r.kind === 'seven_day') { usage.weekPct = Math.floor(r.percentUsed); usage.weekReset = reset }
     }
   } catch { /* no live reading: keep the file's */ }
-  // A window whose reset time has passed no longer counts (as in the hook).
-  if (usage.fiveReset !== null && usage.fiveReset <= now) usage.fivePct = null
-  if (usage.weekReset !== null && usage.weekReset <= now) usage.weekPct = null
+  // A window whose reset time has passed, or is unknown, does not count (as in the hook).
+  if (usage.fiveReset === null || usage.fiveReset <= now) usage.fivePct = null
+  if (usage.weekReset === null || usage.weekReset <= now) usage.weekPct = null
   // The weekly rule's exceptions, in the hook's order: unlocked, resets within a day, a free weekday.
   const weekday = ((new Date(nowMs).getDay() + 6) % 7) + 1   // 1 = Mon ... 7 = Sun, local time like `date +%u`
   const weeklyOff = unlockedText !== null ? 'unlocked' as const
@@ -135,7 +135,7 @@ async function readAll($: EngineInterface): Promise<void> {
     owner: flag.owner,
     isMine: flag.owner !== '' && flag.owner === me,
     until: flag.until,
-    isStopRequested: flag.isStopRequested,
+    isStopRequested: flag.isStopRequested || (flagText !== null && stopText !== null),
     ...usage,
     ...settings,
     weeklyOff,
@@ -174,16 +174,15 @@ async function adjust($: EngineInterface, key: string, value: number): Promise<v
   await refresh($)
 }
 
-// Stop: the flag gets stop=1 and the Stop hook switches autopilot off at the session's next stop, telling it
-// to finish the current step and summarise. A prompt would wait until the session is idle, which a running
-// autopilot never is.
-async function requestStop($: EngineInterface, lang: 'en' | 'ru'): Promise<void> {
+// Stop: a separate `stop` file next to the flag; the Stop hook switches autopilot off at the owner's next stop,
+// telling it to finish the current step and summarise. The flag itself is never rewritten, so a run that ends
+// meanwhile cannot be resurrected (a stray `stop` without a flag is removed by the hook). A prompt would wait
+// until the session is idle, which a running autopilot never is.
+export async function requestStop($: EngineInterface, lang: 'en' | 'ru'): Promise<void> {
   const t = T[lang]
-  const path = `${dir}/on`
-  const current = await readOwn($, path)
-  if (current === null) { $.ui.toast(t.stopFailed); return }
+  if (await readOwn($, `${dir}/on`) === null) { $.ui.toast(t.stopFailed); return }
   try {
-    await $.fs.write(path, `${current}${current === '' || current.endsWith('\n') ? '' : '\n'}stop=1\n`)
+    await $.fs.write(`${dir}/stop`, 'stop=1\n')
     $.ui.toast(t.stopping)
   } catch {
     $.ui.toast(t.stopFailed)

@@ -181,6 +181,14 @@ expect "panel Stop (stop=1): switched off with a clean-stop reason" off "pressed
 new_case; printf 'session=st-1\nstop=1\n' > "$A/on"; SID=other-2; hook
 expect "stop=1 seen by another session: released, flag left for the owner" release
 flag_on && ok "stop request stays for the owner" || bad "stop request" "flag removed by a bystander"
+new_case; printf 'session=st-2\n' > "$A/on"; printf 'stop=1\n' > "$A/stop"; SID=other-3; hook
+expect "panel stop file seen by another session: released" release
+[ -f "$A/stop" ] && flag_on && ok "stop file and flag stay for the owner" || bad "stop file" "removed by a bystander"
+SID=st-2; hook; expect "panel stop file + owner: switched off with a clean-stop reason" off "pressed Stop in the autopilot panel"
+[ ! -f "$A/stop" ] && ok "stop file removed when the run is switched off" || bad "stop file" "left behind after off"
+new_case; rm -f "$A/on"; printf 'stop=1\n' > "$A/stop"; SID=st-3; hook
+expect "stray stop file without a flag: nothing to hold" release
+[ ! -f "$A/stop" ] && ok "stray stop file (run ended before Stop landed) is cleaned up" || bad "stray stop" "left behind"
 new_case; printf '\xef\xbb\xbfsession=bom-1\n' > "$A/on"; SID=bom-1; hook; expect "flag with a UTF-8 BOM still matches its owner" continue "$ON"
 new_case; usage 50 3600 10 432000; printf '\xef\xbb\xbffive_hour_limit=40\n' > "$H/.claude/autopilot.conf"; SID=""; hook
 expect "config with a UTF-8 BOM: first key still read" off "(threshold 40%)"

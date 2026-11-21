@@ -74,6 +74,7 @@ cfgdir="${CLAUDE_CONFIG_DIR:-$HOME/.claude}"
 root="${CLAUDE_PROJECT_DIR:-${cwd:-$PWD}}"
 d="$root/.claude/autopilot"
 flag="$d/on"; log="$d/log.md"; stamp="$d/.stamp"; idlef="$d/.idle"; progf="$d/.progress"; unl="$d/unlocked"
+stopf="$d/stop"   # written by the autopilot panel's Stop button
 
 # A standalone copy (~/.claude/hooks) steps aside when the plugin is enabled anywhere: the plugin's hook does the job.
 if [ -z "${CLAUDE_PLUGIN_ROOT:-}" ]; then
@@ -87,7 +88,7 @@ fi
 # cloned repository must not be able to point the hook's reads or deletions at another place. Leave it alone.
 [ -L "$d" ] && exit 0
 if [ ! -f "$flag" ]; then
-  rm -f "$stamp" "$idlef" "$progf" "$unl" 2>/dev/null
+  rm -f "$stamp" "$idlef" "$progf" "$unl" "$stopf" 2>/dev/null
   exit 0
 fi
 [ -L "$flag" ] && exit 0
@@ -121,7 +122,7 @@ block() {   # print the block decision (JSON-escaped without forks) and exit
   s="${s//[[:cntrl:]]/ }"
   printf '{"decision":"block","reason":"%s"}\n' "$s"; exit 0
 }
-off() { rm -f "$flag" "$stamp" "$idlef" "$progf" "$unl"; }
+off() { rm -f "$flag" "$stamp" "$idlef" "$progf" "$unl" "$stopf"; }
 now="${EPOCHSECONDS:-}"; [ -n "$now" ] || now="$(date +%s)"
 
 # Session ownership.
@@ -197,8 +198,9 @@ digits "$weekly_limit";    limw="${R:-0}"      # weekly limit threshold, %; 0 di
 free=" $weekly_free_days "                     # weekdays without the weekly rule: 1 = Mon ... 7 = Sun
 digits "$idle_limit";      idlemax="${R:-0}"   # stop attempts without progress; 0 disables the check
 
-# Stop requested from the autopilot panel (it appends stop=1 to the flag; only the owner session gets here).
-if [ -n "$stopreq" ]; then
+# Stop requested from the autopilot panel: a regular `stop` file (older panels appended stop=1 to the flag).
+# Only the owner session gets here.
+if [ -n "$stopreq" ] || { [ -f "$stopf" ] && [ ! -L "$stopf" ]; }; then
   off
   block "The user pressed Stop in the autopilot panel and autopilot is now OFF. Start nothing new: bring the current change to a working state or revert it, commit, update $logref and give the user the summary from section 9 (Stopping) of the autopilot skill, in their language."
 fi
