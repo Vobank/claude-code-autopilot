@@ -164,6 +164,14 @@ printf '{"type":"assistant","message":{"content":[{"type":"tool_use","id":"a1","
 SID=rd-13; TP="$C/tr/rd-13.jsonl"; hook; expect "nonce quoted in an Agent prompt: released" release
 printf '{"type":"assistant","message":{"content":[{"type":"tool_use","id":"e1","name":"Edit","input":{"file_path":"on","old_string":"nonce=%s","new_string":"x"}}]}}\n' "$NONCE" > "$C/tr/rd-14.jsonl"
 SID=rd-14; TP="$C/tr/rd-14.jsonl"; hook; expect "nonce in an Edit old_string: released" release
+# Parallel tool calls stored on one line: a harmless Bash call followed by a Grep that quotes the nonce.
+printf '[{"type":"tool_use","id":"b1","name":"Bash","input":{"command":"ls"}},{"type":"tool_use","id":"g1","name":"Grep","input":{"pattern":"nonce=%s"}}]\n' "$NONCE" > "$C/tr/rd-15.jsonl"
+SID=rd-15; TP="$C/tr/rd-15.jsonl"; hook; expect "Bash call + sibling Grep quoting the nonce on one line: released" release
+# ... while the real creator on such a line (Bash writes the flag, `${...}` braces before the token) is claimed.
+new_case; unowned; mkdir -p "$C/tr"
+printf '[{"type":"tool_use","id":"r1","name":"Read","input":{"file_path":"x"}},{"type":"tool_use","id":"b2","name":"Bash","input":{"command":"printf '"'"'session=${CLAUDE_CODE_SESSION_ID}\\\\nnonce=%s\\\\n'"'"' > .claude/autopilot/on"}}]\n' "$NONCE" > "$C/tr/cr-15.jsonl"
+SID=cr-15; TP="$C/tr/cr-15.jsonl"; hook; expect "creator Bash call after a sibling Read on one line: claimed" continue "$ON"
+ls "$A"/.on.* >/dev/null 2>&1 && bad "claim temp file" "left behind: $(ls -a "$A")" || ok "claim leaves no temporary flag files"
 # PowerShell creator: `n before the token.
 new_case; unowned; mkdir -p "$C/tr"
 printf '{"type":"assistant","message":{"content":[{"type":"tool_use","id":"p1","name":"PowerShell","input":{"command":"Set-Content on \\"session=`nnonce=%s\\""}}]}}\n' "$NONCE" > "$C/tr/ps-1.jsonl"
@@ -229,6 +237,16 @@ if git --version >/dev/null 2>&1; then
   gitq add -A; gitq commit -m five
   sleep 1.1; gitq commit -am two; hook
   [ "$(cat "$A/.idle")" = 1 ] && ok "commit without a log entry is not progress" || bad "commit-only" "idle=$(cat "$A/.idle")"
+  # A huge untracked tree (un-ignored node_modules) must not make every stop slow.
+  mkdir -p "$P/node_modules"; (cd "$P/node_modules" && for i in $(seq 1 3000); do : > "m$i.js"; done)
+  sleep 1.1; echo "deps" >> "$A/log.md"; s0=$SECONDS; hook; hook; el=$((SECONDS - s0))
+  psize=$(wc -c < "$A/.progress" | tr -d ' ')
+  [ "$el" -le 8 ] && [ "$psize" -lt 200 ] && ok "3000 untracked files: two stops in ${el}s, progress state ${psize} bytes" \
+    || bad "huge untracked tree" "two stops took ${el}s, .progress ${psize} bytes"
+  ls "$A"/.status.* >/dev/null 2>&1 && bad "status temp file" "left behind" || ok "status snapshot file removed after use"
+  sleep 1.1; echo x >> "$P/g"; echo "edit among many untracked" >> "$A/log.md"; hook
+  [ "$(cat "$A/.idle")" = 0 ] && ok "a real edit is still progress next to a huge untracked tree" || bad "edit with many untracked" "idle=$(cat "$A/.idle")"
+  rm -rf "$P/node_modules"
   # project root is a subdirectory of the repository
   new_case; gitq init; mkdir -p "$P/app"; echo a > "$P/app/m"; gitq add app; gitq commit -m one
   A2="$P/app/.claude/autopilot"; mkdir -p "$A2"; touch "$A2/on"; echo "# log" > "$A2/log.md"
