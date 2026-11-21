@@ -20,7 +20,7 @@ jobs:
       run:
         shell: bash
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v6
       - name: Run tests
         run: bash tests/run.sh
       - name: Run tests with macOS system bash 3.2
@@ -31,7 +31,7 @@ jobs:
     name: ShellCheck
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v6
       - name: Lint scripts
         run: shellcheck scripts/*.sh tools/*.sh tests/*.sh
 
@@ -39,8 +39,8 @@ jobs:
     name: Plugin manifests
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@v6
+      - uses: actions/setup-node@v6
         with:
           node-version: 22
       - name: claude plugin validate --strict
