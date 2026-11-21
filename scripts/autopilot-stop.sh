@@ -15,7 +15,7 @@
 #         the rare switch-off / claim paths (each fork costs ~30 ms on Windows).
 # Compat: bash 3.2+ (macOS), GNU and BSD userlands, Git Bash on Windows.
 
-cr=$'\r'; nl=$'\n'; tab=$'\t'
+cr=$'\r'; nl=$'\n'; tab=$'\t'; bom=$'\xef\xbb\xbf'   # bom: UTF-8 byte order mark (PowerShell 5.1 writes one)
 input=""
 [ -t 0 ] || input="$(cat)"
 flat="${input//$cr/}"; flat="${flat//$nl/}"
@@ -53,14 +53,16 @@ if [ ! -f "$flag" ]; then
 fi
 [ -L "$flag" ] && exit 0
 
-# Flag format: key=value lines (session=<id>, nonce=<random>, until=<epoch>). Legacy v1: empty, or a bare
+# Flag format: key=value lines (session=<id>, nonce=<random>, until=<epoch>, stop=1 from the autopilot panel's
+# Stop button). Legacy v1: empty, or a bare
 # deadline number.
 readflag() {
-  owner=""; deadline=""; nonce=""; local kv=0 legacy="" ln i=0
+  owner=""; deadline=""; nonce=""; stopreq=""; local kv=0 legacy="" ln i=0
   # Bounded: at most 16 chunks of 256 characters, so a huge or garbage flag cannot stall every stop.
   while [ "$i" -lt 16 ] && { IFS= read -r -n 256 ln || [ -n "$ln" ]; }; do
-    i=$((i + 1)); ln="${ln%"$cr"}"
+    i=$((i + 1)); ln="${ln%"$cr"}"; ln="${ln#"$bom"}"
     case "$ln" in
+      stop=*)    stopreq=1 ;;   # the autopilot panel's Stop button
       session=*) [ -z "$owner" ] && owner="${ln#session=}" ;;
       nonce=*)   nonce="${ln#nonce=}" ;;
       until=*)   deadline="${ln#until=}" ;;
@@ -129,7 +131,7 @@ five_hour_limit=70; weekly_limit=70; weekly_free_days=7; idle_limit=6; seen=" "
 conf="$cfgdir/autopilot.conf"
 if [ -f "$conf" ]; then
   while IFS= read -r ln || [ -n "$ln" ]; do
-    ln="${ln%%#*}"
+    ln="${ln#"$bom"}"; ln="${ln%%#*}"
     case "$ln" in *=*) ;; *) continue ;; esac
     k="${ln%%=*}"; k="${k//[[:space:]]/}"; raw="${ln#*=}"
     n="${raw%%[.,]*}"; n="${n//[!0-9]/}"                              # single number: integer part ("85.5", "85,5" -> 85)
@@ -149,6 +151,12 @@ digits "$five_hour_limit"; lim5="${R:-0}"      # 5-hour limit threshold, %; 0 di
 digits "$weekly_limit";    limw="${R:-0}"      # weekly limit threshold, %; 0 disables the rule
 free=" $weekly_free_days "                     # weekdays without the weekly rule: 1 = Mon ... 7 = Sun
 digits "$idle_limit";      idlemax="${R:-0}"   # stop attempts without progress; 0 disables the check
+
+# Stop requested from the autopilot panel (it appends stop=1 to the flag; only the owner session gets here).
+if [ -n "$stopreq" ]; then
+  off
+  block "The user pressed Stop in the autopilot panel and autopilot is now OFF. Start nothing new: bring the current change to a working state or revert it, commit, update $logref and give the user the summary from section 9 (Stopping) of the autopilot skill, in their language."
+fi
 
 # Deadline.
 if [ -n "$deadline" ] && [ "$now" -ge "$deadline" ]; then

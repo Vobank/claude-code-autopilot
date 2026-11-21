@@ -6,80 +6,125 @@ import { CONF_DEFAULTS, parseConf, parseFlag, parseLog, parseUsage, setConf, spa
 
 const PANE = 'autopilot'
 const POLL_MS = 5000
+const READ_CAP = 65536   // bytes read from a project file: the hook reads less than this
 // Change the tag when Snapshot's fields change: values an older version stored outlive a reload.
-const snap = atom({ plugin: 'autopilot-panel', key: 'snap' } as const, null, { shape: 'snap-2' })
+const snap = atom({ plugin: 'autopilot-panel', key: 'snap' } as const, null, { shape: 'snap-3' })
 
 const T = {
   en: {
     title: 'Autopilot', on: 'ON', mine: 'this session', other: 'another session', unowned: 'starting',
     off: 'OFF', offHint: 'Say "enable autopilot" in the chat to start a run here.',
-    deadline: 'Deadline', left: 'left', noDeadline: 'no deadline',
+    deadline: 'Deadline', left: 'left', noDeadline: 'no deadline', expired: 'passed',
     goal: 'Goal', next: 'Working on', last: 'Last done', ready: 'Readiness',
     logAge: 'Log updated', ago: 'ago', noLog: 'No autopilot log in this project yet.',
     limits: 'Subscription limits', five: '5-hour', week: 'Weekly', resets: 'resets in', noData: 'no data yet',
-    stopsAt: 'stops at', thresholds: 'Thresholds', idle: 'Stops without progress', disabled: 'off',
-    stop: 'Stop autopilot', stopText: 'stop autopilot', stopping: 'Asked autopilot to stop.',
-    opened: 'Autopilot panel opened.', saved: 'Saved to autopilot.conf',
+    stopsAt: 'stops at', freeDay: 'rule off today', resetsSoon: 'rule off: resets within a day', unlocked: 'unlocked for this run',
+    thresholds: 'Thresholds', idle: 'Stops without progress', disabled: 'off',
+    confLocked: 'autopilot.conf cannot be read safely, so the buttons are off. Edit it by hand.',
+    stop: 'Stop autopilot', stopping: 'Stopping: autopilot finishes the current step, commits and gives a summary.',
+    stopFailed: 'Could not ask autopilot to stop. Say "stop" in the chat.',
+    opened: 'Autopilot panel opened.',
     waiting: 'Waiting for you', stoppedNote: 'Autopilot stopped', waitingNote: 'Autopilot needs you: a new item under "Waiting for you"',
   },
   ru: {
     title: 'Автопилот', on: 'ВКЛЮЧЁН', mine: 'эта сессия', other: 'другая сессия', unowned: 'запускается',
     off: 'ВЫКЛЮЧЕН', offHint: 'Скажи в чате «включи автопилот», чтобы запустить его здесь.',
-    deadline: 'Срок', left: 'осталось', noDeadline: 'без срока',
+    deadline: 'Срок', left: 'осталось', noDeadline: 'без срока', expired: 'истёк',
     goal: 'Цель', next: 'Сейчас делает', last: 'Последнее сделанное', ready: 'Готовность',
     logAge: 'Журнал обновлён', ago: 'назад', noLog: 'В этом проекте ещё нет журнала автопилота.',
     limits: 'Лимиты подписки', five: '5 часов', week: 'Неделя', resets: 'сброс через', noData: 'данных пока нет',
-    stopsAt: 'стоп на', thresholds: 'Пороги', idle: 'Стоп без прогресса после', disabled: 'выкл',
-    stop: 'Остановить автопилот', stopText: 'стоп автопилот', stopping: 'Попросил автопилот остановиться.',
-    opened: 'Панель автопилота открыта.', saved: 'Сохранено в autopilot.conf',
+    stopsAt: 'стоп на', freeDay: 'сегодня правило не действует', resetsSoon: 'правило не действует: сброс меньше чем через сутки', unlocked: 'разблокировано на этот запуск',
+    thresholds: 'Пороги', idle: 'Стоп без прогресса после', disabled: 'выкл',
+    confLocked: 'autopilot.conf нельзя безопасно прочитать, поэтому кнопки выключены. Правь его вручную.',
+    stop: 'Остановить автопилот', stopping: 'Останавливаю: автопилот доделает текущий шаг, сделает коммит и даст итог.',
+    stopFailed: 'Не удалось попросить автопилот остановиться. Напиши «стоп» в чате.',
+    opened: 'Панель автопилота открыта.',
     waiting: 'Ждёт тебя', stoppedNote: 'Автопилот остановился', waitingNote: 'Автопилоту нужен ты: новый пункт в «Ждёт тебя»',
   },
 } as const
 
-// Paths, resolved once per load.
+type ConfRead = { kind: 'file'; text: string; path: string } | { kind: 'missing' } | { kind: 'locked' }
+
+// Paths of the last reading (the project root can move with /cd, so they are recomputed on every poll).
 let dir = ''
 let confPath = ''
-let usagePath = ''
+// A refresh already running: concurrent callers share it, so one change is seen (and notified) once.
+let inFlight: Promise<void> | null = null
 
-async function text($: EngineInterface, path: string): Promise<string | null> {
+async function configDir($: EngineInterface): Promise<string> {
+  const cfg = (await $.env.get('CLAUDE_CONFIG_DIR'))
+    ?? `${(await $.env.get('HOME')) ?? (await $.env.get('USERPROFILE')) ?? '~'}/.claude`
+  return cfg.replace(/\\/g, '/')
+}
+
+// A file inside the project's state directory: the project (a cloned repository) controls it, so links are
+// never followed and only the head of the file is read, as the hook does.
+async function readOwn($: EngineInterface, path: string): Promise<string | null> {
   try {
     const st = await $.fs.stat(path)
-    if (st.isLink || st.kind !== 'file' || st.size > 1_000_000) return null   // never follow planted links
-    return await $.fs.read(path)
+    if (st.isLink || st.kind !== 'file') return null
+    return await $.fs.read(path, { length: READ_CAP })
   } catch {
     return null
   }
 }
 
-async function refresh($: EngineInterface): Promise<void> {
-  if (dir === '') {
-    const cwd = (await $.session.cwd()).replace(/\\/g, '/')
-    dir = `${cwd}/.claude/autopilot`
-    const cfg = (await $.env.get('CLAUDE_CONFIG_DIR'))
-      ?? `${(await $.env.get('HOME')) ?? (await $.env.get('USERPROFILE')) ?? '~'}/.claude`
-    confPath = `${cfg.replace(/\\/g, '/')}/autopilot.conf`
-    usagePath = `${cfg.replace(/\\/g, '/')}/autopilot-usage`
+// The user's own config: followed through links like the hook follows it. A file that exists but cannot be
+// read whole is "locked": the panel then never rewrites it.
+async function readConf($: EngineInterface): Promise<ConfRead> {
+  try {
+    const st = await $.fs.stat(confPath, { resolve: true })
+    if (st.kind !== 'file' || st.size > 1_000_000 || !st.realPath) return { kind: 'locked' }
+    return { kind: 'file', text: await $.fs.read(st.realPath), path: st.realPath }
+  } catch {
+    const exists = await $.fs.exists(confPath).catch(() => true)
+    return exists ? { kind: 'locked' } : { kind: 'missing' }
   }
+}
+
+function refresh($: EngineInterface): Promise<void> {
+  if (inFlight === null) {
+    inFlight = readAll($).finally(() => { inFlight = null })
+  }
+  return inFlight
+}
+
+async function readAll($: EngineInterface): Promise<void> {
+  const root = (await $.session.root().catch(() => $.session.cwd())).replace(/\\/g, '/')
+  dir = `${root}/.claude/autopilot`
+  const cfg = await configDir($)
+  confPath = `${cfg}/autopilot.conf`
   const nowMs = await $.clock.now()
   const now = Math.floor(nowMs / 1000)
-  const [flagText, confText, usageText, logText, me] = await Promise.all([
-    text($, `${dir}/on`), text($, confPath), text($, usagePath), text($, `${dir}/log.md`),
+  // A linked state directory is ignored entirely, as the hook ignores it.
+  const dirStat = await $.fs.stat(dir).catch(() => null)
+  const isDirOk = dirStat !== null && !dirStat.isLink && dirStat.kind === 'dir'
+  const own = (name: string) => (isDirOk ? readOwn($, `${dir}/${name}`) : Promise.resolve(null))
+  const [flagText, logText, unlockedText, usageText, conf, me] = await Promise.all([
+    own('on'), own('log.md'), own('unlocked'), readOwn($, `${cfg}/autopilot-usage`), readConf($),
     $.session.id().catch(() => ''),
   ])
   const flag = parseFlag(flagText ?? '')
-  const conf = confText === null ? CONF_DEFAULTS : parseConf(confText)
+  const settings = conf.kind === 'file' ? parseConf(conf.text) : CONF_DEFAULTS
   const usage = parseUsage(usageText ?? '')
-  // Live figures from this session's last API response win over the status line's file.
+  // Live figures from this session's last API response win over the status line's file. Truncated, like
+  // the hook: 69.9% is still under a 70% threshold.
   try {
     for (const r of (await $.session.usage()).rateLimits) {
       const reset = r.resetsAt ? Math.floor(Date.parse(r.resetsAt) / 1000) : null
-      if (r.kind === 'five_hour') { usage.fivePct = Math.round(r.percentUsed); usage.fiveReset = reset }
-      if (r.kind === 'seven_day') { usage.weekPct = Math.round(r.percentUsed); usage.weekReset = reset }
+      if (r.kind === 'five_hour') { usage.fivePct = Math.floor(r.percentUsed); usage.fiveReset = reset }
+      if (r.kind === 'seven_day') { usage.weekPct = Math.floor(r.percentUsed); usage.weekReset = reset }
     }
   } catch { /* no live reading: keep the file's */ }
   // A window whose reset time has passed no longer counts (as in the hook).
   if (usage.fiveReset !== null && usage.fiveReset <= now) usage.fivePct = null
   if (usage.weekReset !== null && usage.weekReset <= now) usage.weekPct = null
+  // The weekly rule's exceptions, in the hook's order: unlocked, resets within a day, a free weekday.
+  const weekday = ((new Date(nowMs).getDay() + 6) % 7) + 1   // 1 = Mon ... 7 = Sun, local time like `date +%u`
+  const weeklyOff = unlockedText !== null ? 'unlocked' as const
+    : usage.weekReset !== null && usage.weekReset - now <= 86400 ? 'resets-soon' as const
+    : settings.freeDays.includes(weekday) ? 'free-day' as const
+    : null
   const log = parseLog(logText ?? '')
   let logAgeMin: number | null = null
   if (logText !== null) {
@@ -90,32 +135,59 @@ async function refresh($: EngineInterface): Promise<void> {
     owner: flag.owner,
     isMine: flag.owner !== '' && flag.owner === me,
     until: flag.until,
+    isStopRequested: flag.isStopRequested,
     ...usage,
-    ...conf,
+    ...settings,
+    weeklyOff,
+    isConfLocked: conf.kind === 'locked',
     ...log,
     logAgeMin,
     at: Math.floor(now / 60) * 60,   // minute resolution: redraw once a minute for the countdowns
   }
-  const prev = await read($, snap)
-  await update($, snap, old => (JSON.stringify(old) === JSON.stringify(next) ? old : next))
-  await notifyChanges($, prev, next)
+  // The transition is decided inside the versioned write, so two overlapping readings never both see it.
+  let note = ''
+  await update($, snap, old => {
+    note = old === null ? '' : noteFor(old, next)
+    return JSON.stringify(old) === JSON.stringify(next) ? old : next
+  })
+  if (note !== '') {
+    try { await $.ui.notify(note, { title: T[next.lang].title, key: 'autopilot' }) } catch { /* turned off or refused */ }
+  }
 }
 
-// Native notifications (with Remote Control connected they reach the phone): only for the session that owns
-// the run, and only for what someone who walked away would come back for.
-async function notifyChanges($: EngineInterface, prev: Snapshot | null, next: Snapshot): Promise<void> {
-  if (prev === null || !(prev.isMine || prev.owner === '')) return
+// Native notifications (with Remote Control connected they reach the phone): only in the session that owns
+// the run, only for what someone who walked away would come back for, never for a stop they pressed here.
+function noteFor(prev: Snapshot, next: Snapshot): string {
+  if (!prev.isMine) return ''
   const t = T[next.lang]
-  let msg = ''
-  if (prev.isOn && !next.isOn) msg = `${t.stoppedNote}${next.readiness ? ` · ${t.ready}: ${next.readiness}` : ''}`
-  else if (next.isOn && next.waiting > prev.waiting) msg = t.waitingNote
-  if (msg === '') return
-  try { await $.ui.notify(msg, { title: t.title, key: 'autopilot' }) } catch { /* turned off or refused */ }
+  if (prev.isOn && !next.isOn && !prev.isStopRequested) {
+    return `${t.stoppedNote}${next.readiness ? ` · ${t.ready}: ${next.readiness}` : ''}`
+  }
+  if (next.isOn && next.waiting > prev.waiting) return t.waitingNote
+  return ''
 }
 
 async function adjust($: EngineInterface, key: string, value: number): Promise<void> {
-  const before = (await text($, confPath)) ?? ''
-  await $.fs.write(confPath, setConf(before, key, value))
+  const conf = await readConf($)
+  if (conf.kind === 'locked') { await refresh($); return }   // never rewrite a file we could not read
+  await $.fs.write(conf.kind === 'file' ? conf.path : confPath, setConf(conf.kind === 'file' ? conf.text : '', key, value))
+  await refresh($)
+}
+
+// Stop: the flag gets stop=1 and the Stop hook switches autopilot off at the session's next stop, telling it
+// to finish the current step and summarise. A prompt would wait until the session is idle, which a running
+// autopilot never is.
+async function requestStop($: EngineInterface, lang: 'en' | 'ru'): Promise<void> {
+  const t = T[lang]
+  const path = `${dir}/on`
+  const current = await readOwn($, path)
+  if (current === null) { $.ui.toast(t.stopFailed); return }
+  try {
+    await $.fs.write(path, `${current}${current === '' || current.endsWith('\n') ? '' : '\n'}stop=1\n`)
+    $.ui.toast(t.stopping)
+  } catch {
+    $.ui.toast(t.stopFailed)
+  }
   await refresh($)
 }
 
@@ -125,12 +197,12 @@ export const register: Register = on => {
     await refresh($)
     $.clock.every(POLL_MS, () => { void refresh($) })
     const s = await read($, snap)
-    if (s?.isOn) void $.ui.open({ id: PANE, title: T[s.lang].title })
+    if (s?.isOn && s.isMine) void $.ui.open({ id: PANE, title: T[s.lang].title })
     return next(e)
   })
 
   on('turn.complete', async ($, e, next) => {
-    void refresh($)
+    if (e.agentId === undefined) void refresh($)   // the main loop's turns; subagents change nothing here
     return next(e)
   })
 
@@ -154,24 +226,31 @@ export const register: Register = on => {
       ? <Text bold color="success">● {t.on} <Text dimColor>({s.isMine ? t.mine : s.owner ? t.other : t.unowned})</Text></Text>
       : <Text bold color="inactive">○ {t.off}</Text>
 
-    const meter = (label: string, pct: number | null, reset: number | null, lim: number) => (
-      pct === null
-        ? <Text dimColor>{label}: {t.noData}</Text>
-        : <Progress
-            label={label}
-            value={Math.min(pct, 100)}
-            max={100}
-            valueText={`${pct}%${lim > 0 ? ` · ${t.stopsAt} ${lim}%` : ''}${reset ? ` · ${t.resets} ${span(reset - now, s.lang)}` : ''}`}
-            color={lim > 0 && pct >= lim ? 'error' : lim > 0 && pct >= lim - 10 ? 'warning' : 'success'}
-          />
-    )
+    const weeklyNote = s.weeklyOff === 'unlocked' ? t.unlocked
+      : s.weeklyOff === 'resets-soon' ? t.resetsSoon
+      : s.weeklyOff === 'free-day' ? t.freeDay
+      : null
+    const meter = (label: string, pct: number | null, reset: number | null, lim: number, off: string | null) => {
+      if (pct === null) return <Text dimColor>{label}: {t.noData}</Text>
+      const isActive = lim > 0 && off === null
+      const rule = isActive ? ` · ${t.stopsAt} ${lim}%` : off !== null && lim > 0 ? ` · ${off}` : ''
+      return (
+        <Progress
+          label={label}
+          value={Math.min(pct, 100)}
+          max={100}
+          valueText={`${pct}%${rule}${reset ? ` · ${t.resets} ${span(reset - now, s.lang)}` : ''}`}
+          color={isActive && pct >= lim ? 'error' : isActive && pct >= lim - 10 ? 'warning' : 'success'}
+        />
+      )
+    }
 
     if (isWidget) {
       return (
         <Box flexDirection="column">
           {status}
           {s.next && <Text maxLines={2}>{s.next}</Text>}
-          {meter(t.five, s.fivePct, s.fiveReset, s.lim5)}
+          {meter(t.five, s.fivePct, s.fiveReset, s.lim5, null)}
         </Box>
       )
     }
@@ -179,17 +258,25 @@ export const register: Register = on => {
     const stepper = (key: string, label: string, value: number, step: number, max: number, unit: string) => (
       <Box flexDirection="row" gap={1}>
         <Text>{label}: <Text bold>{value > 0 ? `${value}${unit}` : t.disabled}</Text></Text>
-        <Button key={`${key}-down`} label={`−${step}`} onPress={() => adjust($, key, Math.max(0, value - step))} />
-        <Button key={`${key}-up`} label={`+${step}`} onPress={() => adjust($, key, Math.min(max, value + step))} />
+        {!s.isConfLocked && (
+          <Button key={`${key}-down`} label={`−${step}`} onPress={() => adjust($, key, Math.max(0, value - step))} />
+        )}
+        {!s.isConfLocked && (
+          <Button key={`${key}-up`} label={`+${step}`} onPress={() => adjust($, key, Math.min(max, value + step))} />
+        )}
       </Box>
     )
+
+    const deadline = s.until === null ? t.noDeadline
+      : s.until <= now ? t.expired
+      : `${span(s.until - now, s.lang)} ${t.left}`
 
     return (
       <Box flexDirection="column" gap={1}>
         <Box flexDirection="column">
           {status}
           {s.isOn
-            ? <Text dimColor>{t.deadline}: {s.until ? `${span(s.until - now, s.lang)} ${t.left}` : t.noDeadline}</Text>
+            ? <Text dimColor>{t.deadline}: {deadline}</Text>
             : <Text dimColor>{t.offHint}</Text>}
         </Box>
 
@@ -208,8 +295,8 @@ export const register: Register = on => {
 
         <Box flexDirection="column">
           <Text bold>{t.limits}</Text>
-          {meter(t.five, s.fivePct, s.fiveReset, s.lim5)}
-          {meter(t.week, s.weekPct, s.weekReset, s.limw)}
+          {meter(t.five, s.fivePct, s.fiveReset, s.lim5, null)}
+          {meter(t.week, s.weekPct, s.weekReset, s.limw, weeklyNote)}
         </Box>
 
         <Box flexDirection="column">
@@ -217,19 +304,13 @@ export const register: Register = on => {
           {stepper('five_hour_limit', t.five, s.lim5, 5, 100, '%')}
           {stepper('weekly_limit', t.week, s.limw, 5, 100, '%')}
           {stepper('idle_limit', t.idle, s.idle, 1, 50, '')}
+          {s.isConfLocked && <Text color="warning">{t.confLocked}</Text>}
         </Box>
 
-        {s.isOn && (
-          <Button
-            key="stop"
-            variant="primary"
-            label={t.stop}
-            onPress={async () => {
-              await $.prompt.submit({ text: t.stopText })
-              $.ui.toast(t.stopping)
-            }}
-          />
+        {s.isOn && s.isMine && !s.isStopRequested && (
+          <Button key="stop" variant="primary" label={t.stop} onPress={() => requestStop($, s.lang)} />
         )}
+        {s.isOn && s.isStopRequested && <Text color="warning">{t.stopping}</Text>}
       </Box>
     )
   })

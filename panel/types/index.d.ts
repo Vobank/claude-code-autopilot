@@ -8,6 +8,8 @@ export type Snapshot = {
   isMine: boolean
   /** Deadline from `until=`, epoch seconds; null without one. */
   until: number | null
+  /** Stop was pressed: the flag carries `stop=1` until the hook acts on it. */
+  isStopRequested: boolean
   fivePct: number | null
   /** Epoch seconds. */
   fiveReset: number | null
@@ -17,6 +19,11 @@ export type Snapshot = {
   lim5: number
   limw: number
   idle: number
+  freeDays: number[]
+  /** Why the weekly rule does not apply right now; null when it does (as the hook decides). */
+  weeklyOff: 'free-day' | 'resets-soon' | 'unlocked' | null
+  /** The config file exists but cannot be read safely: threshold buttons are disabled. */
+  isConfLocked: boolean
   lang: 'en' | 'ru'
   goal: string | null
   /** The first open plan item: what the run works on next. */

@@ -168,6 +168,14 @@ SID=rd-14; TP="$C/tr/rd-14.jsonl"; hook; expect "nonce in an Edit old_string: re
 new_case; unowned; mkdir -p "$C/tr"
 printf '{"type":"assistant","message":{"content":[{"type":"tool_use","id":"p1","name":"PowerShell","input":{"command":"Set-Content on \\"session=`nnonce=%s\\""}}]}}\n' "$NONCE" > "$C/tr/ps-1.jsonl"
 SID=ps-1; TP="$C/tr/ps-1.jsonl"; hook; expect "PowerShell creator (\`n before nonce=): claimed" continue "$ON"
+new_case; printf 'session=st-1\nstop=1\n' > "$A/on"; SID=st-1; hook
+expect "panel Stop (stop=1): switched off with a clean-stop reason" off "pressed Stop in the autopilot panel"
+new_case; printf 'session=st-1\nstop=1\n' > "$A/on"; SID=other-2; hook
+expect "stop=1 seen by another session: released, flag left for the owner" release
+flag_on && ok "stop request stays for the owner" || bad "stop request" "flag removed by a bystander"
+new_case; printf '\xef\xbb\xbfsession=bom-1\n' > "$A/on"; SID=bom-1; hook; expect "flag with a UTF-8 BOM still matches its owner" continue "$ON"
+new_case; usage 50 3600 10 432000; printf '\xef\xbb\xbffive_hour_limit=40\n' > "$H/.claude/autopilot.conf"; SID=""; hook
+expect "config with a UTF-8 BOM: first key still read" off "(threshold 40%)"
 new_case; printf 'session=dc-1\nuntil=%s,11834\n' $((NOW - 60)) > "$A/on"; SID=dc-1; hook
 expect "deadline with a decimal comma in the past: switched off" off "deadline"
 new_case; rm -rf "$A"; mkdir -p "$C/elsewhere"; touch "$C/elsewhere/.idle"

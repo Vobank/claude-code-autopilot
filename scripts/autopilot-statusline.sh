@@ -4,7 +4,7 @@
 # https://github.com/Vobank/claude-code-autopilot
 # Pure bash parsing (no sed/grep forks) — status lines refresh often and forks are slow on Windows.
 input="$(cat)"
-cr=$'\r'; nl=$'\n'   # ANSI-C quotes only outside ${...}: bash 3.2 does not expand them inside
+cr=$'\r'; nl=$'\n'; bom=$'\xef\xbb\xbf'   # ANSI-C quotes only outside ${...}: bash 3.2 does not expand them inside
 flat="${input//$cr/}"; flat="${flat//$nl/}"
 cfgdir="${CLAUDE_CONFIG_DIR:-$HOME/.claude}"
 
@@ -38,7 +38,7 @@ fi
 lang=""
 if [ -f "$cfgdir/autopilot.conf" ]; then
   while IFS= read -r ln || [ -n "$ln" ]; do
-    ln="${ln%%#*}"; ln="${ln//[[:space:]]/}"; case "$ln" in lang=*) lang="${ln#lang=}"; break ;; esac
+    ln="${ln#"$bom"}"; ln="${ln%%#*}"; ln="${ln//[[:space:]]/}"; case "$ln" in lang=*) lang="${ln#lang=}"; break ;; esac
   done < "$cfgdir/autopilot.conf"
 fi
 if [ "$lang" = ru ]; then l5="5ч"; lw="неделя"; lap="автопилот"; else l5="5h"; lw="week"; lap="autopilot"; fi
@@ -50,7 +50,7 @@ mark=""
 if [ -n "$proj" ] && [ -f "$proj/.claude/autopilot/on" ] && [ ! -L "$proj/.claude/autopilot/on" ]; then
   str session_id; me="$R"; owner=""; i=0
   while [ "$i" -lt 16 ] && { IFS= read -r -n 256 ln || [ -n "$ln" ]; }; do   # bounded, like the hook
-    i=$((i + 1))
+    i=$((i + 1)); ln="${ln#"$bom"}"
     case "$ln" in session=*) owner="${ln#session=}"; owner="${owner%"$cr"}"; break ;; esac
   done < "$proj/.claude/autopilot/on"
   case "$owner" in *[!A-Za-z0-9_-]*) owner="" ;; esac
