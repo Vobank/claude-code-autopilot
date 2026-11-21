@@ -1,0 +1,127 @@
+// Pure parsers for the autopilot state files. They mirror scripts/autopilot-stop.sh, so the panel shows
+// exactly what the hook will enforce.
+
+export type Flag = { owner: string; until: number | null }
+export type Conf = { lim5: number; limw: number; idle: number; lang: 'en' | 'ru' }
+export type Usage = {
+  fivePct: number | null
+  fiveReset: number | null
+  weekPct: number | null
+  weekReset: number | null
+}
+export type LogView = {
+  goal: string | null
+  next: string | null
+  lastDone: string | null
+  readiness: string | null
+}
+
+const lines = (text: string): string[] => text.replace(/\r/g, '').split('\n')
+
+/** Integer part of the first number in a value, like the hook's `digits` (leading zeros dropped). */
+export const intOf = (raw: string): number | null => {
+  const m = /\d+/.exec(raw.split('.')[0] ?? '')
+  return m ? parseInt(m[0].slice(0, 12), 10) : null
+}
+
+export const parseFlag = (text: string): Flag => {
+  let owner = ''
+  let until: number | null = null
+  for (const ln of lines(text).slice(0, 64)) {
+    if (ln.startsWith('session=') && owner === '') owner = ln.slice(8)
+    if (ln.startsWith('until=')) until = intOf(ln.slice(6))
+  }
+  if (!/^[A-Za-z0-9_-]+$/.test(owner)) owner = ''
+  return { owner, until }
+}
+
+export const CONF_DEFAULTS: Conf = { lim5: 70, limw: 70, idle: 6, lang: 'en' }
+
+export const parseConf = (text: string): Conf => {
+  const conf = { ...CONF_DEFAULTS }
+  const seen = new Set<string>()
+  for (const raw of lines(text)) {
+    const ln = raw.split('#')[0] ?? ''
+    const eq = ln.indexOf('=')
+    if (eq < 0) continue
+    const key = ln.slice(0, eq).replace(/\s/g, '')
+    const val = ln.slice(eq + 1)
+    if (seen.has(key)) continue
+    const n = intOf(val)
+    if (key === 'five_hour_limit') { if (n !== null) conf.lim5 = n }
+    else if (key === 'weekly_limit') { if (n !== null) conf.limw = n }
+    else if (key === 'idle_limit') { if (n !== null) conf.idle = n }
+    else if (key === 'lang') conf.lang = val.replace(/\s/g, '') === 'ru' ? 'ru' : 'en'
+    else continue
+    seen.add(key)
+  }
+  return conf
+}
+
+/**
+ * Sets `key=value` in autopilot.conf text: rewrites the first line that sets the key (keeping its
+ * inline comment), or appends one. Everything else is kept as written.
+ */
+export const setConf = (text: string, key: string, value: number): string => {
+  const out = text === '' ? [] : text.replace(/\r/g, '').split('\n')
+  const re = new RegExp(`^(\\s*${key}\\s*=)[^#]*(.*)$`)
+  const at = out.findIndex(l => re.test(l))
+  if (at >= 0) {
+    out[at] = out[at]!.replace(re, (_m, head: string, rest: string) => `${head}${value}${rest ? `  ${rest}` : ''}`)
+  } else {
+    if (out.length > 0 && out[out.length - 1] === '') out.pop()
+    out.push(`${key}=${value}`, '')
+  }
+  return out.join('\n')
+}
+
+export const parseUsage = (text: string): Usage => {
+  const u: Usage = { fivePct: null, fiveReset: null, weekPct: null, weekReset: null }
+  for (const ln of lines(text)) {
+    const eq = ln.indexOf('=')
+    if (eq < 0) continue
+    const k = ln.slice(0, eq)
+    const v = intOf(ln.slice(eq + 1))
+    if (k === 'five_pct') u.fivePct = v
+    else if (k === 'five_reset') u.fiveReset = v
+    else if (k === 'week_pct') u.weekPct = v
+    else if (k === 'week_reset') u.weekReset = v
+  }
+  return u
+}
+
+const clip = (s: string, n = 200): string => (s.length > n ? `${s.slice(0, n - 1)}…` : s)
+const item = (ln: string): string => clip(ln.replace(/^\s*-\s*\[[ xX]\]\s*/, '').trim())
+
+/** What the log says: goal, next open plan item, newest done item, readiness. Headings in EN or RU. */
+export const parseLog = (text: string): LogView => {
+  const view: LogView = { goal: null, next: null, lastDone: null, readiness: null }
+  let section = ''
+  for (const ln of lines(text)) {
+    const h = /^#\s+(.*)$/.exec(ln)
+    if (h) {
+      const t = h[1]!.toLowerCase()
+      section = /^(goal|цель)/.test(t) ? 'goal'
+        : /^(plan|план)/.test(t) ? 'plan'
+        : /^(done|сделано)/.test(t) ? 'done'
+        : 'other'
+      continue
+    }
+    const r = /^(readiness|готовность)\s*:\s*(.+)$/i.exec(ln.trim())
+    if (r && view.readiness === null) view.readiness = clip(r[2]!.trim(), 120)
+    if (section === 'goal' && view.goal === null && ln.trim() !== '') view.goal = clip(ln.trim())
+    if (section === 'plan' && view.next === null && /^\s*-\s*\[ \]/.test(ln)) view.next = item(ln)
+    if (section === 'done' && view.lastDone === null && /^\s*-\s*\[[xX]\]/.test(ln)) view.lastDone = item(ln)
+  }
+  return view
+}
+
+/** "2 h 05 min" / "2 ч 05 мин" for a span of seconds. */
+export const span = (sec: number, lang: 'en' | 'ru'): string => {
+  const m = Math.max(0, Math.round(sec / 60))
+  const h = Math.floor(m / 60)
+  const mm = String(m % 60).padStart(h > 0 ? 2 : 1, '0')
+  const [du, hu, mu] = lang === 'ru' ? ['д', 'ч', 'мин'] : ['d', 'h', 'min']
+  if (h >= 24) return `${Math.floor(h / 24)} ${du} ${h % 24} ${hu}`
+  return h > 0 ? `${h} ${hu} ${mm} ${mu}` : `${mm} ${mu}`
+}

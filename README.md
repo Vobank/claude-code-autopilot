@@ -77,6 +77,10 @@ Or in two steps (works on older Claude Code too):
 
 From a shell: `claude plugin marketplace add Vobank/claude-code-autopilot && claude plugin install autopilot@vobank`.
 
+**Optional live panel:** `/plugin install autopilot-panel@vobank` adds a pane next to the chat with the
+current step, readiness, limit bars, the deadline, threshold buttons and a stop button, also in the
+Claude mobile app through Remote Control. See [panel/README.md](panel/README.md).
+
 <details>
 <summary>Other ways: bare skill, claude.ai account, a single project</summary>
 

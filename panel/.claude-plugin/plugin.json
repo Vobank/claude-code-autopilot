@@ -1,0 +1,12 @@
+{
+  "name": "autopilot-panel",
+  "displayName": "Autopilot Panel",
+  "version": "0.1.0",
+  "description": "Live panel for the autopilot plugin: what the run is working on, readiness, subscription limits, deadline, threshold controls and a stop button. Works in the terminal, the desktop app, VS Code and the mobile app.",
+  "author": { "name": "Vobank", "url": "https://github.com/Vobank" },
+  "homepage": "https://github.com/Vobank/claude-code-autopilot",
+  "repository": "https://github.com/Vobank/claude-code-autopilot",
+  "license": "MIT",
+  "keywords": ["autopilot", "panel", "dashboard", "limits"],
+  "types": "./types/index.d.ts"
+}
