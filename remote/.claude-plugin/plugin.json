@@ -1,0 +1,11 @@
+{
+  "name": "autopilot-remote",
+  "displayName": "Autopilot Remote",
+  "version": "0.1.0",
+  "description": "Phone app for the autopilot plugin: see what the run is doing, its readiness and limits, send it instructions and stop it from your phone. PWA plus an Android APK from GitHub Releases; a small local server with token pairing, no cloud.",
+  "author": { "name": "Vobank", "url": "https://github.com/Vobank" },
+  "homepage": "https://github.com/Vobank/claude-code-autopilot/tree/main/remote",
+  "repository": "https://github.com/Vobank/claude-code-autopilot",
+  "license": "MIT",
+  "keywords": ["autopilot", "phone", "mobile", "remote", "pwa", "android"]
+}
