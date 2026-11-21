@@ -1,8 +1,9 @@
 // Pure parsers for the autopilot state files. They mirror scripts/autopilot-stop.sh, so the panel shows
 // exactly what the hook will enforce.
 
-export type Flag = { owner: string; until: number | null }
-export type Conf = { lim5: number; limw: number; idle: number; lang: 'en' | 'ru' }
+export type Flag = { owner: string; until: number | null; isStopRequested: boolean }
+/** freeDays: weekdays without the weekly rule, 1 = Mon … 7 = Sun. */
+export type Conf = { lim5: number; limw: number; idle: number; freeDays: number[]; lang: 'en' | 'ru' }
 export type Usage = {
   fivePct: number | null
   fiveReset: number | null
@@ -18,26 +19,33 @@ export type LogView = {
   waiting: number
 }
 
-const lines = (text: string): string[] => text.replace(/\r/g, '').split('\n')
+// A UTF-8 BOM (PowerShell 5.1 writes one) is dropped, as the hook drops it.
+const lines = (text: string): string[] => text.replace(/^﻿/, '').replace(/\r/g, '').split('\n')
 
-/** Integer part of the first number in a value, like the hook's `digits` (leading zeros dropped). */
+/** Integer part of a value ("85.5" and "85,5" -> 85), like the hook's `digits` (leading zeros dropped). */
 export const intOf = (raw: string): number | null => {
-  const m = /\d+/.exec(raw.split('.')[0] ?? '')
-  return m ? parseInt(m[0].slice(0, 12), 10) : null
+  const digits = (raw.split(/[.,]/)[0] ?? '').replace(/\D/g, '')
+  return digits === '' ? null : parseInt(digits.slice(0, 12), 10)
 }
 
 export const parseFlag = (text: string): Flag => {
   let owner = ''
   let until: number | null = null
-  for (const ln of lines(text).slice(0, 64)) {
+  let isStopRequested = false
+  let isKeyValue = false
+  const all = lines(text).slice(0, 64)
+  for (const ln of all) {
+    if (ln.includes('=')) isKeyValue = true
     if (ln.startsWith('session=') && owner === '') owner = ln.slice(8)
     if (ln.startsWith('until=')) until = intOf(ln.slice(6))
+    if (ln.startsWith('stop=')) isStopRequested = true
   }
+  if (!isKeyValue) until = intOf(all.join(''))   // legacy v1 flag: empty, or a bare deadline number
   if (!/^[A-Za-z0-9_-]+$/.test(owner)) owner = ''
-  return { owner, until }
+  return { owner, until, isStopRequested }
 }
 
-export const CONF_DEFAULTS: Conf = { lim5: 70, limw: 70, idle: 6, lang: 'en' }
+export const CONF_DEFAULTS: Conf = { lim5: 70, limw: 70, idle: 6, freeDays: [7], lang: 'en' }
 
 export const parseConf = (text: string): Conf => {
   const conf = { ...CONF_DEFAULTS }
@@ -53,6 +61,11 @@ export const parseConf = (text: string): Conf => {
     if (key === 'five_hour_limit') { if (n !== null) conf.lim5 = n }
     else if (key === 'weekly_limit') { if (n !== null) conf.limw = n }
     else if (key === 'idle_limit') { if (n !== null) conf.idle = n }
+    else if (key === 'weekly_free_days') {
+      const list = val.replace(/,/g, ' ').trim()
+      // Unparseable ("Sat Sun"): keep the default but still count the key as set, as the hook does.
+      if (!/[^0-9\s]/.test(list)) conf.freeDays = list === '' ? [] : list.split(/\s+/).map(d => parseInt(d, 10))
+    }
     else if (key === 'lang') conf.lang = val.replace(/\s/g, '') === 'ru' ? 'ru' : 'en'
     else continue
     seen.add(key)
