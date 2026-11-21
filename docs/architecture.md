@@ -23,7 +23,7 @@ flowchart LR
 
 **Non-goals:** running without Claude Code; scheduling or cloud execution; pushing, deploying or any
 other irreversible action on the user's behalf; enforcing activation by code (activation is the
-model's decision based on the skill description — see ADR 0003).
+model's decision based on the skill description — covered by the activation evals in `evals/`).
 
 ## 2. Quality attributes (ranked)
 
@@ -113,7 +113,7 @@ projects, a real file change since the previous stop): warn / switch off → oth
 |---|---|---|
 | Claude Code changes Stop-hook semantics or the block cap | Autopilot stops early or loops | Hook output follows the documented contract; block cap handled via env; spin protection independent of Claude Code |
 | Limit data missing from the status line | Limit rules inactive | Documented; autopilot announces it at start |
-| `${CLAUDE_SESSION_ID}` not substituted (old Claude Code, other hosts) | Flag has no valid owner | Hook binds only a session whose own transcript contains the flag's random nonce; others (incl. sessions that merely loaded autopilot's skill text) are released; tests cover both |
+| Session id unavailable (no `$CLAUDE_CODE_SESSION_ID` in the shell and no `${CLAUDE_SESSION_ID}` substitution — e.g. skills uploaded to claude.ai, old Claude Code, other hosts) | Flag has no valid owner | Hook binds only a session whose own transcript contains the flag's random nonce; others (incl. sessions that merely loaded autopilot's skill text) are released; tests cover both |
 | Model ignores parts of the method under long contexts | Lower output quality | Log as external memory; hook reason restates the core loop and points to the playbook on every stop |
 | Two autopilots wanted in one folder | Second one refused | Documented limitation; use separate worktrees |
 | Owner session dies and leaves a flag | Run stays unattended | The hook never takes over; the skill takes over on an explicit "enable autopilot" after `stale_minutes` (default 30, 0 = never) of owner-transcript silence |

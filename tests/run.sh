@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # claude-code-autopilot test suite. Run: bash tests/run.sh
-# Works on Linux, macOS and Git Bash on Windows. Touches nothing outside a temporary directory.
+# Works on Linux, macOS and Git Bash on Windows. Touches nothing outside a temporary directory, except that
+# the packaging check rebuilds dist/autopilot.zip (git-ignored) in the repository.
 # shellcheck disable=SC2015,SC2016,SC2013
 #   SC2015: "cond && ok … || bad …" is safe (ok always succeeds); SC2016: literal $… in single quotes is intended
 #   (test data and grep patterns); SC2013: word-splitting file names that never contain spaces is intended
@@ -144,6 +145,20 @@ new_case; printf 'session=\nnonce=%s\n' "$NONCE" > "$A/on"; creator aaa-1; hook;
 new_case; printf 'session=${CLAUDE_SESSION_ID}\nnonce=%s\n' "$NONCE" > "$A/on"; creator ccc-3; hook
 grep -q '^session=ccc-3$' "$A/on" && ok "unsubstituted placeholder counts as no owner" || bad "placeholder" "$(cat "$A/on")"
 new_case; printf 'session=bad"id\n' > "$A/on"; SID='x"y'; hook; expect "hostile session ids: no crash, unrelated session released" release
+# Realistic creator transcripts: the newline before nonce= is stored escaped in the JSONL.
+new_case; unowned; mkdir -p "$C/tr"
+printf '{"type":"assistant","message":{"content":[{"type":"tool_use","name":"Bash","input":{"command":"printf %s > .claude/autopilot/on"}}]}}\n' "'session=%s\\\\nnonce=$NONCE\\\\n'" > "$C/tr/esc-1.jsonl"
+SID=esc-1; TP="$C/tr/esc-1.jsonl"; hook; expect "creator via printf 'session=...\\\\nnonce=...': claimed" continue "$ON"
+new_case; unowned; mkdir -p "$C/tr"
+printf '{"type":"assistant","message":{"content":[{"type":"tool_use","name":"Write","input":{"file_path":"on","content":"until=1\\nnonce=%s\\n"}}]}}\n' "$NONCE" > "$C/tr/esc-2.jsonl"
+SID=esc-2; TP="$C/tr/esc-2.jsonl"; hook; expect "creator via the Write tool (escaped newline before nonce=): claimed" continue "$ON"
+new_case; head -c 300000 /dev/zero | tr '\0' 'a' > "$A/on"; SID=big-1; s0=$SECONDS; hook
+[ $((SECONDS - s0)) -lt 5 ] && [ "$CODE" = 0 ] && ok "300 KB garbage flag: hook stays fast" || bad "huge flag" "took $((SECONDS - s0)) s, code $CODE"
+new_case; printf 'session=lnk-1\n' > "$C/real-on"; rm -f "$A/on"
+if ln -s "$C/real-on" "$A/on" 2>/dev/null && [ -L "$A/on" ]; then
+  SID=lnk-1; hook; expect "symlinked flag is ignored" release
+  [ "$(cat "$C/real-on")" = "session=lnk-1" ] && ok "symlink target untouched" || bad "symlink target" "$(cat "$C/real-on")"
+else ok "symlinked flag (skipped: no symlinks here)"; fi
 new_case; unowned; mkdir -p "$C/tr"; for i in 1 2 3 4 5 6 7 8; do
   printf '{"type":"tool_use","input":"nonce=%s"}
 ' "$NONCE" > "$C/tr/race-$i.jsonl"
@@ -259,6 +274,12 @@ new_case; usage 10 3600 80 259200; printf 'weekly_free_days=3,6\n' > "$H/.claude
 expect "comma-separated free days" continue "$ON"
 new_case; usage 75 3600 10 432000; printf 'five_hour_limit=90\nfive_hour_limit=50\n' > "$H/.claude/autopilot.conf"; hook
 expect "duplicate key: first occurrence wins" continue "$ON"
+new_case; usage 90 3600 10 432000; printf 'five_hour_limit=85.5\n' > "$H/.claude/autopilot.conf"; hook
+expect "fractional threshold 85.5 means 85 (not 855)" off "(threshold 85%)"
+new_case; usage 10 3600 80 259200; printf 'weekly_free_days=Sat Sun\n' > "$H/.claude/autopilot.conf"; DAYDIR="$SUN" hook
+expect "unparseable free days keep the default (Sunday free)" continue "$ON"
+new_case; printf 'five_pct=95\nfive_reset=%s.0\nweek_pct=10\nweek_reset=%s\n' $((NOW - 60)) $((NOW + 432000)) > "$H/.claude/autopilot-usage"; hook
+expect "fractional reset time in the past: window ignored" continue "$ON"
 new_case; usage 95 3600 95 432000; printf 'five_hour_limit=70  # %%, 0 disables
 weekly_limit=70 # %%
 idle_limit=6   # attempts
@@ -340,6 +361,13 @@ for f in skills/autopilot/references/*.md; do
   fences="$(grep -c '^```' "$f")"
   [ $((fences % 2)) = 0 ] || bad "balanced code fences in $(basename "$f")" "$fences fence lines"
 done; ok "code fences balanced in references"
+# The standalone self-test snippet, run verbatim against this repo's scripts, must print what it promises.
+snip="$(awk '/^4\. Test both scripts/ {f=1} f && /^   ```bash$/ {on=1; next} on && /^   ```$/ {exit} on' skills/autopilot/references/standalone-setup.md)"
+snip="${snip//\~\/.claude\/hooks\//$REPO/scripts/}"
+if [ -n "$snip" ]; then
+  sout="$(TMPDIR="$ROOT" bash -c "$snip" 2>&1)"
+  case "$sout" in *'"decision":"block"'*'5h: 12%'*) ok "standalone self-test snippet prints block + 5h: 12%" ;; *) bad "standalone self-test snippet" "$sout" ;; esac
+else bad "standalone self-test snippet" "not found in standalone-setup.md"; fi
 
 echo "Docs"
 broken=""

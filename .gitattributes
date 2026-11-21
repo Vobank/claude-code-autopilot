@@ -1,4 +1,4 @@
-# Скрипты должны оставаться с переводами строк LF, иначе bash в Windows (Git Bash) на них споткнётся.
+# Scripts must keep LF line endings, otherwise bash on Windows (Git Bash) trips over them.
 * text=auto eol=lf
 *.sh text eol=lf
 *.md text eol=lf

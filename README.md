@@ -182,7 +182,7 @@ autopilot leans on Claude Code's own mechanisms:
 | Skill `autopilot` | The method: discovery, bar, architecture, slices, gates, review, log, limits, stopping |
 | Stop hook | Fires whenever Claude tries to end its turn. While `.claude/autopilot/on` exists it sends Claude back to work — only in the session that owns the flag. Switches autopilot off on deadline, limits or spinning |
 | Status line | Claude Code exposes limit usage only to the status line, so the script saves it for the hook and shows `5h: 23% · week: 41% · ▶ autopilot` |
-| Agents | `autopilot:architect` (opus) drafts and critiques designs, `autopilot:reviewer` (opus) reviews unanchored, `autopilot:scout` (haiku) does the cheap mechanical work |
+| Agents | `autopilot:architect` (opus) drafts and critiques designs, `autopilot:reviewer` (opus) reviews unanchored, `autopilot:scout` (haiku) does cheap read-only searches and summaries |
 | Log | `.claude/autopilot/log.md` — memory between rounds |
 
 ```mermaid
@@ -209,7 +209,7 @@ More detail: [docs/architecture.md](docs/architecture.md) and the [decision reco
 | Situation | Behaviour |
 |---|---|
 | 5-hour limit ≥ 70% | Does not start. Crossed during work: finishes or reverts the current change, commits, tells you the reset time |
-| Weekly limit ≥ 70% | Asks first; only the exact reply `yes-yes-yes` (`да-да-да`) unlocks it, for one run |
+| Weekly limit ≥ 70% | Asks first; only the reply `yes-yes-yes` (`да-да-да`; case, spaces and hyphens don't matter) unlocks it, for one run |
 | Sunday, or the weekly reset is < 24 h away | Weekly rule does not apply |
 | No limit data (API-key login, first seconds of a session) | Limit rules inactive; autopilot says so at start |
 
@@ -255,7 +255,7 @@ lang=en
   stop (a new commit, or any changed or untracked file modified since the previous stop — editing the
   same file again counts); editing only the log does not count.
 - **Scoped.** The hook never pulls another session into autopilot; it holds only the owning session.
-  If the flag has no owner (old Claude Code without session-id substitution), it binds only a session
+  If the flag has no owner (no session id was available, e.g. the skill was uploaded to claude.ai), it binds only a session
   whose own tool call wrote the flag's random nonce (reading the flag is not enough). It reads a few small state files, never executes
   their content and never touches the network. See [SECURITY.md](SECURITY.md).
 
