@@ -143,7 +143,7 @@ if [ -n "$sid" ] && [ "$owner" != "$sid" ]; then
   # the flag — its transcript has the exact nonce inside one of its own tool calls ("tool_use" line). Merely
   # reading the flag (the nonce in a tool *result*) or a longer token that starts with it is not proof.
   if [ -n "$nonce" ] && [ -n "$tpath" ] && [ -f "$tpath" ] \
-     && grep -E "nonce=$nonce([^A-Za-z0-9_-]|\$)" "$tpath" 2>/dev/null | grep -q '"tool_use"'; then
+     && grep -E "(^|[^A-Za-z0-9_-])nonce=$nonce([^A-Za-z0-9_-]|\$)" "$tpath" 2>/dev/null | grep -q '"tool_use"'; then
     claim
   else
     exit 0
