@@ -4,3 +4,7 @@ evals/results/
 .claude/autopilot/
 __pycache__/
 *.py[cod]
+remote/android/.gradle/
+remote/android/build/
+remote/android/app/build/
+remote/android/local.properties

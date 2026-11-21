@@ -278,6 +278,10 @@ Repeat without end:
    criteria demonstrated; new tests for new behaviour (a bug fix starts with a failing test); all
    quality gates green with no new warnings; the actual program run. If there is a UI, open it and
    look (screenshot, browser) — do not just read the code. "Should work" is not verification.
+   Companion plugins, when installed, make this concrete: **fresh-web** (`web_search`, `web_read`,
+   `web_research`) for current docs, versions and best-in-class examples; **arms** (`screenshot`,
+   `click`, …) to look at and click through a desktop or web UI — in its parallel world only, never
+   the user's real desktop unless they allowed it in this conversation.
 4. Mark it in the log: what was done, how it was verified, estimate vs. actual time; tick the bar
    criteria it satisfies; update the architecture doc/ADRs if the design moved. If there is git —
    stage only the files you changed (`git add <paths>`; never `git add -A` or `git add .`, which

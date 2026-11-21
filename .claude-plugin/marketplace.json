@@ -40,6 +40,36 @@
         "mobile",
         "remote"
       ]
+    },
+    {
+      "name": "fresh-web",
+      "source": {
+        "source": "github",
+        "repo": "Vobank/fresh-web"
+      },
+      "description": "Keyless, current web access: search (web, news, tech), clean page and PDF reading, multi-source research with dated citations. Pure Python, no API keys.",
+      "category": "productivity",
+      "tags": [
+        "web-search",
+        "research",
+        "mcp",
+        "no-api-key"
+      ]
+    },
+    {
+      "name": "arms",
+      "source": {
+        "source": "github",
+        "repo": "Vobank/claude-arms"
+      },
+      "description": "Hands and eyes on Windows: screenshots, mouse, keyboard and windows, in a parallel world (Windows Sandbox/VM) so you keep your own mouse; the real desktop only when you allow it.",
+      "category": "productivity",
+      "tags": [
+        "computer-use",
+        "windows",
+        "automation",
+        "mcp"
+      ]
     }
   ]
 }
