@@ -102,6 +102,8 @@ expect "no flag: releases" release
 if [ ! -e "$A/.stamp" ] && [ ! -e "$A/.idle" ] && [ ! -e "$A/unlocked" ]; then ok "no flag: removes service files and unlock"; else bad "no flag cleanup" "left: $(ls -A "$A")"; fi
 new_case; hook; expect "flag: keeps working" continue "$ON"
 new_case; hook; case "$OUT" in *"$A/log.md"*) ok "reason names the absolute log path";; *) bad "absolute log path" "$OUT";; esac
+case "$OUT" in *"never say 'done' — the one exit is the Convergence rule of section 6"*"switch autopilot off per section 9"*) ok "every-stop reason agrees with the skill's Convergence rule" ;; *) bad "Convergence in reason" "$OUT" ;; esac
+grep -q 'The one exit is "Convergence" (section 6)' "$SKILL" && ok "skill: 'never say done' names the Convergence exit" || bad "skill Convergence" "rule 'Never say done' does not name the exit"
 new_case; echo $((NOW - 5)) > "$A/on"; hook; expect "legacy deadline passed: switches off" off "deadline has passed"
 new_case; echo $((NOW + 3600)) > "$A/on"; hook; expect "legacy deadline ahead: keeps working" continue "$ON"
 new_case; printf 'until=%s\n' $((NOW - 5)) > "$A/on"; hook; expect "until= passed: switches off" off "deadline has passed"
@@ -193,6 +195,18 @@ ls "$A"/.on.* >/dev/null 2>&1 && bad "claim temp file" "left behind: $(ls -a "$A
 new_case; unowned; mkdir -p "$C/tr"
 printf '{"type":"assistant","message":{"content":[{"type":"tool_use","id":"p1","name":"PowerShell","input":{"command":"Set-Content on \\"session=`nnonce=%s\\""}}]}}\n' "$NONCE" > "$C/tr/ps-1.jsonl"
 SID=ps-1; TP="$C/tr/ps-1.jsonl"; hook; expect "PowerShell creator (\`n before nonce=): claimed" continue "$ON"
+# The skill's own example command, as Claude Code stores it in the transcript (JSON-encoded Bash call, session
+# id not substituted): with a fresh nonce it proves authorship; the example nonce itself never does.
+if [ -n "$PY" ]; then
+  ex="$(grep -o "cd '<project root>' && rm -f .claude/autopilot/on && printf .*> .claude/autopilot/on" "$SKILL" | head -1)"
+  for nn in fresh9nonce42 k3v9q2xw7m4p; do
+    new_case; printf 'nonce=%s\n' "$nn" > "$A/on"; mkdir -p "$C/tr"
+    printf '%s' "${ex//k3v9q2xw7m4p/$nn}" | utf8 'import json; print(json.dumps({"type":"assistant","message":{"content":[{"type":"tool_use","id":"toolu_1","name":"Bash","input":{"command":s}}]}}, ensure_ascii=False, separators=(",",":")))' > "$C/tr/ex-1.jsonl"
+    SID=ex-1; TP="$C/tr/ex-1.jsonl"; hook
+    if [ "$nn" = fresh9nonce42 ]; then expect "the skill's example command with a fresh nonce: claimed" continue "$ON"
+    else expect "the skill's example nonce copied verbatim: not evidence" release; fi
+  done
+else ok "example-command claim (skipped: no Python)"; fi
 new_case; printf 'session=st-1\nstop=1\n' > "$A/on"; SID=st-1; hook
 expect "panel Stop (stop=1): switched off with a clean-stop reason" off "pressed Stop (autopilot panel or phone app)"
 new_case; printf 'session=st-1\nstop=1\n' > "$A/on"; SID=other-2; hook

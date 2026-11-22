@@ -158,6 +158,7 @@ readflag() {
   case "$owner" in ''|*[!A-Za-z0-9_-]*) owner="" ;; esac   # blank or a literal placeholder means "no owner"
   case "$nonce" in *[!A-Za-z0-9_-]*) nonce="" ;; esac
   [ "${#nonce}" -ge 8 ] || nonce=""                         # too short to be evidence
+  [ "$nonce" = k3v9q2xw7m4p ] && nonce=""                    # the skill's example value: anyone may have copied it
 }
 readflag
 
@@ -381,7 +382,7 @@ if [ "$idlemax" -gt 0 ] && [ "$idle" -ge $(((idlemax + 1) / 2)) ]; then
   block "Autopilot is ON, but you are trying to stop without progress ($idle attempts in a row; progress means real changes to the project plus a log entry). Do not stop: take the most valuable plan item or run a strict review and find new work. If something depends on the user, put it under 'Waiting for you' and do what does not. $flagref$limnote"
 fi
 
-block "AUTOPILOT IS ON: the user has not said stop, so you must not end your turn. If they wrote 'stop' (or 'стоп', 'хватит') — switch autopilot off per section 9 of the autopilot skill. If they asked a question (e.g. how much is left) — answer from the log and continue. Otherwise open $logref, take the most valuable unfinished plan item (empty plan: run a strict review and add items), write its micro-design, build it to professional level, verify it for real against the quality gates, record it in the log with the time spent and commit only the files you changed (never git add -A). Architecture first, vertical slices, no fake verification. Save tokens: subagents get the cheapest model that will certainly cope, never Fable. Forgot the rules? Reopen the autopilot skill and its references/engineering.md. No trivia, no questions, no final reports, never say 'done'. $flagref$limnote"
+block "AUTOPILOT IS ON: the user has not said stop, so you must not end your turn. If they wrote 'stop' (or 'стоп', 'хватит') — switch autopilot off per section 9 of the autopilot skill. If they asked a question (e.g. how much is left) — answer from the log and continue. Otherwise open $logref, take the most valuable unfinished plan item (empty plan: run a strict review and add items), write its micro-design, build it to professional level, verify it for real against the quality gates, record it in the log with the time spent and commit only the files you changed (never git add -A). Architecture first, vertical slices, no fake verification. Save tokens: subagents get the cheapest model that will certainly cope, never Fable. Forgot the rules? Reopen the autopilot skill and its references/engineering.md. No trivia, no questions, no final reports, never say 'done' — the one exit is the Convergence rule of section 6 (two strict reviews in a row found only nits and you cannot name a new criterion a real user would notice): then switch autopilot off per section 9 and say so honestly. $flagref$limnote"
 ```
 <!-- end: scripts/autopilot-stop.sh -->
 
