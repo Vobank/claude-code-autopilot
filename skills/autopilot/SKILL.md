@@ -5,7 +5,7 @@ description: Autopilot - works on the project non-stop until told to stop, archi
 
 # Autopilot: build it like a senior team, keep going until the user says "stop"
 
-Version 2.0.0 · https://github.com/Vobank/claude-code-autopilot
+Version 2.1.0 · https://github.com/Vobank/claude-code-autopilot
 
 The user explicitly turned on autopilot. Work without stopping and without questions until they say
 "stop", and get the most out of that time — in quality and in tokens. The goal is not to tweak
@@ -27,8 +27,9 @@ How it works:
   or when you spin (several stop attempts in a row without progress: a log entry plus, in a git
   project, an actual change to the repository). It only holds the
   session that owns the flag; other sessions in the same folder are not affected.
-- Claude Code gives limit percentages only to the status line, so the autopilot status line writes
-  them to `~/.claude/autopilot-usage` and the hook reads them from there.
+- Claude Code gives limit percentages only to the status line and plugins, so the autopilot status line
+  (and the autopilot panel, if installed) write them to `~/.claude/autopilot-usage` and the hook reads
+  them from there; it says so in its reason when that data is missing or stale.
 - Project state lives in `.claude/autopilot/`: `on` (flag), `log.md` (log), `archive.md` (done-items
   archive), `unlocked` (weekly-limit unlock), `stop` (Stop pressed in the panel or the phone app), service files `.stamp`, `.idle`, `.progress`.
 - Thresholds are configurable in `~/.claude/autopilot.conf` (section 2).

@@ -38,7 +38,7 @@ Stop hook is registered automatically and only the status-line script needs copy
 <!-- begin: scripts/autopilot-stop.sh -->
 ```bash
 #!/usr/bin/env bash
-# claude-code-autopilot v2.0.0 — Stop hook: keeps Claude Code working while .claude/autopilot/on exists.
+# claude-code-autopilot v2.1.0 — Stop hook: keeps Claude Code working while .claude/autopilot/on exists.
 # https://github.com/Vobank/claude-code-autopilot
 #
 # Input:  Stop-hook JSON on stdin (session_id, transcript_path, cwd, ...). Missing or invalid stdin is tolerated.
@@ -391,7 +391,7 @@ block "AUTOPILOT IS ON: the user has not said stop, so you must not end your tur
 <!-- begin: scripts/autopilot-statusline.sh -->
 ```bash
 #!/usr/bin/env bash
-# claude-code-autopilot v2.0.0 — status line: saves subscription-limit percentages for the autopilot hook
+# claude-code-autopilot v2.1.0 — status line: saves subscription-limit percentages for the autopilot hook
 # and shows the user's previous status line (if any) or the percentages, plus an "autopilot" marker while it runs.
 # https://github.com/Vobank/claude-code-autopilot
 # Pure bash parsing (no sed/grep forks) — status lines refresh often and forks are slow on Windows.
