@@ -21,12 +21,12 @@ const PANE = {
 const SNAP: Snapshot = {
   isOn: true, owner: 'abc-1', isMine: true, until: 1_000_000 + 2 * 3600 + 300, isStopRequested: false,
   fivePct: 41, fiveReset: 1_000_000 + 5400, weekPct: 72, weekReset: 1_000_000 + 86400 * 3,
-  isUsageStale: false, usageAgeMin: null,
+  isUsageStale: false, usageAgeMin: null, usageStaleOnly: null,
   lim5: 70, limw: 70, idle: 6, freeDays: [7], weeklyOff: null, isConfLocked: false, lang: 'en',
   goal: 'Ship the API', next: '[large] Auth slice — ~2 h', lastDone: 'Walking skeleton — tests 12/12',
   readiness: '40% (8 of 20)', waiting: 2, logAgeMin: 3, at: 1_000_000,
 }
-const stored = (value: unknown) => ({ value: { value: { shape: 'snap-5', value }, version: 1 } })
+const stored = (value: unknown) => ({ value: { value: { shape: 'snap-6', value }, version: 1 } })
 
 test('the parsers read the files as the Stop hook does', async () => {
   expect(parseFlag('session=abc-1\r\nnonce=k3v9q2xw7m4p\nuntil=1795.0\n'))
@@ -144,7 +144,7 @@ function fakeWorld(on: any, files: Record<string, string>): Fake {
   on('state.get', async (_: unknown, e: unknown, next: (e: unknown) => Promise<any>) => {
     const real = await next(e)
     if (written) return real
-    return { value: { value: { shape: 'snap-5', value: SNAP }, version: real?.value?.version ?? 0 } }
+    return { value: { value: { shape: 'snap-6', value: SNAP }, version: real?.value?.version ?? 0 } }
   })
   on('session.root', () => ({ value: ROOT }))
   on('session.cwd', () => ({ value: ROOT }))
@@ -220,6 +220,10 @@ test('file-only limit figures older than 15 minutes carry a staleness note; fres
   fake.files.set(`${CFG}/autopilot-usage`, usage(now - 60))
   await poll()
   expect(await ui.find({ type: 'Text', text: /usage file/ })).toBeUndefined()
+  // Only the 5-hour window in the file: the note says which window it is about.
+  fake.files.set(`${CFG}/autopilot-usage`, ['five_pct=12', `five_reset=${now + 1800}`, `updated=${now - 20 * 60}`, ''].join('\n'))
+  await poll()
+  expect((await ui.find({ type: 'Text', text: /usage file/ }))?.text).toContain('(from the file only: 5-hour)')
   await ui.unmount()
 })
 
