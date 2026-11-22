@@ -3,6 +3,9 @@
 
 const POLL_MS = 5000;
 const MAX_BACKOFF_MS = 60000;
+// The Stop hook acts on a stop request only when the owner session next stops; after this long the app says
+// so instead of showing "stopping…" forever (an idle session may not stop again until someone uses it).
+const STOP_WAIT_S = 120;
 // The Android app runs this page from its own files (file://) and passes the computer's address as ?api=;
 // in a browser the page comes from the computer itself and calls it same-origin.
 const API_BASE = location.protocol === 'file:' ? (new URLSearchParams(location.search).get('api') || '') : '';
@@ -21,6 +24,7 @@ const I18N = {
     cancel: 'Cancel', stopConfirm: 'Stop', on: 'running', off: 'off', stopping: 'stopping…',
     confirmStop: 'Stop autopilot in “{p}”? Claude finishes the current step, commits and writes a summary.',
     sent: 'Sent. Claude gets it at the next step.', stopSent: 'Stop requested. Autopilot finishes the current step.',
+    stopQueued: 'stop requested', stopWait: 'Stop requested {n} ago: it takes effect when the Claude session next stops. If that session is idle, it applies when the session runs again.',
     pending: '{n} message(s) waiting for the next step', waiting: 'Waiting for you ({n})',
     connected: 'connected', offline: 'no connection', unauthorized: 'pairing expired',
     updated: 'updated {t}', repairHint: 'This computer no longer accepts the app: scan its pairing code again.',
@@ -46,6 +50,7 @@ const I18N = {
     cancel: 'Отмена', stopConfirm: 'Остановить', on: 'работает', off: 'выключен', stopping: 'останавливается…',
     confirmStop: 'Остановить автопилот в «{p}»? Claude доделает текущий шаг, сделает коммит и напишет итог.',
     sent: 'Отправлено. Claude получит на следующем шаге.', stopSent: 'Остановка запрошена. Автопилот доделает текущий шаг.',
+    stopQueued: 'остановка запрошена', stopWait: 'Остановка запрошена {n} назад: сработает, когда сессия Claude в следующий раз остановится. Если сессия простаивает — когда она снова заработает.',
     pending: 'Ждут следующего шага: {n}', waiting: 'Ждёт тебя ({n})',
     connected: 'на связи', offline: 'нет связи', unauthorized: 'нужно заново подключить',
     updated: 'обновлено {t}', repairHint: 'Компьютер больше не принимает приложение: отсканируй его код сопряжения заново.',
@@ -90,6 +95,7 @@ const I18N = {
     confirmStop: '停止“{p}”中的 Autopilot?Claude 会完成当前步骤、提交并写出总结。',
     sent: '已发送。Claude 将在下一步收到。',
     stopSent: '已请求停止。Autopilot 将完成当前步骤。',
+    stopQueued: '已请求停止', stopWait: '{n}前已请求停止:Claude 会话下次停下时生效。如果该会话处于空闲状态,则在它再次运行时生效。',
     pending: '{n} 条消息等待下一步',
     waiting: '等待你处理({n})',
     connected: '已连接',
@@ -152,6 +158,7 @@ const I18N = {
     confirmStop: '¿Detener autopilot en «{p}»? Claude termina el paso actual, hace commit y escribe un resumen.',
     sent: 'Enviado. Claude lo recibirá en el próximo paso.',
     stopSent: 'Parada solicitada. Autopilot termina el paso actual.',
+    stopQueued: 'parada solicitada', stopWait: 'Parada solicitada hace {n}: se aplica cuando la sesión de Claude se detenga la próxima vez. Si esa sesión está inactiva, se aplicará cuando vuelva a funcionar.',
     pending: '{n} mensaje(s) esperando al próximo paso',
     waiting: 'Te está esperando ({n})',
     connected: 'conectado',
@@ -214,6 +221,7 @@ const I18N = {
     confirmStop: 'Parar o autopilot em “{p}”? O Claude termina a etapa atual, faz o commit e escreve um resumo.',
     sent: 'Enviado. O Claude recebe na próxima etapa.',
     stopSent: 'Parada solicitada. O autopilot termina a etapa atual.',
+    stopQueued: 'parada solicitada', stopWait: 'Parada solicitada há {n}: vale quando a sessão do Claude parar da próxima vez. Se essa sessão estiver ociosa, vale quando ela voltar a rodar.',
     pending: '{n} mensagem(ns) aguardando a próxima etapa',
     waiting: 'Aguardando você ({n})',
     connected: 'conectado',
@@ -276,6 +284,7 @@ const I18N = {
     confirmStop: 'Autopilot in „{p}“ stoppen? Claude beendet den aktuellen Schritt, committet und schreibt eine Zusammenfassung.',
     sent: 'Gesendet. Claude erhält es im nächsten Schritt.',
     stopSent: 'Stopp angefordert. Autopilot beendet den aktuellen Schritt.',
+    stopQueued: 'Stopp angefordert', stopWait: 'Stopp vor {n} angefordert: Er greift, wenn die Claude-Sitzung das nächste Mal anhält. Ist die Sitzung untätig, greift er, sobald sie wieder läuft.',
     pending: '{n} Nachricht(en) warten auf den nächsten Schritt',
     waiting: 'Wartet auf dich ({n})',
     connected: 'verbunden',
@@ -338,6 +347,7 @@ const I18N = {
     confirmStop: 'Arrêter l’autopilot dans « {p} » ? Claude termine l’étape en cours, fait un commit et rédige un résumé.',
     sent: 'Envoyé. Claude le recevra à la prochaine étape.',
     stopSent: 'Arrêt demandé. L’autopilot termine l’étape en cours.',
+    stopQueued: 'arrêt demandé', stopWait: 'Arrêt demandé il y a {n} : il prend effet au prochain arrêt de la session Claude. Si cette session est inactive, il s’applique quand elle reprend.',
     pending: '{n} message(s) en attente de la prochaine étape',
     waiting: 'Vous attend ({n})',
     connected: 'connecté',
@@ -400,6 +410,7 @@ const I18N = {
     confirmStop: '「{p}」の Autopilot を停止しますか?Claude は現在のステップを終えてコミットし、まとめを書きます。',
     sent: '送信しました。Claude は次のステップで受け取ります。',
     stopSent: '停止をリクエストしました。Autopilot は現在のステップを終えます。',
+    stopQueued: '停止をリクエスト済み', stopWait: '{n}前に停止をリクエストしました。Claude セッションが次に止まったときに有効になります。セッションが待機中の場合は、次に動き出したときに適用されます。',
     pending: '次のステップ待ちのメッセージ: {n} 件',
     waiting: 'あなたの対応待ち({n})',
     connected: '接続中',
@@ -462,6 +473,7 @@ const I18N = {
     confirmStop: '“{p}”의 Autopilot을 중지할까요? Claude가 현재 단계를 마치고 커밋한 뒤 요약을 작성합니다.',
     sent: '전송했습니다. Claude가 다음 단계에서 받습니다.',
     stopSent: '중지를 요청했습니다. Autopilot이 현재 단계를 마칩니다.',
+    stopQueued: '중지 요청됨', stopWait: '{n} 전에 중지를 요청했습니다. Claude 세션이 다음에 멈출 때 적용됩니다. 세션이 유휴 상태라면 다시 실행될 때 적용됩니다.',
     pending: '다음 단계를 기다리는 메시지 {n}개',
     waiting: '응답 대기 중 ({n})',
     connected: '연결됨',
@@ -524,6 +536,7 @@ const I18N = {
     confirmStop: '“{p}” içindeki autopilot durdurulsun mu? Claude mevcut adımı bitirir, commit yapar ve bir özet yazar.',
     sent: 'Gönderildi. Claude bir sonraki adımda alacak.',
     stopSent: 'Durdurma istendi. Autopilot mevcut adımı bitirecek.',
+    stopQueued: 'durdurma istendi', stopWait: 'Durdurma {n} önce istendi: Claude oturumu bir sonraki durduğunda uygulanır. Oturum boştaysa yeniden çalıştığında uygulanır.',
     pending: 'Sonraki adımı bekleyen {n} mesaj',
     waiting: 'Seni bekliyor ({n})',
     connected: 'bağlı',
@@ -586,6 +599,7 @@ const I18N = {
     confirmStop: 'Zatrzymać autopilota w „{p}”? Claude dokończy bieżący krok, zrobi commit i napisze podsumowanie.',
     sent: 'Wysłano. Claude odbierze to w następnym kroku.',
     stopSent: 'Zażądano zatrzymania. Autopilot dokończy bieżący krok.',
+    stopQueued: 'zażądano zatrzymania', stopWait: 'Zatrzymanie zażądane {n} temu: zadziała, gdy sesja Claude następnym razem się zatrzyma. Jeśli sesja jest bezczynna — gdy znów zacznie działać.',
     pending: 'Wiadomości czekające na następny krok: {n}',
     waiting: 'Czeka na ciebie ({n})',
     connected: 'połączono',
@@ -648,6 +662,7 @@ const I18N = {
     confirmStop: 'Зупинити автопілот у «{p}»? Claude завершить поточний крок, зробить коміт і напише підсумок.',
     sent: 'Надіслано. Claude отримає на наступному кроці.',
     stopSent: 'Зупинку запрошено. Автопілот завершить поточний крок.',
+    stopQueued: 'зупинку запрошено', stopWait: 'Зупинку запрошено {n} тому: спрацює, коли сесія Claude наступного разу зупиниться. Якщо сесія простоює — коли вона знову запрацює.',
     pending: 'Чекають наступного кроку: {n}',
     waiting: 'Чекає на тебе ({n})',
     connected: 'на зв’язку',
@@ -902,8 +917,12 @@ function createCard(id) {
 function updateCard(card, p, now) {
   $('.pname', card).textContent = p.name;
   const badge = $('.badge', card);
-  badge.textContent = p.on ? (p.stop_requested ? t('stopping') : t('on')) : t('off');
+  const stopWaits = p.on && p.stop_requested && typeof p.stop_age_s === 'number' && p.stop_age_s >= STOP_WAIT_S;
+  badge.textContent = p.on ? (p.stop_requested ? t(stopWaits ? 'stopQueued' : 'stopping') : t('on')) : t('off');
   badge.className = 'badge ' + (p.on ? (p.stop_requested ? 'stopping' : 'on') : '');
+  const stopHint = $('.stophint', card);
+  stopHint.hidden = !stopWaits;
+  stopHint.textContent = stopWaits ? t('stopWait', { n: span(p.stop_age_s) }) : '';
   const goal = $('.goal', card);
   goal.textContent = p.goal || '';
   goal.hidden = !p.goal;
