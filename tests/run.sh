@@ -551,6 +551,13 @@ unknown="$(grep -o '\${CLAUDE_[A-Z_]*}' skills/*/SKILL.md | sed 's/.*://' | sort
 [ -z "$unknown" ] && ok "only placeholders Claude Code substitutes" || bad "unknown placeholders" "$unknown"
 grep -q 'git ls-files .claude/autopilot' "$SKILL" && grep -q 'find .claude/autopilot -maxdepth 2 -type l' "$SKILL" \
   && ok "skill checks for foreign (linked or committed) state before continuing" || bad "foreign state" "no link / tracked-file check in SKILL.md"
+for s in skills/status/SKILL.md skills/stop/SKILL.md; do
+  if grep -n '`[^`]*~/\.claude[^`]*`' "$s" | grep -v -e 'otherwise `~/.claude`' -e 'literal `~/.claude`' | grep -q .; then bad "$s" "a command uses a literal ~/.claude (ignores CLAUDE_CONFIG_DIR)"
+  else ok "$(basename "$(dirname "$s")") skill: commands honour CLAUDE_CONFIG_DIR"; fi
+done
+grep -q 'Only if the run is this session.s own: update' skills/status/SKILL.md \
+  && ! grep -q '^Answer.*Afterwards' skills/status/SKILL.md \
+  && ok "status skill writes the log only for this session's own run" || bad "status skill" "log update not limited to the own run"
 orphans=""
 for f in skills/autopilot/references/*.md; do
   b="references/$(basename "$f")"; grep -q "$b" "$SKILL" || orphans="$orphans $b"
