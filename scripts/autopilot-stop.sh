@@ -210,7 +210,7 @@ takemsgs() {   # takemsgs <budget>: move waiting .msg files into msgs, whole and
     if [ "$left" -gt 0 ]; then left=$((left + 1)); continue; fi
     m="$(< "$f")"
     if [ -n "$again$msgs" ] && [ $(( ${#again} + ${#msgs} + ${#m} )) -gt "$1" ]; then left=1; continue; fi
-    mv -f "$f" "${f%.msg}.sent"
+    mv -f "$f" "${f%.msg}.$now.sent"   # the delivery time is in the name: the one-day limit counts from it
     msgs="$msgs${msgs:+ | }$m"
   done
 }
@@ -231,11 +231,16 @@ if [ -n "$sid" ] && [ -d "$ibox" ] && [ ! -L "$ibox" ]; then
   for f in "$ibox"/*.sent; do
     [ -f "$f" ] && [ ! -L "$f" ] || continue
     if [ "$active" = 1 ]; then rm -f "$ibox"/*.sent; break; fi   # they arrived
-    # Like the kept off reason, a message is sent again only within a day of being sent (one find, only here).
-    if [ "$aged" = 0 ]; then
-      aged=1; find "$ibox" -maxdepth 1 -type f -name '*.sent' -mmin +1440 -exec rm -f {} + 2>/dev/null
-      [ -f "$f" ] || continue
-    fi
+    # Like the kept off reason, a message is sent again only within a day of its delivery, which the name
+    # carries (<stem>.<epoch>.sent; no fork). An old-format <stem>.sent has none: one find by file time.
+    b="${f##*/}"; b="${b%.sent}"
+    case "$b" in
+      *.*) d="${b##*.}"; case "$d" in ''|*[!0-9]*) ;; *) [ $((now - d)) -le 86400 ] || { rm -f "$f"; continue; } ;; esac ;;
+      *) if [ "$aged" = 0 ]; then
+           aged=1; find "$ibox" -maxdepth 1 -type f -name '*.sent' ! -name '*.*.sent' -mmin +1440 -exec rm -f {} + 2>/dev/null
+         fi
+         [ -f "$f" ] || continue ;;
+    esac
     m="$(< "$f")"; again="$again${again:+ | }$m"
   done
   takemsgs 12000; mkphone
