@@ -26,6 +26,10 @@ jstr() {   # jstr <key> -> R: string value of a JSON key, Windows "\\" turned in
 }
 jstr session_id; sid="$R"; jstr transcript_path; tpath="$R"; jstr cwd; cwd="$R"
 case "$sid" in *[!A-Za-z0-9_-]*) sid="" ;; esac
+# stop_hook_active=true: this stop ends a turn that our previous block started, so that block's reason reached
+# the model. false: a fresh turn — Claude Code may have dropped our previous reason (block cap, --max-turns).
+active=0; re='"stop_hook_active"[[:space:]]*:[[:space:]]*true'; [[ $flat =~ $re ]] && active=1
+phone=""   # phone app messages put in front of the reason (never taken from the environment)
 digits() {   # digits <s> -> R: decimal digits of s, leading zeros dropped (no octal surprises), bounded
   R="${1//[!0-9]/}"; R="${R:0:12}"
   if [ -n "$R" ]; then R="${R#"${R%%[!0]*}"}"; R="${R:-0}"; fi
@@ -49,10 +53,38 @@ fi
 # cloned repository must not be able to point the hook's reads or deletions at another place. Leave it alone.
 { [ -L "$d" ] || [ -L "$root/.claude" ]; } && exit 0
 ibox="$cfgdir/autopilot-remote/inbox/$sid"   # phone app instructions for this session (see below)
+offnote="$d/.offnote"   # the reason of the stop that switched autopilot off, until it is known to have arrived
+
+block() {   # print the block decision (JSON-escaped without forks) and exit
+  local s="$phone$1"; s="${s//\\/\\\\}"; s="${s//\"/\\\"}"; s="${s//$nl/ }"; s="${s//$cr/}"; s="${s//$tab/ }"
+  s="${s//[[:cntrl:]]/ }"
+  printf '{"decision":"block","reason":"%s"}\n' "$s"; exit 0
+}
+now="${EPOCHSECONDS:-}"; [ -n "$now" ] || now="$(date +%s)"
+
 if [ ! -f "$flag" ]; then
+  # Autopilot was switched off by a stop whose reason ("finish, commit, give the summary") Claude Code may
+  # have dropped (block cap, --max-turns). This session's next stop says whether it arrived: in a turn that
+  # reason started (stop_hook_active) it did — forget it; in a fresh turn it may not have — repeat it once.
+  # Only for the session that was switched off, only within a day, never more than once.
+  if [ -f "$offnote" ] && [ ! -L "$offnote" ] && [ -n "$sid" ]; then
+    nsid=""; nat=""; ntext=""; i=0
+    while [ "$i" -lt 64 ] && { IFS= read -r ln || [ -n "$ln" ]; }; do
+      i=$((i + 1))
+      case "$i:$ln" in 1:session=*) nsid="${ln#session=}" ;; 2:at=*) nat="${ln#at=}" ;; 1:*|2:*) break ;; *) ntext="$ntext$ln " ;; esac
+    done < "$offnote"
+    digits "$nat"; nat="${R:-0}"
+    if [ "$nsid" = "$sid" ] || [ $((now - nat)) -gt 86400 ]; then
+      rm -f "$offnote"
+      if [ "$nsid" = "$sid" ] && [ "$active" = 0 ] && [ $((now - nat)) -le 86400 ] && [ -n "$ntext" ]; then
+        rm -f "$stamp" "$idlef" "$progf" "$unl" "$stopf" 2>/dev/null
+        block "AUTOPILOT IS OFF. Repeated because Claude Code may have dropped this message at the stop that switched autopilot off; if you have already done what it asks, just end your turn. The message was: $ntext"
+      fi
+    fi
+  fi
   rm -f "$stamp" "$idlef" "$progf" "$unl" "$stopf" 2>/dev/null
   # Phone instructions are meant for a running autopilot: once it is off, stale ones must not surface later.
-  [ -n "$sid" ] && [ -d "$ibox" ] && [ ! -L "$ibox" ] && rm -f "$ibox"/*.msg 2>/dev/null
+  [ -n "$sid" ] && [ -d "$ibox" ] && [ ! -L "$ibox" ] && rm -f "$ibox"/*.msg "$ibox"/*.sent 2>/dev/null
   exit 0
 fi
 [ -L "$flag" ] && exit 0
@@ -81,13 +113,15 @@ readflag() {
 }
 readflag
 
-block() {   # print the block decision (JSON-escaped without forks) and exit
-  local s="${phone:-}$1"; s="${s//\\/\\\\}"; s="${s//\"/\\\"}"; s="${s//$nl/ }"; s="${s//$cr/}"; s="${s//$tab/ }"
-  s="${s//[[:cntrl:]]/ }"
-  printf '{"decision":"block","reason":"%s"}\n' "$s"; exit 0
+off() { rm -f "$flag" "$stamp" "$idlef" "$progf" "$unl" "$stopf" "$offnote"; }
+offblock() {   # switch autopilot off, remember the reason until it is known to have arrived, block with it
+  off
+  local tmp
+  if [ -n "$sid" ] && tmp="$(mktemp "$d/.offnote.XXXXXX" 2>/dev/null)"; then   # fresh file: never through a link
+    printf 'session=%s\nat=%s\n%s\n' "$sid" "$now" "$phone$1" > "$tmp" && mv -f "$tmp" "$offnote" || rm -f "$tmp"
+  fi
+  block "$1"
 }
-off() { rm -f "$flag" "$stamp" "$idlef" "$progf" "$unl" "$stopf"; }
-now="${EPOCHSECONDS:-}"; [ -n "$now" ] || now="$(date +%s)"
 
 # Session ownership.
 claim() {   # bind the flag to this session: under a lock, re-validated, rewritten atomically
@@ -133,12 +167,23 @@ if [ -n "$sid" ] && [ "$owner" != "$sid" ]; then
   fi
 fi
 
+# The run is this session's: a reason kept from an earlier switch-off belongs to a finished run.
+{ [ -f "$offnote" ] || [ -L "$offnote" ]; } && rm -f "$offnote"
+
 # Instructions sent from the phone app (autopilot-remote) wait outside the project, one file per message, in
-# <config>/autopilot-remote/inbox/<this session id>/: hand them to this (owner) session once, in front of
-# whatever this stop decides. Each file appears complete (written, then renamed by the server) and is deleted
-# after reading, so nothing is delivered twice or cut. A repository cannot plant one: it is not in the project.
+# <config>/autopilot-remote/inbox/<this session id>/: hand them to this (owner) session in front of whatever
+# this stop decides. Each file appears complete (written, then renamed by the server). A delivered message is
+# renamed to .sent, not deleted: Claude Code can drop a block's reason (block cap, --max-turns), so it is
+# deleted only at the next stop of a turn that reason started (stop_hook_active), and delivered again at the
+# next stop of a fresh turn. A repository cannot plant one: the inbox is not in the project.
 if [ -n "$sid" ] && [ -d "$ibox" ] && [ ! -L "$ibox" ]; then
-  msgs=""; left=0
+  msgs=""; left=0; again=0
+  for f in "$ibox"/*.sent; do
+    [ -f "$f" ] && [ ! -L "$f" ] || continue
+    if [ "$active" = 1 ]; then rm -f "$ibox"/*.sent; break; fi   # they arrived
+    again=1; m="$(< "$f")"; msgs="$msgs${msgs:+ | }$m"
+  done
+  [ "$again" = 1 ] && msgs="(sent again: the previous delivery may not have reached you; skip what you already did) $msgs"
   for f in "$ibox"/*.msg; do
     [ -f "$f" ] && [ ! -L "$f" ] || continue
     # Whole messages only, in order, up to a budget: from the first one that does not fit, everything waits
@@ -146,7 +191,7 @@ if [ -n "$sid" ] && [ -d "$ibox" ] && [ ! -L "$ibox" ]; then
     if [ "$left" -gt 0 ]; then left=$((left + 1)); continue; fi
     m="$(< "$f")"
     if [ -n "$msgs" ] && [ $(( ${#msgs} + ${#m} )) -gt 12000 ]; then left=1; continue; fi
-    rm -f "$f"
+    mv -f "$f" "${f%.msg}.sent"
     msgs="$msgs${msgs:+ | }$m"
   done
   [ "$left" -gt 0 ] && msgs="$msgs | ($left more message(s) from the phone arrive at the next stop)"
@@ -185,14 +230,12 @@ digits "$idle_limit";      idlemax="${R:-0}"   # stop attempts without progress;
 # Stop requested from the autopilot panel: a regular `stop` file (older panels appended stop=1 to the flag).
 # Only the owner session gets here.
 if [ -n "$stopreq" ] || { [ -f "$stopf" ] && [ ! -L "$stopf" ]; }; then
-  off
-  block "The user pressed Stop (autopilot panel or phone app) and autopilot is now OFF. Start nothing new: bring the current change to a working state or revert it, commit, update $logref and give the user the summary from section 9 (Stopping) of the autopilot skill, in their language."
+  offblock "The user pressed Stop (autopilot panel or phone app) and autopilot is now OFF. Start nothing new: bring the current change to a working state or revert it, commit, update $logref and give the user the summary from section 9 (Stopping) of the autopilot skill, in their language."
 fi
 
 # Deadline.
 if [ -n "$deadline" ] && [ "$now" -ge "$deadline" ]; then
-  off
-  block "The autopilot deadline has passed and autopilot is now OFF. Finish the current step, update $logref and give the user the summary from section 9 (Stopping) of the autopilot skill, in their language."
+  offblock "The autopilot deadline has passed and autopilot is now OFF. Finish the current step, update $logref and give the user the summary from section 9 (Stopping) of the autopilot skill, in their language."
 fi
 
 # Subscription limits, written by the status line (autopilot-statusline.sh).
@@ -209,14 +252,12 @@ if [ -f "$u" ]; then
   hm() { date -d "@$1" +%H:%M 2>/dev/null || date -r "$1" +%H:%M 2>/dev/null; }
   digits "${fp%%.*}"; fp="$R"; digits "${fr%%.*}"; fr="${R:-0}"; digits "${wp%%.*}"; wp="$R"; digits "${wr%%.*}"; wr="${R:-0}"
   if [ "$lim5" -gt 0 ] && [ -n "$fp" ] && [ "$now" -lt "$fr" ] && [ "$fp" -ge "$lim5" ]; then
-    off
-    block "The 5-hour limit is ${fp}% used (threshold ${lim5}%) and autopilot is now OFF. Start nothing new: bring the current change to a working state or revert it, commit, note in $logref where you stopped, and give the user the summary from section 9 (Stopping) of the autopilot skill, in their language. Tell them the limit resets at $(hm "$fr") and that they can then say 'enable autopilot' again."
+    offblock "The 5-hour limit is ${fp}% used (threshold ${lim5}%) and autopilot is now OFF. Start nothing new: bring the current change to a working state or revert it, commit, note in $logref where you stopped, and give the user the summary from section 9 (Stopping) of the autopilot skill, in their language. Tell them the limit resets at $(hm "$fr") and that they can then say 'enable autopilot' again."
   fi
   if [ "$limw" -gt 0 ] && [ -n "$wp" ] && [ "$now" -lt "$wr" ] && [ "$wp" -ge "$limw" ] \
      && [ $((wr - now)) -gt 86400 ] && [ ! -f "$unl" ]; then
     case "$free" in *" $(date +%u) "*) ;; *)
-      off
-      block "The weekly limit is ${wp}% used (threshold ${limw}%) with no unlock, and autopilot is now OFF. Bring the current change to a working state or revert it, commit and note in $logref where you stopped. Then ask the user per section 2 (Limits) of the autopilot skill whether to continue at the risk of using up the rest of the weekly limit; only the reply 'yes-yes-yes' unlocks it."
+      offblock "The weekly limit is ${wp}% used (threshold ${limw}%) with no unlock, and autopilot is now OFF. Bring the current change to a working state or revert it, commit and note in $logref where you stopped. Then ask the user per section 2 (Limits) of the autopilot skill whether to continue at the risk of using up the rest of the weekly limit; only the reply 'yes-yes-yes' unlocks it."
     esac
   fi
 fi
@@ -261,8 +302,7 @@ if [ "$logmoved" = 1 ] && [ "$gitmoved" = 1 ]; then idle=0; else idle=$((idle + 
 echo "$idle" > "$idlef"; : > "$stamp"
 
 if [ "$idlemax" -gt 0 ] && [ "$idle" -ge "$idlemax" ]; then
-  off
-  block "$idle stop attempts in a row without progress (no log entry or no change to the project's files): autopilot is spinning and is now OFF to save limits. Update $logref and briefly explain to the user, in their language, what blocks progress and what you need from them."
+  offblock "$idle stop attempts in a row without progress (no log entry or no change to the project's files): autopilot is spinning and is now OFF to save limits. Update $logref and briefly explain to the user, in their language, what blocks progress and what you need from them."
 fi
 if [ "$idlemax" -gt 0 ] && [ "$idle" -ge $(((idlemax + 1) / 2)) ]; then
   block "Autopilot is ON, but you are trying to stop without progress ($idle attempts in a row; progress means real changes to the project plus a log entry). Do not stop: take the most valuable plan item or run a strict review and find new work. If something depends on the user, put it under 'Waiting for you' and do what does not. $flagref"
