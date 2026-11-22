@@ -132,3 +132,13 @@ projects, a real file change since the previous stop; git with `core.fsmonitor=f
 | Two autopilots wanted in one folder | Second one refused | Documented limitation; use separate worktrees |
 | Owner session dies and leaves a flag | Run stays unattended | The hook never takes over; the skill takes over on an explicit "enable autopilot" after `stale_minutes` (default 30, 0 = never) of owner-transcript silence |
 | Status line slow or self-recursive | Laggy UI, runaway process | Pure-bash parsing (~160 ms per refresh on Git Bash, was ~860 ms), recursion guard on the wrapped previous status line, `CLAUDE_CONFIG_DIR` honoured |
+
+## 9. Panel read and write rules
+
+The `autopilot-panel` plugin needs a Claude Code with function-hook plugins (2.1.330 or newer) and works alongside the `autopilot` plugin or a standalone autopilot install. It reads the project's `.claude/autopilot/` files the way the Stop hook does (a linked state directory or file is ignored, only the head of a file is read) and writes only three things:
+
+- `autopilot.conf`, when you press a threshold button (comments and other lines are kept; a config it cannot read whole is never rewritten);
+- `.claude/autopilot/stop`, when you press Stop (never through a link);
+- `~/.claude/autopilot-usage` after each turn, from the limit figures Claude Code reports for this session, in the status line's format: only the windows it saw (a window it did not see keeps the file's figures while they are fresh, and then `updated=` keeps their time), when the numbers change or at least once a minute; a linked file is left alone. Figures it shows from that file alone, when the file is older than 15 minutes, carry a staleness note. This keeps the hook's limit data fresh where there is no terminal status line (desktop app, VS Code, mobile).
+
+It ignores a limit window whose reset time is unknown (like the hook) and makes no network calls.
