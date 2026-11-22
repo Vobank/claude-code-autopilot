@@ -6,14 +6,27 @@ disable-model-invocation: true
 
 # Stop autopilot
 
-Answer in the user's language.
+Answer in the user's language. The flag is `.claude/autopilot/on` in the project root (the directory
+Claude Code was started in — the autopilot hook's messages show its absolute path; use that path, since
+your shell may have changed directory). `<config>` is `${CLAUDE_CONFIG_DIR:-$HOME/.claude}`.
 
-1. Delete `.claude/autopilot/on` in the project root (the directory Claude Code was started in — the
-   autopilot hook's messages show its absolute path; use that path, since your shell may have changed
-   directory). This switches the Stop hook off; it cleans up its service files and the weekly unlock by
-   itself. If there is no flag, say autopilot is not running here and stop. This deliberately works
-   whichever session owns the run: the user typed this command, so it also clears a run left behind by
-   a crashed or closed session.
+1. **Whose run is it?** If there is no flag, say autopilot is not running here and stop. Otherwise read
+   only its `session=` line (`grep '^session=' .claude/autopilot/on` — never print the whole flag) and
+   compare it with this session's id (`$CLAUDE_CODE_SESSION_ID` in the Bash tool, `${CLAUDE_SESSION_ID}`
+   where substituted). If `.claude/autopilot` or the flag is a symbolic link, tell the user and touch
+   nothing.
+   - **This session's run** (or the flag has no `session=` owner): delete the flag. This switches the
+     Stop hook off; it cleans up its service files and the weekly unlock by itself. Go on with step 2.
+   - **Another session's run, still alive** — its transcript was modified recently
+     (`find "${CLAUDE_CONFIG_DIR:-$HOME/.claude}/projects" -name '<that id>.jsonl' -mmin -30`, using
+     `stale_minutes` from `<config>/autopilot.conf` instead of 30 if set): do **not** delete the flag —
+     that would end it mid-edit with no summary. Write the stop request the autopilot panel writes:
+     `rm -f .claude/autopilot/stop && printf 'stop=1\n' > .claude/autopilot/stop` (absolute path). At
+     that session's next stop the hook switches the run off and has it finish the current step, commit
+     and summarise. Tell the user so, that the summary will appear in that session, and end your turn:
+     skip steps 2–4 (the other session owns the log and the work tree).
+   - **Another session's run, gone** (no recent transcript: crashed or closed): the user typed this
+     command, so clear the run left behind — delete the flag and go on with step 2.
 2. Bring the current change to a working state or revert it. Update `.claude/autopilot/log.md`
    (Done, Estimate, Decisions to review, Waiting for you). If there is git — a final commit (no push).
 3. Give a short summary:
