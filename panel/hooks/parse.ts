@@ -146,7 +146,10 @@ export const usageFileText = (
 const clip = (s: string, n = 200): string => (s.length > n ? `${s.slice(0, n - 1)}…` : s)
 const item = (ln: string): string => clip(ln.replace(/^\s*-\s*\[[ xX]\]\s*/, '').trim())
 
-/** What the log says: goal, next open plan item, newest done item, readiness. Headings in EN or RU. */
+/**
+ * What the log says: goal, next open plan item, newest done item (the first ticked one: the log template lists
+ * "Done" newest first), readiness. Headings in EN or RU.
+ */
 export const parseLog = (text: string): LogView => {
   const view: LogView = { goal: null, next: null, lastDone: null, readiness: null, waiting: 0 }
   let section = ''

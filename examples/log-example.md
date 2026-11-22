@@ -54,7 +54,7 @@ Updated: 14.03 16:40
 - [ ] [medium] README cookbook + GIF (vhs) — ~1 h
 - [ ] [small stuff] batch: consistent flag names, `--version`, shell completion — ~0.5 h
 
-# Done (latest; the rest in archive.md)
+# Done (newest first; older items move to archive.md)
 - [x] Messy CSV handling (BOM, `;`, quoted newlines, ragged rows) — 23 new tests incl. property tests on the sniffer; real files from data.gov — est 1 h, took 1.2 h (15:20–16:35)
 - [x] Error model: `CsvqError` hierarchy → one-line messages, exit codes — e2e tests for 9 failure cases — est 0.5 h, took 0.4 h
 - [x] Strict review #1 (opus): 1 blocker (SQL `COPY` could write files), 3 major, 6 minor → blocker fixed first, rest planned

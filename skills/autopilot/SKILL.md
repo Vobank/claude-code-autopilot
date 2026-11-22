@@ -243,8 +243,8 @@ Human-readable reset time: `date -d @N '+%d.%m %H:%M'` (macOS: `date -r N '+%d.%
 ## 4. The log `.claude/autopilot/log.md`
 
 Your memory between rounds: the context compacts over hours of work, the log stays. Keep it short,
-up to ~150 lines: move old "Done" items to `.claude/autopilot/archive.md`, keep the last 10–15 and a
-total count. Template: `references/templates.md` (sections: Goal, Bar, Quality gates, Architecture,
+up to ~150 lines: "Done" lists the newest item first (add new ones at the top); move old items to
+`.claude/autopilot/archive.md`, keep the last 10–15 and a total count. Template: `references/templates.md` (sections: Goal, Bar, Quality gates, Architecture,
 Estimate, Plan, Done, Decisions to review, Waiting for you, Stuck). Write the log in the user's
 language.
 

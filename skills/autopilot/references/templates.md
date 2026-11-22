@@ -125,7 +125,7 @@ Updated: DD.MM HH:MM
 - [ ] [medium] ... — ~N h
 - [ ] [small stuff] batch: ... — ~N h
 
-# Done (latest; the rest in archive.md)
+# Done (newest first; older items move to archive.md)
 - [x] ... — how verified — estimate N h, took M h (HH:MM–HH:MM)
 
 # Decisions to review
