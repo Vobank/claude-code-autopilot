@@ -263,9 +263,22 @@ case "$OUT" in *"sent again"*first*second*) ok "a redelivered message keeps its 
 case "$OUT" in *"skip what you already did: first] New: second"*) ok "only the redelivered message is labelled 'sent again'; the new one is marked new" ;; *) bad "redelivery label" "$OUT" ;; esac
 # A delivered message is sent again only within a day (like the kept off reason).
 ACTIVE=true hook; printf 'ancient\n' > "$IB/00000000000000000042-aaaa.msg"; printf 'recent\n' > "$IB/00000000000000000043-aaaa.msg"; hook
-ago 1500 "$IB/00000000000000000042-aaaa.sent"; hook
+mv "$IB"/00000000000000000042-aaaa.*.sent "$IB/00000000000000000042-aaaa.sent"   # an old-format file
+ago 1500 "$IB/00000000000000000042-aaaa.sent"; hook   # old format (no delivery time in the name): file time counts
 case "$OUT" in *"sent again"*ancient*) bad ".sent age limit" "a day-old message sent again" ;; *"sent again"*recent*) ok "a .sent older than a day is dropped, a recent one sent again" ;; *) bad ".sent age limit" "$OUT" ;; esac
 [ ! -e "$IB/00000000000000000042-aaaa.sent" ] && ok "the day-old .sent is deleted" || bad ".sent age limit" "still there"
+ACTIVE=true hook
+# New format: the delivery time is in the name, and the limit counts from it (the file's own time is the send time).
+printf 'sent-long-ago
+' > "$IB/00000000000000000044-aaaa.msg"; hook
+f44="$(ls "$IB"/00000000000000000044-aaaa.*.sent)"; ts44="${f44##*aaaa.}"; ts44="${ts44%.sent}"
+case "$ts44" in ''|*[!0-9]*) bad ".sent name" "no delivery time: $f44" ;; *) ok "a delivered message's name carries the delivery time" ;; esac
+mv "$f44" "$IB/00000000000000000044-aaaa.$((ts44 - 90000)).sent"; printf 'fresh
+' > "$IB/00000000000000000045-aaaa.msg"; hook
+case "$OUT" in *"sent again"*sent-long-ago*) bad ".sent delivery age" "delivered over a day ago, sent again" ;; *"sent again"*) bad ".sent delivery age" "$OUT" ;; *) ok "a .sent delivered over a day ago is dropped (by the name, even though the file is new)" ;; esac
+ls "$IB"/00000000000000000044-aaaa.* >/dev/null 2>&1 && bad ".sent delivery age" "still there" || ok "the long-delivered .sent is deleted"
+printf 'recent-name
+' > "$IB/00000000000000000046-aaaa.msg"; hook; ACTIVE=true hook
 ACTIVE=true hook
 # Once autopilot is off, the session's leftover phone messages (also delivered ones) are dropped.
 printf 'late\n' > "$IB/00000000000000000099-dddd.msg"; rm -f "$A/on"; hook
