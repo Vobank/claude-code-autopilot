@@ -292,6 +292,29 @@ expect "stop of the turn the switch-off reason started: released, nothing repeat
 [ ! -e "$A/.offnote" ] && ok "kept reason removed once it is known to have arrived" || bad "offnote" "left behind"
 new_case; printf 'session=os-3\n' > "$A/on"; printf 'session=os-3\nat=%s\nold reason\n' $((NOW - 90000)) > "$A/.offnote"; rm -f "$A/on"; SID=os-3; hook
 expect "a kept reason older than a day is dropped, not repeated" release
+# A planted .offnote (a cloned repository) is read on every stop of every session: it must stay cheap and expire.
+new_case; rm -f "$A/on"; { printf 'x'; head -c 4194304 /dev/zero | tr '\0' 'a'; printf '\n'; } > "$A/.offnote"
+SID=pl-1; s0=$SECONDS; hook
+[ $((SECONDS - s0)) -lt 3 ] && [ ! -e "$A/.offnote" ] && expect "planted 4 MB one-line .offnote: fast, dropped" release \
+  || bad "huge .offnote" "took $((SECONDS - s0)) s; still there: $([ -e "$A/.offnote" ] && echo yes || echo no)"
+{ printf 'session=someone-else\nat=%s\n' "$NOW"; head -c 4194304 /dev/zero | tr '\0' 'b'; printf '\n'; } > "$A/.offnote"
+s0=$SECONDS; hook; hook
+[ $((SECONDS - s0)) -lt 3 ] && [ -f "$A/.offnote" ] && expect "another session's 4 MB reason: not read, kept for its session" release \
+  || bad "foreign huge .offnote" "took $((SECONDS - s0)) s"
+printf 'session=planted\nat=99999999999\nanything\n' > "$A/.offnote"; hook
+[ ! -e "$A/.offnote" ] && ok "a .offnote dated in the future is dropped" || bad "future .offnote" "kept (would never expire)"
+printf 'session=pl-1\nat=%s\nyour own reason\n' $((NOW + 3600)) > "$A/.offnote"; hook
+[ ! -e "$A/.offnote" ] && expect "own .offnote dated in the future: dropped, not repeated" release || bad "own future .offnote" "kept"
+printf 'session=pl-1\nat=%s\n%s\n' "$NOW" "$(head -c 300000 /dev/zero | tr '\0' 'c')" > "$A/.offnote"; hook
+[ ${#OUT} -lt 140000 ] && [ ! -e "$A/.offnote" ] && expect "own oversized reason: repeated, cut to a cap" off "AUTOPILOT IS OFF. Repeated" \
+  || bad "oversized own .offnote" "reason ${#OUT} chars"
+printf 'session=pl-1\nat=%s\nline one\nline two\n' "$NOW" > "$C/note"
+if mklink "$C/note" "$A/.offnote"; then
+  hook; [ -z "$OUT" ] && [ -f "$C/note" ] && ok "a linked .offnote is ignored" || bad "linked .offnote" "out=$OUT"
+  rm -f "$A/.offnote"
+else ok "linked .offnote (skipped: no symlinks here)"; fi
+printf 'session=pl-1\nat=%s\nline one\nline two\n' "$NOW" > "$A/.offnote"; hook
+case "$OUT" in *"line one line two"*) ok "a multi-line kept reason is repeated whole" ;; *) bad "multi-line .offnote" "$OUT" ;; esac
 new_case; printf 'session=os-4\n' > "$A/on"; printf 'session=os-4\nat=%s\nold run\n' "$NOW" > "$A/.offnote"; SID=os-4; hook
 [ ! -e "$A/.offnote" ] && case "$OUT" in *"old run"*) false ;; *) true ;; esac && ok "a new run drops the previous run's kept reason" || bad "offnote with a new run" "$OUT"
 # Nothing in the project counts as a phone message (a cloned repository could plant one).
