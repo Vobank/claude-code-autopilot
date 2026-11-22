@@ -3,9 +3,19 @@
 // the hook sees at its next stop: the panel prefers this session's live reading, the hook reads the usage
 // file (which the status line and the panel refresh), and both change between a poll and a stop.
 
+export const LANGS = ['en', 'ru', 'zh-CN', 'es', 'pt-BR', 'de', 'fr', 'ja', 'ko', 'tr', 'pl', 'uk'] as const
+export type Lang = (typeof LANGS)[number]
+const LANG_ALIASES: Record<string, Lang> = { zh: 'zh-CN', pt: 'pt-BR' }
+
+/** A `lang=` value to a supported code: case-insensitive, `zh` / `pt` aliases, anything else is English. */
+export const parseLang = (raw: string): Lang => {
+  const v = raw.replace(/\s/g, '').toLowerCase().replace(/_/g, '-')
+  return LANGS.find(l => l.toLowerCase() === v) ?? LANG_ALIASES[v] ?? 'en'
+}
+
 export type Flag = { owner: string; until: number | null; isStopRequested: boolean }
 /** freeDays: weekdays without the weekly rule, 1 = Mon … 7 = Sun. */
-export type Conf = { lim5: number; limw: number; idle: number; freeDays: number[]; lang: 'en' | 'ru' }
+export type Conf = { lim5: number; limw: number; idle: number; freeDays: number[]; lang: Lang }
 export type Usage = {
   fivePct: number | null
   fiveReset: number | null
@@ -68,7 +78,7 @@ export const parseConf = (text: string): Conf => {
       // Unparseable ("Sat Sun"): keep the default but still count the key as set, as the hook does.
       if (!/[^0-9\s]/.test(list)) conf.freeDays = list === '' ? [] : list.split(/\s+/).map(d => parseInt(d, 10))
     }
-    else if (key === 'lang') conf.lang = val.replace(/\s/g, '') === 'ru' ? 'ru' : 'en'
+    else if (key === 'lang') conf.lang = parseLang(val)
     else continue
     seen.add(key)
   }
@@ -193,11 +203,16 @@ export const parseLog = (text: string): LogView => {
 }
 
 /** "2 h 05 min" / "2 ч 05 мин" for a span of seconds. */
-export const span = (sec: number, lang: 'en' | 'ru'): string => {
+const UNITS: Record<Lang, [string, string, string]> = {
+  en: ['d', 'h', 'min'], ru: ['д', 'ч', 'мин'], 'zh-CN': ['天', '小时', '分钟'], es: ['d', 'h', 'min'],
+  'pt-BR': ['d', 'h', 'min'], de: ['T', 'Std', 'Min'], fr: ['j', 'h', 'min'], ja: ['日', '時間', '分'],
+  ko: ['일', '시간', '분'], tr: ['g', 'sa', 'dk'], pl: ['d', 'godz.', 'min'], uk: ['д', 'год', 'хв'],
+}
+export const span = (sec: number, lang: Lang): string => {
   const m = Math.max(0, Math.round(sec / 60))
   const h = Math.floor(m / 60)
   const mm = String(m % 60).padStart(h > 0 ? 2 : 1, '0')
-  const [du, hu, mu] = lang === 'ru' ? ['д', 'ч', 'мин'] : ['d', 'h', 'min']
+  const [du, hu, mu] = UNITS[lang]
   if (h >= 24) return `${Math.floor(h / 24)} ${du} ${h % 24} ${hu}`
   return h > 0 ? `${h} ${hu} ${mm} ${mu}` : `${mm} ${mu}`
 }

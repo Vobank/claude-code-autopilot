@@ -22,7 +22,7 @@ It shows:
   Control connected it reaches your phone).
 
 The panel opens by itself when a session starts in a project where autopilot is on. Open it any time
-with `/autopilot-panel`. Labels follow `lang=` in `autopilot.conf` (`en` or `ru`).
+with `/autopilot-panel`. Labels follow `lang=` in `autopilot.conf` (`en`, `ru`, `zh-CN`, `es`, `pt-BR`, `de`, `fr`, `ja`, `ko`, `tr`, `pl`, `uk`; aliases `zh`, `pt`; anything else falls back to `en`).
 
 ## Install
 

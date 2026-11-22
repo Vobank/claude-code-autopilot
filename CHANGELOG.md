@@ -7,6 +7,7 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions follo
 Next release: autopilot 2.1.0 (the Stop hook's behaviour changed), autopilot-panel 0.2.0.
 
 ### Added
+- `autopilot-panel`: labels in 12 languages (`lang=` in `autopilot.conf`: en, ru, zh-CN, es, pt-BR, de, fr, ja, ko, tr, pl, uk; aliases `zh`, `pt`; case-insensitive, unknown falls back to en).
 - `autopilot-remote`, a third plugin in the marketplace (`remote/`): the autopilot phone app. A local Python server (standard library only) with token pairing, an installable PWA and an Android app built by CI and attached to releases. It shows the step, readiness, deadline, limits and log; phone instructions are written to the config folder's inbox and delivered to the owner session by the Stop hook; Stop writes the `stop` file.
 
 ### Changed

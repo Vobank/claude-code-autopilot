@@ -26,7 +26,7 @@ const SNAP: Snapshot = {
   goal: 'Ship the API', next: '[large] Auth slice — ~2 h', lastDone: 'Walking skeleton — tests 12/12',
   readiness: '40% (8 of 20)', waiting: 2, logAgeMin: 3, at: 1_000_000,
 }
-const stored = (value: unknown) => ({ value: { value: { shape: 'snap-4', value }, version: 1 } })
+const stored = (value: unknown) => ({ value: { value: { shape: 'snap-5', value }, version: 1 } })
 
 test('the parsers read the files as the Stop hook does', async () => {
   expect(parseFlag('session=abc-1\r\nnonce=k3v9q2xw7m4p\nuntil=1795.0\n'))
@@ -70,6 +70,28 @@ test('the pane shows the run, its limits and its controls, on every surface', as
     expect(await ui.find({ type: 'Button', key: 'five_hour_limit-up' })).toBeTruthy()
     await ui.unmount()
   }
+})
+
+test('lang= picks the labels: codes and aliases in any case, unknown falls back to English', async ($, on) => {
+  expect(parseConf('lang=de\n').lang).toBe('de')
+  expect(parseConf('lang = ZH\n').lang).toBe('zh-CN')
+  expect(parseConf('lang=pt\n').lang).toBe('pt-BR')
+  expect(parseConf('lang=PT-br\n').lang).toBe('pt-BR')
+  expect(parseConf('lang=xx\n').lang).toBe('en')
+  expect(span(2 * 3600 + 300, 'de')).toBe('2 Std 05 Min')
+  let lang = 'de'
+  on('state.get', () => stored({ ...SNAP, lang }))
+  const ui = await $.ui.mount({ ...PANE, surface: 'desktop' })
+  expect((await ui.find({ type: 'Text', text: /Frist/ }))?.text).toContain('2 Std 05 Min übrig')
+  await ui.unmount()
+  lang = 'zh-CN'
+  const ui2 = await $.ui.mount({ ...PANE, surface: 'desktop' })
+  expect((await ui2.find({ type: 'Text', text: /截止时间/ }))?.text).toContain('2 小时 05 分钟 剩余')
+  await ui2.unmount()
+  lang = parseConf('lang=klingon\n').lang
+  const ui3 = await $.ui.mount({ ...PANE, surface: 'desktop' })
+  expect((await ui3.find({ type: 'Text', text: /Deadline/ }))?.text).toContain('2 h 05 min left')
+  await ui3.unmount()
 })
 
 test('another session sees the run but gets no stop button', async ($, on) => {
@@ -122,7 +144,7 @@ function fakeWorld(on: any, files: Record<string, string>): Fake {
   on('state.get', async (_: unknown, e: unknown, next: (e: unknown) => Promise<any>) => {
     const real = await next(e)
     if (written) return real
-    return { value: { value: { shape: 'snap-4', value: SNAP }, version: real?.value?.version ?? 0 } }
+    return { value: { value: { shape: 'snap-5', value: SNAP }, version: real?.value?.version ?? 0 } }
   })
   on('session.root', () => ({ value: ROOT }))
   on('session.cwd', () => ({ value: ROOT }))
