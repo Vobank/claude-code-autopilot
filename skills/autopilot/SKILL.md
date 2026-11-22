@@ -378,7 +378,14 @@ When the user asks to stop:
    that path, since your shell may have changed directory. This switches the hook off (it cleans up its
    service files and the unlock itself).
 2. Update the log; if there is git — a final commit.
-3. Give a short summary in the user's language:
+3. Write the review packet `.claude/autopilot/report.md` (goal, readiness and bar, what was done, commits
+   since the start tag with diff totals, tests and gates, decisions to review, what waits for the user,
+   limits, wall time, a ready-to-paste PR description). Plugin install:
+   `bash "${CLAUDE_PLUGIN_ROOT}/scripts/autopilot-report.sh" "<project root>"` — it prints the path and
+   changes nothing in git. Standalone install (that line shows the literal placeholder): write the file
+   yourself with those sections, from the log, `git log --oneline <tag>..HEAD` and
+   `git diff --shortstat <tag> HEAD`.
+4. Give a short summary in the user's language, starting with the path of the review packet:
    - what was done (the essentials, not everything);
    - readiness in percent and roughly how much is left to a finished product;
    - decisions worth reviewing;

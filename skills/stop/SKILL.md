@@ -31,7 +31,13 @@ your shell may have changed directory). `<config>` is `${CLAUDE_CONFIG_DIR:-$HOM
      command, so clear the run left behind — delete the flag and go on with step 2.
 2. Bring the current change to a working state or revert it. Update `.claude/autopilot/log.md`
    (Done, Estimate, Decisions to review, Waiting for you). If there is git — a final commit (no push).
-3. Give a short summary:
+   Then write the review packet:
+   `bash "${CLAUDE_PLUGIN_ROOT}/scripts/autopilot-report.sh" "<project root>"` (absolute path). It writes
+   `.claude/autopilot/report.md` from the log and git — goal, readiness and bar, what was done, the commits
+   since the `autopilot-start-…` tag with diff totals, tests and gates, decisions to review, what waits for
+   the user, limits, wall time and a ready-to-paste PR description — prints its path, and changes nothing
+   in git. If it fails, say why in one line and go on.
+3. Give a short summary, with the path of the review packet first:
    - what was done (the essentials, not everything);
    - readiness in percent (bar criteria met / total) and roughly how many hours are left to a
      finished product;

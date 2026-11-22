@@ -729,6 +729,136 @@ DCFG="$C/cfg" doc; dexpect "CLAUDE_CONFIG_DIR is honoured (settings, usage, conf
 case "$OUT" in *FAIL*) bad "doctor CLAUDE_CONFIG_DIR" "$OUT" ;; *warn*) [ "$HASGIT" = 1 ] && bad "doctor CLAUDE_CONFIG_DIR" "$OUT" || ok "doctor with CLAUDE_CONFIG_DIR: no problems" ;; *) ok "doctor with CLAUDE_CONFIG_DIR: all checks pass" ;; esac
 [ ! -s "$ERR" ] && ok "doctor: nothing on stderr in any case" || bad "doctor stderr" "$(head -3 "$ERR")"
 
+echo "Review packet (report.md at the end of a run)"
+REP="$REPO/scripts/autopilot-report.sh"
+when() { date -d "@$1" "+$2" 2>/dev/null || date -r "$1" "+$2"; }
+# rep_case: a run that started 2 h 05 min ago (tag), two commits since, an English log, limit data.
+rep_case() {
+  n=$((n + 1)); C="$ROOT/case$n"; H="$C/home"; P="$C/proj"; A="$P/.claude/autopilot"; ERR="$ROOT/report-stderr"
+  mkdir -p "$H/.claude" "$A"
+  cat > "$A/log.md" <<'EOF'
+# Goal
+(what the user wants, in your own words; who the product is for)
+A CLI that converts CSV to JSON for data engineers.
+
+# Bar (definition of a finished professional product)
+- [x] converts valid CSV
+- [ ] clear error on bad input
+- [x] tests for the main journeys
+
+# Quality gates
+- tests: `npm test` (42 passing)
+
+# Estimate to finished product
+Readiness: 67% (2 of 3 bar criteria met)
+
+# Plan (most valuable first)
+- [ ] [major] error messages — ~2 h
+
+# Done (newest first; older items move to archive.md)
+- [x] Edge case in quoting fixed — failing test first — estimate 1 h, took 0.5 h
+- [x] Streaming conversion — run on a 1 GB file — estimate 2 h, took 2 h
+
+# Decisions to review
+- Streaming parser instead of loading the whole file
+
+# Waiting for you
+- Push the branch and open a PR
+
+# Stuck
+EOF
+  printf -- '- [x] old one\n- [x] old two\n' > "$A/archive.md"
+  printf 'five_pct=42.5\nfive_reset=%s\nweek_pct=30\nweek_reset=%s\nupdated=%s\n' $((NOW + 3600)) $((NOW + 200000)) "$(date +%s)" > "$H/.claude/autopilot-usage"
+  if [ "$HASGIT" = 1 ]; then
+    gitq init; echo a > "$P/a.txt"; gitq add a.txt; gitq commit -m base; gitq checkout -b autopilot/x
+    TAG="autopilot-start-$(when $(($(date +%s) - 7530)) %Y%m%d-%H%M)"; gitq tag "$TAG"
+    echo b >> "$P/a.txt"; echo new > "$P/b.txt"; gitq add a.txt b.txt; gitq commit -m "Stream the conversion"
+    echo c >> "$P/a.txt"; gitq commit -am "Fix quoting edge case"
+    printf '.claude/autopilot/\n' >> "$P/.git/info/exclude"
+  fi
+}
+rep() { OUT="$(HOME="$H" CLAUDE_PROJECT_DIR="$P" CLAUDE_CONFIG_DIR="${DCFG:-}" "$SH" "$REP" "$@" 2>>"$ERR")"; CODE=$?; }
+gitstate() { git -C "$P" for-each-ref --format='%(refname) %(objectname)' 2>/dev/null; git -C "$P" symbolic-ref -q HEAD 2>/dev/null; git -C "$P" status --porcelain 2>/dev/null; cksum < "$P/.git/index" 2>/dev/null; }
+if [ "$HASGIT" = 1 ]; then
+  rep_case; before="$(gitstate)"; rep; RPT="$A/report.md"
+  [ "$CODE" = 0 ] && [ "$OUT" = "$RPT" ] && [ -f "$RPT" ] && ok "report written; its path is printed" || bad "report path" "code $CODE out=$OUT"
+  [ "$(gitstate)" = "$before" ] && ok "report changes no git state (refs, HEAD, index, work tree)" || bad "report git state" "changed"
+  rpt="$(cat "$RPT" 2>/dev/null)"
+  chk() { case "$rpt" in *"$2"*) ok "report: $1" ;; *) bad "report: $1" "lacks «$2»" ;; esac; }
+  chk "goal from the log (template hint skipped)" "## Goal
+
+A CLI that converts CSV to JSON for data engineers."
+  case "$rpt" in *"what the user wants, in your own words"*) bad "report: template hint" "copied" ;; *) ok "report: template hints in parentheses are not copied" ;; esac
+  chk "readiness from the log" "Readiness (from the log): 67% (2 of 3 bar criteria met)"
+  chk "bar counted, open criteria listed" "Bar: 2 of 3 criteria met.
+
+Still open:
+
+- [ ] clear error on bad input"
+  chk "done items newest first, archive counted" "- [x] Edge case in quoting fixed — failing test first — estimate 1 h, took 0.5 h
+- [x] Streaming conversion — run on a 1 GB file — estimate 2 h, took 2 h
+
+2 older item(s) in archive.md."
+  chk "commits since the start tag with diff totals" "## Commits since \`$TAG\`
+
+2 commit(s) · 2 files changed, 3 insertions(+)"
+  case "$rpt" in *"Fix quoting edge case"*"Stream the conversion"*) ok "report: git log --oneline, newest first" ;; *) bad "report: commit list" "$rpt" ;; esac
+  case "$rpt" in *"base"*) bad "report: commit list" "includes the commit before the tag" ;; *) ok "report: commits before the tag are left out" ;; esac
+  chk "tests and gates from the log" "## Tests and quality gates
+
+- tests: \`npm test\` (42 passing)"
+  chk "decisions to review" "## Decisions to review
+
+- Streaming parser instead of loading the whole file"
+  chk "waiting for you" "## Waiting for you
+
+- Push the branch and open a PR"
+  case "$rpt" in *"## Stuck"*) bad "report: empty Stuck" "printed" ;; *) ok "report: an empty Stuck section is left out" ;; esac
+  chk "limits used" "5-hour: 42% (resets "
+  chk "wall time from the tag's date" "total: 2 h 0"
+  chk "rollback tag and added files" "\`git reset --hard $TAG\` — only after review."
+  chk "files added since the tag are named" "- \`b.txt\`"
+  chk "ready-to-paste PR description" "~~~markdown
+## Summary
+
+A CLI that converts CSV to JSON for data engineers.
+
+## Changes
+
+- Edge case in quoting fixed — failing test first
+- Streaming conversion — run on a 1 GB file"
+  case "$rpt" in *"~~~markdown"*"## Notes for reviewers"*"- Streaming parser instead"*"- 2 commit(s)"*"~~~") ok "report: PR notes carry decisions and totals, fence closed" ;; *) bad "report: PR notes" "$rpt" ;; esac
+  [ ! -s "$ERR" ] && ok "report: nothing on stderr" || bad "report stderr" "$(head -3 "$ERR")"
+  ls "$A"/.report.* >/dev/null 2>&1 && bad "report temp file" "left behind" || ok "report leaves no temporary file"
+  # Uncommitted tracked changes are flagged; running twice replaces the file.
+  echo d >> "$P/a.txt"; rep; rpt="$(cat "$RPT")"; chk "uncommitted tracked changes are flagged" "Uncommitted changes to 1 tracked file(s)"
+  # A Russian log gets Russian labels.
+  rep_case; printf '# Цель\nКонвертер CSV в JSON.\n\n# Планка\n- [x] работает\n- [ ] ошибки понятны\n\n# Сделано (сначала новое)\n- [x] Потоковая конвертация\n\n# Решения на проверку\n- Потоковый парсер\n\n# Ждёт вас\n- Опубликовать ветку\n' > "$A/log.md"
+  rep; rpt="$(cat "$A/report.md")"
+  case "$rpt" in *"# Отчёт автопилота"*"## Цель"*"Конвертер CSV в JSON."*"Планка: выполнено 1 из 2"*"- [x] Потоковая конвертация"*"## Решения на проверку"*"- Потоковый парсер"*"## Ждёт вас"*"- Опубликовать ветку"*"Описание для PR"*) ok "report: a Russian log gets Russian labels and its sections" ;; *) bad "report RU" "$rpt" ;; esac
+  # Foreign state is refused: tracked by git.
+  rep_case; gitq add -f .claude/autopilot/log.md; gitq commit -m planted; rep
+  [ "$CODE" = 1 ] && [ -z "$OUT" ] && [ ! -e "$A/report.md" ] && ok "report: git-tracked state refused, nothing written" || bad "report tracked" "code $CODE out=$OUT"
+  # A run without a start tag: commits unknown, said so.
+  rep_case; gitq tag -d "$TAG"; rep; rpt="$(cat "$A/report.md")"
+  case "$rpt" in *"No autopilot-start-* tag on this branch"*"Unknown (no autopilot-start-* tag)."*) ok "report: no start tag is said, not guessed" ;; *) bad "report no tag" "$rpt" ;; esac
+else ok "report git tests skipped (no git)"; fi
+rep_case; rm -rf "$P/.git"; rep; rpt="$(cat "$A/report.md" 2>/dev/null)"
+case "$rpt" in *"No git repository: no commits to show."*"## Decisions to review"*) [ "$CODE" = 0 ] && ok "report without git: written from the log alone" || bad "report no git" "code $CODE" ;; *) bad "report no git" "$rpt" ;; esac
+rep_case; rm "$A/log.md"; rep
+[ "$CODE" = 1 ] && [ ! -e "$A/report.md" ] && ok "report: no log, nothing written, exit 1" || bad "report no log" "code $CODE"
+rep_case; printf 'mine\n' > "$C/target.md"
+if mklink "$C/target.md" "$A/report.md"; then
+  rep; [ "$(cat "$C/target.md")" = mine ] && [ -f "$A/report.md" ] && [ ! -L "$A/report.md" ] && ok "report: a linked report.md is replaced, never written through" || bad "report link" "target changed"
+else ok "report linked target (skipped: no symlinks here)"; fi
+rep_case; rm -rf "$A"; mkdir -p "$C/elsewhere"; printf '# Goal\nx\n' > "$C/elsewhere/log.md"
+if mklink "$C/elsewhere" "$A"; then rep; [ "$CODE" = 1 ] && [ ! -e "$C/elsewhere/report.md" ] && ok "report: linked state folder refused" || bad "report linked dir" "code $CODE"
+else ok "report linked state folder (skipped: no symlinks here)"; fi
+rep_case; rm -rf "$P/.git" 2>/dev/null; rm "$H/.claude/autopilot-usage"; mkdir -p "$C/cfg"; printf 'lang=ru\n' > "$C/cfg/autopilot.conf"; DCFG="$C/cfg" rep
+case "$(cat "$A/report.md")" in *"Неизвестны (нет данных о лимитах)."*) ok "report: CLAUDE_CONFIG_DIR honoured (lang=ru there, no limit data)" ;; *) bad "report CLAUDE_CONFIG_DIR" "$(head -5 "$A/report.md")" ;; esac
+grep -q 'autopilot-report.sh' skills/stop/SKILL.md && grep -q 'autopilot-report.sh' "$SKILL" \
+  && ok "stop skill and the skill's stop section run the review packet" || bad "report wiring" "autopilot-report.sh not in the stop skill or SKILL.md section 9"
+
 echo "Skill"
 if bash tools/build.sh --check >/dev/null 2>&1; then ok "embedded scripts match scripts/"; else bad "embedded scripts stale" "run: bash tools/build.sh"; fi
 desc="$(sed -n 's/^description:[[:space:]]*//p' "$SKILL" | head -1)"
