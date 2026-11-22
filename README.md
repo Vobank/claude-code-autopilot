@@ -25,50 +25,28 @@ Autopilot is on. To stop: Esc, then "stop". To ask how much is left: Esc and ask
   Readiness 64% (14/22) · about 3–5 h left · 5h limit: 41%
 ```
 
-## Why
+> Two terms used below. **Bar** = the definition of finished: a written list of checkable criteria for
+> your project. **Stop hook** = a Claude Code hook that runs when Claude tries to end its turn; autopilot
+> uses it to send Claude back to work.
 
-Ask any coding agent to "do everything yourself" and you get one of two results: it stops early and
-declares victory, or it keeps going and piles up code nobody designed. Autopilot fixes both.
+## Before you run it
 
-| Without autopilot | With autopilot |
-|---|---|
-| "Done!" after 20 minutes, half the work missing | Works until **you** say stop — a Stop hook holds the session |
-| Code first, design never | **Architecture first**: ranked quality attributes, components, ADRs with real alternatives |
-| "Should work" | Every item has acceptance criteria and a **Definition of Done**; tests, linters and a real run before each commit |
-| Grades its own homework | An **independent reviewer** (fresh opus agent) installs it from scratch and tries to break it |
-| Polishes trivia | Picks the **most valuable** item each time; small stuff is batched |
-| "Almost ready" | Readiness in % against a written bar, hours left as a range, corrected by real pace |
-| Burns your subscription | Stops at 70% of the 5-hour limit, asks before eating the weekly one, cheap models for mechanical work |
-
-### Measured, not just claimed
-
-The `architecture-first` eval gives Claude a greenfield task ("build a personal-expenses CLI in Python")
-with and without the plugin; an LLM judge reads the resulting `docs/architecture.md`. All runs so far,
-unfiltered (the graders were being fixed between them):
-
-| Run | With autopilot | Without |
-|---|---|---|
-| 1 | 0.00 | 0.00 |
-| 2 | 0.33 | 0.00 |
-| 3 (final graders) | **0.80** | 0.20 |
-
-In run 3 the plugin arm passed: architecture doc ✓, judge ✓ (3/3 votes), ADR files ✗, exact money
-arithmetic ✓; the arm without the plugin passed only the money check. Since then the ADR-file grader was
-removed (the method lets a small tool record decisions inside the architecture doc), and no recomputed
-score is claimed. Limitations: n=1 per configuration, and the eval sandbox on Windows had no Bash, so this
-measures autopilot's method applied without the Stop hook (the no-shell fallback), not a full multi-hour
-run. An early signal, not a benchmark. Reproduce:
-`claude plugin eval . --tag quality --ablation with-without --allow-tools Write Edit`.
+- **Git safety.** Autopilot creates and switches to a new branch `autopilot/YYYYMMDD-HHMM`, commits your
+  uncommitted changes to *tracked* files there as "State before autopilot", and tags the start
+  `autopilot-start-YYYYMMDD-HHMM`; your own branch stays untouched. Everything after that is local
+  commits only — it never pushes. Say `roll everything back` to return to the tag. With no repository it
+  runs `git init` locally (never in your home directory or a filesystem root); without git there is no
+  rollback point.
+- **Settings it edits.** `~/.claude/settings.json`: sets `statusLine` (an existing one is saved and still
+  shown). The project's `.claude/settings.local.json`: sets `CLAUDE_CODE_STOP_HOOK_BLOCK_CAP` to `"1000"`
+  (this project only). Claude Code may ask your permission. A project's shared `.claude/settings.json`
+  is never edited. Full list and uninstall: [Uninstall](#uninstall).
+- **First run.** The block-cap setting only applies to new sessions, so the very first run may stop after
+  about 8 rounds: type `claude --continue` and it carries on.
 
 ## Install
 
-**As a plugin (recommended)** — in Claude Code:
-
-```
-/plugin install autopilot --marketplace Vobank/claude-code-autopilot
-```
-
-Or in two steps (works on older Claude Code too):
+In Claude Code:
 
 ```
 /plugin marketplace add Vobank/claude-code-autopilot
@@ -76,6 +54,25 @@ Or in two steps (works on older Claude Code too):
 ```
 
 From a shell: `claude plugin marketplace add Vobank/claude-code-autopilot && claude plugin install autopilot@vobank`.
+
+### Try it
+
+Open any project in Claude Code and type:
+
+```
+enable autopilot for 1 hour
+```
+
+You will see "Autopilot is on. To stop: Esc, then "stop"", then the run's steps as in the example above
+(discover, the bar, architecture, slices, review), and a status line such as `5h: 23% · week: 41% · ▶ autopilot`. It
+stops by itself after an hour; to end it sooner press Esc and say `stop`.
+
+**Requirements:** Claude Code with plugin support (the optional panel needs 2.1.330 or newer, so that
+version covers everything here); bash (built into macOS/Linux; on Windows install
+[Git for Windows](https://git-scm.com/download/win)); git is optional (rollback point). The limit rules
+need a claude.ai Pro/Max login — only then does Claude Code report limit usage. If your Claude Code uses a
+custom config directory, `CLAUDE_CONFIG_DIR` is honoured: read `~/.claude` in this README as
+`$CLAUDE_CONFIG_DIR`.
 
 **Optional live panel:** `/plugin install autopilot-panel@vobank` adds a pane next to the chat with the
 current step, readiness, limit bars, the deadline, threshold buttons and a stop button, also in the
@@ -112,28 +109,29 @@ Pick **one** — two installs give two copies.
 Without the plugin, autopilot installs its Stop hook into `~/.claude/settings.json` on first run.
 </details>
 
-**Requirements:** Claude Code; bash (built into macOS/Linux; on Windows install
-[Git for Windows](https://git-scm.com/download/win)); git is optional (rollback point). The
-limit rules need a claude.ai Pro/Max login — only then does Claude Code report limit usage.
+**Also by Vobank:** [fresh-web](https://github.com/Vobank/fresh-web) (keyless, current web search and
+page reading) and [claude-arms](https://github.com/Vobank/claude-arms) (screenshots, mouse and keyboard
+on Windows, in a sandbox). All three install from the same `vobank` marketplace.
 
-### First run
+## Why
 
-On the first start autopilot configures Claude Code (it may ask permission):
-- copies its status-line script to `~/.claude/hooks/` and sets `statusLine` in
-  `~/.claude/settings.json` — an existing status line is kept and still shown;
-- sets `CLAUDE_CODE_STOP_HOOK_BLOCK_CAP` to `"1000"` in the **project's** `.claude/settings.local.json`
-  (not in global settings), because Claude Code otherwise ends a turn after 8 consecutive Stop-hook
-  blocks. Other projects and sessions keep the default cap of 8. Autopilot has its own spin protection
-  instead. It records this in `.claude/autopilot/block-cap-set`, so uninstall can remove the variable
-  again. The variable takes effect in new sessions: **the very first run may end after about 8
-  rounds** — resume it with `claude --continue`.
+Ask any coding agent to "do everything yourself" and you get one of two results: it stops early and
+declares victory, or it keeps going and piles up code nobody designed. Autopilot fixes both.
 
-If your Claude Code uses a custom config directory, `CLAUDE_CONFIG_DIR` is honoured: read `~/.claude`
-in this README as `$CLAUDE_CONFIG_DIR`.
+| Without autopilot | With autopilot |
+|---|---|
+| "Done!" after 20 minutes, half the work missing | Works until **you** say stop — the Stop hook holds the session |
+| Code first, design never | **Architecture first**: ranked quality attributes, components, ADRs with real alternatives |
+| "Should work" | Every item has acceptance criteria and a **Definition of Done**; tests, linters and a real run before each commit |
+| Grades its own homework | An **independent reviewer** (fresh opus agent) installs it from scratch and tries to break it |
+| Polishes trivia | Picks the **most valuable** item each time; small stuff is batched |
+| "Almost ready" | Readiness in % against the written bar, hours left as a range, corrected by real pace |
+| Burns your subscription | Stops at 70% of the 5-hour limit, asks before eating the weekly one, cheap models for mechanical work |
 
-If the session cannot run shell commands, autopilot does not start (it could neither hold the session
-nor verify anything) and says so, but still applies the method — discovery, bar, architecture first,
-slices, Definition of Done — as far as the available tools allow.
+Early eval result: with the plugin 0.80 vs 0.20 without on an architecture-first task (n=1 per
+configuration, an early signal, not a benchmark) — details and how to reproduce:
+[docs/evaluation.md](docs/evaluation.md). How the pieces fit together (skill, Stop hook, status line,
+agents, log): [docs/how-it-works.md](docs/how-it-works.md).
 
 ## Use
 
@@ -187,38 +185,6 @@ The full method lives in [`skills/autopilot/references/`](skills/autopilot/refer
 [quality gates](skills/autopilot/references/quality-gates.md) ·
 [strict review](skills/autopilot/references/review.md) ·
 [templates](skills/autopilot/references/templates.md).
-
-## How it works
-
-A single instruction "don't stop" is not enough: the model eventually decides it is finished. So
-autopilot leans on Claude Code's own mechanisms:
-
-| Part | Role |
-|---|---|
-| Skill `autopilot` | The method: discovery, bar, architecture, slices, gates, review, log, limits, stopping |
-| Stop hook | Fires whenever Claude tries to end its turn. While `.claude/autopilot/on` exists it sends Claude back to work — only in the session that owns the flag. Switches autopilot off on deadline, limits or spinning |
-| Status line | Claude Code exposes limit usage only to the status line, so the script saves it for the hook and shows `5h: 23% · week: 41% · ▶ autopilot` |
-| Agents | `autopilot:architect` (opus) drafts and critiques designs, `autopilot:reviewer` (opus) reviews unanchored, `autopilot:scout` (haiku) does cheap read-only searches and summaries |
-| Log | `.claude/autopilot/log.md` — memory between rounds |
-
-```mermaid
-flowchart TD
-    A["enable autopilot"] --> B{"Start checks"}
-    B -- "Fable session / 5h limit ≥ 70% / another session owns the flag" --> X["Does not start, explains why"]
-    B -- "weekly limit ≥ 70%" --> Q{"reply yes-yes-yes?"}
-    Q -- "no" --> N["Normal mode: one task"]
-    Q -- "yes" --> C
-    B -- "ok" --> C["Status line, rollback tag, flag bound to this session"]
-    C --> D["Discover → bar → architecture → pre-mortem → plan"]
-    D --> E["Most valuable slice: micro-design → build → gates → real run → commit → log"]
-    E --> F{"Claude tries to end the turn"}
-    F --> G{"Stop hook"}
-    G -- "flag present, limits fine, progress" --> E
-    G -- "plan empty" --> R["Strict review → new plan items / raise the bar"] --> E
-    G -- "stop, deadline, limit or spinning" --> H["Summary and stop"]
-```
-
-More detail: [docs/architecture.md](docs/architecture.md) and the [decision records](docs/adr/).
 
 ## Subscription limits
 
@@ -291,6 +257,9 @@ lang=en
   by the hook on an ordinary stop.
 - Spin detection needs a log entry and, in git projects, an actual change to the project's files: a run
   that only rewrites its log is stopped by design.
+- If the session cannot run shell commands, autopilot does not start (it could neither hold the session
+  nor verify anything) and says so, but still applies the method — discovery, bar, architecture first,
+  slices, Definition of Done — as far as the available tools allow.
 
 ## Troubleshooting
 

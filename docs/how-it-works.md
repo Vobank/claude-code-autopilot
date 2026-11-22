@@ -1,0 +1,35 @@
+# Autopilot — how it works
+
+Back to the [README](../README.md).
+
+A single instruction "don't stop" is not enough: the model eventually decides it is finished. So
+autopilot leans on Claude Code's own mechanisms:
+
+| Part | Role |
+|---|---|
+| Skill `autopilot` | The method: discovery, bar, architecture, slices, gates, review, log, limits, stopping |
+| Stop hook | A Claude Code hook that fires whenever Claude tries to end its turn. While `.claude/autopilot/on` exists it sends Claude back to work — only in the session that owns the flag. Switches autopilot off on deadline, limits or spinning |
+| Status line | Claude Code exposes limit usage only to the status line, so the script saves it for the hook and shows `5h: 23% · week: 41% · ▶ autopilot` |
+| Agents | `autopilot:architect` (opus) drafts and critiques designs, `autopilot:reviewer` (opus) reviews unanchored, `autopilot:scout` (haiku) does cheap read-only searches and summaries |
+| Log | `.claude/autopilot/log.md` — memory between rounds |
+
+The "bar" is the definition of finished: a written list of checkable criteria for the project.
+
+```mermaid
+flowchart TD
+    A["enable autopilot"] --> B{"Start checks"}
+    B -- "Fable session / 5h limit ≥ 70% / another session owns the flag" --> X["Does not start, explains why"]
+    B -- "weekly limit ≥ 70%" --> Q{"reply yes-yes-yes?"}
+    Q -- "no" --> N["Normal mode: one task"]
+    Q -- "yes" --> C
+    B -- "ok" --> C["Status line, rollback tag, flag bound to this session"]
+    C --> D["Discover → bar → architecture → pre-mortem → plan"]
+    D --> E["Most valuable slice: micro-design → build → gates → real run → commit → log"]
+    E --> F{"Claude tries to end the turn"}
+    F --> G{"Stop hook"}
+    G -- "flag present, limits fine, progress" --> E
+    G -- "plan empty" --> R["Strict review → new plan items / raise the bar"] --> E
+    G -- "stop, deadline, limit or spinning" --> H["Summary and stop"]
+```
+
+More detail: [architecture.md](architecture.md) and the [decision records](adr/).
