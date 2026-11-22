@@ -21,11 +21,12 @@ const PANE = {
 const SNAP: Snapshot = {
   isOn: true, owner: 'abc-1', isMine: true, until: 1_000_000 + 2 * 3600 + 300, isStopRequested: false,
   fivePct: 41, fiveReset: 1_000_000 + 5400, weekPct: 72, weekReset: 1_000_000 + 86400 * 3,
+  isUsageStale: false, usageAgeMin: null,
   lim5: 70, limw: 70, idle: 6, freeDays: [7], weeklyOff: null, isConfLocked: false, lang: 'en',
   goal: 'Ship the API', next: '[large] Auth slice — ~2 h', lastDone: 'Walking skeleton — tests 12/12',
   readiness: '40% (8 of 20)', waiting: 2, logAgeMin: 3, at: 1_000_000,
 }
-const stored = (value: unknown) => ({ value: { value: { shape: 'snap-3', value }, version: 1 } })
+const stored = (value: unknown) => ({ value: { value: { shape: 'snap-4', value }, version: 1 } })
 
 test('the parsers read the files as the Stop hook does', async () => {
   expect(parseFlag('session=abc-1\r\nnonce=k3v9q2xw7m4p\nuntil=1795.0\n'))
@@ -121,7 +122,7 @@ function fakeWorld(on: any, files: Record<string, string>): Fake {
   on('state.get', async (_: unknown, e: unknown, next: (e: unknown) => Promise<any>) => {
     const real = await next(e)
     if (written) return real
-    return { value: { value: { shape: 'snap-3', value: SNAP }, version: real?.value?.version ?? 0 } }
+    return { value: { value: { shape: 'snap-4', value: SNAP }, version: real?.value?.version ?? 0 } }
   })
   on('session.root', () => ({ value: ROOT }))
   on('session.cwd', () => ({ value: ROOT }))
@@ -178,6 +179,25 @@ test('the poll reads the files the hook writes, and after stop the pane says it 
   expect((await ui.find({ type: 'Text', text: /Waiting for you/ }))?.text).toBe('Waiting for you: 1')
   expect((await ui.find({ text: /12%/ }))?.text).toContain('12% · stops at 80% · resets in 30 min')
   expect((await ui.find({ type: 'Text', text: /Deadline/ }))?.text).toContain('1 h 00 min left')
+  // No live reading and no `updated=` in the file: the figures are of unknown age, and the pane says so.
+  expect((await ui.find({ type: 'Text', text: /usage file/ }))?.text).toContain('of unknown age')
+  await ui.unmount()
+})
+
+test('file-only limit figures older than 15 minutes carry a staleness note; fresh ones do not', async ($, on) => {
+  const now = 1_000_000
+  const usage = (updated: number) =>
+    `five_pct=12\nfive_reset=${now + 1800}\nweek_pct=30\nweek_reset=${now + 5 * 86400}\nupdated=${updated}\n`
+  const fake = fakeWorld(on, { [`${STATE}/on`]: FLAG, [`${CFG}/autopilot-usage`]: usage(now - 20 * 60) })
+  const ui = await $.ui.mount({ ...PANE, surface: 'desktop' })
+  // A threshold button rewrites autopilot.conf (in the fake folder) and then reads every file again.
+  const poll = () => ui.press({ key: 'idle_limit-up' })
+  await poll()
+  expect((await ui.find({ type: 'Text', text: /usage file/ }))?.text)
+    .toBe('These figures come from the usage file, last refreshed 20 min ago: they may be out of date and a threshold may already be crossed.')
+  fake.files.set(`${CFG}/autopilot-usage`, usage(now - 60))
+  await poll()
+  expect(await ui.find({ type: 'Text', text: /usage file/ })).toBeUndefined()
   await ui.unmount()
 })
 

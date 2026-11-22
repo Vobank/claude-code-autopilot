@@ -115,6 +115,12 @@ export const USAGE_REFRESH_S = 60
 /** Usage data older than this is stale: the hook says so in its reason (its `stalemax`), the panel shows it. */
 export const USAGE_STALE_S = 900
 
+/** The file's `updated=`: when its figures were last seen, epoch seconds; null when missing or unreadable. */
+export const usageUpdated = (text: string): number | null => {
+  const ln = lines(text).find(l => l.startsWith('updated='))
+  return ln === undefined ? null : intOf(ln.slice(8))
+}
+
 /**
  * The autopilot-usage file after a live reading, in the status line's exact format (four keys, then
  * `updated=`), or null when nothing needs writing: same numbers, refreshed less than a minute ago.

@@ -15,6 +15,10 @@ export type Snapshot = {
   fiveReset: number | null
   weekPct: number | null
   weekReset: number | null
+  /** A limit figure shown comes from the usage file (no live reading for it) and that file is stale. */
+  isUsageStale: boolean
+  /** Minutes since the usage file was last refreshed, when stale; null when fresh or of unknown age. */
+  usageAgeMin: number | null
   /** Thresholds from autopilot.conf (defaults when unset). */
   lim5: number
   limw: number
