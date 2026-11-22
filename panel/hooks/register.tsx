@@ -157,7 +157,7 @@ async function readAll($: EngineInterface): Promise<void> {
 
 // Native notifications (with Remote Control connected they reach the phone): only in the session that owns
 // the run, only for what someone who walked away would come back for, never for a stop they pressed here.
-function noteFor(prev: Snapshot, next: Snapshot): string {
+export function noteFor(prev: Snapshot, next: Snapshot): string {
   if (!prev.isMine) return ''
   const t = T[next.lang]
   if (prev.isOn && !next.isOn && !prev.isStopRequested) {
@@ -180,6 +180,7 @@ async function adjust($: EngineInterface, key: string, value: number): Promise<v
 // until the session is idle, which a running autopilot never is.
 export async function requestStop($: EngineInterface, lang: 'en' | 'ru'): Promise<void> {
   const t = T[lang]
+  if (dir === '') await refresh($)   // pressed before the first poll (right after a load or reload)
   if (await readOwn($, `${dir}/on`) === null) { $.ui.toast(t.stopFailed); return }
   try {
     await $.fs.write(`${dir}/stop`, 'stop=1\n')
