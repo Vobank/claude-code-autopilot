@@ -2,6 +2,7 @@ import { expect, test } from 'claude-code/testing'
 
 import type { Snapshot } from '../types'
 import { parseConf, parseFlag, parseLog, parseUsage, setConf, span } from './parse'
+import { noteFor } from './register'
 
 const PANE = {
   plugin: 'autopilot-panel',
@@ -98,4 +99,113 @@ test('an older stored shape is declined: the pane waits for a fresh reading', as
   const ui = await $.ui.mount({ ...PANE, surface: 'desktop' })
   expect((await ui.find({ type: 'Text' }))?.text).toBe('…')
   await ui.unmount()
+})
+
+// A fake project and config directory behind the engine's fs/session/env calls, so the panel's own poll
+// (readAll) and the stop button run end to end against files laid out as the Stop hook writes them.
+const ROOT = '/work/proj'
+const STATE = `${ROOT}/.claude/autopilot`
+const CFG = '/home/u/.claude'
+
+type Fake = { files: Map<string, string>; links: Set<string>; writes: Array<{ path: string; text: string }>; toasts: string[] }
+
+function fakeWorld(on: any, files: Record<string, string>): Fake {
+  const fake: Fake = { files: new Map(Object.entries(files)), links: new Set(), writes: [], toasts: [] }
+  const norm = (p: string) => p.replace(/\\/g, '/').replace(/^[A-Za-z]:/, '')   // the engine resolves paths (C:/ on Windows)
+  // Until the panel's first write, the pane draws SNAP (so the stop button is there); the version comes from
+  // the kit's own store underneath, so the panel's versioned write still lands.
+  let written = false
+  on('state.set', async (_: unknown, e: unknown, next: (e: unknown) => Promise<unknown>) => { written = true; return next(e) })
+  on('state.get', async (_: unknown, e: unknown, next: (e: unknown) => Promise<any>) => {
+    const real = await next(e)
+    if (written) return real
+    return { value: { value: { shape: 'snap-3', value: SNAP }, version: real?.value?.version ?? 0 } }
+  })
+  on('session.root', () => ({ value: ROOT }))
+  on('session.cwd', () => ({ value: ROOT }))
+  on('session.id', () => ({ value: 'abc-1' }))
+  on('session.usage', () => ({ deny: 'no live reading in a test' }))
+  on('env.get', (_: unknown, e: { name: string }) => ({ value: e.name === 'HOME' ? '/home/u' : undefined }))
+  on('clock.now', () => ({ value: 1_000_000 * 1000 }))
+  on('fs.stat', (_: unknown, e: { path: string; resolve: boolean }) => {
+    const p = norm(e.path)
+    if (p === STATE) return { value: { kind: 'dir', isLink: false, size: 0, mtimeMs: 0 } }
+    if (!fake.files.has(p)) return { deny: `ENOENT: ${p}` }
+    return { value: { kind: 'file', isLink: fake.links.has(p), size: fake.files.get(p)!.length, mtimeMs: 1_000_000 * 1000, realPath: p } }
+  })
+  on('fs.read', (_: unknown, e: { path: string }) => {
+    const p = norm(e.path)
+    return fake.files.has(p) ? { value: fake.files.get(p) } : { deny: `ENOENT: ${p}` }
+  })
+  on('fs.exists', (_: unknown, e: { path: string }) => ({ value: fake.files.has(norm(e.path)) }))
+  on('fs.write', (_: unknown, e: { path: string; text: string }) => {
+    fake.writes.push({ path: norm(e.path), text: e.text })
+    fake.files.set(norm(e.path), e.text)
+    return { value: undefined }
+  })
+  on('ui.toast', (_: unknown, e: { text: string }) => { fake.toasts.push(e.text); return { value: undefined } })
+  on('ui.notify', () => ({ value: { isSent: false } }))
+  return fake
+}
+
+const FLAG = 'session=abc-1\nnonce=k3v9q2xw7m4p\n'
+
+test('pressing stop writes the stop file next to the flag and says what happens next', async ($, on) => {
+  const fake = fakeWorld(on, { [`${STATE}/on`]: FLAG })
+  const ui = await $.ui.mount({ ...PANE, surface: 'desktop' })
+  await ui.press({ key: 'stop' })
+  await ui.unmount()
+  expect(fake.writes.filter(w => w.path.endsWith('/stop'))).toEqual([{ path: `${STATE}/stop`, text: 'stop=1\n' }])
+  expect(fake.files.get(`${STATE}/on`)).toBe(FLAG)   // the flag itself is never rewritten
+  expect(fake.toasts).toEqual(['Stopping: autopilot finishes the current step, commits and gives a summary.'])
+})
+
+test('the poll reads the files the hook writes, and after stop the pane says it is stopping', async ($, on) => {
+  const now = 999_960   // the pane counts from the poll's minute (1_000_000 s rounded down)
+  fakeWorld(on, {
+    [`${STATE}/on`]: `${FLAG}until=${now + 3600}\n`,
+    [`${STATE}/log.md`]: '# Goal\nShip it\n\n# Plan (most valuable first)\n- [ ] [large] Payments — ~2 h\n\n# Waiting for you\n- push\n',
+    [`${CFG}/autopilot.conf`]: 'five_hour_limit=80\n',
+    [`${CFG}/autopilot-usage`]: `five_pct=12\nfive_reset=${now + 1800}\nweek_pct=30\nweek_reset=${now + 5 * 86400}\n`,
+  })
+  const ui = await $.ui.mount({ ...PANE, surface: 'terminal' })
+  await ui.press({ key: 'stop' })
+  expect((await ui.find({ type: 'Text', text: /Stopping/ }))?.text).toContain('finishes the current step')
+  expect((await ui.find({ type: 'Text', text: /Payments/ }))?.text).toContain('Working on')
+  expect((await ui.find({ type: 'Text', text: /Log updated/ }))?.text).toContain('Log updated')
+  expect((await ui.find({ type: 'Text', text: /Waiting for you/ }))?.text).toBe('Waiting for you: 1')
+  expect((await ui.find({ text: /12%/ }))?.text).toContain('12% · stops at 80% · resets in 30 min')
+  expect((await ui.find({ type: 'Text', text: /Deadline/ }))?.text).toContain('1 h 00 min left')
+  await ui.unmount()
+})
+
+test('stop writes nothing when the flag is gone', async ($, on) => {
+  const fake = fakeWorld(on, {})
+  const ui = await $.ui.mount({ ...PANE, surface: 'terminal' })
+  await ui.press({ key: 'stop' })
+  await ui.unmount()
+  expect(fake.writes).toEqual([])
+  expect(fake.toasts).toEqual(['Could not ask autopilot to stop. Say "stop" in the chat.'])
+})
+
+test('stop writes nothing when the flag is a link (a cloned repository could plant one)', async ($, on) => {
+  const fake = fakeWorld(on, { [`${STATE}/on`]: FLAG })
+  fake.links.add(`${STATE}/on`)
+  const ui = await $.ui.mount({ ...PANE, surface: 'mobile' })
+  await ui.press({ key: 'stop' })
+  await ui.unmount()
+  expect(fake.writes).toEqual([])
+  expect(fake.toasts.at(-1)).toBe('Could not ask autopilot to stop. Say "stop" in the chat.')
+})
+
+test('notifications: only the owner, only for an unrequested stop or something new waiting', () => {
+  const off = { ...SNAP, isOn: false }
+  expect(noteFor(SNAP, off)).toBe('Autopilot stopped · Readiness: 40% (8 of 20)')
+  expect(noteFor(SNAP, { ...off, readiness: null })).toBe('Autopilot stopped')
+  expect(noteFor({ ...SNAP, isStopRequested: true }, off)).toBe('')        // stop pressed here
+  expect(noteFor({ ...SNAP, isMine: false }, off)).toBe('')                // another session's run
+  expect(noteFor(SNAP, { ...SNAP, waiting: 3 })).toBe('Autopilot needs you: a new item under "Waiting for you"')
+  expect(noteFor(SNAP, { ...SNAP, waiting: 1 })).toBe('')
+  expect(noteFor(SNAP, { ...SNAP, lang: 'ru', isOn: false, readiness: null })).toBe('Автопилот остановился')
+  expect(noteFor(SNAP, SNAP)).toBe('')
 })
