@@ -548,6 +548,61 @@ class Review14(ServerCase):
         self.assertEqual(self.req("GET", "/api/status")[0], 200)   # still serving
 
 
+class InboxCleanup(ServerCase):
+    def make_inbox(self, session, age_days, names=("1-a.sent", "2-b.msg")):
+        d = self.cfg / "autopilot-remote" / "inbox" / session
+        d.mkdir(parents=True, exist_ok=True)
+        t = time.time() - age_days * 86400
+        for n in names:
+            (d / n).write_text("x\n", encoding="utf-8")
+            os.utime(str(d / n), (t, t))
+        os.utime(str(d), (t, t))
+        return d
+
+    def test_inboxes_of_gone_sessions_are_removed_and_nothing_else(self):
+        gone = self.make_inbox("gone-session-1", 8)
+        empty = self.make_inbox("gone-session-2", 8, names=())
+        recent = self.make_inbox("recent-session", 2)
+        self.turn_on("session=owner-session\n")
+        owner = self.make_inbox("owner-session", 30)
+        foreign = self.make_inbox("other-stuff-1", 30, names=("1-a.msg", "notes.txt"))
+        self.assertEqual(ar.clean_inboxes(time.time(), {"owner-session"}), 2)
+        self.assertFalse(gone.exists())
+        self.assertFalse(empty.exists())
+        for d in (recent, owner, foreign):
+            self.assertTrue(d.exists(), d)
+        self.assertTrue((foreign / "notes.txt").exists())
+
+    def test_the_server_cleans_at_most_once_an_hour_and_keeps_its_runs_owners(self):
+        self.turn_on("session=owner-session\n")
+        owner = self.make_inbox("owner-session", 30)
+        gone = self.make_inbox("gone-session-1", 8)
+        remote = ar.Remote([self.project], TOKEN)
+        remote.clean(time.time())
+        self.assertFalse(gone.exists())
+        self.assertTrue(owner.exists())
+        again = self.make_inbox("gone-session-3", 8)
+        remote.clean(time.time() + 60)
+        self.assertTrue(again.exists())                      # within the hour: no second pass
+        remote.clean(time.time() + ar.CLEAN_EVERY + 1)
+        self.assertFalse(again.exists())
+
+    def test_a_linked_inbox_is_left_alone(self):
+        target = self.tmp / "elsewhere"
+        target.mkdir()
+        (target / "1-a.msg").write_text("x\n", encoding="utf-8")
+        old = time.time() - 30 * 86400
+        os.utime(str(target / "1-a.msg"), (old, old))
+        root = self.cfg / "autopilot-remote" / "inbox"
+        root.mkdir(parents=True, exist_ok=True)
+        try:
+            os.symlink(str(target), str(root / "linked-session"), target_is_directory=True)
+        except (OSError, NotImplementedError):
+            self.skipTest("no symlinks here")
+        ar.clean_inboxes(time.time(), set())
+        self.assertTrue((target / "1-a.msg").exists())
+
+
 class StopAndRememberedOptions(unittest.TestCase):
     run_main = Startup.run_main
 
