@@ -309,7 +309,7 @@ Say `remove autopilot completely` (the steps live in
 `~/.claude/settings.json`; restore `statusLine` from `~/.claude/hooks/autopilot-statusline-orig.sh` (or
 delete `statusLine` if that file does not exist); in each project where `.claude/autopilot/block-cap-set`
 exists, remove `CLAUDE_CODE_STOP_HOOK_BLOCK_CAP` from that project's `.claude/settings.local.json`; delete
-`~/.claude/hooks/autopilot-*`, `~/.claude/autopilot-usage`, `~/.claude/autopilot.conf`. Project state
+`~/.claude/hooks/autopilot-*`, `~/.claude/autopilot-usage`, `~/.claude/autopilot.conf`, `~/.claude/autopilot-remote.json`, `~/.claude/autopilot-remote/`. Project state
 (`.claude/autopilot/`, `autopilot-start-*` tags, `autopilot/*` branches) is left alone unless you ask
 for it to be deleted.
 

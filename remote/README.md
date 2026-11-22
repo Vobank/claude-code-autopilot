@@ -19,7 +19,7 @@ subscription limits, what waits for you, the full log — plus **send Claude an 
                                                   ▼  writes
                                   <config>/autopilot-remote/inbox/<session>/*.msg   (outside the project)
                                                   │
-                          autopilot's Stop hook ◀─┘ hands them to Claude, then deletes them
+                          autopilot's Stop hook ◀─┘ hands them to Claude (renamed .sent; deleted once seen)
 ```
 
 ## Install
@@ -57,7 +57,7 @@ In the Android app there is one token per computer, and a "Pair with another com
 | On the phone | What happens on the computer |
 |---|---|
 | See status | Reads `.claude/autopilot/on` (only the owner's short id and the deadline) and `log.md`; limits from `~/.claude/autopilot-usage`, bars against `five_hour_limit` / `weekly_limit` from `autopilot.conf` |
-| Send an instruction | Writes one file, `<config>/autopilot-remote/inbox/<owner session id>/<time>-<rand>.msg` (outside the project, written atomically; at most 20 undelivered, 2000 characters each). At its next stop the owning session's Stop hook hands all of them, in order and whole, to Claude as a message from you and deletes them. Accepted only once the run has a session owner (otherwise "autopilot is just starting"). |
+| Send an instruction | Writes one file, `<config>/autopilot-remote/inbox/<owner session id>/<time>-<rand>.msg` (outside the project, written atomically; at most 20 undelivered, 2000 characters each). At its next stop the owning session's Stop hook hands all of them, in order and whole, to Claude as a message from you, renames them to `.sent` and deletes them at the next stop of the turn they started (if Claude Code dropped that reason, a fresh turn gets them again, marked "sent again"). Accepted only once the run has a session owner (otherwise "autopilot is just starting"). |
 | Stop | Writes `.claude/autopilot/stop` (the same file the autopilot panel's Stop uses). Claude finishes the current step, commits and summarises; the hook's reason says "pressed Stop (autopilot panel or phone app)". |
 | Open the log | Shows `log.md` (up to the last 64 KB) |
 
@@ -128,7 +128,7 @@ tunnel's access control as well.
 - **Instructions live outside the project:** `<config>/autopilot-remote/inbox/<session id>/*.msg`, one file per
   message, written atomically; at most 20 undelivered, 2000 characters each, and only once the run's flag has a
   session owner. The Stop hook delivers whole messages only, strictly in order (up to ~12000 characters per stop; from the first message that does not fit, all later ones wait for
-  the next stop) and drops a session's leftover messages once its autopilot is off. Nothing inside the project is ever treated as a phone message, so a cloned repository cannot
+  the next stop), keeps delivered ones as `.sent` until the next stop shows Claude saw them (redelivered once otherwise) and drops a session's leftover messages once its autopilot is off. Nothing inside the project is ever treated as a phone message, so a cloned repository cannot
   plant one; a linked `.claude` folder is ignored by the server and the hook.
 - **Narrow write surface:** the server writes only those message files and `stop` (in the projects you listed,
   only while autopilot runs). It never runs commands and never reads other files.

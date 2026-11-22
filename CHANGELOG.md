@@ -4,6 +4,8 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions follo
 
 ## [Unreleased]
 
+Next release: autopilot 2.1.0 (the Stop hook's behaviour changed), autopilot-panel 0.2.0.
+
 ### Added
 - `autopilot-remote`, a third plugin in the marketplace (`remote/`): the autopilot phone app. A local Python server (standard library only) with token pairing, an installable PWA and an Android app built by CI and attached to releases. It shows the step, readiness, deadline, limits and log; phone instructions are written to the config folder's inbox and delivered to the owner session by the Stop hook; Stop writes the `stop` file.
 
@@ -51,6 +53,9 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions follo
   (two strict reviews with only nits and no new user-visible criterion: switch off, then say so). The
   skill's example nonce `k3v9q2xw7m4p` is no longer accepted as proof of authorship (anyone may have
   copied it); a test runs the skill's example command, JSON-encoded as in a transcript, through the claim.
+- Docs: SECURITY.md and docs/architecture.md now list exactly what the hook writes and deletes (including
+  `.offnote` and the phone inbox outside the project) and how the usage file is written; uninstall also
+  removes `<config>/autopilot-remote/`; CI validates the panel with `--strict`.
 - Panel: Stop never writes through a linked `stop` file, and a linked `.claude` folder above the state
   directory is ignored like a linked state directory (as the hook does).
 - Stale or missing limit data is no longer silent. The status line refreshes `updated=` in

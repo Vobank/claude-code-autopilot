@@ -1,6 +1,6 @@
 # Autopilot — architecture
 
-Status: living document · last reviewed 2026-11-21
+Status: living document · last reviewed 2026-11-22
 
 ## 1. Context and scope
 
@@ -19,12 +19,12 @@ flowchart LR
   hook -- reads/writes --> state[(project/.claude/autopilot/)]
   panel[autopilot-panel plugin] -- "reads; writes stop file" --> state
   panel -- "reads; threshold buttons write" --> conf[(~/.claude/autopilot.conf)]
-  panel -- reads --> usage
+  panel -- "reads; writes after each turn" --> usage
   remote[autopilot-remote server] -- "reads; writes stop" --> state
   remote -- "writes *.msg" --> inbox[(config/autopilot-remote/inbox/session/)]
   phone([Phone app]) -- "HTTP, HMAC-signed requests" --> remote
   remote -- "writes pair.html" --> pair[(config/autopilot-remote/pair.html)]
-  hook -- "takes and deletes *.msg" --> inbox
+  hook -- "reads *.msg, renames to *.sent, deletes once seen" --> inbox
   skill -- instructs model to write --> state
   cc -- spawns --> agents[architect · reviewer · scout]
 ```
@@ -56,9 +56,9 @@ taken over by the hook, even when its owner looks dead.
 | `skills/autopilot/references/*.md` | Engineering playbook, quality gates, review protocol, templates, standalone setup | Read by the model on demand | — |
 | `scripts/autopilot-stop.sh` | Decide on every Stop event: release, keep working, or switch off | Stop-hook JSON on stdin → nothing or `{"decision":"block","reason":…}` | state dir, usage file, conf |
 | `scripts/autopilot-statusline.sh` | Persist limit usage for the hook; render the status line | Status-line JSON on stdin → one line on stdout | usage file, conf, optional previous status line |
-| `panel/` (plugin `autopilot-panel`) | Live pane: status, limits, threshold buttons, Stop button | Reads `.claude/autopilot/{on,log.md,unlocked,stop}`, `~/.claude/autopilot-usage`, `autopilot.conf`; writes `autopilot.conf` and `.claude/autopilot/stop`; ignores a symlinked state dir; no network | state dir, usage file, conf |
+| `panel/` (plugin `autopilot-panel`) | Live pane: status, limits, threshold buttons, Stop button | Reads `.claude/autopilot/{on,log.md,unlocked,stop}`, `~/.claude/autopilot-usage`, `autopilot.conf`; writes `autopilot.conf`, `.claude/autopilot/stop` (never through a link) and `~/.claude/autopilot-usage` (from `session.measure`: this session's live limit figures after each turn, only the windows it saw, when changed or a minute old); ignores a symlinked `.claude` or state dir; no network | state dir, usage file, conf |
 | `remote/` (plugin `autopilot-remote`) | Phone app: status, log, send an instruction, stop. The only component that listens on the network | HMAC-signed JSON API and PWA; reads `.claude/autopilot/{on,log.md}`, `~/.claude/autopilot-usage`, `autopilot.conf`; writes message files to the config inbox and `stop` only while autopilot runs; writes the local pairing page; ignores a symlinked state dir; Android app built by CI | state dir, usage file |
-| `hooks/hooks.json` | Register the Stop hook in plugin installs | Claude Code plugin hook config | stop script |
+| `hooks/hooks.json` | Register the Stop hook in plugin installs (30 s timeout) | Claude Code plugin hook config | stop script |
 | `agents/*.md` | Specialised subagents with pinned models | Claude Code agent definitions | — |
 | `skills/status`, `skills/stop` | User-invoked commands | `/autopilot:status`, `/autopilot:stop` | state dir |
 | `tools/build.sh` | Embed script sources into `standalone-setup.md` | `--check` for CI | scripts |
@@ -68,15 +68,16 @@ taken over by the hook, even when its owner looks dead.
 | File | Owner | Format | Lifecycle |
 |---|---|---|---|
 | `<project>/.claude/autopilot/on` | skill creates, hook reads/claims/deletes | `key=value` lines: `session=<id>`, `nonce=<random>`, `until=<epoch>`; a legacy `stop=1` line (older panels) is honoured; legacy v1 (empty or bare epoch) is parsed but held only for stops without a session id | Exists exactly while autopilot runs |
-| `<project>/.claude/autopilot/log.md` | model | Markdown sections (template) | Persists across runs; excluded from git |
+| `<project>/.claude/autopilot/log.md` | model | Markdown sections (template; "Done" newest first) | Persists across runs; excluded from git. A linked or git-tracked log came with the repository: the skill refuses to continue from it, the hook does not count it |
 | `<project>/.claude/autopilot/archive.md` | model | Markdown | Persists |
 | `stop` | panel or the phone app writes (`stop=1`), hook deletes | one line `stop=1` | Honoured at the owner's next stop; removed when the flag is gone or the run is switched off |
-| `<config>/autopilot-remote/inbox/<session id>/<time>-<rand>.msg` | autopilot-remote server, one file per message, written atomically (outside the project, so a repository cannot plant one) | text; at most 20 undelivered, 2000 characters each; accepted only once the run's flag has a session owner | The Stop hook of that session delivers them in order and whole at its next stop (~12000-character budget; from the first message that does not fit, all later ones wait for the next stop), in front of its reason, and deletes them; a symlinked inbox or message is ignored |
+| `<config>/autopilot-remote/inbox/<session id>/<time>-<rand>.msg` | autopilot-remote server, one file per message, written atomically (outside the project, so a repository cannot plant one) | text; at most 20 undelivered, 2000 characters each; accepted only once the run's flag has a session owner | The Stop hook of that session delivers them in order and whole at its next stop (~12000-character budget; from the first message that does not fit, all later ones wait for the next stop), in front of its reason, and renames them to `.sent`; at the next stop of the turn that reason started (`stop_hook_active: true`) it deletes `*.sent`, at the next stop of a fresh turn (Claude Code dropped the reason: block cap, `--max-turns`) it delivers them again, marked "sent again", before newer ones; all of a session's `*.msg`/`*.sent` are deleted once its autopilot is off; a symlinked inbox or message is ignored |
 | `<config>/autopilot-remote/pair.html` (+ `pair.js`, `style.css`, `vendor/qrcode.min.js`) | autopilot-remote server | private local page with the token and QR codes; the server has no pairing endpoint | Rewritten at each server start and opened in the browser (`--no-browser` skips opening); deleted on Ctrl+C, SIGTERM and console close (a hard kill leaves it until the next start) |
 | `.stamp`, `.idle`, `.progress` | hook | mtime marker; integer counter; fingerprint `git <cksum of git status porcelain v2 output>` (`.claude/autopilot` excluded; temp snapshot `.status.XXXXXX`, removed after use); `.stamp` mtime marks file changes (only the first 1000 status records are checked) | Removed when the flag disappears or is re-claimed |
+| `.offnote` | hook (via `mktemp .offnote.XXXXXX` + rename) | `session=<id>`, `at=<epoch>`, then the reason that switched autopilot off | Written at every switch-off; deleted at that session's next stop — repeated once first if that stop starts a fresh turn (the reason may have been dropped), within a day; deleted when a new run is held |
 | `.claim.lock` | hook | empty directory used as a `mkdir` lock | Exists only during a claim; a lock older than a minute is broken |
 | `unlocked` | skill creates, hook deletes after the run | empty | One run |
-| `~/.claude/autopilot-usage` | status line writes atomically (tmp + rename), hook reads | `key=value` | Overwritten on each refresh that carries limit data |
+| `~/.claude/autopilot-usage` | status line writes atomically (tmp + rename); the panel writes the same format in one `fs.write` (the plugin API has no rename), keeping the file's values for a window its reading lacks; hook, panel and skills read | `five_pct`, `five_reset`, `week_pct`, `week_reset` (epoch s), `updated` (epoch s: when the numbers were last seen) | Rewritten when the numbers change and at least once a minute while the status line or panel runs (the status line only on refreshes that carry limit data, the panel after each turn); never deleted. The hook says in its reason when it is missing or `updated` is over 15 minutes old |
 | `~/.claude/autopilot.conf` | user | `key=value`, `#` comments | User-managed |
 
 Invariant: the hook never deletes `on` for a session that does not own it, and never writes anything
@@ -90,12 +91,12 @@ any file is changed) → configures status line (and, standalone only, the hook)
 block cap → writes `on` with `session=` and a literal `nonce=` → discovers, sets the bar, designs,
 plans → loop.
 
-**Stop event.** Claude Code runs the hook with the session id → no flag: clean up, release → flag
+**Stop event.** Claude Code runs the hook with the session id → no flag: repeat this session's kept switch-off reason once if this stop starts a fresh turn (`.offnote`), clean up only what exists (no fork otherwise), release → flag
 owned by another session (even a dead one): release untouched → unowned flag (blank or placeholder owner counts as
 none): bind only if this session's own transcript has the flag's random `nonce=` value inside one Bash/PowerShell/Write tool call (regex over lines cut at each `"type":"` marker), else release;
-the claim runs under a `.claim.lock` (`mkdir`), re-validates the flag and rewrites it through `mktemp .on.XXXXXX` + rename → deadline passed: switch off →
-limit over threshold: switch off with instructions → idle counter (progress = log change and, in git
-projects, a real file change since the previous stop): warn / switch off → otherwise block with the "continue" reason pointing at the absolute log path.
+the claim runs under a `.claim.lock` (`mkdir`), re-validates the flag and rewrites it through `mktemp .on.XXXXXX` + rename → phone messages (`.sent` confirmed or redelivered, new `.msg` delivered and renamed) → panel Stop: switch off → deadline passed: switch off →
+limit over threshold: switch off with instructions (every switch-off keeps its reason in `.offnote`) → idle counter (progress = log change and, in git
+projects, a real file change since the previous stop; git with `core.fsmonitor=false`, skipped for a home-directory or root repository; per-file modification times checked only when the log moved and the status is unchanged): warn / switch off → otherwise block with the "continue" reason pointing at the absolute log path, plus a note when limit data is missing or older than 15 minutes.
 
 ## 6. Cross-cutting decisions
 
@@ -124,7 +125,8 @@ projects, a real file change since the previous stop): warn / switch off → oth
 | Risk | Impact | Mitigation |
 |---|---|---|
 | Claude Code changes Stop-hook semantics or the block cap | Autopilot stops early or loops | Hook output follows the documented contract; block cap handled via env; spin protection independent of Claude Code |
-| Limit data missing from the status line | Limit rules inactive | Documented; autopilot announces it at start |
+| Limit data missing or stale (no terminal status line, panel not installed, Claude Code bugs) | Limit rules act late or not at all | The panel writes the usage file on every surface; the status line refreshes `updated=` every minute; the hook names missing or >15-minute-old data in its reason; autopilot announces missing data at start |
+| Claude Code drops a block's reason (block cap, `--max-turns`) | Phone instructions or the switch-off summary instruction lost | Delivered messages kept as `.sent` and the switch-off reason as `.offnote` until a `stop_hook_active` stop confirms them; a fresh turn gets them again (at most once for the reason). Remaining gap: with `--max-turns` the session ends, so nothing can be repeated in it; messages then wait for that session's resume and are dropped when the run is found off |
 | Session id unavailable (no `$CLAUDE_CODE_SESSION_ID` in the shell and no `${CLAUDE_SESSION_ID}` substitution — e.g. skills uploaded to claude.ai, old Claude Code, other hosts) | Flag has no valid owner | Hook binds only a session whose own transcript contains the flag's random nonce; others (incl. sessions that merely loaded autopilot's skill text) are released; tests cover both |
 | Model ignores parts of the method under long contexts | Lower output quality | Log as external memory; hook reason restates the core loop and points to the playbook on every stop |
 | Two autopilots wanted in one folder | Second one refused | Documented limitation; use separate worktrees |

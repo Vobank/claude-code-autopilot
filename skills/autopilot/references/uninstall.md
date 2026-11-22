@@ -19,7 +19,8 @@
      exists as a regular file (a link, or a file git tracks, came with the repository: ignore it), remove `env.CLAUDE_CODE_STOP_HOOK_BLOCK_CAP` from that project's
      `.claude/settings.local.json` and delete the marker. Older versions set it globally: remove it from
      `~/.claude/settings.json` only if `~/.claude/autopilot.conf` contains `block_cap_set_by_autopilot=1`.
-4. Delete `~/.claude/hooks/autopilot-*`, `~/.claude/autopilot-usage`, `~/.claude/autopilot.conf`, `~/.claude/autopilot-remote.json` (the phone pairing token) and,
+4. Delete `~/.claude/hooks/autopilot-*`, `~/.claude/autopilot-usage`, `~/.claude/autopilot.conf`, `~/.claude/autopilot-remote.json` (the phone pairing token),
+   the folder `~/.claude/autopilot-remote/` (phone instruction inboxes and the pairing page) and,
    for a bare-skill install, `~/.claude/skills/autopilot`.
 5. Project state (`.claude/autopilot/`, the `autopilot-start-*` tags and `autopilot/*` branches) belongs
    to the user's projects: list what exists and delete it only if the user asks.
