@@ -1,7 +1,7 @@
 {
   "name": "autopilot",
   "displayName": "Autopilot",
-  "version": "2.0.0",
+  "version": "2.1.0",
   "description": "Autonomous mode for Claude Code: works on your project non-stop until you say stop, architecture-first, verified for real, up to professional-product quality. Starts only on an explicit 'autopilot' command.",
   "author": { "name": "Vobank", "url": "https://github.com/Vobank" },
   "homepage": "https://github.com/Vobank/claude-code-autopilot",

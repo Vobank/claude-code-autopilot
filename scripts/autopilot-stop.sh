@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# claude-code-autopilot v2.0.0 — Stop hook: keeps Claude Code working while .claude/autopilot/on exists.
+# claude-code-autopilot v2.1.0 — Stop hook: keeps Claude Code working while .claude/autopilot/on exists.
 # https://github.com/Vobank/claude-code-autopilot
 #
 # Input:  Stop-hook JSON on stdin (session_id, transcript_path, cwd, ...). Missing or invalid stdin is tolerated.
