@@ -12,6 +12,9 @@
 
 [English](README.md) | [**Русский**](README.ru.md) | [简体中文](README.zh-CN.md) | [Español](README.es.md) | [Português (Brasil)](README.pt-BR.md) | [Deutsch](README.de.md) | [Français](README.fr.md) | [日本語](README.ja.md) | [한국어](README.ko.md) | [Türkçe](README.tr.md) | [Polski](README.pl.md) | [Українська](README.uk.md)
 
+<p align="center"><img src="docs/screenshots/phone-ru-light.png" alt="Приложение автопилота на телефоне: лимиты, цель проекта, готовность, текущий шаг и последний результат, поле для указания и кнопка «Остановить»" width="320"></p>
+<p align="center"><sub>Приложение на телефоне (светлая тема, демо-проект).</sub></p>
+
 ```
  phone ── Wi-Fi / Tailscale ──▶ autopilot-remote server (your PC) ──▶ <project>/.claude/autopilot/
          every request signed          signature-checked JSON API          log.md, on  (read)
