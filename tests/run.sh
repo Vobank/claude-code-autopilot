@@ -563,6 +563,14 @@ line "{\"session_id\":\"other-2\",\"workspace\":{\"project_dir\":\"$P\"},\"rate_
 [ "$OUT" = "5h: 7%" ] && ok "no marker in a session that does not own the run" || bad "foreign marker" "output: $OUT"
 line "{\"session_id\":\"own-1\",\"workspace\":{\"project_dir\":\"$P\"},\"rate_limits\":{\"five_hour\":{\"used_percentage\":7,\"resets_at\":$((NOW + 60))}}}"
 [ "$OUT" = "5h: 7% · ▶ autopilot" ] && ok "marker in the owning session" || bad "owner marker" "output: $OUT"
+# A linked state directory or .claude (the hook ignores both) shows no marker.
+mkdir -p "$C/real/autopilot" "$C/realc/.claude/autopilot" "$C/lp/.claude" "$C/lc"
+printf 'session=own-1\n' > "$C/real/autopilot/on"; printf 'session=own-1\n' > "$C/realc/.claude/autopilot/on"
+if mklink "$C/real/autopilot" "$C/lp/.claude/autopilot" && mklink "$C/realc/.claude" "$C/lc/.claude"; then
+  line "{\"session_id\":\"own-1\",\"workspace\":{\"project_dir\":\"$C/lp\"}}"; o1="$OUT"
+  line "{\"session_id\":\"own-1\",\"workspace\":{\"project_dir\":\"$C/lc\"}}"
+  [ -z "$o1" ] && [ -z "$OUT" ] && ok "no marker through a linked state dir or .claude" || bad "linked marker" "dir: $o1 / .claude: $OUT"
+else ok "linked state dir marker (skipped: no symlinks here)"; fi
 : > "$A/on"
 mkdir -p "$H/.claude/hooks"; printf 'echo "my line"\n' > "$H/.claude/hooks/autopilot-statusline-orig.sh"
 line "{\"rate_limits\":{\"five_hour\":{\"used_percentage\":5,\"resets_at\":$((NOW + 60))}}}"
