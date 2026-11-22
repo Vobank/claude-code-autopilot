@@ -129,7 +129,7 @@ function fakeWorld(on: any, files: Record<string, string>): Fake {
   on('clock.now', () => ({ value: 1_000_000 * 1000 }))
   on('fs.stat', (_: unknown, e: { path: string; resolve: boolean }) => {
     const p = norm(e.path)
-    if (p === STATE) return { value: { kind: 'dir', isLink: false, size: 0, mtimeMs: 0 } }
+    if (p === STATE || p === `${ROOT}/.claude`) return { value: { kind: 'dir', isLink: fake.links.has(p), size: 0, mtimeMs: 0 } }
     if (!fake.files.has(p)) return { deny: `ENOENT: ${p}` }
     return { value: { kind: 'file', isLink: fake.links.has(p), size: fake.files.get(p)!.length, mtimeMs: 1_000_000 * 1000, realPath: p } }
   })
@@ -196,6 +196,27 @@ test('stop writes nothing when the flag is a link (a cloned repository could pla
   await ui.unmount()
   expect(fake.writes).toEqual([])
   expect(fake.toasts.at(-1)).toBe('Could not ask autopilot to stop. Say "stop" in the chat.')
+})
+
+test('stop writes nothing when the stop file is a link', async ($, on) => {
+  const fake = fakeWorld(on, { [`${STATE}/on`]: FLAG, [`${STATE}/stop`]: '' })
+  fake.links.add(`${STATE}/stop`)
+  const ui = await $.ui.mount({ ...PANE, surface: 'desktop' })
+  await ui.press({ key: 'stop' })
+  await ui.unmount()
+  expect(fake.writes).toEqual([])
+  expect(fake.toasts.at(-1)).toBe('Could not ask autopilot to stop. Say "stop" in the chat.')
+})
+
+test('a linked .claude folder is ignored: nothing read, stop writes nothing', async ($, on) => {
+  const fake = fakeWorld(on, { [`${STATE}/on`]: FLAG, [`${STATE}/log.md`]: '# Goal\nPlanted\n' })
+  fake.links.add(`${ROOT}/.claude`)
+  const ui = await $.ui.mount({ ...PANE, surface: 'terminal' })
+  await ui.press({ key: 'stop' })
+  expect(fake.writes).toEqual([])
+  expect((await ui.find({ type: 'Text', text: /OFF/ }))?.text).toContain('OFF')
+  expect(await ui.find({ type: 'Text', text: /Planted/ })).toBeUndefined()
+  await ui.unmount()
 })
 
 test('usage file: the status line format, only the windows seen, rewritten when changed or a minute old', () => {

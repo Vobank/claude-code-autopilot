@@ -117,6 +117,16 @@ function refresh($: EngineInterface): Promise<void> {
   return inFlight
 }
 
+// A linked state directory, or a linked `.claude` above it (a cloned repository: `.claude -> ../other/.claude`),
+// is ignored entirely, as the hook ignores it: a stat of the path itself does not see a link higher up.
+async function isStateDirOk($: EngineInterface): Promise<boolean> {
+  const isRealDir = async (path: string) => {
+    const st = await $.fs.stat(path).catch(() => null)
+    return st !== null && !st.isLink && st.kind === 'dir'
+  }
+  return dir !== '' && await isRealDir(dir.replace(/\/autopilot$/, '')) && await isRealDir(dir)
+}
+
 async function readAll($: EngineInterface): Promise<void> {
   const root = (await $.session.root().catch(() => $.session.cwd())).replace(/\\/g, '/')
   dir = `${root}/.claude/autopilot`
@@ -124,9 +134,7 @@ async function readAll($: EngineInterface): Promise<void> {
   confPath = `${cfg}/autopilot.conf`
   const nowMs = await $.clock.now()
   const now = Math.floor(nowMs / 1000)
-  // A linked state directory is ignored entirely, as the hook ignores it.
-  const dirStat = await $.fs.stat(dir).catch(() => null)
-  const isDirOk = dirStat !== null && !dirStat.isLink && dirStat.kind === 'dir'
+  const isDirOk = await isStateDirOk($)
   const own = (name: string) => (isDirOk ? readOwn($, `${dir}/${name}`) : Promise.resolve(null))
   const [flagText, logText, unlockedText, usageText, conf, me, stopText] = await Promise.all([
     own('on'), own('log.md'), own('unlocked'), readOwn($, `${cfg}/autopilot-usage`), readConf($),
@@ -209,7 +217,14 @@ async function adjust($: EngineInterface, key: string, value: number): Promise<v
 export async function requestStop($: EngineInterface, lang: 'en' | 'ru'): Promise<void> {
   const t = T[lang]
   if (dir === '') await refresh($)   // pressed before the first poll (right after a load or reload)
-  if (await readOwn($, `${dir}/on`) === null) { $.ui.toast(t.stopFailed); return }
+  // Never written through a link: a `stop` (or `.claude`) planted as a link by a cloned repository would
+  // redirect the write; a stop file that is already a regular file is simply rewritten.
+  const stopStat = await $.fs.stat(`${dir}/stop`).catch(() => null)
+  const isStopOk = stopStat === null || (!stopStat.isLink && stopStat.kind === 'file')
+  if (!isStopOk || !(await isStateDirOk($)) || await readOwn($, `${dir}/on`) === null) {
+    $.ui.toast(t.stopFailed)
+    return
+  }
   try {
     await $.fs.write(`${dir}/stop`, 'stop=1\n')
     $.ui.toast(t.stopping)

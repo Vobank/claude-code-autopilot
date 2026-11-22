@@ -16,9 +16,11 @@
   configuration and never accesses the network.
 - The **panel** (`autopilot-panel`, optional second plugin) reads the project's
   `.claude/autopilot/{on,log.md,unlocked,stop}`, `~/.claude/autopilot-usage` and `~/.claude/autopilot.conf`.
-  It writes only `~/.claude/autopilot.conf` (threshold buttons; comments and other lines are kept) and
-  `.claude/autopilot/stop` (content `stop=1`, Stop button); it never rewrites the flag. It ignores a symlinked
-  state directory or file, and makes no network calls.
+  It writes `~/.claude/autopilot.conf` (threshold buttons; comments and other lines are kept) and
+  `.claude/autopilot/stop` (content `stop=1`, Stop button); it never rewrites the flag. It also writes
+  `~/.claude/autopilot-usage` (limit figures from its own session, after each turn, never through a link).
+  It ignores a symlinked `.claude` folder, state directory or file, never writes `stop` through a link, and
+  makes no network calls.
 - The **phone app server** (`autopilot-remote`, optional third plugin) is the only component that listens on the
   network (plain HTTP on the local network by default; `--local` limits it to 127.0.0.1). Threat model, in short:
   a random 256-bit token (`~/.claude/autopilot-remote.json`, mode 600) is shared once through the pairing QR code and
