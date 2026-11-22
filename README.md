@@ -35,12 +35,15 @@ Autopilot is on. To stop: Esc, then "stop". To ask how much is left: Esc and ask
   uncommitted changes to *tracked* files there as "State before autopilot", and tags the start
   `autopilot-start-YYYYMMDD-HHMM`; your own branch stays untouched. Everything after that is local
   commits only — it never pushes. Say `roll everything back` to return to the tag. With no repository it
-  runs `git init` locally (never in your home directory or a filesystem root); without git there is no
-  rollback point.
+  runs `git init` locally (never in your home directory or a filesystem root), creates a `.gitignore` if
+  there is none and commits the project's files as the starting point (secrets stay untracked); without
+  git there is no rollback point. `.claude/autopilot/` (its state) is added to `.git/info/exclude`.
 - **Settings it edits.** `~/.claude/settings.json`: sets `statusLine` (an existing one is saved and still
-  shown). The project's `.claude/settings.local.json`: sets `CLAUDE_CODE_STOP_HOOK_BLOCK_CAP` to `"1000"`
-  (this project only). Claude Code may ask your permission. A project's shared `.claude/settings.json`
-  is never edited. Full list and uninstall: [Uninstall](#uninstall).
+  shown); its status-line script is copied to `~/.claude/hooks/`. The project's
+  `.claude/settings.local.json`: sets `CLAUDE_CODE_STOP_HOOK_BLOCK_CAP` to `"1000"` (this project only),
+  and `statusLine` too when the project's shared settings define their own. Claude Code may ask your
+  permission. A project's shared `.claude/settings.json` is never edited. Full list and uninstall:
+  [Uninstall](#uninstall).
 - **First run.** The block-cap setting only applies to new sessions, so the very first run may stop after
   about 8 rounds: type `claude --continue` and it carries on.
 
