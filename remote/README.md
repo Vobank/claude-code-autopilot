@@ -129,7 +129,7 @@ tunnel's access control as well.
 - **Instructions live outside the project:** `<config>/autopilot-remote/inbox/<session id>/*.msg`, one file per
   message, written atomically; at most 20 undelivered, 2000 characters each, and only once the run's flag has a
   session owner. The Stop hook delivers whole messages only, strictly in order (up to ~12000 characters per stop; from the first message that does not fit, all later ones wait for
-  the next stop), keeps delivered ones as `.sent` until the next stop shows Claude saw them (redelivered once otherwise, and only within a day of delivery) and drops a session's leftover messages once its autopilot is off. The server also removes the inbox of a session with no watched run once nothing in it has been touched for a week. Nothing inside the project is ever treated as a phone message, so a cloned repository cannot
+  the next stop), keeps delivered ones as `.sent` until the next stop shows Claude saw them (sent again on each fresh turn otherwise, and only within a day of delivery) and drops a session's leftover messages once its autopilot is off. The server also removes the inbox of a session with no watched run once nothing in it has been touched for a week. Nothing inside the project is ever treated as a phone message, so a cloned repository cannot
   plant one; a linked `.claude` folder is ignored by the server and the hook.
 - **Narrow write surface:** the server writes only those message files and `stop` (in the projects you listed,
   only while autopilot runs). It never runs commands and never reads other files.
