@@ -10,10 +10,16 @@
   for fresh modification times) and, only for an unowned flag, this session's own transcript (a regular
   expression: the flag's random nonce must sit inside one Bash, PowerShell or Write tool call; each
   transcript line is first cut at every `"type":"` marker so a match cannot run into a neighbouring block). It
-  never reads other sessions' transcripts. (`~/.claude` is `$CLAUDE_CONFIG_DIR` when that is set.) It writes
-  only inside `<project>/.claude/autopilot/` (temporary files come from `mktemp`: `.on.XXXXXX`,
-  `.status.XXXXXX`). It never executes file contents, never sources
-  configuration and never accesses the network.
+  never reads other sessions' transcripts. (`~/.claude` is `$CLAUDE_CONFIG_DIR` when that is set.) Writes:
+  inside `<project>/.claude/autopilot/` (`on`, `.stamp`, `.idle`, `.progress`, `.offnote`; temporary files come
+  from `mktemp`: `.on.XXXXXX`, `.status.XXXXXX`, `.offnote.XXXXXX`; it deletes `stop`, `unlocked` and those
+  files when a run ends; a linked service file is replaced, never written through), and in
+  `~/.claude/autopilot-remote/inbox/<this session id>/` — for the session that owns the run, or for any
+  session once no run is on: it reads the phone app's `*.msg` files, renames delivered ones to `*.sent`, and
+  deletes `*.sent` (and, once autopilot is off, `*.msg`) there; a linked inbox or message file is ignored.
+  Git runs with `core.fsmonitor=false` (a repository's own config could otherwise run a command on every
+  status) and never over a repository at the home directory or a filesystem root. It never executes file
+  contents, never sources configuration and never accesses the network.
 - The **panel** (`autopilot-panel`, optional second plugin) reads the project's
   `.claude/autopilot/{on,log.md,unlocked,stop}`, `~/.claude/autopilot-usage` and `~/.claude/autopilot.conf`.
   It writes `~/.claude/autopilot.conf` (threshold buttons; comments and other lines are kept) and
@@ -32,7 +38,7 @@
   never locked out); at most 32 connections (8 per address), 15 s idle timeout, 30 s total deadline per connection, 16 KB bodies. There is no pairing endpoint: the
   server writes a private local file (`<config>/autopilot-remote/pair.html`) and opens it in the browser; it deletes the file on Ctrl+C, SIGTERM and console close (a hard kill cannot be caught: the file then stays until the next start; delete it by hand or use `--new-token`). On Windows file modes do not apply (files inherit the profile folder's permissions). The write
   surface is narrow: it writes one message file per instruction to `<config>/autopilot-remote/inbox/<session id>/`
-  (outside the project; 2000 characters each, 20 undelivered, only once the run has a session owner; the Stop hook delivers whole messages strictly in order within a ~12000-character budget per stop, later ones waiting from the first that does not fit and drops leftover messages once autopilot is off) and creates
+  (outside the project; 2000 characters each, 20 undelivered, only once the run has a session owner; the Stop hook delivers whole messages strictly in order within a ~12000-character budget per stop, later ones waiting from the first that does not fit, keeps delivered ones as `.sent` until the next stop shows they arrived, and drops leftover messages once autopilot is off) and creates
   `stop`, only while autopilot runs in a listed project; it never runs commands and never reads other files.
   Nothing inside the project is treated as a phone message, so a cloned repository cannot plant one, and a linked
   `.claude` folder is ignored by server and hook. Instructions are trusted input by design: whoever holds the token
@@ -41,7 +47,8 @@
   `X-Frame-Options: DENY`; the Android app bundles the web app (token in app-private storage; the computer's address serves only the signed API, with CORS on `/api/*` only), has no JavaScript bridge, asks for confirmation on every pairing, and
   allows cleartext HTTP only because LAN servers have no certificate. The browser/home-screen version loads its code from the computer's LAN address and keeps the token in that origin's storage, so a different machine at the same address on another network, or a LAN spoofer, can read it; prefer the Android app or HTTPS via `tailscale serve`. Do not expose the server to the internet by
   port forwarding; use Tailscale. Details: [remote/README.md](remote/README.md).
-- The **status line** (`scripts/autopilot-statusline.sh`) writes only `~/.claude/autopilot-usage`. If
+- The **status line** (`scripts/autopilot-statusline.sh`) writes only `~/.claude/autopilot-usage` (atomically:
+  a temporary file, then a rename; when the numbers change and at least once a minute). If
   you had a status line before, its command is saved to `~/.claude/hooks/autopilot-statusline-orig.sh`
   and executed exactly as your previous status line was.
 - The **skill** instructs Claude never to push, deploy, delete outside the project, send anything or

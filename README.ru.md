@@ -316,7 +316,7 @@ lang=en
 (или удалите `statusLine`, если такого файла нет); в каждом проекте, где есть
 `.claude/autopilot/block-cap-set`, удалите `CLAUDE_CODE_STOP_HOOK_BLOCK_CAP` из `.claude/settings.local.json`
 этого проекта; удалите
-`~/.claude/hooks/autopilot-*`, `~/.claude/autopilot-usage`, `~/.claude/autopilot.conf`. Состояние
+`~/.claude/hooks/autopilot-*`, `~/.claude/autopilot-usage`, `~/.claude/autopilot.conf`, `~/.claude/autopilot-remote.json`, `~/.claude/autopilot-remote/`. Состояние
 проектов (`.claude/autopilot/`, теги `autopilot-start-*`, ветки `autopilot/*`) не трогается, пока вы
 не попросите его удалить.
 
