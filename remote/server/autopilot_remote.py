@@ -17,7 +17,9 @@ Security model (details in README.md, "Security"):
   opens in the browser; there is no pairing URL on the server.
 - Instructions go to the config folder, not the project: autopilot-remote/inbox/<session id>/*.msg, one
   file per message, written atomically. Autopilot's Stop hook hands them to that session at its next
-  step and deletes them. A repository can therefore never plant an "instruction from the user".
+  stop and renames them to *.sent; it deletes them once that stop's reason is known to have arrived, and
+  sends them again (within a day) if Claude Code may have dropped it. A repository can therefore never
+  plant an "instruction from the user". Inboxes of sessions inactive for a week are removed here.
 - Stop writes <project>/.claude/autopilot/stop, the file the autopilot panel's Stop button uses.
 
 Python 3.9+ standard library only. Nothing is sent anywhere: the server only answers requests.
@@ -69,6 +71,10 @@ REQUEST_TIMEOUT = 15         # seconds a connection may stay idle
 REQUEST_DEADLINE = 30        # seconds a whole connection may last (slow senders are cut off)
 MAX_PER_ADDRESS = 8          # concurrent connections from one address
 STARTED = time.time()        # requests signed before this start are refused (nonces are kept in memory)
+ORPHAN_AGE = 7 * 86400       # an inbox untouched this long, of a session that owns no watched run, is removed
+CLEAN_EVERY = 3600           # seconds between two inbox clean-ups (one runs at start, then on a status poll)
+CLEAN_MAX_DIRS = 256         # inbox folders looked at per clean-up: bounded work
+CLEAN_MAX_FILES = 64         # files per inbox folder; a fuller (or unexpected) folder is left alone
 LOG_REQUESTS = True          # one stderr line per request (path and status only)
 SESSION_RE = re.compile(r"[A-Za-z0-9_-]{8,128}")   # >= 8: never a Windows device name (NUL, COM1...)
 WEB_DIR = Path(__file__).resolve().parent.parent / "web"
@@ -341,6 +347,45 @@ def parse_usage(text: str, now: int) -> Dict[str, Optional[int]]:
     return out
 
 
+def clean_inboxes(now: float, keep: "set[str]") -> int:
+    """Remove the inboxes of sessions that are gone: untouched for ORPHAN_AGE (the folder and every file in
+    it) and not the owner of a run this server watches. Bounded; links and unexpected files are left alone.
+    Returns the number of folders removed."""
+    root = data_dir() / "inbox"
+    removed = 0
+    try:
+        if root.is_symlink() or not root.is_dir():
+            return 0
+        with os.scandir(str(root)) as it:
+            for i, entry in enumerate(it):
+                if i >= CLEAN_MAX_DIRS:
+                    break
+                if entry.name in keep or not SESSION_RE.fullmatch(entry.name) or not entry.is_dir(follow_symlinks=False):
+                    continue
+                try:
+                    newest = entry.stat(follow_symlinks=False).st_mtime
+                    files = []
+                    with os.scandir(entry.path) as inner:
+                        for j, f in enumerate(inner):
+                            if (j >= CLEAN_MAX_FILES or not f.is_file(follow_symlinks=False)
+                                    or not f.name.endswith((".msg", ".sent", ".tmp"))):
+                                newest = now   # something else lives here: not ours to remove
+                                break
+                            files.append(f.path)
+                            newest = max(newest, f.stat(follow_symlinks=False).st_mtime)
+                    if now - newest < ORPHAN_AGE:
+                        continue
+                    for path in files:
+                        os.unlink(path)
+                    os.rmdir(entry.path)
+                    removed += 1
+                except OSError:
+                    continue
+    except OSError:
+        pass
+    return removed
+
+
 def pending_messages(session: str) -> List[Path]:
     d = inbox_dir(session)
     if not session or not d.is_dir() or d.is_symlink():
@@ -465,6 +510,7 @@ class Remote:
         self.failures: "OrderedDict[str, List[float]]" = OrderedDict()
         self.nonces: "OrderedDict[str, float]" = OrderedDict()
         self.lock = threading.Lock()
+        self.cleaned_at = 0.0
 
     def project(self, pid: Any) -> Project:
         p = self.projects.get(pid) if isinstance(pid, str) else None
@@ -472,8 +518,22 @@ class Remote:
             raise ApiError(HTTPStatus.NOT_FOUND, "unknown project", "unknown_project")
         return p
 
+    def clean(self, now: float) -> None:
+        """Remove gone sessions' inboxes, at most once per CLEAN_EVERY (the first call cleans)."""
+        with self.lock:
+            if now - self.cleaned_at < CLEAN_EVERY:
+                return
+            self.cleaned_at = now
+        keep = set()
+        for p in self.projects.values():
+            f = p.flag()
+            if f is not None and f["owner"]:
+                keep.add(f["owner"])
+        clean_inboxes(now, keep)
+
     def status(self) -> Dict[str, Any]:
         now = int(time.time())
+        self.clean(now)
         usage: Dict[str, Any] = parse_usage(_read_head(config_dir() / "autopilot-usage", 4096) or "", now)
         usage.update(read_thresholds())
         return {"version": __version__, "now": now, "limits": usage,
@@ -785,7 +845,10 @@ def _port(value: str) -> int:
 
 
 def serve(projects: List[Project], token: str, bind: str, port: int) -> BoundedServer:
-    return BoundedServer((bind, port), make_handler(Remote(projects, token)))
+    remote = Remote(projects, token)
+    httpd = BoundedServer((bind, port), make_handler(remote))
+    remote.clean(time.time())   # once this server owns the port; then at most once per CLEAN_EVERY
+    return httpd
 
 
 def main(argv: Optional[List[str]] = None) -> int:
