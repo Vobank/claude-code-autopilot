@@ -30,6 +30,8 @@ import argparse
 import atexit
 import hashlib
 import hmac
+import ipaddress
+import itertools
 import json
 import os
 import re
@@ -47,7 +49,9 @@ from http import HTTPStatus
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from typing import Any, Dict, List, Optional
+from urllib.error import HTTPError, URLError
 from urllib.parse import parse_qs, urlparse
+from urllib.request import Request, urlopen
 
 __version__ = "0.2.0"
 
@@ -166,6 +170,13 @@ def origin_for(host: str, port: int) -> str:
     https://pc.tailnet.ts.net when a proxy (tailscale serve, a tunnel) fronts the server."""
     if "://" in host:
         return host.rstrip("/")
+    if ":" in host:
+        try:
+            ipaddress.IPv6Address(host.strip("[]"))
+        except ValueError:
+            raise ValueError(f"--host {host}: give a name or address without a port, or a full origin "
+                             f"such as http://{host}") from None
+        return f"http://[{host.strip('[]')}]:{port}"
     return f"http://{host}:{port}"
 
 
@@ -383,44 +394,61 @@ class Project:
     def _running_owner(self) -> str:
         f = self.flag()
         if f is None:
-            raise ApiError(HTTPStatus.CONFLICT, "autopilot is not running in this project")
+            raise ApiError(HTTPStatus.CONFLICT, "autopilot is not running in this project", "not_running")
         return f["owner"]
 
     def add_message(self, text: str, now: float) -> None:
-        text = " / ".join(part.strip() for part in text.replace("\r", "").split("\n") if part.strip())
+        text = text.replace("\r", "")
+        # The limit is on what the person typed (a line break is one character, as in the app's
+        # textarea), not on the " / " the lines are joined with below.
+        if len(text.strip()) > MAX_MESSAGE:
+            raise ApiError(HTTPStatus.REQUEST_ENTITY_TOO_LARGE, f"message longer than {MAX_MESSAGE} characters",
+                           "too_long")
+        text = " / ".join(part.strip() for part in text.split("\n") if part.strip())
         text = "".join(ch if ch.isprintable() else " " for ch in text).strip()
         if not text:
-            raise ApiError(HTTPStatus.BAD_REQUEST, "empty message")
-        if len(text) > MAX_MESSAGE:
-            raise ApiError(HTTPStatus.REQUEST_ENTITY_TOO_LARGE, f"message longer than {MAX_MESSAGE} characters")
+            raise ApiError(HTTPStatus.BAD_REQUEST, "empty message", "empty")
         with self.lock:
             owner = self._running_owner()
             if not owner:
-                raise ApiError(HTTPStatus.CONFLICT, "autopilot is just starting; try again in a minute")
+                raise ApiError(HTTPStatus.CONFLICT, "autopilot is just starting; try again in a minute", "starting")
             d = inbox_dir(owner)
             if d.is_symlink():
-                raise ApiError(HTTPStatus.CONFLICT, "inbox is a link; refusing to write")
+                raise ApiError(HTTPStatus.CONFLICT, "inbox is a link; refusing to write", "link")
             if len(pending_messages(owner)) >= MAX_PENDING:
-                raise ApiError(HTTPStatus.TOO_MANY_REQUESTS, "too many undelivered messages; wait for the next step")
+                raise ApiError(HTTPStatus.TOO_MANY_REQUESTS, "too many undelivered messages; wait for the next step",
+                               "too_many")
             stamp = datetime.fromtimestamp(now).strftime("%Y-%m-%d %H:%M")
-            # One file per message, written then renamed: the hook only ever sees complete messages.
-            _write_private(d / f"{time.time_ns():020d}-{secrets.token_hex(4)}.msg", f"{stamp} · {text}\n")
+            # One file per message, written then renamed: the hook only ever sees complete messages. The
+            # counter keeps two messages of the same clock tick in order (Windows clocks tick every ~16 ms).
+            _write_private(d / f"{time.time_ns():020d}-{next(_MESSAGE_SEQ):08d}-{secrets.token_hex(4)}.msg",
+                           f"{stamp} · {text}\n")
 
     def request_stop(self) -> None:
         with self.lock:
             self._running_owner()
             path = self.state / "stop"
             if path.is_symlink():
-                raise ApiError(HTTPStatus.CONFLICT, "stop file is a link; refusing to write")
+                raise ApiError(HTTPStatus.CONFLICT, "stop file is a link; refusing to write", "link")
             path.write_text("stop=1\n", encoding="utf-8")
+
+
+_MESSAGE_SEQ = itertools.count()
+
+
+def _printable(text: str) -> str:
+    return "".join(ch if ch.isprintable() else f"\\x{ord(ch):02x}" for ch in str(text))
 
 
 # ------------------------------------------------------------------------------------------- server
 class ApiError(Exception):
-    def __init__(self, status: HTTPStatus, message: str) -> None:
+    """An error the app shows: *message* in English for logs and old apps, *code* for its translations."""
+
+    def __init__(self, status: HTTPStatus, message: str, code: str = "") -> None:
         super().__init__(message)
         self.status = status
         self.message = message
+        self.code = code
 
 
 def signature(token: str, method: str, path: str, ts: str, nonce: str, body: bytes) -> str:
@@ -441,7 +469,7 @@ class Remote:
     def project(self, pid: Any) -> Project:
         p = self.projects.get(pid) if isinstance(pid, str) else None
         if p is None:
-            raise ApiError(HTTPStatus.NOT_FOUND, "unknown project")
+            raise ApiError(HTTPStatus.NOT_FOUND, "unknown project", "unknown_project")
         return p
 
     def status(self) -> Dict[str, Any]:
@@ -568,9 +596,17 @@ def make_handler(remote: Remote):
         timeout = REQUEST_TIMEOUT
 
         def log_message(self, fmt: str, *args: Any) -> None:   # never log query strings or headers
-            if LOG_REQUESTS:
-                sys.stderr.write(f"{self.address_string()} {self.command} {urlparse(self.path).path} "
-                                 f"{args[1] if len(args) > 1 else ''}\n")
+            if not LOG_REQUESTS:
+                return
+            try:
+                # A malformed request line leaves `path`/`command` unset; whatever the client sent is
+                # escaped so control characters (terminal escapes) never reach the console raw.
+                path = urlparse(getattr(self, "path", "") or "").path
+                status = args[1] if len(args) > 1 else ""
+                line = f"{self.address_string()} {getattr(self, 'command', '') or '-'} {path} {status}"
+                sys.stderr.write(_printable(line)[:300] + "\n")
+            except Exception:   # logging must never break a request
+                pass
 
         # ---- helpers
         def _send(self, status: int, body: bytes, ctype: str, extra: Optional[Dict[str, str]] = None) -> None:
@@ -593,8 +629,9 @@ def make_handler(remote: Remote):
         def _json(self, status: int, data: Any) -> None:
             self._send(status, json.dumps(data, ensure_ascii=False).encode("utf-8"), "application/json; charset=utf-8")
 
-        def _error(self, status: int, message: str) -> None:
-            self._json(status, {"error": message})
+        def _error(self, status: int, message: str, code: str = "") -> None:
+            # `code` lets the app show the error in its own language; `error` stays for logs and old apps.
+            self._json(status, {"error": message, "code": code} if code else {"error": message})
 
         def _read_body(self) -> bytes:
             raw = self.headers.get("Content-Length", "0") or "0"
@@ -611,15 +648,17 @@ def make_handler(remote: Remote):
                 return True   # a valid signature is never throttled: only an attacker's guesses are
             if remote.signed_while_starting(self.command, self.path, self.headers, body, now):
                 self._send(HTTPStatus.SERVICE_UNAVAILABLE,
-                           json.dumps({"error": "the server has just started; try again in a few seconds"}).encode(),
+                           json.dumps({"error": "the server has just started; try again in a few seconds",
+                                       "code": "just_started"}).encode(),
                            "application/json; charset=utf-8", {"Retry-After": str(FUTURE_SKEW + 1)})
                 return False
             client = self.client_address[0]
             if remote.throttled(client, now):
-                self._error(HTTPStatus.TOO_MANY_REQUESTS, "too many failed attempts; try again later")
+                self._error(HTTPStatus.TOO_MANY_REQUESTS, "too many failed attempts; try again later", "throttled")
             else:
                 remote.failed(client, now)
-                reply: Dict[str, Any] = {"error": "not signed with this computer's token: pair the app again"}
+                reply: Dict[str, Any] = {"error": "not signed with this computer's token: pair the app again",
+                                         "code": "unauthorized"}
                 # The server time lets a phone with a wrong clock correct itself. It is signed over the
                 # request's nonce, so a man in the middle cannot push a false clock onto the phone.
                 nonce = self.headers.get("X-AR-Nonce", "") or ""
@@ -663,17 +702,23 @@ def make_handler(remote: Remote):
                 pid = parse_qs(url.query).get("id", [""])[0]
                 self._json(HTTPStatus.OK, {"id": pid, "log": remote.project(pid).log()})
             except ApiError as e:
-                self._error(e.status, e.message)
+                self._error(e.status, e.message, e.code)
 
         def do_POST(self) -> None:  # noqa: N802
             url = urlparse(self.path)
             try:
-                if url.path not in ("/api/message", "/api/stop"):
+                if url.path not in ("/api/message", "/api/stop", "/api/shutdown"):
                     return self._error(HTTPStatus.NOT_FOUND, "not found")
+                if url.path == "/api/shutdown" and self.client_address[0] not in ("127.0.0.1", "::1"):
+                    return self._error(HTTPStatus.NOT_FOUND, "not found")   # `--stop` on this computer only
                 body = self._read_body()
                 if not self._authorized(body):
                     return
                 data = self._json_body(body, self.headers.get("Content-Type", ""))
+                if url.path == "/api/shutdown":
+                    self._json(HTTPStatus.OK, {"ok": True})
+                    threading.Thread(target=self.server.shutdown, daemon=True).start()
+                    return
                 project = remote.project(data.get("id"))
                 if url.path == "/api/message":
                     text = data.get("text")
@@ -685,9 +730,10 @@ def make_handler(remote: Remote):
                     project.request_stop()
                     self._json(HTTPStatus.OK, {"ok": True, "note": "autopilot will finish the current step and stop"})
             except ApiError as e:
-                self._error(e.status, e.message)
+                self._error(e.status, e.message, e.code)
             except OSError as e:   # disk full, antivirus lock...: answer instead of dropping the connection
-                self._error(HTTPStatus.INTERNAL_SERVER_ERROR, f"could not write on the computer: {e.strerror or e}")
+                self._error(HTTPStatus.INTERNAL_SERVER_ERROR, f"could not write on the computer: {e.strerror or e}",
+                            "write_failed")
 
         def _static(self, path: str) -> None:
             name, ctype = STATIC[path]
@@ -704,6 +750,40 @@ def make_handler(remote: Remote):
 
 
 # --------------------------------------------------------------------------------------------- main
+def stop_running(port: int, token: str, deadline_s: float = FUTURE_SKEW + 5) -> str:
+    """Ask the server on this computer to stop: a signed POST to 127.0.0.1. Returns "stopped",
+    "not running" or an error text. Retries while a just-started server still refuses signatures."""
+    end = time.time() + deadline_s
+    while True:
+        body = b"{}"
+        ts, nonce = str(int(time.time())), secrets.token_hex(16)
+        req = Request(f"http://127.0.0.1:{port}/api/shutdown", data=body, method="POST", headers={
+            "Content-Type": "application/json", "X-AR-Time": ts, "X-AR-Nonce": nonce,
+            "X-AR-Sig": signature(token, "POST", "/api/shutdown", ts, nonce, body)})
+        try:
+            with urlopen(req, timeout=5) as resp:
+                return "stopped" if resp.status == 200 else f"unexpected answer {resp.status}"
+        except HTTPError as e:
+            if e.code == HTTPStatus.SERVICE_UNAVAILABLE and time.time() < end:
+                time.sleep(1)
+                continue
+            if e.code in (HTTPStatus.NO_CONTENT, HTTPStatus.UNAUTHORIZED, HTTPStatus.NOT_FOUND):
+                return "a server is running on this port but did not accept this computer's token"
+            return f"unexpected answer {e.code}"
+        except (URLError, OSError):
+            return "not running"
+
+
+def _port(value: str) -> int:
+    try:
+        n = int(value)
+    except ValueError:
+        raise argparse.ArgumentTypeError(f"not a port number: {value}") from None
+    if not 1 <= n <= 65535:
+        raise argparse.ArgumentTypeError(f"port must be 1-65535, not {n}")
+    return n
+
+
 def serve(projects: List[Project], token: str, bind: str, port: int) -> BoundedServer:
     return BoundedServer((bind, port), make_handler(Remote(projects, token)))
 
@@ -714,8 +794,12 @@ def main(argv: Optional[List[str]] = None) -> int:
                     help="project folder to watch (repeatable; remembered). Default: remembered list or the current folder")
     ap.add_argument("--add-project", action="append", default=[], metavar="DIR",
                     help="add a project folder to the remembered list (keeps the others)")
-    ap.add_argument("--port", type=int, default=None, help=f"port (default {DEFAULT_PORT}, remembered)")
-    ap.add_argument("--local", action="store_true", help="listen on this computer only (use with Tailscale serve / a tunnel)")
+    ap.add_argument("--port", type=_port, default=None, help=f"port (default {DEFAULT_PORT}, remembered)")
+    ap.add_argument("--local", action="store_true",
+                    help="listen on this computer only (use with Tailscale serve / a tunnel; remembered)")
+    ap.add_argument("--lan", action="store_true", help="listen on the local network again (undoes a remembered --local)")
+    ap.add_argument("--stop", action="store_true",
+                    help="stop the server running on this computer (then start it again to add a project)")
     ap.add_argument("--host", default=None, metavar="NAME",
                     help="address the phone should use in the pairing link: a name/IP or a full origin such as "
                          "https://pc.tailnet.ts.net (remembered; empty string to forget)")
@@ -731,7 +815,29 @@ def main(argv: Optional[List[str]] = None) -> int:
         except (AttributeError, ValueError):
             pass
 
+    if args.local and args.lan:
+        ap.error("--local and --lan contradict each other")
+    if args.host:
+        try:
+            origin_for(args.host.strip(), DEFAULT_PORT)
+        except ValueError as e:
+            ap.error(str(e))
+
     settings = load_settings()
+    try:
+        saved_port = _port(str(settings.get("port") or DEFAULT_PORT))
+    except argparse.ArgumentTypeError:
+        print(f"autopilot-remote: ignoring the bad port {settings.get('port')!r} in {settings_path()}", file=sys.stderr)
+        saved_port = DEFAULT_PORT
+    if args.stop:
+        token = settings.get("token")
+        port = args.port or saved_port
+        if not isinstance(token, str):
+            print("autopilot-remote: not set up on this computer (no token), nothing to stop.")
+            return 0
+        outcome = stop_running(port, token)
+        print(f"autopilot-remote on port {port}: {outcome}.")
+        return 0 if outcome in ("stopped", "not running") else 1
     token = settings.get("token")
     if args.new_token or not isinstance(token, str) or len(token) < 32:
         token = secrets.token_urlsafe(32)   # stored only once this server owns the port (see below)
@@ -745,7 +851,10 @@ def main(argv: Optional[List[str]] = None) -> int:
     roots = settings.get("projects") or [str(Path.cwd())]
     if args.port is not None:
         settings["port"] = args.port
-    port = int(settings.get("port") or DEFAULT_PORT)
+    port = args.port or saved_port
+    if args.local or args.lan:
+        settings["local"] = bool(args.local)   # remembered: a later --add-project must not reopen the LAN
+    local = bool(settings.get("local"))
     if args.host is not None:
         settings["host"] = args.host.strip() or None
 
@@ -760,7 +869,7 @@ def main(argv: Optional[List[str]] = None) -> int:
         print("autopilot-remote: no project folders to watch (use --project DIR)", file=sys.stderr)
         return 2
 
-    bind = "127.0.0.1" if args.local else "0.0.0.0"
+    bind = "127.0.0.1" if local else "0.0.0.0"
     try:
         httpd = serve(projects, token, bind, port)
     except OSError as e:
@@ -771,7 +880,7 @@ def main(argv: Optional[List[str]] = None) -> int:
         return 1
     settings["token"] = token
     save_settings(settings)
-    host = settings.get("host") or ("127.0.0.1" if args.local else lan_address())
+    host = settings.get("host") or ("127.0.0.1" if local else lan_address())
     origin = origin_for(host, port)
     page = write_pairing_page(origin, token)
 
@@ -791,11 +900,11 @@ def main(argv: Optional[List[str]] = None) -> int:
     print(f"autopilot-remote {__version__} — watching {len(projects)} project(s): "
           + ", ".join(p.root.name for p in projects))
     print(f"Pair your phone: open {page} on this computer and scan a QR code (the phone connects to {origin}).")
-    if args.local and not settings.get("host"):
+    if local and not settings.get("host"):
         print("Note: --local without --host — only this computer can connect (set --host for Tailscale/tunnels).")
-    elif not args.local:
+    elif not local:
         print("Listening on your local network. Every request must be signed with the pairing token.")
-    print("Stop the server with Ctrl+C.")
+    print("Stop the server with Ctrl+C, or from another terminal: autopilot-remote --stop.")
     if not args.no_browser:
         try:
             webbrowser.open(page.as_uri())

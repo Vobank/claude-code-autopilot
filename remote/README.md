@@ -50,7 +50,7 @@ Without Claude Code plugins: `python3 remote/server/autopilot_remote.py --projec
 
 To unpair every phone, stop the server and start it again with `--new-token`. Only one server can listen on a port (on Windows too), so a second start fails with "cannot listen on port" instead of running beside the old one; once the old server is stopped, the new token really revokes the old one.
 
-In the Android app there is one token per computer, and a "Pair with another computer" link. Back on the app page closes the app (it never returns to a previously paired computer), and a pairing link reopened from Recents is ignored. If the computer stops accepting the app, it shows "pairing expired" and keeps trying; it does not unpair itself. Scanning a new code replaces the token.
+In the Android app there is one token per computer, and a "Pair with another computer" link. Back on the app page first closes an open dialog (the log, a confirmation — closing it never confirms), then closes the app (it never returns to a previously paired computer), and a pairing link reopened from Recents is ignored. If the computer stops accepting the app, it shows "pairing expired" and keeps trying; it does not unpair itself. Scanning a new code replaces the token.
 
 ## What you can do
 
@@ -86,7 +86,9 @@ tunnel's access control as well.
 | `--project DIR` | Project to watch; repeat for several. **Replaces** the remembered list in `~/.claude/autopilot-remote.json`. Default: remembered list, else the current folder |
 | `--add-project DIR` | Add a project to the remembered list, keeping the others (the start skill uses this) |
 | `--port N` | Port (default 8787, remembered) |
-| `--local` | Listen on 127.0.0.1 only (behind Tailscale serve or a tunnel); without `--host` the QR codes point to 127.0.0.1 |
+| `--local` | Listen on 127.0.0.1 only (behind Tailscale serve or a tunnel; remembered); without `--host` the QR codes point to 127.0.0.1 |
+| `--lan` | Listen on the local network again (undoes a remembered `--local`) |
+| `--stop` | Stop the server running on this computer (a signed request to 127.0.0.1); start it again to add a project |
 | `--host NAME` | Address for pairing links: a name/IP, or a full origin such as `https://pc.tailnet.ts.net` (remembered) |
 | `--new-token` | Issue a new token; every paired phone must pair again |
 | `--no-browser` | Do not open the pairing page automatically (the file is still written) |

@@ -504,6 +504,108 @@ class Startup(unittest.TestCase):
             self.assertEqual(saved["projects"], [d])       # nor the project list
 
 
+class Review14(ServerCase):
+    def test_line_breaks_count_as_typed_and_errors_carry_a_code(self):
+        self.assertEqual(self.req("POST", "/api/message", {"id": self.project.id, "text": "x"})[1].get("code"), "not_running")
+        self.turn_on()
+        status, _, _ = self.req("POST", "/api/message", {"id": self.project.id, "text": "\n".join(["a"] * 1000)})
+        self.assertEqual(status, 200)   # 1999 characters as typed, although " / " joins make it longer
+        self.assertEqual(len(self.inbox()), 1)
+        status, body, _ = self.req("POST", "/api/message", {"id": self.project.id, "text": "x" * (ar.MAX_MESSAGE + 1)})
+        self.assertEqual((status, body["code"]), (413, "too_long"))
+        self.assertEqual(self.req("POST", "/api/message", {"id": "nope", "text": "x"})[1]["code"], "unknown_project")
+        self.assertEqual(self.req("GET", "/api/status", token="w" * 43)[1].get("code"), "unauthorized")
+
+    def test_messages_of_one_clock_tick_keep_their_order(self):
+        self.turn_on()
+        for i in range(5):
+            self.project.add_message(f"m{i}", time.time())
+        texts = [p.read_text(encoding="utf-8").split(" · ", 1)[1].strip() for p in self.inbox()]
+        self.assertEqual(texts, [f"m{i}" for i in range(5)])
+
+    def test_malformed_request_lines_are_logged_safely(self):
+        import io
+        from contextlib import redirect_stderr
+        ar.LOG_REQUESTS = True
+        buf = io.StringIO()
+        try:
+            with redirect_stderr(buf):
+                for line in (b"GARBAGE\r\n\r\n", b"GET / HTTP/9\r\n\r\n", b"\x1b[2JFOO /\x1b]0 HTTP/1.1\r\n\r\n",
+                             b"GET /" + b"a" * 70000 + b" HTTP/1.1\r\n\r\n"):
+                    with socket.create_connection(("127.0.0.1", self.port), timeout=5) as s:
+                        s.sendall(line)
+                        s.recv(4096)   # an answer, not a dropped connection
+        finally:
+            ar.LOG_REQUESTS = False
+        log = buf.getvalue()
+        self.assertNotIn("Traceback", log)
+        self.assertNotIn("\x1b", log)
+        self.assertIn("\\x1b", log)
+
+    def test_shutdown_needs_a_signature(self):
+        status, _, _ = self.req("POST", "/api/shutdown", {}, token="w" * 43)
+        self.assertIn(status, (204, 401))
+        self.assertEqual(self.req("GET", "/api/status")[0], 200)   # still serving
+
+
+class StopAndRememberedOptions(unittest.TestCase):
+    run_main = Startup.run_main
+
+    def _port(self):
+        with socket.socket() as s:
+            s.bind(("127.0.0.1", 0))
+            return s.getsockname()[1]
+
+    def test_stop_without_a_server_says_not_running(self):
+        with tempfile.TemporaryDirectory() as d:
+            cfg = Path(d) / "cfg"
+            cfg.mkdir()
+            (cfg / "autopilot-remote.json").write_text(json.dumps({"token": TOKEN, "port": self._port()}))
+            code, out, err = self.run_main(cfg, "--stop")
+            self.assertEqual(code, 0, err)
+            self.assertIn("not running", out)
+
+    def test_stop_ends_a_running_server_and_removes_its_pairing_page(self):
+        with tempfile.TemporaryDirectory() as d:
+            cfg = Path(d) / "cfg"
+            port = self._port()
+            env = dict(os.environ, CLAUDE_CONFIG_DIR=str(cfg))
+            server = subprocess.Popen([sys.executable, str(HERE.parent / "server" / "autopilot_remote.py"), "--no-browser",
+                                       "--local", "--project", d, "--port", str(port)],
+                                      stdout=subprocess.PIPE, stderr=subprocess.PIPE, env=env)
+            try:
+                page = cfg / "autopilot-remote" / "pair.html"
+                for _ in range(100):
+                    if page.exists():
+                        break
+                    time.sleep(0.1)
+                self.assertTrue(page.exists())
+                code, out, err = self.run_main(cfg, "--stop", timeout=30)
+                self.assertEqual(code, 0, out + err)
+                self.assertIn("stopped", out)
+                self.assertEqual(server.wait(timeout=10), 0)
+                self.assertFalse(page.exists())
+                self.assertTrue(json.loads((cfg / "autopilot-remote.json").read_text())["local"])
+            finally:
+                if server.poll() is None:
+                    server.kill()
+                server.communicate()
+
+    def test_bad_ports_and_hosts_are_refused_without_a_traceback(self):
+        with tempfile.TemporaryDirectory() as d:
+            cfg = Path(d) / "cfg"
+            for args in (("--port", "70000"), ("--port", "abc"), ("--host", "192.168.1.5:8787"), ("--local", "--lan")):
+                code, out, err = self.run_main(cfg, "--project", d, *args)
+                self.assertEqual(code, 2, args)
+                self.assertNotIn("Traceback", err, args)
+            self.assertEqual(ar.origin_for("fe80::1", 8787), "http://[fe80::1]:8787")
+            cfg.mkdir(exist_ok=True)
+            (cfg / "autopilot-remote.json").write_text(json.dumps({"token": TOKEN, "port": "abc"}))
+            code, out, err = self.run_main(cfg, "--stop")
+            self.assertNotIn("Traceback", err)
+            self.assertIn("ignoring the bad port", err)
+
+
 class Settings(unittest.TestCase):
     def test_token_is_created_once_and_kept_private(self):
         with tempfile.TemporaryDirectory() as d:

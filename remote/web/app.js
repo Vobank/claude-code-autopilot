@@ -28,6 +28,12 @@ const I18N = {
     pairOther: 'Pair with another computer', none: '—', noProjects: 'No projects. Start the server with --project <folder>.',
     offHint: 'Autopilot is off here. Use Remote Control in the Claude app to talk to an idle session.',
     ago: '{n} ago', in: 'in {n}', passed: 'passed', min: 'min', h: 'h', d: 'd', s: 's', repair: 'Pair again',
+    notPaired: 'not connected',
+    err_not_running: 'Autopilot is not running in this project.', err_starting: 'Autopilot is just starting: try again in a minute.',
+    err_empty: 'The message is empty.', err_too_long: 'The message is too long (at most 2000 characters).',
+    err_too_many: 'Too many messages are waiting: wait for the next step.', err_link: 'The computer refused to write through a link.',
+    err_unknown_project: 'The computer no longer watches this project.', err_write_failed: 'The computer could not save it (disk or permissions).',
+    err_throttled: 'Too many failed attempts: try again later.', err_network: 'The computer cannot be reached.',
   },
   ru: {
     title: 'Автопилот', pairTitle: 'Подключение к компьютеру',
@@ -47,6 +53,12 @@ const I18N = {
     pairOther: 'Подключить другой компьютер', none: '—', noProjects: 'Нет проектов. Запусти сервер с --project <папка>.',
     offHint: 'Здесь автопилот выключен. Чтобы поговорить с сессией, используй Remote Control в приложении Claude.',
     ago: '{n} назад', in: 'через {n}', passed: 'истёк', min: 'мин', h: 'ч', d: 'д', s: 'с', repair: 'Подключить заново',
+    notPaired: 'не подключено',
+    err_not_running: 'В этом проекте автопилот не запущен.', err_starting: 'Автопилот только запускается: попробуй через минуту.',
+    err_empty: 'Сообщение пустое.', err_too_long: 'Сообщение слишком длинное (не больше 2000 символов).',
+    err_too_many: 'Слишком много сообщений ждут доставки: дождись следующего шага.', err_link: 'Компьютер отказался писать через ссылку.',
+    err_unknown_project: 'Компьютер больше не следит за этим проектом.', err_write_failed: 'Компьютер не смог сохранить (диск или права).',
+    err_throttled: 'Слишком много неудачных попыток: попробуй позже.', err_network: 'Компьютер недоступен.',
   },
 };
 const lang = (navigator.language || 'en').toLowerCase().startsWith('ru') ? 'ru' : 'en';
@@ -115,7 +127,7 @@ function showPair(message) {
   const err = $('#pairError');
   err.hidden = !message;
   err.textContent = message || '';
-  setConn('bad', t('unauthorized'));
+  if (token()) setConn('bad', t('unauthorized')); else setConn('', t('notPaired'));   // a first visit is not an error
 }
 
 $('#pairForm').addEventListener('submit', e => {
@@ -147,7 +159,12 @@ async function api(path, body, retried) {
     opts.headers['Content-Type'] = 'application/json';
     opts.body = payload;
   }
-  const res = await fetch(API_BASE + path, opts);
+  let res;
+  try {
+    res = await fetch(API_BASE + path, opts);
+  } catch (cause) {   // "Failed to fetch" and friends: say it in the app's language
+    const e = new Error(cause && cause.message || 'network'); e.code = 'network'; throw e;
+  }
   let data = null;
   try { data = await res.json(); } catch { /* not JSON */ }
   if (res.status === 401) {
@@ -163,7 +180,12 @@ async function api(path, body, retried) {
     }
     const e = new Error('unauthorized'); e.status = 401; throw e;
   }
-  if (!res.ok) { const e = new Error((data && data.error) || `HTTP ${res.status}`); e.status = res.status; throw e; }
+  if (!res.ok) {
+    const e = new Error((data && data.error) || `HTTP ${res.status}`);
+    e.status = res.status;
+    e.code = data && typeof data.code === 'string' ? data.code : '';
+    throw e;
+  }
   return data;
 }
 
@@ -307,6 +329,9 @@ function confirmStop(name) {
   const dlg = $('#confirmDialog');
   $('#confirmText').textContent = t('confirmStop', { p: name });
   return new Promise(resolve => {
+    // returnValue survives a closed dialog: a close without a value (Android Back, Esc) must not reuse
+    // the "yes" of an earlier confirmation and send a second stop.
+    dlg.returnValue = '';
     dlg.addEventListener('close', () => resolve(dlg.returnValue === 'yes'), { once: true });
     dlg.showModal();
   });
@@ -320,8 +345,16 @@ async function openLog(p) {
     const data = await api('/api/log?id=' + encodeURIComponent(p.id));
     $('#logText').textContent = data.log || t('none');
   } catch (err) {
-    $('#logText').textContent = err.message;
+    $('#logText').textContent = errText(err);
   }
+}
+
+// The server sends an error code next to its English text: show the code's translation when there is one.
+function errText(err) {
+  if (err && err.status === 401) return t('repairHint');
+  const key = err && err.code ? 'err_' + err.code : '';
+  if (key && (L[key] || I18N.en[key])) return t(key);
+  return (err && err.message) || String(err);
 }
 
 // ---------------------------------------------------------------- polling
@@ -331,7 +364,7 @@ function handleError(err, loud) {
   if (err && err.status === 401) { setConn('bad', t('unauthorized')); if (loud) toast(t('repairHint')); return; }
   if (err && err.status === 503) { setConn('bad', t('offline')); if (loud) toast(t('restarting')); return; }
   setConn('bad', t('offline'));
-  if (loud) toast(err.message || String(err));
+  if (loud) toast(errText(err));
 }
 
 async function refresh() {
