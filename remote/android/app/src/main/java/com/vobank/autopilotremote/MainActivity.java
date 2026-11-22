@@ -9,6 +9,7 @@ import android.net.Uri;
 import android.os.Bundle;
 import android.webkit.WebResourceRequest;
 import android.webkit.WebSettings;
+import android.webkit.WebStorage;
 import android.webkit.WebView;
 import android.webkit.WebViewClient;
 
@@ -83,7 +84,7 @@ public class MainActivity extends Activity {
             // Back first closes an open dialog on the page (the log, a confirmation); otherwise it leaves the app —
             // never stepping back into a page of a previously paired computer.
             web.evaluateJavascript(
-                    "(function(){var d=document.querySelector('dialog[open]');if(d){d.close();return 1}return 0})()",
+                    "(function(){var d=document.querySelector('dialog[open]');if(d){d.close('no');return 1}return 0})()",
                     result -> {
                         if (!"1".equals(result)) {
                             finish();
@@ -166,6 +167,7 @@ public class MainActivity extends Activity {
                     loadHome();
                 } else if ("forget".equals(action)) {
                     prefs().edit().remove(KEY_ORIGIN).apply();
+                    WebStorage.getInstance().deleteAllData();   // the forgotten computer's token goes too
                     clearHistoryAfterLoad = true;
                     web.loadUrl(LOCAL + "#welcome");
                 }

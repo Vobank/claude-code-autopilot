@@ -21,6 +21,17 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions follo
 - Only failing signatures are throttled (20 per address per 10 minutes; a valid signature is never locked out); connection cap 32, idle timeout 15 s, body up to 16 KB, negative Content-Length refused. The Content-Security-Policy is `'self'` only (no CDN).
 
 ### Fixed
+- `autopilot-remote`: closing the Stop confirmation with Android Back (or Esc) after an earlier confirmed Stop no
+  longer sends a second Stop; the message limit counts what was typed (a line break is one character, as in the app);
+  a malformed request line no longer prints a traceback, and logged request lines are escaped (no raw terminal
+  escapes); the app shows server errors and "cannot reach the computer" in its own language (errors carry a `code`);
+  a first visit says "not connected" instead of "pairing expired"; "Forget" in the Android app also deletes the
+  forgotten computer's token; two messages sent within one clock tick keep their order.
+- `autopilot-remote`: `--local` is remembered (`--lan` undoes it), so a later `--add-project` start cannot silently
+  reopen the server to the LAN; new `--stop` stops the server on this computer (a signed request to 127.0.0.1) — the
+  start skill uses it to add a project to a running server; bad `--port`/`--host` values (and a bad saved port) get a
+  clear error instead of a traceback; a bare IPv6 `--host` is bracketed.
+- Panel: Stop pressed before the panel's first poll (right after a load or reload) no longer answers "could not stop".
 - The log parser in the panel no longer treats the Russian "Планка" (Bar) heading as "План" (Plan).
 
 ### Changed

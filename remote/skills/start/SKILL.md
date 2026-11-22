@@ -19,8 +19,12 @@ The phone app talks to a small server on this computer. Start it, then let the u
      `~/.claude/autopilot-remote.json` yourself: the token must not appear in this conversation.
    - `--add-project` adds this folder to the remembered list (other projects stay watched); `--project <folder>`
      (repeatable) replaces the list.
-   - Already running ("cannot listen on port 8787") — say so; to restart, stop the old one first.
-     A different port: `--port 8790`.
+   - Already running ("cannot listen on port 8787"): stop it with
+     `"${CLAUDE_PLUGIN_ROOT}/bin/autopilot-remote" --stop` (foreground, it waits a few seconds at most), then run
+     the start command above again — that is also how a second project gets added to a running server. A
+     different port: `--port 8790` (remembered).
+   - `--local` (and `--host`) are remembered: a later start keeps listening on this computer only. `--lan`
+     undoes `--local`.
    - Away from home: see "Away from home" in the plugin's README (Tailscale; `--local --host https://…`).
 
 2. **Tell the user, in their language:**
