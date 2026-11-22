@@ -83,6 +83,7 @@ test('lang= picks the labels: codes and aliases in any case, unknown falls back 
   on('state.get', () => stored({ ...SNAP, lang }))
   const ui = await $.ui.mount({ ...PANE, surface: 'desktop' })
   expect((await ui.find({ type: 'Text', text: /Frist/ }))?.text).toContain('2 Std 05 Min übrig')
+  expect((await ui.find({ type: 'Text', text: /Protokoll/ }))?.text).toBe('Protokoll aktualisiert vor 3 Min')
   await ui.unmount()
   lang = 'zh-CN'
   const ui2 = await $.ui.mount({ ...PANE, surface: 'desktop' })
