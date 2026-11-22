@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Автопілот</string>
+    <string name="switch_title">Підключитися до іншого комп’ютера?</string>
+    <string name="switch_message">Посилання сполучення просить перемкнутися на %1$s. Зараз підключено %2$s. Перемикайся, лише якщо ти щойно сам відсканував код на своєму комп’ютері.</string>
+    <string name="switch_yes">Підключити</string>
+    <string name="switch_no">Скасувати</string>
+    <string name="pair_title">Підключитися до цього комп’ютера?</string>
+    <string name="pair_message">Підключити застосунок до %1$s? Погоджуйся, лише якщо ти щойно сам відсканував код на своєму комп’ютері.</string>
+</resources>

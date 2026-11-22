@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Autopilot</string>
+    <string name="switch_title">¿Conectar con otro ordenador?</string>
+    <string name="switch_message">Un enlace de emparejamiento pide cambiar a %1$s. Ahora estás emparejado con %2$s. Cambia solo si acabas de escanear el código en tu propio ordenador.</string>
+    <string name="switch_yes">Conectar</string>
+    <string name="switch_no">Cancelar</string>
+    <string name="pair_title">¿Conectar con este ordenador?</string>
+    <string name="pair_message">¿Conectar la app con %1$s? Hazlo solo si acabas de escanear el código en tu propio ordenador.</string>
+</resources>
