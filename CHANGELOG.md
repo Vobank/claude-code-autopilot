@@ -33,8 +33,8 @@ Next release: autopilot 2.1.0 (the Stop hook's behaviour changed), autopilot-pan
   The same for the one-shot reasons that switch autopilot off (Stop pressed, deadline, limits, spinning): the
   reason is kept in `.claude/autopilot/.offnote` and repeated once, only to that session, within a day.
 - Stop hook: a `.offnote` planted by a repository can no longer slow every stop or live forever: its header is
-  read 256 characters at most, the reason only by its own session and capped at 128 KB, and a note dated in
-  the future is dropped. A `.sent` message is sent again only within a day of being sent.
+  read 256 characters at most, the reason only by its own session and capped at 128K characters, and a note dated in
+  the future is dropped. A `.sent` message is sent again only within a day of its delivery (the time is in the file name).
 - Stop hook: at a switch-off, phone messages still waiting are handed over in the off reason instead of being
   promised for a next stop that deletes them; any beyond a 48000-character budget are reported as not
   delivered. Only redelivered messages carry the "sent again" label.
