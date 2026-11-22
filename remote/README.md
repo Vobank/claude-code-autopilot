@@ -7,7 +7,8 @@ subscription limits, what waits for you, the full log — plus **send Claude an 
   **any phone browser** (can be added to the home screen; on iPhone the home-screen icon has its own storage, so paste the pairing link into it once).
 - **No cloud, no account:** a small server on your computer (Python 3.9+, standard library only) serves the app
   and answers only paired phones.
-- **English and Russian** interface, light and dark theme.
+- Interface in **12 languages** (English, Russian, Chinese, Spanish, Portuguese, German, French, Japanese, Korean,
+  Turkish, Polish, Ukrainian; picked from the phone's language), light and dark theme.
 
 > Russian version: [README.ru.md](README.ru.md)
 

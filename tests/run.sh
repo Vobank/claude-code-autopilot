@@ -676,6 +676,14 @@ for pat in '^#' '^```' '^|' '^- '; do
   [ "$en" = "$ru" ] || mirror="$mirror $pat: en=$en ru=$ru;"
 done
 [ -z "$mirror" ] && ok "README.ru.md mirrors README.md structure (headings, code blocks, tables, lists)" || bad "README.ru.md mirrors README.md" "$mirror"
+# The phone app's language count, as the remote READMEs state it, matches the app's SUPPORTED list.
+nl_app="$(sed -n "s/^const SUPPORTED = \[\(.*\)\];$/\1/p" remote/web/app.js | tr ',' '\n' | grep -c .)"
+grep -q "\*\*$nl_app languages\*\*" remote/README.md && grep -q "\*\*$nl_app языках\*\*" remote/README.ru.md \
+  && ! grep -q 'English and Russian\*\* interface' remote/README.md \
+  && ok "remote READMEs state the phone app's $nl_app languages" || bad "remote README languages" "app has $nl_app"
+# The docs describe the hook's .sent redelivery, not the old "delivers, then deletes".
+! grep -q 'whole, then deletes them' CHANGELOG.md && ! grep -q 'next\s*step and deletes them' remote/server/autopilot_remote.py \
+  && ok "CHANGELOG and server docstring describe .sent and redelivery" || bad "stale inbox wording" "still says the hook deletes messages"
 
 echo "Release package"
 if [ -n "$PY" ] || command -v zip >/dev/null 2>&1; then

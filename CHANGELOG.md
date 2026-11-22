@@ -10,9 +10,12 @@ Next release: autopilot 2.1.0 (the Stop hook's behaviour changed), autopilot-pan
 - `autopilot-remote`, a third plugin in the marketplace (`remote/`): the autopilot phone app. A local Python server (standard library only) with token pairing, an installable PWA and an Android app built by CI and attached to releases. It shows the step, readiness, deadline, limits and log; phone instructions are written to the config folder's inbox and delivered to the owner session by the Stop hook; Stop writes the `stop` file.
 
 ### Changed
-- `autopilot-remote` 0.2.0: phone instructions are stored outside the project, in `<config>/autopilot-remote/inbox/<session id>/<time>-<rand>.msg` (one atomic file per message, at most 20 undelivered, 2000 characters each, accepted only once the run has a session owner) instead of `<project>/.claude/autopilot/inbox.md`; the Stop hook delivers all of them in order and whole, then deletes them. The Stop reason now says "pressed Stop (autopilot panel or phone app)". Limit bars use `five_hour_limit` / `weekly_limit` from `autopilot.conf`.
+- `autopilot-remote` 0.2.0: phone instructions are stored outside the project, in `<config>/autopilot-remote/inbox/<session id>/<time>-<rand>.msg` (one atomic file per message, at most 20 undelivered, 2000 characters each, accepted only once the run has a session owner) instead of `<project>/.claude/autopilot/inbox.md`; the Stop hook delivers all of them in order and whole and renames them to `.sent`; it deletes them once that stop's reason is known to have arrived and sends them again, once, if Claude Code may have dropped it (see Fixed). The Stop reason now says "pressed Stop (autopilot panel or phone app)". Limit bars use `five_hour_limit` / `weekly_limit` from `autopilot.conf`.
 - The pairing page is a private local file (`<config>/autopilot-remote/pair.html`) opened in the browser; the `/pair` and `/pair/info` endpoints and `--print-pairing` are gone, `--no-browser` is new. With `--local` and no `--host` the QR codes point to 127.0.0.1.
 - The Android app asks for confirmation before switching to a different computer when a pairing link arrives; Russian strings added.
+- The phone app and the pairing page speak 12 languages (English, Russian, Chinese, Spanish, Portuguese, German,
+  French, Japanese, Korean, Turkish, Polish, Ukrainian), picked from the phone's language; server errors carry a
+  code the app translates.
 
 - `autopilot-remote`: new `--add-project DIR` adds to the remembered project list (`--project` replaces it); the start skill uses it. A 401 no longer unpairs the app ("pairing expired", it keeps trying; a new code replaces the token). Android app: one token per computer, Back on the app page closes the app, a pairing link reopened from Recents is ignored, a "Pair with another computer" link. The Stop hook delivers phone messages strictly in order (from the first that does not fit the ~12000-character budget, later ones wait).
 
@@ -28,6 +31,21 @@ Next release: autopilot 2.1.0 (the Stop hook's behaviour changed), autopilot-pan
   started (`stop_hook_active: true`); at the next stop of a fresh turn it is delivered again, marked "sent again".
   The same for the one-shot reasons that switch autopilot off (Stop pressed, deadline, limits, spinning): the
   reason is kept in `.claude/autopilot/.offnote` and repeated once, only to that session, within a day.
+- Stop hook: a `.offnote` planted by a repository can no longer slow every stop or live forever: its header is
+  read 256 characters at most, the reason only by its own session and capped at 128 KB, and a note dated in
+  the future is dropped. A `.sent` message is sent again only within a day of being sent.
+- Stop hook: at a switch-off, phone messages still waiting are handed over in the off reason instead of being
+  promised for a next stop that deletes them; any beyond a 48000-character budget are reported as not
+  delivered. Only redelivered messages carry the "sent again" label.
+- Stop skill: `stale_minutes=0` (never stale) no longer reads as "session gone" (`find -mmin -0` matches
+  nothing); a linked `.claude` is refused. Status line: no autopilot marker through a linked `.claude` or
+  state directory.
+- Panel: `updated=` in the usage file never vouches for a window the panel did not see; file-only figures
+  older than 15 minutes carry a staleness note.
+- `autopilot-remote`: inboxes of sessions gone for a week are removed (bounded, at start and hourly); a bare
+  IPv6 `--host` is refused (the server listens on IPv4 only); the service worker caches only good answers; a
+  Stop waiting for an idle owner session says it applies at that session's next stop; the pairing page's
+  error is translated.
 - Stop hook: a `phone` variable in the environment no longer leaks into the reason.
 - Stop hook speed on Windows: no external command at all on a stop without a flag (builtin stdin read, `rm`
   only when there is something to remove; 113 → 56 ms), and the per-file modification-time scan runs only

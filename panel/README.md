@@ -35,8 +35,10 @@ the way the Stop hook does (a linked state directory or file is ignored, only th
 and writes only three things: `autopilot.conf` when you press a threshold button (comments and other lines
 are kept; a config it cannot read whole is never rewritten), `.claude/autopilot/stop` when you press Stop
 (never through a link), and `~/.claude/autopilot-usage` after each turn, from the limit figures Claude Code
-reports for this session, in the status line's format (only the windows it saw; when the numbers change
-or at least once a minute; a linked file is left alone). That keeps the hook's limit data fresh where there
+reports for this session, in the status line's format (only the windows it saw: a window it did not see
+keeps the file's figures while they are fresh, and then `updated=` keeps their time; when the numbers
+change or at least once a minute; a linked file is left alone). Figures it shows from that file alone,
+when the file is older than 15 minutes, carry a staleness note. That keeps the hook's limit data fresh where there
 is no terminal status line (desktop app, VS Code, mobile). It ignores a limit window whose reset time is
 unknown (like the hook) and makes no network calls.
 
