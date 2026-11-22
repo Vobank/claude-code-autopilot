@@ -144,6 +144,7 @@ agents, log): [docs/how-it-works.md](docs/how-it-works.md).
 | `autopilot for 3 hours` · `autopilot until 8 am` | Starts with a deadline; the hook switches it off on time |
 | Esc → `how much is left?` · `/autopilot:status` | Readiness %, hours left as a range, main remaining blocks, what waits for you, limits. Work continues |
 | Esc → `stop` · `/autopilot:stop` | Saves, commits, and summarises: what was done, decisions to review, what waits for you |
+| `/autopilot:doctor` | Checks the installation (hook registered once, status line and limit data, block cap, git and rollback tag, foreign state, `autopilot.conf` errors, a flag left by a dead session) and shows a fix for each problem. Changes nothing |
 | `roll everything back` | Shows what would be lost, then (after you confirm) resets to the `autopilot-start-…` tag. Your own branch is untouched until you merge the `autopilot/…` branch |
 | `remove autopilot completely` | Removes the hook, restores your status line, deletes its files |
 
@@ -268,6 +269,7 @@ lang=en
 
 | Symptom | Fix |
 |---|---|
+| Not sure what is wrong | Run `/autopilot:doctor`: it checks the whole installation, prints a fix for each problem and changes nothing |
 | Claude stops after about 8 rounds anyway | The block cap (`"1000"`, set in the project's `.claude/settings.local.json`) takes effect in new sessions, so the first run can end early: continue with `claude --continue` |
 | Status line shows no percentages | Log in with a claude.ai Pro/Max account; API-key sessions get no limit data |
 | `bash: not found` on Windows | Install Git for Windows (Git Bash) |
@@ -291,9 +293,10 @@ for it to be deleted.
 skills/autopilot/SKILL.md          the skill
 skills/autopilot/references/       playbook, gates, review, templates, standalone setup (scripts embedded)
 skills/status, skills/stop         /autopilot:status and /autopilot:stop
+skills/doctor                      /autopilot:doctor (runs scripts/autopilot-doctor.sh)
 agents/                            architect, reviewer, scout
 hooks/hooks.json                   registers the Stop hook in plugin installs
-scripts/                           hook and status-line sources
+scripts/                           hook, status-line and doctor sources
 tests/run.sh                       test suite (Linux, macOS, Git Bash)
 evals/                             behavioural evals for `claude plugin eval`
 tools/build.sh, tools/package.sh   embed scripts into the skill; build autopilot.zip

@@ -6,7 +6,7 @@
 #   SC2015: "cond && ok … || bad …" is safe (ok always succeeds); SC2016: literal $… in single quotes is intended
 #   (test data and grep patterns); SC2013: word-splitting file names that never contain spaces is intended
 set -u
-unset CLAUDE_CONFIG_DIR CLAUDE_PLUGIN_ROOT CLAUDE_PROJECT_DIR   # hermetic: never read the developer's real config
+unset CLAUDE_CONFIG_DIR CLAUDE_PLUGIN_ROOT CLAUDE_PROJECT_DIR CLAUDE_CODE_STOP_HOOK_BLOCK_CAP   # hermetic: never read the developer's real config
 cd "$(dirname "$0")/.." || exit 1
 REPO="$PWD"
 HOOK="$REPO/scripts/autopilot-stop.sh"
@@ -646,6 +646,89 @@ mkdir -p "$C/cfg2"
 OUT="$(printf '{"rate_limits":{"seven_day":{"used_percentage":12,"resets_at":%s}}}' $((NOW + 60)) | HOME="$H" CLAUDE_CONFIG_DIR="$C/cfg2" "$SH" "$LINE")"
 grep -q '^week_pct=12$' "$C/cfg2/autopilot-usage" 2>/dev/null && ok "CLAUDE_CONFIG_DIR: usage written there" || bad "statusline CLAUDE_CONFIG_DIR" "out=$OUT"
 
+echo "Doctor (read-only installation check)"
+DOC="$REPO/scripts/autopilot-doctor.sh"
+HASGIT=0; git --version >/dev/null 2>&1 && HASGIT=1
+# doc_case: a healthy plugin install with a live run here (every check passes); tests then break one thing each.
+doc_case() {
+  n=$((n + 1)); C="$ROOT/case$n"; H="$C/home"; P="$C/proj"; A="$P/.claude/autopilot"; ERR="$ROOT/doctor-stderr"; CFG="$H/.claude"
+  mkdir -p "$CFG/hooks" "$CFG/projects/p" "$A"; cp "$LINE" "$CFG/hooks/"
+  printf '{\n  "enabledPlugins": {"autopilot@vobank": true},\n  "statusLine": {"type": "command", "command": "bash \\"$HOME/.claude/hooks/autopilot-statusline.sh\\""}\n}\n' > "$CFG/settings.json"
+  printf '{"env": {"CLAUDE_CODE_STOP_HOOK_BLOCK_CAP": "1000"}}\n' > "$P/.claude/settings.local.json"
+  printf 'five_pct=10\nfive_reset=%s\nupdated=%s\n' $((NOW + 3600)) "$(date +%s)" > "$CFG/autopilot-usage"   # NOW is minutes old by now
+  printf 'five_hour_limit=70  # %%\nlang=ru\n' > "$CFG/autopilot.conf"
+  echo "# log" > "$A/log.md"; printf 'session=live-1\nnonce=%s\n' "$NONCE" > "$A/on"; : > "$CFG/projects/p/live-1.jsonl"
+  if [ "$HASGIT" = 1 ]; then
+    gitq init; gitq commit --allow-empty -m base; gitq tag autopilot-start-20260101-0000
+    printf '.claude/autopilot/\n' >> "$P/.git/info/exclude"
+  fi
+}
+doc() { OUT="$(HOME="$H" CLAUDE_PROJECT_DIR="$P" CLAUDE_CONFIG_DIR="${DCFG:-}" CLAUDE_PLUGIN_ROOT="${PLUGIN:-}" "$SH" "$DOC" 2>>"$ERR")"; CODE=$?; }
+# dexpect <name> <exit code> [fragment]: the doctor's exit code and a fragment of its report
+dexpect() {
+  if [ "$CODE" != "$2" ]; then bad "$1" "exit $CODE, expected $2: $OUT"; return; fi
+  if [ -n "${3:-}" ]; then case "$OUT" in *"$3"*) ;; *) bad "$1" "report lacks «$3»: $OUT"; return ;; esac; fi
+  ok "$1"
+}
+snap() { find "$C" ! -path "$ERR" -print | sort; find "$C" -type f ! -path "$ERR" -exec cksum {} + | sort; }
+stophook() { printf '{"hooks": {"Stop": [{"hooks": [{"type": "command", "command": "bash \\"$HOME/.claude/hooks/autopilot-stop.sh\\"", "timeout": 30}]}]}}\n' > "$1"; }
+doc_case; before="$(snap)"; doc
+case "$OUT" in *FAIL*) bad "healthy install" "$OUT" ;; *) dexpect "healthy plugin install with a live run: exit 0, no FAIL" 0 "Stop hook registered once (plugin" ;; esac
+[ "$(snap)" = "$before" ] && ok "doctor is read-only: no file in project, config or .git changed" || bad "doctor wrote" "$(diff <(echo "$before") <(snap) | head -5)"
+case "$OUT" in *"$NONCE"*) bad "doctor nonce" "printed the flag's nonce" ;; *) ok "doctor never prints the flag's nonce" ;; esac
+case "$OUT" in *"live session live-1"*"block cap 1000"*|*"block cap 1000"*"live session live-1"*) ok "doctor: live owner and block cap reported" ;; *) bad "doctor live run" "$OUT" ;; esac
+# Stop hook registration.
+doc_case
+printf '{"enabledPlugins": {"autopilot@vobank": true}, "statusLine": {"type": "command", "command": "bash \\"$HOME/.claude/hooks/autopilot-statusline.sh\\""}, "hooks": {"Stop": [{"hooks": [{"type": "command", "command": "bash \\"$HOME/.claude/hooks/autopilot-stop.sh\\""}]}]}}\n' > "$CFG/settings.json"
+cp "$HOOK" "$CFG/hooks/"; doc; dexpect "plugin + leftover standalone hooks.Stop entry: duplicate found" 1 "registered 2 times: the plugin (enabled in settings) plus hooks.Stop in $CFG/settings.json"
+doc_case; printf '{"enabledPlugins": {"autopilot@vobank": false}, "statusLine": {"command": "bash ~/.claude/hooks/autopilot-statusline.sh"}, "permissions": {"allow": ["Bash(bash ~/.claude/hooks/autopilot-stop.sh)"]}, "hooks": {"Stop": [{"hooks": [{"type": "command", "command": "bash \\"$HOME/.claude/hooks/autopilot-stop.sh\\""}]}]}}' > "$CFG/settings.json"
+cp "$HOOK" "$CFG/hooks/"; doc; dexpect "standalone install (plugin disabled; a permission rule naming the script is not a hook)" 0 "Stop hook registered once (standalone"
+stophook "$P/.claude/settings.json"; doc; dexpect "standalone entries in user and project settings: duplicate found" 1 "registered 2 times: hooks.Stop in"
+doc_case; printf '{"statusLine": {"command": "bash ~/.claude/hooks/autopilot-statusline.sh"}}' > "$CFG/settings.json"; doc
+dexpect "no plugin, no hooks.Stop: not registered" 1 "the Stop hook is not registered"
+PLUGIN="$REPO" doc; dexpect "plugin loaded in the session (CLAUDE_PLUGIN_ROOT) counts as the hook" 0 "registered once (plugin, loaded in this session)"
+doc_case; printf '{"enabledPlugins": {"autopilot@vobank": false}, "statusLine": {"command": "bash ~/.claude/hooks/autopilot-statusline.sh"}, "hooks": {"Stop": [{"hooks": [{"type": "command", "command": "bash ~/.claude/hooks/autopilot-stop.sh"}]}]}}' > "$CFG/settings.json"; doc
+dexpect "standalone entry whose script is missing" 1 "hooks.Stop runs $CFG/hooks/autopilot-stop.sh, which does not exist"
+# Status line and limit data.
+doc_case; printf '{"enabledPlugins": {"autopilot@vobank": true}}' > "$CFG/settings.json"; doc; dexpect "no status line" 1 "no status line is configured"
+doc_case; printf '{"statusLine": {"type": "command", "command": "my-line.sh"}}' > "$P/.claude/settings.json"; doc
+dexpect "the project's shared settings override the status line" 1 "$P/.claude/settings.json sets its own status line"
+doc_case; rm "$CFG/hooks/autopilot-statusline.sh"; doc; dexpect "status-line script missing" 1 "autopilot-statusline.sh, which does not exist"
+doc_case; printf '%s\n' '# changed' >> "$CFG/hooks/autopilot-statusline.sh"; doc; dexpect "outdated status-line copy: a warning" 0 "differs from this version"
+doc_case; rm "$CFG/autopilot-usage"; doc; dexpect "no limit data: a warning that explains why" 0 "no limit data yet ($CFG/autopilot-usage is missing)"
+doc_case; printf 'five_pct=10\nupdated=%s\n' $(($(date +%s) - 1230)) > "$CFG/autopilot-usage"; doc; dexpect "limit data 20 min old: stale warning" 0 "last refreshed 20 min ago"
+# Block cap.
+doc_case; rm "$P/.claude/settings.local.json"; doc; dexpect "no block cap while a run is on: a problem" 1 "CLAUDE_CODE_STOP_HOOK_BLOCK_CAP is not set for this project while a run is on"
+rm "$A/on"; doc; dexpect "no block cap before any run: a warning (autopilot sets it at start)" 0 "the first run ends after about 8 rounds"
+doc_case; printf '\xef\xbb\xbf{\r\n  "env": {\r\n    "CLAUDE_CODE_STOP_HOOK_BLOCK_CAP": "1000"\r\n  }\r\n}\r\n' > "$P/.claude/settings.local.json"; doc
+dexpect "settings with a BOM and CRLF line ends are read" 0 "block cap 1000"
+# autopilot.conf.
+doc_case; printf 'five_hour_limit=85.5\nweekly_limit=abc\nnot a setting\nweekly_free_days=Sat Sun\nlang=xx\nidle_limit=6\nidle_limit=7\nfive_hour_lmit=50\n' > "$CFG/autopilot.conf"; doc
+dexpect "autopilot.conf: a non-number is a problem" 1 'line 2: weekly_limit="abc" is not a number, so the default (70) is used'
+case "$OUT" in *"line 1: five_hour_limit=85.5 is read as 85"*"line 3 is not key=value"*"line 4: weekly_free_days"*"line 5: lang=xx"*"line 7 sets idle_limit again"*'line 8: unknown key "five_hour_lmit"'*) ok "autopilot.conf: decimals, junk lines, bad days, unknown lang, duplicates and typos each named by line" ;; *) bad "conf diagnostics" "$OUT" ;; esac
+doc_case; printf 'five_hour_limit=$(touch %s/pwned)\n' "$C" > "$CFG/autopilot.conf"; doc
+[ ! -e "$C/pwned" ] && dexpect "autopilot.conf content is never executed" 1 "is not a number" || bad "doctor conf injection" "command ran"
+# Orphaned flag.
+doc_case; rm "$CFG/projects/p/live-1.jsonl"; doc; dexpect "flag of a session that is gone: orphaned" 1 "orphaned flag: the owner session live-1 has written nothing for over 30 min"
+printf 'stale_minutes=0\n' > "$CFG/autopilot.conf"; doc; dexpect "stale_minutes=0: never orphaned" 0 "stale_minutes=0: a run never counts as abandoned"
+doc_case; printf 'nonce=%s\n' "$NONCE" > "$A/on"; ago 120 "$A/log.md"; doc; dexpect "unclaimed flag with an old log: orphaned" 1 "orphaned flag without an owner session"
+touch "$A/log.md"; doc; dexpect "unclaimed flag with a fresh log: just started" 0 "no session has claimed the flag yet"
+# Foreign state.
+if [ "$HASGIT" = 1 ]; then
+  doc_case; gitq add -f .claude/autopilot/log.md; gitq commit -m planted; doc; dexpect "git-tracked state: refused" 1 "git tracks files in .claude/autopilot (.claude/autopilot/log.md)"
+  doc_case; gitq tag -d autopilot-start-20260101-0000; doc; dexpect "a run without a rollback tag" 1 "there is no autopilot-start-* tag"
+  doc_case; : > "$P/.git/info/exclude"; doc; dexpect "state folder not ignored by git: a warning" 0 "git does not ignore .claude/autopilot/"
+else ok "doctor git checks skipped (no git)"; fi
+doc_case; rm -rf "$A"; mkdir -p "$C/elsewhere"; printf 'session=x\n' > "$C/elsewhere/on"
+if mklink "$C/elsewhere" "$A"; then doc; dexpect "linked state folder: refused" 1 ".claude/autopilot is a symbolic link"
+else ok "doctor linked state folder (skipped: no symlinks here)"; fi
+doc_case; rm -rf "$P/.git"; doc; dexpect "run in a folder without git: a warning, not a failure" 0 "a run exists here but the project is not a git repository"
+# CLAUDE_CONFIG_DIR.
+doc_case; mv "$CFG" "$C/cfg"; mkdir -p "$H/.claude"; sed 's#\$HOME/.claude#$CLAUDE_CONFIG_DIR#' "$C/cfg/settings.json" > "$C/s" && mv "$C/s" "$C/cfg/settings.json"
+DCFG="$C/cfg" doc; dexpect "CLAUDE_CONFIG_DIR is honoured (settings, usage, conf, transcripts)" 0 "config:  $C/cfg"
+case "$OUT" in *FAIL*) bad "doctor CLAUDE_CONFIG_DIR" "$OUT" ;; *warn*) [ "$HASGIT" = 1 ] && bad "doctor CLAUDE_CONFIG_DIR" "$OUT" || ok "doctor with CLAUDE_CONFIG_DIR: no problems" ;; *) ok "doctor with CLAUDE_CONFIG_DIR: all checks pass" ;; esac
+[ ! -s "$ERR" ] && ok "doctor: nothing on stderr in any case" || bad "doctor stderr" "$(head -3 "$ERR")"
+
 echo "Skill"
 if bash tools/build.sh --check >/dev/null 2>&1; then ok "embedded scripts match scripts/"; else bad "embedded scripts stale" "run: bash tools/build.sh"; fi
 desc="$(sed -n 's/^description:[[:space:]]*//p' "$SKILL" | head -1)"
@@ -663,7 +746,7 @@ unknown="$(grep -o '\${CLAUDE_[A-Z_]*}' skills/*/SKILL.md | sed 's/.*://' | sort
 [ -z "$unknown" ] && ok "only placeholders Claude Code substitutes" || bad "unknown placeholders" "$unknown"
 grep -q 'git ls-files .claude/autopilot' "$SKILL" && grep -q 'find .claude/autopilot -maxdepth 2 -type l' "$SKILL" \
   && ok "skill checks for foreign (linked or committed) state before continuing" || bad "foreign state" "no link / tracked-file check in SKILL.md"
-for s in skills/status/SKILL.md skills/stop/SKILL.md; do
+for s in skills/status/SKILL.md skills/stop/SKILL.md skills/doctor/SKILL.md; do
   if grep -n '`[^`]*~/\.claude[^`]*`' "$s" | grep -v -e 'otherwise `~/.claude`' -e 'literal `~/.claude`' | grep -q .; then bad "$s" "a command uses a literal ~/.claude (ignores CLAUDE_CONFIG_DIR)"
   else ok "$(basename "$(dirname "$s")") skill: commands honour CLAUDE_CONFIG_DIR"; fi
 done
@@ -678,6 +761,8 @@ grep -q '`stale_minutes=0` means a run' skills/stop/SKILL.md && grep -q 'without
   && ok "stop skill: stale_minutes=0 counts the other session as alive (no find -mmin -0)" || bad "stop skill stale_minutes=0" "not handled"
 grep -q 'If `.claude`, `.claude/autopilot` or the flag is a symbolic link' skills/stop/SKILL.md \
   && ok "stop skill: a linked .claude is refused, as the hook and the status skill do" || bad "stop skill .claude link" "not checked"
+grep -q 'bash "${CLAUDE_PLUGIN_ROOT}/scripts/autopilot-doctor.sh"' skills/doctor/SKILL.md && [ -f scripts/autopilot-doctor.sh ] \
+  && grep -q 'read-only' skills/doctor/SKILL.md && ok "doctor skill runs the plugin's doctor script and stays read-only" || bad "doctor skill" "script call or read-only rule missing"
 # The stop file the skill writes is exactly what the hook honours: the owner is switched off with a summary.
 new_case; printf 'session=sk-1\n' > "$A/on"
 cmd="$(grep -o "rm -f .claude/autopilot/stop && printf 'stop=1\\\\n' > .claude/autopilot/stop" skills/stop/SKILL.md | head -1)"
@@ -784,7 +869,7 @@ for a in agents/*.md; do
   m="$(sed -n '2,/^---$/{s/^model:[[:space:]]*//p;}' "$a" | head -1)"
   case "$m" in opus|sonnet|haiku) ok "$(basename "$a") pins model ($m)";; *) bad "$(basename "$a") model" "got '$m'";; esac
 done
-for s in skills/status/SKILL.md skills/stop/SKILL.md; do
+for s in skills/status/SKILL.md skills/stop/SKILL.md skills/doctor/SKILL.md; do
   grep -q '^disable-model-invocation: true$' "$s" && ok "$(basename "$(dirname "$s")") runs only when the user invokes it" \
     || bad "$s" "must have disable-model-invocation: true (never triggered by the model)"
 done
