@@ -112,11 +112,15 @@ export type LiveWindow = { pct: number; reset: number | null }
 
 /** The status line writes at least once a minute; the panel keeps the same pace. */
 export const USAGE_REFRESH_S = 60
+/** Usage data older than this is stale: the hook says so in its reason (its `stalemax`), the panel shows it. */
+export const USAGE_STALE_S = 900
 
 /**
  * The autopilot-usage file after a live reading, in the status line's exact format (four keys, then
- * `updated=`), or null when nothing needs writing: same numbers, refreshed less than a minute ago. A window
- * the reading lacks keeps the file's values, so the panel only replaces what it actually saw.
+ * `updated=`), or null when nothing needs writing: same numbers, refreshed less than a minute ago.
+ * `updated=` vouches for every figure in the file, so it never gets fresher than a figure the panel did not
+ * see: a window the reading lacks keeps the file's values only while they are fresh, and then `updated=`
+ * keeps its old time; once stale they are dropped (as the status line drops a window it does not get).
  */
 export const usageFileText = (
   old: string,
@@ -129,18 +133,24 @@ export const usageFileText = (
     const eq = ln.indexOf('=')
     if (eq > 0) was.set(ln.slice(0, eq), ln.slice(eq + 1))
   }
+  const updated = intOf(was.get('updated') ?? '')
+  const isOldFresh = updated !== null && now >= updated && now - updated <= USAGE_STALE_S
+  const isUnseenKept = isOldFresh
+    && ((live.five === undefined && (was.get('five_pct') ?? '') !== '')
+      || (live.week === undefined && (was.get('week_pct') ?? '') !== ''))
   const val = (w: LiveWindow | undefined, key: 'pct' | 'reset', file: string): string =>
-    w === undefined ? (was.get(file) ?? '') : String(w[key] ?? '')
+    w === undefined ? (isUnseenKept ? (was.get(file) ?? '') : '') : String(w[key] ?? '')
   const body = [
     `five_pct=${val(live.five, 'pct', 'five_pct')}`,
     `five_reset=${val(live.five, 'reset', 'five_reset')}`,
     `week_pct=${val(live.week, 'pct', 'week_pct')}`,
     `week_reset=${val(live.week, 'reset', 'week_reset')}`,
   ].join('\n')
+  const stamp = isUnseenKept ? updated! : now
   const oldBody = lines(old).filter(l => l !== '' && !l.startsWith('updated=')).join('\n')
-  const updated = intOf(was.get('updated') ?? '')
-  if (oldBody === body && updated !== null && now - updated < USAGE_REFRESH_S && now >= updated) return null
-  return `${body}\nupdated=${now}\n`
+  if (oldBody === body && updated !== null
+    && (stamp === updated || (now - updated < USAGE_REFRESH_S && now >= updated))) return null
+  return `${body}\nupdated=${stamp}\n`
 }
 
 const clip = (s: string, n = 200): string => (s.length > n ? `${s.slice(0, n - 1)}…` : s)
