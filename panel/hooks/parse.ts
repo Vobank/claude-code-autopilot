@@ -1,5 +1,7 @@
-// Pure parsers for the autopilot state files. They mirror scripts/autopilot-stop.sh, so the panel shows
-// exactly what the hook will enforce.
+// Pure parsers for the autopilot state files. They mirror how scripts/autopilot-stop.sh reads the same files,
+// so the panel shows the thresholds and rule exceptions the hook applies. The figures can differ from what
+// the hook sees at its next stop: the panel prefers this session's live reading, the hook reads the usage
+// file (which the status line and the panel refresh), and both change between a poll and a stop.
 
 export type Flag = { owner: string; until: number | null; isStopRequested: boolean }
 /** freeDays: weekdays without the weekly rule, 1 = Mon … 7 = Sun. */
@@ -103,6 +105,42 @@ export const parseUsage = (text: string): Usage => {
     else if (k === 'week_reset') u.weekReset = v
   }
   return u
+}
+
+/** One rate-limit window as Claude Code reports it: percent used (one decimal at most), reset in epoch seconds. */
+export type LiveWindow = { pct: number; reset: number | null }
+
+/** The status line writes at least once a minute; the panel keeps the same pace. */
+export const USAGE_REFRESH_S = 60
+
+/**
+ * The autopilot-usage file after a live reading, in the status line's exact format (four keys, then
+ * `updated=`), or null when nothing needs writing: same numbers, refreshed less than a minute ago. A window
+ * the reading lacks keeps the file's values, so the panel only replaces what it actually saw.
+ */
+export const usageFileText = (
+  old: string,
+  live: { five?: LiveWindow; week?: LiveWindow },
+  now: number,
+): string | null => {
+  if (live.five === undefined && live.week === undefined) return null
+  const was = new Map<string, string>()
+  for (const ln of lines(old)) {
+    const eq = ln.indexOf('=')
+    if (eq > 0) was.set(ln.slice(0, eq), ln.slice(eq + 1))
+  }
+  const val = (w: LiveWindow | undefined, key: 'pct' | 'reset', file: string): string =>
+    w === undefined ? (was.get(file) ?? '') : String(w[key] ?? '')
+  const body = [
+    `five_pct=${val(live.five, 'pct', 'five_pct')}`,
+    `five_reset=${val(live.five, 'reset', 'five_reset')}`,
+    `week_pct=${val(live.week, 'pct', 'week_pct')}`,
+    `week_reset=${val(live.week, 'reset', 'week_reset')}`,
+  ].join('\n')
+  const oldBody = lines(old).filter(l => l !== '' && !l.startsWith('updated=')).join('\n')
+  const updated = intOf(was.get('updated') ?? '')
+  if (oldBody === body && updated !== null && now - updated < USAGE_REFRESH_S && now >= updated) return null
+  return `${body}\nupdated=${now}\n`
 }
 
 const clip = (s: string, n = 200): string => (s.length > n ? `${s.slice(0, n - 1)}…` : s)

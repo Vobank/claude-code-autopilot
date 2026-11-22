@@ -1,7 +1,7 @@
 import { expect, test } from 'claude-code/testing'
 
 import type { Snapshot } from '../types'
-import { parseConf, parseFlag, parseLog, parseUsage, setConf, span } from './parse'
+import { parseConf, parseFlag, parseLog, parseUsage, setConf, span, usageFileText } from './parse'
 import { noteFor } from './register'
 
 const PANE = {
@@ -196,6 +196,39 @@ test('stop writes nothing when the flag is a link (a cloned repository could pla
   await ui.unmount()
   expect(fake.writes).toEqual([])
   expect(fake.toasts.at(-1)).toBe('Could not ask autopilot to stop. Say "stop" in the chat.')
+})
+
+test('usage file: the status line format, only the windows seen, rewritten when changed or a minute old', () => {
+  const live = { five: { pct: 23.5, reset: 2000 }, week: { pct: 41, reset: 9000 } }
+  expect(usageFileText('', live, 100)).toBe('five_pct=23.5\nfive_reset=2000\nweek_pct=41\nweek_reset=9000\nupdated=100\n')
+  const file = 'five_pct=23.5\nfive_reset=2000\nweek_pct=41\nweek_reset=9000\nupdated=100\n'
+  expect(usageFileText(file, live, 159)).toBeNull()                            // same numbers, fresh
+  expect(usageFileText(file, live, 160)).toContain('updated=160')              // same numbers, a minute old
+  expect(usageFileText(file, { ...live, five: { pct: 24, reset: 2000 } }, 101)).toContain('five_pct=24\n')
+  // A window the reading lacks keeps the file's values (written by the status line).
+  expect(usageFileText(file, { five: { pct: 30, reset: null } }, 101))
+    .toBe('five_pct=30\nfive_reset=\nweek_pct=41\nweek_reset=9000\nupdated=101\n')
+  expect(usageFileText(file, {}, 500)).toBeNull()
+  expect(usageFileText('five_pct=1\r\nupdated=x\r\n', live, 100)).toContain('updated=100')   // garbage updated=
+})
+
+test('a live reading writes the usage file the hook reads; a linked file is left alone', async ($, on) => {
+  const fake = fakeWorld(on, {})
+  const limits = [
+    { kind: 'five_hour', percentUsed: 12.5, resetsAt: new Date(1_001_800 * 1000).toISOString() },
+    { kind: 'seven_day', percentUsed: 30 },
+  ]
+  on('session.measure', () => ({ changed: [] }))   // the engine's own echo beneath the plugin
+  const measure = (rateLimits: unknown[]) => ($.session as any).measure({ context: {}, rateLimits })
+  await measure(limits)
+  expect(fake.writes).toEqual([{ path: `${CFG}/autopilot-usage`, text: 'five_pct=12.5\nfive_reset=1001800\nweek_pct=30\nweek_reset=\nupdated=1000000\n' }])
+  await measure(limits)
+  expect(fake.writes.length).toBe(1)                                             // unchanged and fresh
+  await measure([{ kind: 'spend_limit', percentUsed: 5 }])
+  expect(fake.writes.length).toBe(1)                                             // nothing it knows
+  fake.links.add(`${CFG}/autopilot-usage`)
+  await measure([{ kind: 'five_hour', percentUsed: 99 }])
+  expect(fake.writes.length).toBe(1)
 })
 
 test('notifications: only the owner, only for an unrequested stop or something new waiting', () => {

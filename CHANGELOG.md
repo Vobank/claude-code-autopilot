@@ -27,6 +27,11 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions follo
   The same for the one-shot reasons that switch autopilot off (Stop pressed, deadline, limits, spinning): the
   reason is kept in `.claude/autopilot/.offnote` and repeated once, only to that session, within a day.
 - Stop hook: a `phone` variable in the environment no longer leaks into the reason.
+- Stale or missing limit data is no longer silent. The status line refreshes `updated=` in
+  `autopilot-usage` at least once a minute even when the numbers are unchanged; the panel writes the same
+  file (same format, only the windows it saw) after each turn from the session's live figures, so the hook
+  has data on every surface; when the data is missing or older than 15 minutes, the hook says so in its
+  reason. The panel's parser no longer claims to show "exactly what the hook will enforce".
 - `autopilot-remote`: closing the Stop confirmation with Android Back (or Esc) after an earlier confirmed Stop no
   longer sends a second Stop; the message limit counts what was typed (a line break is one character, as in the app);
   a malformed request line no longer prints a traceback, and logged request lines are escaped (no raw terminal

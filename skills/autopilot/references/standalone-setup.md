@@ -277,19 +277,27 @@ if [ -n "$deadline" ] && [ "$now" -ge "$deadline" ]; then
   offblock "The autopilot deadline has passed and autopilot is now OFF. Finish the current step, update $logref and give the user the summary from section 9 (Stopping) of the autopilot skill, in their language."
 fi
 
-# Subscription limits, written by the status line (autopilot-statusline.sh).
-u="$cfgdir/autopilot-usage"
+# Subscription limits, written by the status line (autopilot-statusline.sh) and the autopilot panel. Claude
+# Code hands them only to those, so they can be missing or old (no status line, panel closed): the hook then
+# says so in its reason, because a threshold may already be crossed unnoticed.
+u="$cfgdir/autopilot-usage"; limnote=""; stalemax=900
 if [ -f "$u" ]; then
-  fp=""; fr=""; wp=""; wr=""
+  fp=""; fr=""; wp=""; wr=""; upd=""
   while IFS= read -r ln || [ -n "$ln" ]; do
     ln="${ln%"$cr"}"
     case "$ln" in
       five_pct=*)   fp="${ln#*=}" ;;   five_reset=*) fr="${ln#*=}" ;;
       week_pct=*)   wp="${ln#*=}" ;;   week_reset=*) wr="${ln#*=}" ;;
+      updated=*)    upd="${ln#*=}" ;;
     esac
   done < "$u"
   hm() { date -d "@$1" +%H:%M 2>/dev/null || date -r "$1" +%H:%M 2>/dev/null; }
   digits "${fp%%.*}"; fp="$R"; digits "${fr%%.*}"; fr="${R:-0}"; digits "${wp%%.*}"; wp="$R"; digits "${wr%%.*}"; wr="${R:-0}"
+  digits "${upd%%.*}"; upd="$R"
+  if [ -z "$upd" ] || [ $((now - upd)) -gt "$stalemax" ]; then
+    age="an unknown time"; [ -n "$upd" ] && age="$(( (now - upd) / 60 )) min"
+    limnote=" Note: the subscription-limit data ($u) was last refreshed $age ago — the autopilot status line or panel refreshes it while it is visible — so the usage may have grown or its window moved and a limit threshold may already be crossed unnoticed; if this persists, mention it under 'Waiting for you'."
+  fi
   if [ "$lim5" -gt 0 ] && [ -n "$fp" ] && [ "$now" -lt "$fr" ] && [ "$fp" -ge "$lim5" ]; then
     offblock "The 5-hour limit is ${fp}% used (threshold ${lim5}%) and autopilot is now OFF. Start nothing new: bring the current change to a working state or revert it, commit, note in $logref where you stopped, and give the user the summary from section 9 (Stopping) of the autopilot skill, in their language. Tell them the limit resets at $(hm "$fr") and that they can then say 'enable autopilot' again."
   fi
@@ -299,7 +307,10 @@ if [ -f "$u" ]; then
       offblock "The weekly limit is ${wp}% used (threshold ${limw}%) with no unlock, and autopilot is now OFF. Bring the current change to a working state or revert it, commit and note in $logref where you stopped. Then ask the user per section 2 (Limits) of the autopilot skill whether to continue at the risk of using up the rest of the weekly limit; only the reply 'yes-yes-yes' unlocks it."
     esac
   fi
+else
+  limnote=" Note: there is no subscription-limit data ($u is missing; the autopilot status line or panel writes it), so the limit thresholds are not enforced; if this persists, mention it under 'Waiting for you'."
 fi
+[ "$lim5" -gt 0 ] || [ "$limw" -gt 0 ] || limnote=""   # both rules disabled: nothing to warn about
 
 # Spinning: stop attempts in a row without progress. Progress = the log changed AND, in a git repository,
 # the project's files changed since the previous stop: the status (HEAD, set of changed paths) differs, or a
@@ -344,10 +355,10 @@ if [ "$idlemax" -gt 0 ] && [ "$idle" -ge "$idlemax" ]; then
   offblock "$idle stop attempts in a row without progress (no log entry or no change to the project's files): autopilot is spinning and is now OFF to save limits. Update $logref and briefly explain to the user, in their language, what blocks progress and what you need from them."
 fi
 if [ "$idlemax" -gt 0 ] && [ "$idle" -ge $(((idlemax + 1) / 2)) ]; then
-  block "Autopilot is ON, but you are trying to stop without progress ($idle attempts in a row; progress means real changes to the project plus a log entry). Do not stop: take the most valuable plan item or run a strict review and find new work. If something depends on the user, put it under 'Waiting for you' and do what does not. $flagref"
+  block "Autopilot is ON, but you are trying to stop without progress ($idle attempts in a row; progress means real changes to the project plus a log entry). Do not stop: take the most valuable plan item or run a strict review and find new work. If something depends on the user, put it under 'Waiting for you' and do what does not. $flagref$limnote"
 fi
 
-block "AUTOPILOT IS ON: the user has not said stop, so you must not end your turn. If they wrote 'stop' (or 'стоп', 'хватит') — switch autopilot off per section 9 of the autopilot skill. If they asked a question (e.g. how much is left) — answer from the log and continue. Otherwise open $logref, take the most valuable unfinished plan item (empty plan: run a strict review and add items), write its micro-design, build it to professional level, verify it for real against the quality gates, record it in the log with the time spent and commit only the files you changed (never git add -A). Architecture first, vertical slices, no fake verification. Save tokens: subagents get the cheapest model that will certainly cope, never Fable. Forgot the rules? Reopen the autopilot skill and its references/engineering.md. No trivia, no questions, no final reports, never say 'done'. $flagref"
+block "AUTOPILOT IS ON: the user has not said stop, so you must not end your turn. If they wrote 'stop' (or 'стоп', 'хватит') — switch autopilot off per section 9 of the autopilot skill. If they asked a question (e.g. how much is left) — answer from the log and continue. Otherwise open $logref, take the most valuable unfinished plan item (empty plan: run a strict review and add items), write its micro-design, build it to professional level, verify it for real against the quality gates, record it in the log with the time spent and commit only the files you changed (never git add -A). Architecture first, vertical slices, no fake verification. Save tokens: subagents get the cheapest model that will certainly cope, never Fable. Forgot the rules? Reopen the autopilot skill and its references/engineering.md. No trivia, no questions, no final reports, never say 'done'. $flagref$limnote"
 ```
 <!-- end: scripts/autopilot-stop.sh -->
 
@@ -387,8 +398,12 @@ u="$cfgdir/autopilot-usage"
 if [ -n "$fp$wp" ]; then
   new="five_pct=$fp${nl}five_reset=$fr${nl}week_pct=$wp${nl}week_reset=$wr"
   old=""; [ -f "$u" ] && old="$(< "$u")"
-  if [ "${old%"${nl}"updated=*}" != "$new" ]; then   # write only when the numbers change; unique temp file per process
-    printf '%s\nupdated=%s\n' "$new" "$(date +%s)" > "$u.$$" && mv -f "$u.$$" "$u"
+  now="${EPOCHSECONDS:-}"; [ -n "$now" ] || now="$(date +%s)"
+  was=""; case "$old" in *"updated="*) was="${old##*updated=}"; was="${was%%[!0-9]*}"; was="${was:0:12}" ;; esac
+  # Write when the numbers change, and at least once a minute anyway: the hook treats data older than
+  # 15 minutes as stale, so `updated=` must say when the numbers were last seen, not last changed.
+  if [ "${old%"${nl}"updated=*}" != "$new" ] || [ -z "$was" ] || [ $((now - 10#$was)) -ge 60 ]; then
+    printf '%s\nupdated=%s\n' "$new" "$now" > "$u.$$" && mv -f "$u.$$" "$u"   # unique temp file per process
   fi
 fi
 

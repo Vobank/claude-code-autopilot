@@ -54,7 +54,7 @@ new_case() {
   mkdir -p "$H/.claude" "$A"; touch "$A/on"; echo "# log" > "$A/log.md"
   SID=""; TP=""; ERR="$C/stderr"
 }
-usage() { printf 'five_pct=%s\nfive_reset=%s\nweek_pct=%s\nweek_reset=%s\n' "$1" $((NOW + $2)) "$3" $((NOW + $4)) > "$H/.claude/autopilot-usage"; }
+usage() { printf 'five_pct=%s\nfive_reset=%s\nweek_pct=%s\nweek_reset=%s\nupdated=%s\n' "$1" $((NOW + $2)) "$3" $((NOW + $4)) "$NOW" > "$H/.claude/autopilot-usage"; }
 # hook: run the Stop hook; SID/TP (if set) are sent as session_id/transcript_path on stdin, ACTIVE (default false)
 # as stop_hook_active (true: this stop ends a turn that the previous block started),
 # PLUGIN (if set) as CLAUDE_PLUGIN_ROOT. Stderr goes to $ERR (the hook must never write there).
@@ -114,6 +114,10 @@ new_case; OUT="$(HOME="$H" CLAUDE_PROJECT_DIR="$P" PATH="$WED:$PATH" "$SH" "$HOO
 expect "empty stdin tolerated" continue "$ON"
 new_case; OUT="$(printf 'not json at all' | HOME="$H" CLAUDE_PROJECT_DIR="$P" PATH="$WED:$PATH" "$SH" "$HOOK")"; CODE=$?
 expect "garbage stdin tolerated" continue "$ON"
+new_case; printf 'session=env-1\n' > "$A/on"; SID=env-1
+OUT="$(printf '{"session_id":"env-1"}' | phone='INJECTED ' HOME="$H" CLAUDE_PROJECT_DIR="$P" PATH="$WED:$PATH" "$SH" "$HOOK")"; CODE=$?
+expect "a phone variable in the environment: no effect" continue "$ON"
+case "$OUT" in *INJECTED*) bad "environment leak" "$OUT" ;; *) ok "the environment never leaks into the reason" ;; esac
 
 echo "Stop hook: session ownership (the hook never pulls a session in)"
 NONCE="ap-7f3k9q2xw1"
@@ -392,6 +396,16 @@ new_case; usage 10 3600 80 36000; hook; expect "[Wed] week 80%, reset in 10 h: k
 new_case; usage 10 3600 85 259200; DAYDIR="$SUN" hook; expect "[Sun] week 85%: keeps working" continue "$ON"
 new_case; usage 75 3600 80 259200; touch "$A/unlocked"; hook; expect "5h 75% stops even with unlock" off "5-hour limit"
 new_case; hook; expect "no limit data: keeps working" continue "$ON"
+case "$OUT" in *"no subscription-limit data"*"autopilot-usage is missing"*) ok "missing limit data is said in the reason" ;; *) bad "missing limit data note" "$OUT" ;; esac
+new_case; usage 45 3600 30 432000; hook
+case "$OUT" in *"subscription-limit data"*) bad "fresh limit data" "warned: $OUT" ;; *) ok "fresh limit data: no warning" ;; esac
+new_case; usage 45 3600 30 432000; sed "s/^updated=.*/updated=$(($(date +%s) - 1230))/" "$H/.claude/autopilot-usage" > "$C/u" && mv "$C/u" "$H/.claude/autopilot-usage"; hook
+expect "limit data 20 min old: keeps working" continue "$ON"
+case "$OUT" in *"last refreshed 20 min ago"*"threshold may already be crossed"*) ok "stale limit data (20 min) is said in the reason" ;; *) bad "stale limit note" "$OUT" ;; esac
+new_case; printf 'five_pct=10\nfive_reset=%s\n' $((NOW + 60)) > "$H/.claude/autopilot-usage"; hook
+case "$OUT" in *"last refreshed an unknown time ago"*) ok "limit data without updated= counts as stale" ;; *) bad "no updated= note" "$OUT" ;; esac
+new_case; printf 'five_hour_limit=0\nweekly_limit=0\n' > "$H/.claude/autopilot.conf"; hook
+case "$OUT" in *"subscription-limit data"*) bad "limit note with rules off" "$OUT" ;; *) ok "both limit rules off: no limit-data warning" ;; esac
 new_case; printf 'five_pct=abc\nfive_reset=%s\n' $((NOW + 60)) > "$H/.claude/autopilot-usage"; hook
 expect "garbage in usage file: no crash" continue "$ON"
 
@@ -484,6 +498,10 @@ rm -f "$H/.claude/hooks/autopilot-statusline-orig.sh"
 before="$(cat "$H/.claude/autopilot-usage")"; sleep 1.1
 line "{\"rate_limits\":{\"five_hour\":{\"used_percentage\":3,\"resets_at\":$((NOW + 60))}}}"
 [ "$(cat "$H/.claude/autopilot-usage")" = "$before" ] && ok "unchanged numbers: usage file not rewritten" || bad "rewrite on no change" "$(cat "$H/.claude/autopilot-usage")"
+sed "s/^updated=.*/updated=$((NOW - 120))/" "$H/.claude/autopilot-usage" > "$C/u" && mv "$C/u" "$H/.claude/autopilot-usage"
+line "{\"rate_limits\":{\"five_hour\":{\"used_percentage\":3,\"resets_at\":$((NOW + 60))}}}"
+upd="$(sed -n 's/^updated=//p' "$H/.claude/autopilot-usage")"
+[ -n "$upd" ] && [ "$upd" -ge "$NOW" ] && ok "unchanged numbers older than a minute: updated= refreshed" || bad "updated= refresh" "$(cat "$H/.claude/autopilot-usage")"
 mkdir -p "$C/cfg2"
 OUT="$(printf '{"rate_limits":{"seven_day":{"used_percentage":12,"resets_at":%s}}}' $((NOW + 60)) | HOME="$H" CLAUDE_CONFIG_DIR="$C/cfg2" "$SH" "$LINE")"
 grep -q '^week_pct=12$' "$C/cfg2/autopilot-usage" 2>/dev/null && ok "CLAUDE_CONFIG_DIR: usage written there" || bad "statusline CLAUDE_CONFIG_DIR" "out=$OUT"
