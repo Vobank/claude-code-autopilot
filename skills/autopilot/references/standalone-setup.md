@@ -167,7 +167,8 @@ offblock() {   # switch autopilot off, remember the reason until it is known to 
   off
   local tmp
   if [ -n "$sid" ] && tmp="$(mktemp "$d/.offnote.XXXXXX" 2>/dev/null)"; then   # fresh file: never through a link
-    printf 'session=%s\nat=%s\n%s\n' "$sid" "$now" "$phone$1" > "$tmp" && mv -f "$tmp" "$offnote" || rm -f "$tmp"
+    printf 'session=%s\nat=%s\n%s\n' "$sid" "$now" "$phone$1" > "$tmp" && mv -f "$tmp" "$offnote"
+    [ -f "$tmp" ] && rm -f "$tmp"   # the write or the rename failed
   fi
   block "$1"
 }
@@ -350,7 +351,7 @@ if [ -n "$top" ] && st="$(mktemp "$d/.status.XXXXXX" 2>/dev/null)"; then
     -- . ':(exclude).claude/autopilot' > "$st" 2>/dev/null
   gitst="git $(cksum < "$st")"; skip=0; n=0
   prev=""; [ -f "$progf" ] && read -r prev < "$progf"
-  [ "$logmoved" = 1 ] && [ -f "$stamp" ] && [ "$prev" = "$gitst" ] || n=$scanmax   # nothing to decide
+  if [ "$logmoved" = 0 ] || [ ! -f "$stamp" ] || [ "$prev" != "$gitst" ]; then n=$scanmax; fi   # nothing to decide
   while [ "$n" -lt "$scanmax" ] && IFS= read -r -d '' rec; do
     n=$((n + 1))
     if [ "$skip" = 1 ]; then skip=0; continue; fi     # original path of a rename record
