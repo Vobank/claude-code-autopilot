@@ -82,12 +82,12 @@ test('lang= picks the labels: codes and aliases in any case, unknown falls back 
   let lang = 'de'
   on('state.get', () => stored({ ...SNAP, lang }))
   const ui = await $.ui.mount({ ...PANE, surface: 'desktop' })
-  expect((await ui.find({ type: 'Text', text: /Frist/ }))?.text).toContain('2 Std 05 Min übrig')
+  expect((await ui.find({ type: 'Text', text: /Frist/ }))?.text).toContain('noch 2 Std 05 Min')
   expect((await ui.find({ type: 'Text', text: /Protokoll/ }))?.text).toBe('Protokoll aktualisiert vor 3 Min')
   await ui.unmount()
   lang = 'zh-CN'
   const ui2 = await $.ui.mount({ ...PANE, surface: 'desktop' })
-  expect((await ui2.find({ type: 'Text', text: /截止时间/ }))?.text).toContain('2 小时 05 分钟 剩余')
+  expect((await ui2.find({ type: 'Text', text: /截止时间/ }))?.text).toContain('剩余 2 小时 05 分钟')
   await ui2.unmount()
   lang = parseConf('lang=klingon\n').lang
   const ui3 = await $.ui.mount({ ...PANE, surface: 'desktop' })

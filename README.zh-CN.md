@@ -71,7 +71,7 @@
 | `weekly_free_days` | `7` | 不适用每周规则的星期,1 = 周一 … 7 = 周日,用空格分隔;留空 = 无 |
 | `idle_limit` | `6` | autopilot 关闭之前允许的无进展停止尝试次数;`0` 表示禁用 |
 | `stale_minutes` | `30` | 所属会话静默超过这么多分钟即视为已消失(新的“enable autopilot”可以接管);`0` = 永不 |
-| `lang` | `en` | 状态栏标签语言:`en` 或 `ru` |
+| `lang` | `en` | 面板标签语言（12 种：`en` `ru` `zh-CN` `es` `pt-BR` `de` `fr` `ja` `ko` `tr` `pl` `uk`；`zh`、`pt` 为别名）；状态栏只有 `en` 和 `ru` |
 
 ## 安全
 

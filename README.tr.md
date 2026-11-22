@@ -71,7 +71,7 @@ Her şey `.claude/autopilot/log.md` içinde tutulur; günlük bağlam sıkışt�
 | `weekly_free_days` | `7` | Haftalık kuralın uygulanmadığı günler, 1 = Pzt … 7 = Paz, boşlukla ayrılmış; boş = yok |
 | `idle_limit` | `6` | Autopilot kapanmadan önce ilerlemesiz durdurma denemesi sayısı; `0` kapatır |
 | `stale_minutes` | `30` | Sahip oturumun bu kadar dakika sessiz kalması onu yok sayar (yeni bir «enable autopilot» devralabilir); `0` = asla |
-| `lang` | `en` | Durum satırı etiketleri: `en` veya `ru` |
+| `lang` | `en` | Panel dili (12 kod: `en` `ru` `zh-CN` `es` `pt-BR` `de` `fr` `ja` `ko` `tr` `pl` `uk`; takma adlar `zh`, `pt`); durum satırı yalnızca `en` veya `ru` |
 
 ## Güvenlik
 
