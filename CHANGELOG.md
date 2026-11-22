@@ -45,6 +45,8 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions follo
 - `/autopilot:stop` no longer silently ends another live session's run by deleting its flag: it writes the
   `stop` file (as the panel does), so that session finishes its step, commits and summarises; it still clears
   the flag of a session that is gone (no transcript activity within `stale_minutes`).
+- The log template, the skill and the example now say "Done" lists the newest item first, which is how the
+  panel picks "Last done" (the first ticked item).
 - Panel: Stop never writes through a linked `stop` file, and a linked `.claude` folder above the state
   directory is ignored like a linked state directory (as the hook does).
 - Stale or missing limit data is no longer silent. The status line refreshes `updated=` in

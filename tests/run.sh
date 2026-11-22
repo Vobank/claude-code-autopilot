@@ -565,6 +565,8 @@ new_case; printf 'session=sk-1\n' > "$A/on"
 cmd="$(grep -o "rm -f .claude/autopilot/stop && printf 'stop=1\\\\n' > .claude/autopilot/stop" skills/stop/SKILL.md | head -1)"
 if [ -n "$cmd" ]; then (cd "$P" && bash -c "$cmd"); SID=sk-1; hook; expect "stop file written as the stop skill writes it: the owner is switched off" off "pressed Stop"
 else bad "stop skill command" "not found"; fi
+grep -q '^# Done (newest first' skills/autopilot/references/templates.md && grep -q 'newest item first' "$SKILL" \
+  && ok "log template and skill: Done is newest first (as the panel reads it)" || bad "Done order" "templates.md / SKILL.md do not say newest first"
 orphans=""
 for f in skills/autopilot/references/*.md; do
   b="references/$(basename "$f")"; grep -q "$b" "$SKILL" || orphans="$orphans $b"
