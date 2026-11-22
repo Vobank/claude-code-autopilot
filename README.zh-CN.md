@@ -4,28 +4,38 @@
 
 **让 Claude Code 变成一支资深工程团队,一直工作到你说“stop”。** Autopilot 在写代码之前先规划架构,以经过验证的垂直切片逐步构建,在每次改动时运行你的质量门禁(quality gates),请独立的评审者对成果挑刺,并持续工作数小时,而不是二十分钟后就喊“完成!”。
 
+> 下文用到两个术语。**Bar** = “完成”的定义:针对你的项目写出的一份可检查的标准清单。**Stop hook** = Claude Code 的一种 hook,在 Claude 试图结束本轮时运行;autopilot 用它把 Claude 送回去继续工作。
+
+## 运行之前
+
+- **Git 安全。** Autopilot 会创建并切换到新分支 `autopilot/YYYYMMDD-HHMM`,把你对*已跟踪*文件的未提交改动以“State before autopilot”提交到该分支,并打上标签 `autopilot-start-YYYYMMDD-HHMM`;你自己的分支保持不变。之后的一切都只是本地提交,绝不 push。说 `roll everything back` 即可回到该标签。
+- **它会修改的设置。** `~/.claude/settings.json`:设置 `statusLine`(已有的会被保存并继续显示)。项目的 `.claude/settings.local.json`:把 `CLAUDE_CODE_STOP_HOOK_BLOCK_CAP` 设为 `"1000"`(仅限该项目)。Claude Code 可能会请求你的许可。项目共享的 `.claude/settings.json` 绝不会被修改。完整清单与卸载方式见 [README.md](README.md#uninstall)。
+- **首次运行。** 该上限设置只对新会话生效,所以第一次运行可能在大约 8 轮后停止:输入 `claude --continue` 即可继续。
+
 ## 安装
 
-**作为插件安装(推荐)**,在 Claude Code 中:
-
-```
-/plugin install autopilot --marketplace Vobank/claude-code-autopilot
-```
-
-或分两步(旧版 Claude Code 也适用):
+在 Claude Code 中:
 
 ```
 /plugin marketplace add Vobank/claude-code-autopilot
 /plugin install autopilot@vobank
 ```
 
-在 shell 中:`claude plugin marketplace add Vobank/claude-code-autopilot && claude plugin install autopilot@vobank`。
+在 shell 中: `claude plugin marketplace add Vobank/claude-code-autopilot && claude plugin install autopilot@vobank`.
+
+### 试一试
+
+在 Claude Code 中打开任意项目并输入:
+
+```
+enable autopilot for 1 hour
+```
+
+(ru: `включи автопилот на 1 час`) 它会在一小时后自行停止;想提前结束,按 Esc 并说 `stop`。
 
 可选:`/plugin install autopilot-panel@vobank` 会在聊天旁添加实时面板(见 [panel/README.md](panel/README.md));`/plugin install autopilot-remote@vobank` 会添加一个本地小型服务器和应用,用手机查看并控制运行(见 [remote/README.md](remote/README.md))。
 
 **环境要求:**Claude Code;bash(macOS/Linux 自带,Windows 需安装 [Git for Windows](https://git-scm.com/download/win));git 为可选(用作回滚点)。额度规则需要 claude.ai Pro/Max 登录,只有这样 Claude Code 才会报告额度用量。
-
-首次启动时，autopilot 会在项目的 `.claude/settings.local.json` 中把 `CLAUDE_CODE_STOP_HOOK_BLOCK_CAP` 设为 `"1000"`。该变量只在新会话中生效，所以第一次运行可能在大约 8 轮后结束：用 `claude --continue` 继续即可。
 
 ## 使用方法
 

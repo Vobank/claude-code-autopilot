@@ -4,28 +4,38 @@
 
 **Claude Code を、あなたが「stop」と言うまで働き続けるシニアエンジニアリングチームに変えます。** Autopilot はコードを書く前にアーキテクチャを設計し、検証済みの縦割りスライスで構築し、変更のたびに品質ゲートを実行し、独立したレビュアーに作業を徹底的に検証させ、20分で「完了!」と言うことなく何時間も作業を続けます。
 
+> 以下で使う用語が2つあります。**Bar** = 「完成」の定義で、プロジェクトに対する確認可能な基準を書き出したリストです。**Stop hook** = Claude がターンを終えようとしたときに実行される Claude Code の hook で、autopilot はこれを使って Claude を作業に戻します。
+
+## 実行する前に
+
+- **Git の安全性。** autopilot は新しいブランチ `autopilot/YYYYMMDD-HHMM` を作成して切り替え、*追跡対象*ファイルの未コミットの変更を「State before autopilot」としてそこにコミットし、開始地点にタグ `autopilot-start-YYYYMMDD-HHMM` を付けます。あなた自身のブランチには触れません。それ以降はローカルコミットのみで、push は一切行いません。`roll everything back` と言えばタグの時点に戻ります。
+- **変更される設定。** `~/.claude/settings.json`:`statusLine` を設定します(既存のものは保存され、引き続き表示されます)。プロジェクトの `.claude/settings.local.json`:`CLAUDE_CODE_STOP_HOOK_BLOCK_CAP` を `"1000"` に設定します(このプロジェクトのみ)。Claude Code が許可を求めることがあります。プロジェクト共有の `.claude/settings.json` は編集されません。完全な一覧とアンインストールは [README.md](README.md#uninstall) を参照してください。
+- **初回の実行。** このブロック上限の設定は新しいセッションからしか適用されないため、最初の実行は約 8 ラウンドで止まることがあります。`claude --continue` と入力すれば続行します。
+
 ## インストール
 
-**プラグインとして(推奨)**、Claude Code 内で:
-
-```
-/plugin install autopilot --marketplace Vobank/claude-code-autopilot
-```
-
-または2ステップで(古い Claude Code でも動作します):
+Claude Code 内で:
 
 ```
 /plugin marketplace add Vobank/claude-code-autopilot
 /plugin install autopilot@vobank
 ```
 
-シェルから: `claude plugin marketplace add Vobank/claude-code-autopilot && claude plugin install autopilot@vobank`。
+シェルから: `claude plugin marketplace add Vobank/claude-code-autopilot && claude plugin install autopilot@vobank`.
+
+### 試してみる
+
+Claude Code で任意のプロジェクトを開き、次のように入力します:
+
+```
+enable autopilot for 1 hour
+```
+
+(ru: `включи автопилот на 1 час`) 1 時間後に自動で止まります。早く止めるには Esc を押して `stop` と言ってください。
 
 任意: `/plugin install autopilot-panel@vobank` はチャットの横にライブパネルを追加します([panel/README.md](panel/README.md) を参照)。`/plugin install autopilot-remote@vobank` は、スマートフォンから実行を確認・操作するための小さなローカルサーバーとアプリを追加します([remote/README.md](remote/README.md) を参照)。
 
 **要件:** Claude Code、bash(macOS/Linux は標準搭載、Windows は [Git for Windows](https://git-scm.com/download/win))。git は任意です(ロールバック地点)。上限ルールには claude.ai の Pro/Max ログインが必要で、そのときだけ Claude Code が上限の使用状況を報告します。
-
-初回起動時、autopilot はプロジェクトの `.claude/settings.local.json` で `CLAUDE_CODE_STOP_HOOK_BLOCK_CAP` を `"1000"` に設定します。この変数は新しいセッションから有効になるため、最初の実行は約 8 ラウンドで終わることがあります。その場合は `claude --continue` で再開してください。
 
 ## 使い方
 

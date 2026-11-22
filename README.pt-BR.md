@@ -4,28 +4,38 @@
 
 **Transforme o Claude Code em uma equipe de engenharia sênior que trabalha até você dizer «stop».** O Autopilot planeja a arquitetura antes de escrever código, constrói em fatias verticais verificadas, roda seus quality gates a cada mudança, chama um revisor independente para desmontar o trabalho e continua por horas, sem um «Pronto!» depois de vinte minutos.
 
+> Dois termos usados abaixo. **Bar** = a definição de «pronto»: uma lista escrita de critérios verificáveis para o seu projeto. **Stop hook** = um hook do Claude Code que roda quando o Claude tenta encerrar o turno; o autopilot o usa para mandar o Claude de volta ao trabalho.
+
+## Antes de executar
+
+- **Segurança do Git.** O autopilot cria e muda para uma nova branch `autopilot/YYYYMMDD-HHMM`, faz commit nela das suas alterações não commitadas em arquivos *rastreados* como «State before autopilot» e marca o início com a tag `autopilot-start-YYYYMMDD-HHMM`; a sua própria branch não é tocada. Tudo depois disso são apenas commits locais: nunca faz push. Diga `roll everything back` para voltar à tag.
+- **Configurações que ele altera.** `~/.claude/settings.json`: define `statusLine` (uma existente é salva e continua sendo exibida). O `.claude/settings.local.json` do projeto: define `CLAUDE_CODE_STOP_HOOK_BLOCK_CAP` como `"1000"` (somente neste projeto). O Claude Code pode pedir a sua permissão. O `.claude/settings.json` compartilhado do projeto nunca é editado. Lista completa e desinstalação: [README.md](README.md#uninstall).
+- **Primeira execução.** A configuração do limite de bloqueios só vale para sessões novas, então a primeira execução pode parar após cerca de 8 rodadas: digite `claude --continue` e ela segue.
+
 ## Instalação
 
-**Como plugin (recomendado)**, no Claude Code:
-
-```
-/plugin install autopilot --marketplace Vobank/claude-code-autopilot
-```
-
-Ou em dois passos (funciona também em versões antigas do Claude Code):
+No Claude Code:
 
 ```
 /plugin marketplace add Vobank/claude-code-autopilot
 /plugin install autopilot@vobank
 ```
 
-Pelo shell: `claude plugin marketplace add Vobank/claude-code-autopilot && claude plugin install autopilot@vobank`.
+Em um shell: `claude plugin marketplace add Vobank/claude-code-autopilot && claude plugin install autopilot@vobank`.
+
+### Experimente
+
+Abra qualquer projeto no Claude Code e digite:
+
+```
+enable autopilot for 1 hour
+```
+
+(ru: `включи автопилот на 1 час`) Ele para sozinho após uma hora; para encerrar antes, pressione Esc e diga `stop`.
 
 Opcional: `/plugin install autopilot-panel@vobank` adiciona um painel ao vivo ao lado do chat (veja [panel/README.md](panel/README.md)); `/plugin install autopilot-remote@vobank` adiciona um pequeno servidor local e um app para acompanhar a execução e controlá-la pelo celular (veja [remote/README.md](remote/README.md)).
 
 **Requisitos:** Claude Code; bash (nativo no macOS/Linux; no Windows, [Git for Windows](https://git-scm.com/download/win)); git é opcional (ponto de reversão). As regras de limites exigem login claude.ai Pro/Max: só assim o Claude Code informa o uso dos limites.
-
-Na primeira partida, o autopilot define `CLAUDE_CODE_STOP_HOOK_BLOCK_CAP` como `"1000"` no `.claude/settings.local.json` do projeto. A variável só vale em sessões novas, então a primeiríssima execução pode terminar após cerca de 8 rodadas: retome-a com `claude --continue`.
 
 ## Uso
 

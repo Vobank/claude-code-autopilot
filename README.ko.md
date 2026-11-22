@@ -4,15 +4,17 @@
 
 **Claude Code를 "stop"이라고 말할 때까지 일하는 시니어 엔지니어링 팀으로 바꿔 보세요.** Autopilot은 코드를 쓰기 전에 아키텍처를 설계하고, 검증된 수직 슬라이스 단위로 구축하며, 모든 변경마다 품질 게이트를 실행하고, 독립적인 리뷰어를 불러 작업을 철저히 점검하게 하고, 20분 만에 "완료!"라고 하지 않고 몇 시간이고 계속 일합니다.
 
+> 아래에서 쓰는 용어가 둘 있습니다. **Bar** = '완성'의 정의로, 프로젝트에 대해 확인 가능한 기준을 적어 둔 목록입니다. **Stop hook** = Claude가 턴을 끝내려 할 때 실행되는 Claude Code hook으로, autopilot은 이를 이용해 Claude를 다시 작업으로 돌려보냅니다.
+
+## 실행하기 전에
+
+- **Git 안전.** autopilot은 새 브랜치 `autopilot/YYYYMMDD-HHMM`을 만들어 전환하고, *추적 중인* 파일의 커밋되지 않은 변경 사항을 "State before autopilot"으로 그 브랜치에 커밋하며, 시작 지점에 태그 `autopilot-start-YYYYMMDD-HHMM`을 붙입니다. 사용자의 기존 브랜치는 건드리지 않습니다. 그 이후는 모두 로컬 커밋뿐이며 절대 push하지 않습니다. `roll everything back`이라고 말하면 태그 시점으로 돌아갑니다.
+- **수정하는 설정.** `~/.claude/settings.json`: `statusLine`을 설정합니다(기존 항목은 저장되어 계속 표시됩니다). 프로젝트의 `.claude/settings.local.json`: `CLAUDE_CODE_STOP_HOOK_BLOCK_CAP`을 `"1000"`으로 설정합니다(이 프로젝트에만 적용). Claude Code가 권한을 물을 수 있습니다. 프로젝트 공용 `.claude/settings.json`은 절대 수정하지 않습니다. 전체 목록과 제거 방법은 [README.md](README.md#uninstall)를 참고하세요.
+- **첫 실행.** 이 차단 상한 설정은 새 세션에만 적용되므로 첫 실행은 약 8라운드 후에 멈출 수 있습니다. `claude --continue`를 입력하면 이어서 진행됩니다.
+
 ## 설치
 
-**플러그인으로(권장)**, Claude Code에서:
-
-```
-/plugin install autopilot --marketplace Vobank/claude-code-autopilot
-```
-
-또는 두 단계로(이전 Claude Code에서도 동작합니다):
+Claude Code에서:
 
 ```
 /plugin marketplace add Vobank/claude-code-autopilot
@@ -21,11 +23,19 @@
 
 셸에서: `claude plugin marketplace add Vobank/claude-code-autopilot && claude plugin install autopilot@vobank`.
 
+### 사용해 보기
+
+Claude Code에서 아무 프로젝트나 열고 다음과 같이 입력하세요:
+
+```
+enable autopilot for 1 hour
+```
+
+(ru: `включи автопилот на 1 час`) 한 시간 뒤에 스스로 멈춥니다. 더 일찍 끝내려면 Esc를 누르고 `stop`이라고 말하세요.
+
 선택 사항: `/plugin install autopilot-panel@vobank`는 채팅 옆에 실시간 패널을 추가합니다([panel/README.md](panel/README.md) 참조). `/plugin install autopilot-remote@vobank`는 휴대폰에서 실행을 확인하고 제어할 수 있는 작은 로컬 서버와 앱을 추가합니다([remote/README.md](remote/README.md) 참조).
 
 **요구 사항:** Claude Code, bash(macOS/Linux에는 기본 포함, Windows는 [Git for Windows](https://git-scm.com/download/win)). git은 선택 사항입니다(롤백 지점). 한도 규칙에는 claude.ai Pro/Max 로그인이 필요하며, 그래야만 Claude Code가 한도 사용량을 알려 줍니다.
-
-처음 시작할 때 autopilot은 프로젝트의 `.claude/settings.local.json`에서 `CLAUDE_CODE_STOP_HOOK_BLOCK_CAP`을 `"1000"`으로 설정합니다. 이 변수는 새 세션부터 적용되므로 맨 처음 실행은 약 8라운드 뒤에 끝날 수 있습니다. 그럴 때는 `claude --continue`로 이어서 실행하세요.
 
 ## 사용법
 
