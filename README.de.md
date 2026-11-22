@@ -1,0 +1,82 @@
+# Autopilot for Claude Code
+
+[English](README.md) | [Русский](README.ru.md) | [简体中文](README.zh-CN.md) | [Español](README.es.md) | [Português (Brasil)](README.pt-BR.md) | [**Deutsch**](README.de.md) | [Français](README.fr.md) | [日本語](README.ja.md) | [한국어](README.ko.md) | [Türkçe](README.tr.md) | [Polski](README.pl.md) | [Українська](README.uk.md)
+
+**Mach aus Claude Code ein erfahrenes Engineering-Team, das arbeitet, bis du „stop“ sagst.** Autopilot plant die Architektur, bevor Code entsteht, baut in geprüften vertikalen Slices, lässt bei jeder Änderung deine Qualitäts-Gates laufen, holt einen unabhängigen Reviewer, der die Arbeit zerpflückt, und arbeitet stundenlang weiter, statt nach zwanzig Minuten „Fertig!“ zu melden.
+
+## Installation
+
+**Als Plugin (empfohlen)**, in Claude Code:
+
+```
+/plugin install autopilot --marketplace Vobank/claude-code-autopilot
+```
+
+Oder in zwei Schritten (funktioniert auch mit älteren Claude-Code-Versionen):
+
+```
+/plugin marketplace add Vobank/claude-code-autopilot
+/plugin install autopilot@vobank
+```
+
+Aus einer Shell: `claude plugin marketplace add Vobank/claude-code-autopilot && claude plugin install autopilot@vobank`.
+
+Optional: `/plugin install autopilot-panel@vobank` fügt ein Live-Panel neben dem Chat hinzu (siehe [panel/README.md](panel/README.md)); `/plugin install autopilot-remote@vobank` fügt einen kleinen lokalen Server und eine App hinzu, um den Lauf vom Handy aus zu beobachten und zu steuern (siehe [remote/README.md](remote/README.md)).
+
+**Voraussetzungen:** Claude Code; bash (unter macOS/Linux eingebaut, unter Windows [Git for Windows](https://git-scm.com/download/win)); git ist optional (Rollback-Punkt). Die Limit-Regeln brauchen ein claude.ai-Pro/Max-Login, nur dann meldet Claude Code die Limit-Auslastung.
+
+## Benutzung
+
+| Sagen | Was passiert |
+|---|---|
+| `enable autopilot` · `/autopilot:autopilot` · `включи автопилот` | Startet. Gibt es ein Log, wird dort weitergemacht, wo es aufgehört hat |
+| `autopilot for 3 hours` · `autopilot until 8 am` | Startet mit Deadline; der Hook schaltet pünktlich ab |
+| Esc → `how much is left?` · `/autopilot:status` | Fortschritt in %, Restzeit als Spanne, größte offene Blöcke, was auf dich wartet, Limits. Die Arbeit läuft weiter |
+| Esc → `stop` · `/autopilot:stop` | Speichert, committet und fasst zusammen: Erledigtes, zu prüfende Entscheidungen, was auf dich wartet |
+| `roll everything back` | Zeigt, was verloren ginge, und setzt nach deiner Bestätigung auf das Tag `autopilot-start-…` zurück. Dein eigener Branch bleibt unberührt |
+| `remove autopilot completely` | Entfernt den Hook, stellt deine Statuszeile wieder her und löscht die Dateien |
+
+Die Auslösephrasen bleiben Englisch (die russische Variante `включи автопилот` funktioniert ebenfalls). Das Wort „autopilot“ ist zwingend: Formulierungen ohne dieses Wort („mach es selbst“) starten ihn nicht, damit niemand versehentlich einen endlosen Lauf auslöst. Mit Shift+Tab den Berechtigungsmodus wechseln, damit Autopilot nicht auf Freigaben wartet.
+
+## Wie ein Lauf aussieht
+
+1. **Discover:** liest den Code, führt Build und Tests aus, vergleicht 2–3 ähnliche Projekte, erkennt die Quality-Gates.
+2. **Bar:** 10–30 überprüfbare Kriterien für ein fertiges professionelles Produkt.
+3. **Architektur:** passend zur Projektgröße, mit ADRs und mindestens zwei echten Optionen bei schwer umkehrbaren Entscheidungen.
+4. **Pre-Mortem:** jede Antwort wird zu einem Planpunkt.
+5. **Walking Skeleton**, dann **vertikale Slices**; jeder Slice erfüllt vor dem Commit die Definition of Done.
+6. **Striktes Review**, wenn der Plan leer ist und alle paar Stunden. Finden zwei strikte Reviews in Folge nur Kleinigkeiten, schaltet sich Autopilot selbst ab und sagt das ehrlich.
+
+Alles steht in `.claude/autopilot/log.md`; das Log übersteht die Kontextkomprimierung, der nächste Lauf macht dort weiter.
+
+## Abo-Limits
+
+| Situation | Verhalten |
+|---|---|
+| 5-Stunden-Limit ≥ 70 % | Startet nicht. Wird es während der Arbeit überschritten: Autopilot beendet oder verwirft die aktuelle Änderung, committet und nennt die Reset-Zeit |
+| Wochenlimit ≥ 70 % | Fragt zuerst; nur die Antwort `yes-yes-yes` (`да-да-да`; Groß-/Kleinschreibung, Leerzeichen und Bindestriche egal) schaltet es für einen Lauf frei |
+| Sonntag oder Wochen-Reset in < 24 h | Wochenregel gilt nicht |
+| Keine Limit-Daten (API-Key-Login, erste Sekunden einer Sitzung) | Limit-Regeln inaktiv; Autopilot sagt das beim Start |
+
+## Konfiguration
+
+Optionale Datei `~/.claude/autopilot.conf` (Standardwerte angegeben):
+
+| Name | Standard | Bedeutung |
+|---|---|---|
+| `five_hour_limit` | `70` | Schwelle für das 5-Stunden-Limit in %; `0` deaktiviert die Regel |
+| `weekly_limit` | `70` | Schwelle für das Wochenlimit in %; `0` deaktiviert die Regel |
+| `weekly_free_days` | `7` | Wochentage ohne Wochenregel, 1 = Mo … 7 = So, durch Leerzeichen getrennt; leer = keine |
+| `idle_limit` | `6` | Stopp-Versuche ohne Fortschritt, bevor sich Autopilot abschaltet; `0` deaktiviert |
+| `stale_minutes` | `30` | Minuten, nach denen eine stille Besitzer-Sitzung als verschwunden gilt (dann darf ein neues „enable autopilot“ übernehmen); `0` = nie |
+| `lang` | `en` | Beschriftungen der Statuszeile: `en` oder `ru` |
+
+## Sicherheit
+
+- **Nichts Unumkehrbares.** Kein Push, Deploy, Löschen außerhalb des Projekts, keine Käufe oder Nachrichten. Solche Schritte landen im Log unter „Waiting for you“.
+- **Rollback und Branch.** Autopilot legt zuerst den Branch `autopilot/YYYYMMDD-HHMM` an, committet dort deine uncommitteten Änderungen an *getrackten* Dateien als „State before autopilot“ und setzt das Tag `autopilot-start-…`. Dein ursprünglicher Branch bleibt unberührt. Jeder Schritt ist ein eigener lokaler Commit nur der geänderten Dateien (nie `git add -A`).
+- **Keine echten Zugangsdaten.** Keine echten Konten, API-Keys, kostenpflichtigen APIs oder Produktivsysteme; nichts wird global installiert. Für lange unbeaufsichtigte Läufe ist ein Container oder eine VM am sichersten.
+- **Ehrlichkeit.** Tests oder Gates abzuschwächen, Häkchen ohne Prüfung zu setzen und den Fortschritt aufzublasen ist ausdrücklich verboten.
+- **Schutz vor Leerlauf.** Sechs Stopp-Versuche in Folge ohne Fortschritt schalten Autopilot ab.
+
+Vollständige Dokumentation: [README.md (Englisch)](README.md).

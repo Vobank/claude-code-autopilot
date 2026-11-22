@@ -10,7 +10,7 @@
 - Интерфейс на **12 языках** (английский, русский, китайский, испанский, португальский, немецкий, французский,
   японский, корейский, турецкий, польский, украинский; выбирается по языку телефона), светлая и тёмная тема.
 
-> English version: [README.md](README.md)
+[English](README.md) | [**Русский**](README.ru.md) | [简体中文](README.zh-CN.md) | [Español](README.es.md) | [Português (Brasil)](README.pt-BR.md) | [Deutsch](README.de.md) | [Français](README.fr.md) | [日本語](README.ja.md) | [한국어](README.ko.md) | [Türkçe](README.tr.md) | [Polski](README.pl.md) | [Українська](README.uk.md)
 
 ```
  phone ── Wi-Fi / Tailscale ──▶ autopilot-remote server (your PC) ──▶ <project>/.claude/autopilot/
