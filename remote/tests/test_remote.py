@@ -612,6 +612,21 @@ class InboxCleanup(ServerCase):
         ar.clean_inboxes(time.time(), set())
         self.assertTrue((target / "1-a.msg").exists())
 
+    @unittest.skipUnless(os.name == "nt", "directory junctions are a Windows feature")
+    def test_a_junctioned_inbox_is_left_alone(self):
+        target = self.tmp / "elsewhere"
+        target.mkdir()
+        (target / "1-a.msg").write_text("x", encoding="utf-8")
+        old = time.time() - 30 * 86400
+        os.utime(str(target / "1-a.msg"), (old, old))
+        root = self.cfg / "autopilot-remote" / "inbox"
+        root.mkdir(parents=True, exist_ok=True)
+        subprocess.run(["cmd", "/c", "mklink", "/J", str(root / "linked-session"), str(target)],
+                       check=True, capture_output=True)
+        ar.clean_inboxes(time.time(), set())
+        self.assertTrue((target / "1-a.msg").exists())
+        self.assertEqual(ar.pending_messages("linked-session"), [])
+
 
 class StopAndRememberedOptions(unittest.TestCase):
     run_main = Startup.run_main
