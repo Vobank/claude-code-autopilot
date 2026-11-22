@@ -24,6 +24,7 @@ const PAIR = {
     hWeb: 'Браузер / главный экран',
     webNote: 'Откроется в браузере; затем «Добавить на главный экран».',
     linkLabel: 'Ссылка сопряжения (никому не показывай — она даёт управление автопилотом):',
+    missing: 'Нет данных сопряжения: запусти сервер заново.',
   },
   'zh-CN': {
     docTitle: '手机配对 — Autopilot Remote',
@@ -34,6 +35,7 @@ const PAIR = {
     hWeb: '浏览器 / 主屏幕',
     webNote: '在浏览器中打开,然后选择“添加到主屏幕”。',
     linkLabel: '配对链接(请保密,它可控制 Autopilot):',
+    missing: '缺少配对数据:请重新启动服务器。',
   },
   es: {
     docTitle: 'Emparejar el teléfono — Autopilot Remote',
@@ -44,6 +46,7 @@ const PAIR = {
     hWeb: 'Navegador / pantalla de inicio',
     webNote: 'Se abre en el navegador; luego usa «Añadir a la pantalla de inicio».',
     linkLabel: 'Enlace de emparejamiento (mantenlo en privado: da control sobre autopilot):',
+    missing: 'Faltan los datos de emparejamiento: vuelve a iniciar el servidor.',
   },
   'pt-BR': {
     docTitle: 'Parear o celular — Autopilot Remote',
@@ -54,6 +57,7 @@ const PAIR = {
     hWeb: 'Navegador / tela inicial',
     webNote: 'Abre no navegador; depois use “Adicionar à tela inicial”.',
     linkLabel: 'Link de pareamento (mantenha em sigilo: ele dá controle do autopilot):',
+    missing: 'Dados de pareamento ausentes: inicie o servidor novamente.',
   },
   de: {
     docTitle: 'Handy koppeln — Autopilot Remote',
@@ -64,6 +68,7 @@ const PAIR = {
     hWeb: 'Browser / Startbildschirm',
     webNote: 'Öffnet sich im Browser; wähle dann „Zum Startbildschirm hinzufügen“.',
     linkLabel: 'Kopplungslink (geheim halten, er gewährt Kontrolle über Autopilot):',
+    missing: 'Kopplungsdaten fehlen: Starte den Server neu.',
   },
   fr: {
     docTitle: 'Appairer le téléphone — Autopilot Remote',
@@ -74,6 +79,7 @@ const PAIR = {
     hWeb: 'Navigateur / écran d’accueil',
     webNote: 'S’ouvre dans le navigateur ; utilisez ensuite « Ajouter à l’écran d’accueil ».',
     linkLabel: 'Lien d’appairage (gardez-le privé : il donne le contrôle de l’autopilot) :',
+    missing: 'Données d’appairage manquantes : redémarrez le serveur.',
   },
   ja: {
     docTitle: 'スマートフォンのペアリング — Autopilot Remote',
@@ -84,6 +90,7 @@ const PAIR = {
     hWeb: 'ブラウザ / ホーム画面',
     webNote: 'ブラウザで開き、「ホーム画面に追加」を選びます。',
     linkLabel: 'ペアリングリンク(Autopilot を操作できるため、他人に見せないでください):',
+    missing: 'ペアリングデータがありません。サーバーを起動し直してください。',
   },
   ko: {
     docTitle: '휴대폰 페어링 — Autopilot Remote',
@@ -94,6 +101,7 @@ const PAIR = {
     hWeb: '브라우저 / 홈 화면',
     webNote: '브라우저에서 열린 뒤 “홈 화면에 추가”를 사용하세요.',
     linkLabel: '페어링 링크 (Autopilot을 제어할 수 있으니 공개하지 마세요):',
+    missing: '페어링 데이터가 없습니다. 서버를 다시 시작하세요.',
   },
   tr: {
     docTitle: 'Telefonu eşleştir — Autopilot Remote',
@@ -104,6 +112,7 @@ const PAIR = {
     hWeb: 'Tarayıcı / ana ekran',
     webNote: 'Tarayıcıda açılır; ardından “Ana ekrana ekle”yi kullan.',
     linkLabel: 'Eşleştirme bağlantısı (gizli tut: autopilot’un kontrolünü verir):',
+    missing: 'Eşleştirme verisi yok: sunucuyu yeniden başlat.',
   },
   pl: {
     docTitle: 'Parowanie telefonu — Autopilot Remote',
@@ -114,6 +123,7 @@ const PAIR = {
     hWeb: 'Przeglądarka / ekran główny',
     webNote: 'Otworzy się w przeglądarce; potem wybierz „Dodaj do ekranu głównego”.',
     linkLabel: 'Link parowania (nie udostępniaj: daje kontrolę nad autopilotem):',
+    missing: 'Brak danych parowania: uruchom serwer ponownie.',
   },
   uk: {
     docTitle: 'Підключення телефона — Autopilot Remote',
@@ -124,6 +134,7 @@ const PAIR = {
     hWeb: 'Браузер / головний екран',
     webNote: 'Відкриється в браузері; потім обери «Додати на головний екран».',
     linkLabel: 'Посилання сполучення (нікому не показуй — воно дає керування автопілотом):',
+    missing: 'Немає даних сполучення: запусти сервер знову.',
   },
 };
 const lang = pickLang();
@@ -153,5 +164,6 @@ try {
 } catch (err) {
   const e = document.getElementById('err');
   e.hidden = false;
-  e.textContent = 'Pairing data missing: start the server again. (' + String(err.message || err) + ')';
+  const missing = (PAIR[lang] && PAIR[lang].missing) || 'Pairing data missing: start the server again.';
+  e.textContent = missing + ' (' + String(err.message || err) + ')';
 }

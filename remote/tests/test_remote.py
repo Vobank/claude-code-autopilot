@@ -739,6 +739,27 @@ vm.runInNewContext(fs.readFileSync(process.argv[1], 'utf8'), sandbox);
 """
         self.assertEqual(json.loads(run_node(script, HERE.parent / "web" / "sw.js")), [200])
 
+    def test_pairing_page_error_is_translated(self):
+        script = r"""
+const fs = require('fs'), vm = require('vm');
+const els = {};
+const el = id => els[id] || (els[id] = { id, hidden: true, textContent: id === 'pair-data' ? 'not json' : '', replaceChildren() {} });
+const sandbox = { document: { getElementById: el, documentElement: {}, title: '' },
+                  navigator: { languages: [process.argv[2]] }, JSON, String, encodeURIComponent };
+vm.runInNewContext(fs.readFileSync(process.argv[1], 'utf8'), sandbox);
+process.stdout.write(JSON.stringify({ hidden: els.err.hidden, text: els.err.textContent }));
+"""
+        pair = HERE.parent / "web" / "pair.js"
+        de = json.loads(run_node(script, pair, "de-DE"))
+        self.assertFalse(de["hidden"])
+        self.assertTrue(de["text"].startswith("Kopplungsdaten fehlen"), de)
+        self.assertTrue(json.loads(run_node(script, pair, "en-US"))["text"].startswith("Pairing data missing"))
+        langs = json.loads(run_node(
+            "const s=require('fs').readFileSync(process.argv[1],'utf8');"
+            "const P=eval('('+s.slice(s.indexOf('const PAIR = {')+13, s.indexOf('\\n};', s.indexOf('const PAIR = {'))+2)+')');"
+            "process.stdout.write(JSON.stringify(Object.keys(P).filter(k => !P[k].missing)))", pair))
+        self.assertEqual(langs, [])
+
 
 @unittest.skipUnless(shutil.which("bash"), "bash not available")
 class EndToEnd(ServerCase):
