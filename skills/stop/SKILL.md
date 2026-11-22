@@ -13,13 +13,15 @@ your shell may have changed directory). `<config>` is `${CLAUDE_CONFIG_DIR:-$HOM
 1. **Whose run is it?** If there is no flag, say autopilot is not running here and stop. Otherwise read
    only its `session=` line (`grep '^session=' .claude/autopilot/on` — never print the whole flag) and
    compare it with this session's id (`$CLAUDE_CODE_SESSION_ID` in the Bash tool, `${CLAUDE_SESSION_ID}`
-   where substituted). If `.claude/autopilot` or the flag is a symbolic link, tell the user and touch
-   nothing.
+   where substituted). If `.claude`, `.claude/autopilot` or the flag is a symbolic link (`test -L` on
+   each), tell the user and touch nothing.
    - **This session's run** (or the flag has no `session=` owner): delete the flag. This switches the
      Stop hook off; it cleans up its service files and the weekly unlock by itself. Go on with step 2.
    - **Another session's run, still alive** — its transcript was modified recently
      (`find "${CLAUDE_CONFIG_DIR:-$HOME/.claude}/projects" -name '<that id>.jsonl' -mmin -30`, using
-     `stale_minutes` from `<config>/autopilot.conf` instead of 30 if set): do **not** delete the flag —
+     `stale_minutes` from `<config>/autopilot.conf` instead of 30 if set; `stale_minutes=0` means a run
+     never goes stale: count that session as alive without running `find`, since `-mmin -0` matches
+     nothing): do **not** delete the flag —
      that would end it mid-edit with no summary. Write the stop request the autopilot panel writes:
      `rm -f .claude/autopilot/stop && printf 'stop=1\n' > .claude/autopilot/stop` (absolute path). At
      that session's next stop the hook switches the run off and has it finish the current step, commit
