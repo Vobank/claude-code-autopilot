@@ -645,14 +645,15 @@ class JsSigning(unittest.TestCase):
 class EndToEnd(ServerCase):
     """Phone -> server -> inbox -> Stop hook -> the reason Claude reads."""
 
-    def hook(self, session):
+    def hook(self, session, active=False):
         env = dict(os.environ, HOME=str(self.tmp), CLAUDE_PROJECT_DIR=str(self.proj), CLAUDE_CONFIG_DIR=str(self.cfg))
         env.pop("CLAUDE_PLUGIN_ROOT", None)
         bash = shutil.which("bash")
         if os.name == "nt":   # prefer Git Bash over WSL's bash.exe
             git_bash = Path(os.environ.get("ProgramFiles", r"C:\Program Files")) / "Git" / "bin" / "bash.exe"
             bash = str(git_bash) if git_bash.exists() else bash
-        out = subprocess.run([bash, str(HOOK)], input=json.dumps({"session_id": session}), capture_output=True,
+        payload = {"session_id": session, "stop_hook_active": active}
+        out = subprocess.run([bash, str(HOOK)], input=json.dumps(payload), capture_output=True,
                              text=True, encoding="utf-8", env=env, timeout=30)
         return out.stdout
 
@@ -669,7 +670,19 @@ class EndToEnd(ServerCase):
         self.assertLess(i2, i3)
         self.assertEqual(self.inbox("sess-owner"), [])
         self.assertEqual(self.req("GET", "/api/status")[1]["projects"][0]["inbox_pending"], 0)
-        self.assertNotIn("MESSAGE FROM THE USER", json.loads(self.hook("sess-owner"))["reason"])
+        # The next stop of the same turn (stop_hook_active) confirms Claude Code took the block: never again.
+        self.assertNotIn("MESSAGE FROM THE USER", json.loads(self.hook("sess-owner", active=True))["reason"])
+        self.assertNotIn("MESSAGE FROM THE USER", json.loads(self.hook("sess-owner", active=False))["reason"])
+
+    def test_messages_are_sent_again_when_the_block_may_have_been_dropped(self):
+        self.turn_on("session=sess-owner\n")
+        self.assertEqual(self.req("POST", "/api/message", {"id": self.project.id, "text": "ship it"})[0], 200)
+        self.assertIn("ship it", json.loads(self.hook("sess-owner"))["reason"])
+        # A fresh turn (not stop_hook_active): Claude Code may have dropped that block, so it comes again, once.
+        again = json.loads(self.hook("sess-owner"))["reason"]
+        self.assertIn("ship it", again)
+        self.assertIn("sent again", again)
+        self.assertNotIn("ship it", json.loads(self.hook("sess-owner", active=True))["reason"])
 
     def test_phone_stop_switches_autopilot_off(self):
         self.turn_on("session=sess-owner\n")
