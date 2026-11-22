@@ -429,6 +429,13 @@ class Project:
             out.update(on=True, owner=f["owner"][:8], until=f["until"],
                        stop_requested=f["stop"] or _regular(self.state / "stop"))
             out["inbox_pending"] = len(pending_messages(f["owner"])) if f["owner"] else 0
+            # How long a Stop has waited: the hook acts on it only at the owner session's next stop.
+            out["stop_age_s"] = None
+            if _regular(self.state / "stop"):
+                try:
+                    out["stop_age_s"] = max(0, now - int((self.state / "stop").stat().st_mtime))
+                except OSError:
+                    pass
         try:
             out["log_age_s"] = max(0, now - int((self.state / "log.md").stat().st_mtime))
         except OSError:

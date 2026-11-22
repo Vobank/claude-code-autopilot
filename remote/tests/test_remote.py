@@ -760,6 +760,28 @@ process.stdout.write(JSON.stringify({ hidden: els.err.hidden, text: els.err.text
             "process.stdout.write(JSON.stringify(Object.keys(P).filter(k => !P[k].missing)))", pair))
         self.assertEqual(langs, [])
 
+    def test_every_language_explains_a_waiting_stop(self):
+        app = HERE.parent / "web" / "app.js"
+        missing = json.loads(run_node(
+            "const s=require('fs').readFileSync(process.argv[1],'utf8');"
+            "const I=eval('('+s.slice(s.indexOf('const I18N = {')+13, s.indexOf('\\n};', s.indexOf('const I18N = {'))+2)+')');"
+            "process.stdout.write(JSON.stringify(Object.entries(I).filter(([, o]) => !o.stopQueued || !/\\{n\\}/.test(o.stopWait || '')).map(([k]) => k).concat(Object.keys(I).length === 12 ? [] : ['count'])))",
+            app))
+        self.assertEqual(missing, [])
+        self.assertIn("stopWait", app.read_text(encoding="utf-8").split("function updateCard", 1)[1])
+
+
+class StopWaiting(ServerCase):
+    def test_status_says_how_long_a_stop_has_waited(self):
+        self.turn_on()
+        self.assertIsNone(self.req("GET", "/api/status")[1]["projects"][0].get("stop_age_s"))
+        self.assertEqual(self.req("POST", "/api/stop", {"id": self.project.id})[0], 200)
+        old = time.time() - 600
+        os.utime(str(self.state / "stop"), (old, old))
+        p = self.req("GET", "/api/status")[1]["projects"][0]
+        self.assertTrue(p["stop_requested"])
+        self.assertGreaterEqual(p["stop_age_s"], 599)
+
 
 @unittest.skipUnless(shutil.which("bash"), "bash not available")
 class EndToEnd(ServerCase):
