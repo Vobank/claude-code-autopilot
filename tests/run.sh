@@ -269,16 +269,41 @@ case "$OUT" in *"sent again"*ancient*) bad ".sent age limit" "a day-old message 
 [ ! -e "$IB/00000000000000000042-aaaa.sent" ] && ok "the day-old .sent is deleted" || bad ".sent age limit" "still there"
 ACTIVE=true hook
 # New format: the delivery time is in the name, and the limit counts from it (the file's own time is the send time).
-printf 'sent-long-ago
-' > "$IB/00000000000000000044-aaaa.msg"; hook
+printf 'sent-long-ago\n' > "$IB/00000000000000000044-aaaa.msg"; hook
 f44="$(ls "$IB"/00000000000000000044-aaaa.*.sent)"; ts44="${f44##*aaaa.}"; ts44="${ts44%.sent}"
 case "$ts44" in ''|*[!0-9]*) bad ".sent name" "no delivery time: $f44" ;; *) ok "a delivered message's name carries the delivery time" ;; esac
-mv "$f44" "$IB/00000000000000000044-aaaa.$((ts44 - 90000)).sent"; printf 'fresh
-' > "$IB/00000000000000000045-aaaa.msg"; hook
+mv "$f44" "$IB/00000000000000000044-aaaa.$((ts44 - 90000)).sent"; printf 'fresh\n' > "$IB/00000000000000000045-aaaa.msg"; hook
 case "$OUT" in *"sent again"*sent-long-ago*) bad ".sent delivery age" "delivered over a day ago, sent again" ;; *"sent again"*) bad ".sent delivery age" "$OUT" ;; *) ok "a .sent delivered over a day ago is dropped (by the name, even though the file is new)" ;; esac
 ls "$IB"/00000000000000000044-aaaa.* >/dev/null 2>&1 && bad ".sent delivery age" "still there" || ok "the long-delivered .sent is deleted"
-printf 'recent-name
-' > "$IB/00000000000000000046-aaaa.msg"; hook; ACTIVE=true hook
+printf 'recent-name\n' > "$IB/00000000000000000046-aaaa.msg"; hook
+case "$OUT" in *"sent again"*fresh*recent-name*|*recent-name*"sent again"*fresh*) ok "a recently delivered .sent is sent again on a fresh turn, next to the new message" ;; *) bad ".sent recent delivery" "$OUT" ;; esac
+ACTIVE=true hook
+[ -z "$(ls "$IB" | grep '\.sent$')" ] && ok "once the turn they started stops, the .sent files are gone" || bad ".sent cleanup" "$(ls "$IB")"
+# Odd .sent names: only <stem>.<10 digits>.sent carries a delivery time (read as decimal, never octal); everything
+# else (old format, dotted non-numeric, leading-zero short tails, 20 digits, a future epoch) is judged by file time.
+# oddsent <name> <minutes-ago> <expect: again|dropped>
+oddsent() {
+  rm -f "$IB"/*.sent "$IB"/*.msg; printf 'odd-body\n' > "$IB/$1"; ago "$2" "$IB/$1"; : > "$ERR"; hook
+  local r=dropped; case "$OUT" in *"sent again"*odd-body*) r=again ;; esac
+  [ "$r" = "$3" ] && [ ! -s "$ERR" ] && ok "odd .sent name $1 (file $2 min old): $r, silent" || bad "odd .sent name" "$1 age $2: $r, wanted $3; stderr=$(head -c 200 "$ERR")"
+}
+oddsent "00000000000000000047-a.foo.sent" 1500 dropped
+oddsent "00000000000000000047-a.foo.sent" 1 again
+oddsent "00000000000000000047-a.0099.sent" 1 again
+oddsent "00000000000000000047-a.08.sent" 1 again
+oddsent "00000000000000000047-a.0000000099.sent" 1 dropped
+oddsent "00000000000000000047-a.0000000008.sent" 1 dropped
+oddsent "00000000000000000047-a.99999999999999999999.sent" 1 again
+oddsent "00000000000000000047-a.99999999999999999999.sent" 1500 dropped
+oddsent "00000000000000000047-a.$((NOW + 999999)).sent" 1 again
+oddsent "00000000000000000047-a.$((NOW + 999999)).sent" 1500 dropped
+oddsent "00000000000000000047-a.$((NOW - 60)).sent" 3000 again   # old send time, recent delivery
+oddsent "00000000000000000047-a.sent" 3000 dropped
+rm -f "$IB"/*.sent
+# The positive case through the real delivery: an old message (sent two days ago), delivered now, is sent again.
+printf 'old-send\n' > "$IB/00000000000000000048-aaaa.msg"; ago 3000 "$IB/00000000000000000048-aaaa.msg"; ACTIVE=true hook; hook
+case "$OUT" in *"sent again"*old-send*) ok "old send time + recent delivery: sent again (the name's delivery time counts, not the file's)" ;; *) bad "old send, recent delivery" "$OUT" ;; esac
+ACTIVE=true hook
 ACTIVE=true hook
 # Once autopilot is off, the session's leftover phone messages (also delivered ones) are dropped.
 printf 'late\n' > "$IB/00000000000000000099-dddd.msg"; rm -f "$A/on"; hook
@@ -573,6 +598,12 @@ line "{\"workspace\":{\"current_dir\":\"C:\\\\Users\\\\Иван\\\\{proj}\"},\"r
 printf 'lang=ru  # labels' > "$H/.claude/autopilot.conf"   # inline comment, no trailing newline
 line "{\"rate_limits\":{\"five_hour\":{\"used_percentage\":7,\"resets_at\":$((NOW + 60))},\"seven_day\":{\"used_percentage\":9,\"resets_at\":$((NOW + 60))}}}"
 [ "$OUT" = "5ч: 7% · неделя: 9%" ] && ok "lang=ru (inline comment, no final newline): Russian labels" || bad "lang=ru" "output: $OUT"
+printf 'lang = RU\n' > "$H/.claude/autopilot.conf"
+line "{\"rate_limits\":{\"five_hour\":{\"used_percentage\":7,\"resets_at\":$((NOW + 60))},\"seven_day\":{\"used_percentage\":9,\"resets_at\":$((NOW + 60))}}}"
+[ "$OUT" = "5ч: 7% · неделя: 9%" ] && ok "lang = RU (any case, like the panel): Russian labels" || bad "lang=RU" "output: $OUT"
+printf 'lang=de\n' > "$H/.claude/autopilot.conf"
+line "{\"rate_limits\":{\"five_hour\":{\"used_percentage\":7,\"resets_at\":$((NOW + 60))}}}"
+[ "$OUT" = "5h: 7%" ] && ok "lang=de: the status line has no German, English labels" || bad "lang=de" "output: $OUT"
 rm "$H/.claude/autopilot.conf"
 line "{\"workspace\":{\"project_dir\":\"$P\"},\"rate_limits\":{\"five_hour\":{\"used_percentage\":7,\"resets_at\":$((NOW + 60))}}}"
 [ "$OUT" = "5h: 7% · ▶ autopilot" ] && ok "marker while autopilot runs in the project" || bad "autopilot marker" "output: $OUT"
@@ -697,6 +728,18 @@ grep -q "\*\*$nl_app languages\*\*" remote/README.md && grep -q "\*\*$nl_app я�
 # The docs describe the hook's .sent redelivery, not the old "delivers, then deletes".
 ! grep -q 'whole, then deletes them' CHANGELOG.md && ! grep -q 'next\s*step and deletes them' remote/server/autopilot_remote.py \
   && ok "CHANGELOG and server docstring describe .sent and redelivery" || bad "stale inbox wording" "still says the hook deletes messages"
+# Every translated remote README describes the same current behaviour (the .sent rename), links to the English
+# README in its footer, and the translated panel READMEs list all 12 label languages and link to their own README.
+tr_ok=1
+for f in remote/README.*.md; do
+  grep -q '\.sent' "$f" || { tr_ok=0; bad "translated remote README" "$f does not mention .sent"; }
+  case "$f" in remote/README.ru.md) ;; *) tail -n 3 "$f" | grep -q '](README.md)' || { tr_ok=0; bad "translated remote README" "$f: footer is not a link to README.md"; } ;; esac
+done
+for f in panel/README.*.md; do
+  case "$f" in panel/README.ru.md) ;; *) tail -n 3 "$f" | grep -q '](README.md)' || { tr_ok=0; bad "translated panel README" "$f: footer link"; } ;; esac
+  grep -q '`uk`' "$f" && grep -q '`zh-CN`' "$f" || { tr_ok=0; bad "translated panel README" "$f does not list the 12 lang= codes"; }
+done
+[ "$tr_ok" = 1 ] && ok "translated remote/panel READMEs: .sent behaviour, footer links, 12 lang codes" || true
 
 echo "Release package"
 if [ -n "$PY" ] || command -v zip >/dev/null 2>&1; then

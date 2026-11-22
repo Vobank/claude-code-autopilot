@@ -190,7 +190,7 @@ Defaults: 70% for both limits, free day — Sunday. The user can change them in
 1 = Mon … 7 = Sun; empty — no free days), `idle_limit` (stop attempts in a row without progress —
 a log entry plus a real change to the project — before autopilot switches off; 0 disables),
 `stale_minutes` (when another session's run counts as abandoned, start step 2; 0 — never take over),
-`lang` (status-line labels, `en` or `ru`).
+`lang` (the language of the panel labels, one of 12 codes, `en` by default; the status line supports `en` and `ru`).
 
 See everything at once (the expression honours `CLAUDE_CONFIG_DIR`):
 `cfg="${CLAUDE_CONFIG_DIR:-$HOME/.claude}"; cat "$cfg/autopilot-usage" "$cfg/autopilot.conf" 2>/dev/null; date +%s; date +%u`.
