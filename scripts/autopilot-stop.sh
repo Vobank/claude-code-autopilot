@@ -11,13 +11,14 @@
 #         Never executes their content, never touches the network.
 # Safety: the hook never pulls a session into autopilot: it holds only the session that owns the flag.
 #         A stale flag is taken over only by the skill, on an explicit "enable autopilot".
-# Speed:  runs on every stop, so the hot path uses bash builtins; external commands are limited to git and
-#         the rare switch-off / claim paths (each fork costs ~30 ms on Windows).
+# Speed:  runs on every stop, so the hot path uses bash builtins (no fork at all without a flag); external
+#         commands are limited to git and the rare switch-off / claim / phone paths (each fork costs ~30 ms
+#         on Windows). Git runs with core.fsmonitor off and never over a home-directory repository.
 # Compat: bash 3.2+ (macOS), GNU and BSD userlands, Git Bash on Windows.
 
 cr=$'\r'; nl=$'\n'; tab=$'\t'; bom=$'\xef\xbb\xbf'   # bom: UTF-8 byte order mark (PowerShell 5.1 writes one)
 input=""
-[ -t 0 ] || input="$(cat)"
+[ -t 0 ] || IFS= read -r -d '' input || :   # builtin read up to EOF: no `cat` fork on every stop
 flat="${input//$cr/}"; flat="${flat//$nl/}"
 jstr() {   # jstr <key> -> R: string value of a JSON key, Windows "\\" turned into "/"
   local re="\"$1\"[[:space:]]*:[[:space:]]*\"([^\"]*)\"" v=""
@@ -60,7 +61,7 @@ block() {   # print the block decision (JSON-escaped without forks) and exit
   s="${s//[[:cntrl:]]/ }"
   printf '{"decision":"block","reason":"%s"}\n' "$s"; exit 0
 }
-now="${EPOCHSECONDS:-}"; [ -n "$now" ] || now="$(date +%s)"
+clock() { now="${EPOCHSECONDS:-}"; [ -n "$now" ] || now="$(date +%s)"; }   # bash 3.2 has no EPOCHSECONDS
 
 if [ ! -f "$flag" ]; then
   # Autopilot was switched off by a stop whose reason ("finish, commit, give the summary") Claude Code may
@@ -73,7 +74,7 @@ if [ ! -f "$flag" ]; then
       i=$((i + 1))
       case "$i:$ln" in 1:session=*) nsid="${ln#session=}" ;; 2:at=*) nat="${ln#at=}" ;; 1:*|2:*) break ;; *) ntext="$ntext$ln " ;; esac
     done < "$offnote"
-    digits "$nat"; nat="${R:-0}"
+    digits "$nat"; nat="${R:-0}"; clock
     if [ "$nsid" = "$sid" ] || [ $((now - nat)) -gt 86400 ]; then
       rm -f "$offnote"
       if [ "$nsid" = "$sid" ] && [ "$active" = 0 ] && [ $((now - nat)) -le 86400 ] && [ -n "$ntext" ]; then
@@ -82,12 +83,20 @@ if [ ! -f "$flag" ]; then
       fi
     fi
   fi
-  rm -f "$stamp" "$idlef" "$progf" "$unl" "$stopf" 2>/dev/null
+  # Clean up only what is there: `rm` is a fork (~30 ms on Windows), and most stops of most sessions get here.
+  for f in "$stamp" "$idlef" "$progf" "$unl" "$stopf"; do
+    if [ -e "$f" ] || [ -L "$f" ]; then rm -f "$stamp" "$idlef" "$progf" "$unl" "$stopf" 2>/dev/null; break; fi
+  done
   # Phone instructions are meant for a running autopilot: once it is off, stale ones must not surface later.
-  [ -n "$sid" ] && [ -d "$ibox" ] && [ ! -L "$ibox" ] && rm -f "$ibox"/*.msg "$ibox"/*.sent 2>/dev/null
+  if [ -n "$sid" ] && [ -d "$ibox" ] && [ ! -L "$ibox" ]; then
+    for f in "$ibox"/*.msg "$ibox"/*.sent; do
+      if [ -e "$f" ] || [ -L "$f" ]; then rm -f "$ibox"/*.msg "$ibox"/*.sent 2>/dev/null; break; fi
+    done
+  fi
   exit 0
 fi
 [ -L "$flag" ] && exit 0
+clock
 
 # Flag format: key=value lines (session=<id>, nonce=<random>, until=<epoch>, stop=1 from the autopilot panel's
 # Stop button). Legacy v1: empty, or a bare
@@ -277,13 +286,27 @@ fi
 # the project's files changed since the previous stop: the status (HEAD, set of changed paths) differs, or a
 # changed/untracked file was modified after the previous stop. Log edits alone do not count.
 # Cost stays bounded with huge untracked trees (an un-ignored node_modules): the status is fingerprinted with
-# one cksum, and only the first $scanmax records are checked for fresh modification times.
-gitst=""; touched=0; scanmax=1000
-if top="$(git -C "$root" rev-parse --show-toplevel 2>/dev/null)" && [ -n "$top" ] \
-   && st="$(mktemp "$d/.status.XXXXXX" 2>/dev/null)"; then
-  git --no-optional-locks -C "$root" status --porcelain=v2 --branch -z --untracked-files=all \
+# one cksum; modification times (a stat per file, slow on Windows) are checked only when they can decide
+# anything — the log moved but the status is unchanged — tracked changes first (git lists them before
+# untracked files), and only the first $scanmax records.
+# Git runs with the repository's own config, which a downloaded project controls: core.fsmonitor would run a
+# command on every status, so it is switched off (passed on to submodules too). A repository at the home
+# directory or a filesystem root (dotfiles) is not the project's: no status over the whole home folder.
+logmoved=0
+if [ -f "$log" ] && { [ ! -f "$stamp" ] || [ "$log" -nt "$stamp" ]; }; then logmoved=1; fi
+gitst=""; prev=""; touched=0; scanmax=1000
+git_() { git -c core.fsmonitor=false "$@"; }
+if top="$(git_ -C "$root" rev-parse --show-toplevel 2>/dev/null)" && [ -n "$top" ]; then
+  case "$top" in /|/[A-Za-z]|/[A-Za-z]/|[A-Za-z]:|[A-Za-z]:/) top="" ;; esac   # a filesystem or drive root
+  # -ef compares the directories themselves, so C:/Users/x, /c/Users/x and a /tmp mount all match.
+  if [ -n "$top" ] && [ -n "${HOME:-}" ] && [ "$top" -ef "$HOME" ]; then top=""; fi
+fi
+if [ -n "$top" ] && st="$(mktemp "$d/.status.XXXXXX" 2>/dev/null)"; then
+  git_ --no-optional-locks -C "$root" status --porcelain=v2 --branch -z --untracked-files=all \
     -- . ':(exclude).claude/autopilot' > "$st" 2>/dev/null
   gitst="git $(cksum < "$st")"; skip=0; n=0
+  prev=""; [ -f "$progf" ] && read -r prev < "$progf"
+  [ "$logmoved" = 1 ] && [ -f "$stamp" ] && [ "$prev" = "$gitst" ] || n=$scanmax   # nothing to decide
   while [ "$n" -lt "$scanmax" ] && IFS= read -r -d '' rec; do
     n=$((n + 1))
     if [ "$skip" = 1 ]; then skip=0; continue; fi     # original path of a rename record
@@ -299,12 +322,8 @@ if top="$(git -C "$root" rev-parse --show-toplevel 2>/dev/null)" && [ -n "$top" 
   done < "$st"
   rm -f "$st"
 fi
-logmoved=0
-if [ -f "$log" ] && { [ ! -f "$stamp" ] || [ "$log" -nt "$stamp" ]; }; then logmoved=1; fi
 gitmoved=1
-if [ -n "$gitst" ] && [ -f "$progf" ] && [ "$touched" = 0 ]; then
-  prev="$(< "$progf")"; [ "$prev" = "$gitst" ] && gitmoved=0
-fi
+if [ -n "$gitst" ] && [ "$touched" = 0 ] && [ "$prev" = "$gitst" ]; then gitmoved=0; fi
 idle=0
 [ -f "$idlef" ] && read -r idle < "$idlef"
 digits "$idle"; idle="${R:-0}"

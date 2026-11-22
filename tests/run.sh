@@ -114,6 +114,12 @@ new_case; OUT="$(HOME="$H" CLAUDE_PROJECT_DIR="$P" PATH="$WED:$PATH" "$SH" "$HOO
 expect "empty stdin tolerated" continue "$ON"
 new_case; OUT="$(printf 'not json at all' | HOME="$H" CLAUDE_PROJECT_DIR="$P" PATH="$WED:$PATH" "$SH" "$HOOK")"; CODE=$?
 expect "garbage stdin tolerated" continue "$ON"
+# The no-flag path (most stops of most sessions) runs no external command: with an empty PATH it still works.
+if "$SH" -c '[ -n "${EPOCHSECONDS:-}" ]' 2>/dev/null; then
+  new_case; rm "$A/on"; mkdir -p "$C/nopath" "$H/.claude/autopilot-remote/inbox/np-1"; SHX="$(command -v "$SH")"
+  OUT="$(printf '{"session_id":"np-1"}' | HOME="$H" CLAUDE_PROJECT_DIR="$P" CLAUDE_PLUGIN_ROOT=x PATH="$C/nopath" "$SHX" "$HOOK" 2>&1)"
+  [ -z "$OUT" ] && ok "no flag, nothing to clean: runs with an empty PATH (no fork)" || bad "no-flag forks" "$OUT"
+else ok "no-fork check skipped (this bash has no EPOCHSECONDS)"; fi
 new_case; printf 'session=env-1\n' > "$A/on"; SID=env-1
 OUT="$(printf '{"session_id":"env-1"}' | phone='INJECTED ' HOME="$H" CLAUDE_PROJECT_DIR="$P" PATH="$WED:$PATH" "$SH" "$HOOK")"; CODE=$?
 expect "a phone variable in the environment: no effect" continue "$ON"
@@ -350,6 +356,15 @@ if git --version >/dev/null 2>&1; then
   sleep 1.1; echo x >> "$P/g"; echo "edit among many untracked" >> "$A/log.md"; hook
   [ "$(cat "$A/.idle")" = 0 ] && ok "a real edit is still progress next to a huge untracked tree" || bad "edit with many untracked" "idle=$(cat "$A/.idle")"
   rm -rf "$P/node_modules"
+  # The repository's own config cannot make the hook run a command (core.fsmonitor runs one on every status).
+  printf '#!/bin/sh\ntouch "%s/fsmonitor-ran"\n' "$C" > "$C/fsm.sh"; chmod +x "$C/fsm.sh"; gitq config core.fsmonitor "$C/fsm.sh"
+  sleep 1.1; echo y >> "$P/g"; echo "fsmonitor" >> "$A/log.md"; hook
+  [ ! -e "$C/fsmonitor-ran" ] && [ "$(cat "$A/.idle")" = 0 ] && ok "core.fsmonitor in the repository config is not run" || bad "fsmonitor" "ran: $(ls "$C")"
+  gitq config --unset core.fsmonitor
+  # A repository at the home directory (dotfiles) is not the project's: no status over the whole home folder.
+  new_case; git -C "$H" init -q >/dev/null 2>&1; P="$H/work"; A="$P/.claude/autopilot"; mkdir -p "$A"; touch "$A/on"; echo "# log" > "$A/log.md"
+  hook; expect "project inside a home-directory repository: keeps working" continue "$ON"
+  [ ! -e "$A/.progress" ] && ok "home-directory repository: git status not run over the home folder" || bad "home repo" "status ran: $(cat "$A/.progress")"
   # project root is a subdirectory of the repository
   new_case; gitq init; mkdir -p "$P/app"; echo a > "$P/app/m"; gitq add app; gitq commit -m one
   A2="$P/app/.claude/autopilot"; mkdir -p "$A2"; touch "$A2/on"; echo "# log" > "$A2/log.md"
