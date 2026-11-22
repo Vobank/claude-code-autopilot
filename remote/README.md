@@ -89,7 +89,7 @@ tunnel's access control as well.
 | `--local` | Listen on 127.0.0.1 only (behind Tailscale serve or a tunnel; remembered); without `--host` the QR codes point to 127.0.0.1 |
 | `--lan` | Listen on the local network again (undoes a remembered `--local`) |
 | `--stop` | Stop the server running on this computer (a signed request to 127.0.0.1); start it again to add a project |
-| `--host NAME` | Address for pairing links: a name/IP, or a full origin such as `https://pc.tailnet.ts.net` (remembered) |
+| `--host NAME` | Address for pairing links: a name or IPv4 address (the server listens on IPv4 only), or a full origin such as `https://pc.tailnet.ts.net` (remembered) |
 | `--new-token` | Issue a new token; every paired phone must pair again |
 | `--no-browser` | Do not open the pairing page automatically (the file is still written) |
 

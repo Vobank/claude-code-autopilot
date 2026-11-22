@@ -542,6 +542,16 @@ class Review14(ServerCase):
         self.assertNotIn("\x1b", log)
         self.assertIn("\\x1b", log)
 
+    def test_shutdown_is_refused_from_another_address_even_when_signed(self):
+        class FromLan(self.httpd.RequestHandlerClass):
+            def setup(self):
+                super().setup()
+                self.client_address = ("192.0.2.7", self.client_address[1])
+        self.httpd.RequestHandlerClass = FromLan
+        status, data, _ = self.req("POST", "/api/shutdown", {})
+        self.assertEqual(status, 404)
+        self.assertEqual(self.req("GET", "/api/status")[0], 200)   # still serving
+
     def test_shutdown_needs_a_signature(self):
         status, _, _ = self.req("POST", "/api/shutdown", {}, token="w" * 43)
         self.assertIn(status, (204, 401))
@@ -649,11 +659,13 @@ class StopAndRememberedOptions(unittest.TestCase):
     def test_bad_ports_and_hosts_are_refused_without_a_traceback(self):
         with tempfile.TemporaryDirectory() as d:
             cfg = Path(d) / "cfg"
-            for args in (("--port", "70000"), ("--port", "abc"), ("--host", "192.168.1.5:8787"), ("--local", "--lan")):
+            for args in (("--port", "70000"), ("--port", "abc"), ("--host", "192.168.1.5:8787"), ("--local", "--lan"),
+                         ("--host", "fe80::1"), ("--host", "[::1]")):
                 code, out, err = self.run_main(cfg, "--project", d, *args)
                 self.assertEqual(code, 2, args)
                 self.assertNotIn("Traceback", err, args)
-            self.assertEqual(ar.origin_for("fe80::1", 8787), "http://[fe80::1]:8787")
+            self.assertIn("IPv4 only", err)   # the server binds IPv4: a bare IPv6 host would never connect
+            self.assertEqual(ar.origin_for("http://[fe80::1]:9000", 8787), "http://[fe80::1]:9000")   # a proxy's origin
             cfg.mkdir(exist_ok=True)
             (cfg / "autopilot-remote.json").write_text(json.dumps({"token": TOKEN, "port": "abc"}))
             code, out, err = self.run_main(cfg, "--stop")
