@@ -25,6 +25,8 @@
 
 **环境要求:**Claude Code;bash(macOS/Linux 自带,Windows 需安装 [Git for Windows](https://git-scm.com/download/win));git 为可选(用作回滚点)。额度规则需要 claude.ai Pro/Max 登录,只有这样 Claude Code 才会报告额度用量。
 
+首次启动时，autopilot 会在项目的 `.claude/settings.local.json` 中把 `CLAUDE_CODE_STOP_HOOK_BLOCK_CAP` 设为 `"1000"`。该变量只在新会话中生效，所以第一次运行可能在大约 8 轮后结束：用 `claude --continue` 继续即可。
+
 ## 使用方法
 
 | 说 | 效果 |

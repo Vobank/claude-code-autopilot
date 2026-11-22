@@ -25,6 +25,8 @@
 
 **Вимоги:** Claude Code; bash (вбудований у macOS/Linux; у Windows — [Git for Windows](https://git-scm.com/download/win)); git необов'язковий (точка відкоту). Правила лімітів потребують входу claude.ai Pro/Max: лише тоді Claude Code повідомляє про використання лімітів.
 
+Під час першого запуску autopilot виставляє `CLAUDE_CODE_STOP_HOOK_BLOCK_CAP` у `"1000"` у `.claude/settings.local.json` проєкту. Змінна діє лише в нових сесіях, тому найперший прогін може закінчитися приблизно після 8 кіл: продовжте його через `claude --continue`.
+
 ## Використання
 
 | Скажіть | Що відбувається |
