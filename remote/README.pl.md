@@ -32,7 +32,7 @@ Aby odparować wszystkie telefony, zatrzymaj serwer i uruchom go ponownie z `--n
 | Na telefonie | Co dzieje się na komputerze |
 |---|---|
 | Zobaczyć status | Czyta `.claude/autopilot/on` i `log.md`; limity z `~/.claude/autopilot-usage`, porównane z `five_hour_limit` / `weekly_limit` z `autopilot.conf` |
-| Wysłać instrukcję | Zapisuje jeden plik, `<config>/autopilot-remote/inbox/<owner session id>/<time>-<rand>.msg` (poza projektem, zapis atomowy; najwyżej 20 niedostarczonych, po 2000 znaków każda). Przy następnym zatrzymaniu hook Stop sesji-właściciela przekazuje je wszystkie Claude, po kolei i w całości, jako wiadomość od ciebie, i usuwa. |
+| Wysłać instrukcję | Zapisuje jeden plik, `<config>/autopilot-remote/inbox/<owner session id>/<time>-<rand>.msg` (poza projektem, zapis atomowy; najwyżej 20 niedostarczonych, po 2000 znaków każda). Przy następnym zatrzymaniu hook Stop sesji-właściciela przekazuje je wszystkie Claude, po kolei i w całości, jako wiadomość od ciebie, zmienia ich nazwy na `.sent` i usuwa je przy następnym zatrzymaniu tury, którą zaczęły (jeśli ten powód zaginął, nowa tura dostaje je ponownie, z oznaczeniem „wysłane ponownie”, w ciągu doby od dostarczenia). |
 | Zatrzymać | Zapisuje `.claude/autopilot/stop` (ten sam plik, którego używa Stop w panelu autopilot). Claude kończy bieżący krok, robi commit i podsumowuje. |
 | Otworzyć dziennik | Pokazuje `log.md` (do ostatnich 64 KB) |
 
@@ -74,4 +74,4 @@ python3 remote/server/autopilot_remote.py --project . --local --host https://<pc
 - **Wąska powierzchnia zapisu:** serwer zapisuje tylko te pliki wiadomości i `stop` (w podanych przez ciebie projektach, tylko gdy autopilot działa). Nigdy nie uruchamia poleceń i nie czyta innych plików.
 - **Instrukcje są z założenia zaufanym wejściem:** kto ma token, może mówić Claude, co ma robić, dokładnie tak, jakby pisał na czacie. Traktuj stronę parowania i `~/.claude/autopilot-remote.json` jak hasło; `--new-token` unieważnia wszystkie telefony.
 
-Pełna dokumentacja: README.md (angielski)
+Pełna dokumentacja: [README.md (angielski)](README.md)

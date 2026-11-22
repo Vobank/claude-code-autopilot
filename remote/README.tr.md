@@ -32,7 +32,7 @@ Tüm telefonların eşleşmesini kaldırmak için sunucuyu durdurun ve `--new-to
 | Telefonda | Bilgisayarda ne olur |
 |---|---|
 | Durumu görmek | `.claude/autopilot/on` ve `log.md` okunur; limitler `~/.claude/autopilot-usage` dosyasından alınır ve `autopilot.conf` içindeki `five_hour_limit` / `weekly_limit` ile karşılaştırılır |
-| Talimat göndermek | Tek bir dosya yazılır: `<config>/autopilot-remote/inbox/<owner session id>/<time>-<rand>.msg` (projenin dışında, atomik olarak yazılır; en fazla 20 teslim edilmemiş, her biri 2000 karakter). Sahip oturumun bir sonraki durmasında, Stop hook'u hepsini sırayla ve bütün halde sizden gelen mesaj olarak Claude'a verir ve siler. |
+| Talimat göndermek | Tek bir dosya yazılır: `<config>/autopilot-remote/inbox/<owner session id>/<time>-<rand>.msg` (projenin dışında, atomik olarak yazılır; en fazla 20 teslim edilmemiş, her biri 2000 karakter). Sahip oturumun bir sonraki durmasında, Stop hook'u hepsini sırayla ve bütün halde sizden gelen mesaj olarak Claude'a verir `.sent` olarak yeniden adlandırır ve başlattıkları turun bir sonraki durmasında siler (bu neden kaybolduysa, teslimden sonraki bir gün içinde yeni bir tur bunları “yeniden gönderildi” işaretiyle tekrar alır). |
 | Durdurmak | `.claude/autopilot/stop` yazılır (autopilot panelindeki Stop'un kullandığı aynı dosya). Claude geçerli adımı bitirir, commit eder ve özetler. |
 | Günlüğü açmak | `log.md` gösterilir (son 64 KB'a kadar) |
 
@@ -74,4 +74,4 @@ python3 remote/server/autopilot_remote.py --project . --local --host https://<pc
 - **Dar yazma yüzeyi:** sunucu yalnızca bu mesaj dosyalarını ve `stop` dosyasını yazar (belirttiğiniz projelerde, yalnızca autopilot çalışırken). Asla komut çalıştırmaz ve başka dosya okumaz.
 - **Talimatlar tasarım gereği güvenilen girdidir:** token'a sahip olan, tıpkı sohbete yazar gibi Claude'a ne yapacağını söyleyebilir. Eşleştirme sayfasına ve `~/.claude/autopilot-remote.json` dosyasına parola gibi davranın; `--new-token` tüm telefonları iptal eder.
 
-Tam belgeler: README.md (İngilizce)
+Tam belgeler: [README.md (İngilizce)](README.md)

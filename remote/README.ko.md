@@ -32,7 +32,7 @@ Claude Code 플러그인 없이: `python3 remote/server/autopilot_remote.py --pr
 | 폰에서 | 컴퓨터에서 일어나는 일 |
 |---|---|
 | 상태 보기 | `.claude/autopilot/on`과 `log.md`를 읽습니다. 한도는 `~/.claude/autopilot-usage`에서 가져와 `autopilot.conf`의 `five_hour_limit` / `weekly_limit`과 비교해 표시합니다 |
-| 지시 보내기 | 파일 하나를 씁니다: `<config>/autopilot-remote/inbox/<owner session id>/<time>-<rand>.msg`(프로젝트 밖, 원자적으로 기록, 미전달 최대 20개, 각 2000자). 소유 세션이 다음에 멈출 때 그 Stop hook이 모두를 순서대로, 통째로, 사용자의 메시지로 Claude에게 전달하고 삭제합니다. |
+| 지시 보내기 | 파일 하나를 씁니다: `<config>/autopilot-remote/inbox/<owner session id>/<time>-<rand>.msg`(프로젝트 밖, 원자적으로 기록, 미전달 최대 20개, 각 2000자). 소유 세션이 다음에 멈출 때 그 Stop hook이 모두를 순서대로, 통째로, 사용자의 메시지로 Claude에게 전달하고 `.sent`로 이름을 바꾸고, 그것이 시작한 턴의 다음 중지 때 삭제합니다(그 이유가 유실되었다면 전달 후 하루 안에 새 턴이 “다시 보냄” 표시와 함께 다시 받습니다). |
 | 중지 | `.claude/autopilot/stop`을 씁니다(autopilot 패널의 Stop과 같은 파일). Claude는 현재 단계를 마치고 커밋한 뒤 요약합니다. |
 | 로그 열기 | `log.md`를 보여 줍니다(마지막 64 KB까지) |
 
@@ -74,4 +74,4 @@ python3 remote/server/autopilot_remote.py --project . --local --host https://<pc
 - **쓰기 범위가 좁습니다:** 서버는 이 메시지 파일들과 `stop`만 씁니다(나열한 프로젝트에서, autopilot이 실행 중일 때만). 명령을 실행하지 않으며 다른 파일도 읽지 않습니다.
 - **지시는 설계상 신뢰되는 입력입니다:** 토큰을 가진 사람은 채팅에 입력하는 것과 똑같이 Claude에게 무엇을 할지 말할 수 있습니다. 페어링 페이지와 `~/.claude/autopilot-remote.json`을 비밀번호처럼 다루세요. `--new-token`은 모든 폰을 폐기합니다.
 
-전체 문서: README.md(영어)
+전체 문서: [README.md(영어)](README.md)

@@ -32,7 +32,7 @@ Pour désappairer tous les téléphones, arrêtez le serveur et relancez-le avec
 | Sur le téléphone | Ce qui se passe sur l'ordinateur |
 |---|---|
 | Voir l'état | Lit `.claude/autopilot/on` et `log.md` ; limites issues de `~/.claude/autopilot-usage`, comparées à `five_hour_limit` / `weekly_limit` de `autopilot.conf` |
-| Envoyer une instruction | Écrit un fichier, `<config>/autopilot-remote/inbox/<owner session id>/<time>-<rand>.msg` (hors du projet, écrit de façon atomique ; 20 non remises au plus, de 2000 caractères chacune). À son prochain arrêt, le hook Stop de la session propriétaire les remet toutes à Claude, dans l'ordre et en entier, comme un message de vous, puis les supprime. |
+| Envoyer une instruction | Écrit un fichier, `<config>/autopilot-remote/inbox/<owner session id>/<time>-<rand>.msg` (hors du projet, écrit de façon atomique ; 20 non remises au plus, de 2000 caractères chacune). À son prochain arrêt, le hook Stop de la session propriétaire les remet toutes à Claude, dans l'ordre et en entier, comme un message de vous, les renomme en `.sent` et les supprime au prochain arrêt du tour qu'elles ont lancé (si ce motif s'est perdu, un nouveau tour les reçoit à nouveau, marquées « renvoyé », dans la journée qui suit la remise). |
 | Arrêter | Écrit `.claude/autopilot/stop` (le même fichier que celui du Stop du panneau autopilot). Claude termine l'étape en cours, commit et résume. |
 | Ouvrir le journal | Affiche `log.md` (jusqu'aux 64 derniers Ko) |
 
@@ -74,4 +74,4 @@ python3 remote/server/autopilot_remote.py --project . --local --host https://<pc
 - **Surface d'écriture étroite :** le serveur n'écrit que ces fichiers de messages et `stop` (dans les projets que vous avez listés, seulement tant qu'autopilot tourne). Il n'exécute jamais de commandes et ne lit pas d'autres fichiers.
 - **Les instructions sont une entrée de confiance par conception :** quiconque détient le jeton peut dire à Claude quoi faire, exactement comme en tapant dans le chat. Traitez la page d'appairage et `~/.claude/autopilot-remote.json` comme un mot de passe ; `--new-token` révoque tous les téléphones.
 
-Documentation complète : README.md (anglais)
+Documentation complète : [README.md (anglais)](README.md)
