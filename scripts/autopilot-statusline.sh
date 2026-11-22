@@ -49,9 +49,11 @@ if [ "$lang" = ru ]; then l5="5ч"; lw="неделя"; lap="автопилот";
 
 # Autopilot marker: the project directory has an active flag.
 str project_dir; proj="$R"; if [ -z "$proj" ]; then str current_dir; proj="$R"; fi
-# Shown only in the session that owns the run (or while the flag has no owner yet).
+# Shown only in the session that owns the run (or while the flag has no owner yet). A linked `.claude`, state
+# directory or flag is ignored, as the hook ignores it (a cloned repository could point it at another project).
 mark=""
-if [ -n "$proj" ] && [ -f "$proj/.claude/autopilot/on" ] && [ ! -L "$proj/.claude/autopilot/on" ]; then
+if [ -n "$proj" ] && [ -f "$proj/.claude/autopilot/on" ] && [ ! -L "$proj/.claude/autopilot/on" ] \
+   && [ ! -L "$proj/.claude/autopilot" ] && [ ! -L "$proj/.claude" ]; then
   str session_id; me="$R"; owner=""; i=0
   while [ "$i" -lt 16 ] && { IFS= read -r -n 256 ln || [ -n "$ln" ]; }; do   # bounded, like the hook
     i=$((i + 1)); ln="${ln#"$bom"}"
