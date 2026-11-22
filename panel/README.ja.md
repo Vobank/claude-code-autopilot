@@ -13,7 +13,7 @@
 - **Stop autopilot** ボタン(実行を所有するセッションのみ)。別ファイル `.claude/autopilot/stop`(`stop=1`)を書き込みます。セッションの次の停止時に Stop フックが実行をオフにし、現在のステップを終えてコミットし、要約します。編集の途中で打ち切られることはありません。
 - 実行が自動で停止したとき、または「Waiting for you」に項目が追加されたときの通知(Remote Control を接続していればスマートフォンに届きます)。
 
-autopilot がオンのプロジェクトでセッションを開始すると、パネルは自動で開きます。いつでも `/autopilot-panel` で開けます。ラベルは `autopilot.conf` の `lang=`(`en` または `ru`)に従います。
+autopilot がオンのプロジェクトでセッションを開始すると、パネルは自動で開きます。いつでも `/autopilot-panel` で開けます。ラベルは `autopilot.conf` の `lang=`(`en`, `ru`, `zh-CN`, `es`, `pt-BR`, `de`, `fr`, `ja`, `ko`, `tr`, `pl`, `uk`。別名 `zh`、`pt`。それ以外は `en`)に従います。
 
 ## インストール
 
@@ -31,4 +31,4 @@ claude plugin validate panel
 claude plugin test panel
 ```
 
-完全なドキュメント: [README.md(英語)](../README.md)。
+完全なドキュメント: [README.md(英語)](README.md)。

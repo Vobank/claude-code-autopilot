@@ -13,7 +13,7 @@
 - bir **Stop autopilot** düğmesini (yalnızca çalışmanın sahibi oturumda): ayrı bir `.claude/autopilot/stop` dosyası yazar (`stop=1`). Oturumun bir sonraki durmasında Stop hook çalışmayı kapatır; çalışma mevcut adımı bitirir, commit atar ve özetler. Hiçbir şey düzenlemenin ortasında kesilmez;
 - çalışma kendiliğinden durduğunda veya «Waiting for you» altına bir madde eklediğinde bir bildirimi (Remote Control bağlıyken telefonunuza ulaşır).
 
-Panel, autopilot'un açık olduğu bir projede oturum başlayınca kendiliğinden açılır. İstediğiniz zaman `/autopilot-panel` ile açın. Etiketler `autopilot.conf` içindeki `lang=` değerini izler (`en` veya `ru`).
+Panel, autopilot'un açık olduğu bir projede oturum başlayınca kendiliğinden açılır. İstediğiniz zaman `/autopilot-panel` ile açın. Etiketler `autopilot.conf` içindeki `lang=` değerini izler (`en`, `ru`, `zh-CN`, `es`, `pt-BR`, `de`, `fr`, `ja`, `ko`, `tr`, `pl`, `uk`; takma adlar `zh`, `pt`; başka her değer `en` olur).
 
 ## Kurulum
 
@@ -31,4 +31,4 @@ claude plugin validate panel
 claude plugin test panel
 ```
 
-Tam dokümantasyon: [README.md (İngilizce)](../README.md).
+Tam dokümantasyon: [README.md (İngilizce)](README.md).

@@ -13,7 +13,7 @@
 - **Stop autopilot** 버튼(실행을 소유한 세션에서만). 별도 파일 `.claude/autopilot/stop`(`stop=1`)을 기록합니다. 세션이 다음에 멈출 때 Stop 훅이 실행을 끄고, 현재 단계를 마친 뒤 커밋하고 요약합니다. 편집 도중에 끊기는 일은 없습니다.
 - 실행이 스스로 멈추거나 "Waiting for you"에 항목이 추가될 때의 알림(Remote Control이 연결되어 있으면 휴대폰으로 전달됩니다).
 
-autopilot이 켜진 프로젝트에서 세션이 시작되면 패널이 자동으로 열립니다. 언제든 `/autopilot-panel`로 열 수 있습니다. 레이블은 `autopilot.conf`의 `lang=`(`en` 또는 `ru`)를 따릅니다.
+autopilot이 켜진 프로젝트에서 세션이 시작되면 패널이 자동으로 열립니다. 언제든 `/autopilot-panel`로 열 수 있습니다. 레이블은 `autopilot.conf`의 `lang=`(`en`, `ru`, `zh-CN`, `es`, `pt-BR`, `de`, `fr`, `ja`, `ko`, `tr`, `pl`, `uk`; 별칭 `zh`, `pt`; 그 외 값은 `en`)를 따릅니다.
 
 ## 설치
 
@@ -31,4 +31,4 @@ claude plugin validate panel
 claude plugin test panel
 ```
 
-전체 문서: [README.md(영어)](../README.md).
+전체 문서: [README.md(영어)](README.md).

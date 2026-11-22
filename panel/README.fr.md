@@ -13,7 +13,7 @@ Il montre :
 - un bouton **Stop autopilot** (uniquement dans la session propriétaire) : il écrit un fichier séparé `.claude/autopilot/stop` (`stop=1`). À l'arrêt suivant de la session, le Stop hook éteint l'exécution ; elle termine l'étape en cours, fait un commit et résume. Rien n'est coupé en pleine modification ;
 - une notification quand l'exécution s'arrête d'elle-même ou ajoute un élément sous « Waiting for you » (avec Remote Control connecté, elle arrive sur votre téléphone).
 
-Le panneau s'ouvre tout seul au démarrage d'une session dans un projet où autopilot est actif. Ouvrez-le à tout moment avec `/autopilot-panel`. Les libellés suivent `lang=` dans `autopilot.conf` (`en` ou `ru`).
+Le panneau s'ouvre tout seul au démarrage d'une session dans un projet où autopilot est actif. Ouvrez-le à tout moment avec `/autopilot-panel`. Les libellés suivent `lang=` dans `autopilot.conf` (`en`, `ru`, `zh-CN`, `es`, `pt-BR`, `de`, `fr`, `ja`, `ko`, `tr`, `pl`, `uk` ; alias `zh`, `pt` ; toute autre valeur donne `en`).
 
 ## Installation
 
@@ -31,4 +31,4 @@ claude plugin validate panel
 claude plugin test panel
 ```
 
-Documentation complète : [README.md (anglais)](../README.md).
+Documentation complète : [README.md (anglais)](README.md).
