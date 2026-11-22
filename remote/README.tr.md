@@ -1,0 +1,77 @@
+# Autopilot Remote — autopilot telefon uygulaması
+
+[English](README.md) | [Русский](README.ru.md) | [简体中文](README.zh-CN.md) | [Español](README.es.md) | [Português (Brasil)](README.pt-BR.md) | [Deutsch](README.de.md) | [Français](README.fr.md) | [日本語](README.ja.md) | [한국어](README.ko.md) | [**Türkçe**](README.tr.md) | [Polski](README.pl.md) | [Українська](README.uk.md)
+
+[autopilot](../README.md)'ın ne yaptığını telefonunuzdan izleyin ve yönetin: geçerli adım, hazır olma durumu, son tarih, abonelik limitleri, sizi bekleyenler, tam günlük; ayrıca **Claude'a talimat gönderin** veya **çalışmayı durdurun**.
+
+- **Android uygulaması** (APK, [GitHub Releases](https://github.com/Vobank/claude-code-autopilot/releases) sayfasında) veya **herhangi bir telefon tarayıcısı** (ana ekrana eklenebilir; iPhone'da ana ekran simgesinin kendi depolaması vardır, bu yüzden eşleştirme bağlantısını bir kez ona yapıştırın).
+- **Bulut yok, hesap yok:** bilgisayarınızdaki küçük bir sunucu (Python 3.9+, yalnızca standart kütüphane) uygulamayı sunar ve yalnızca eşleştirilmiş telefonlara yanıt verir.
+- **12 dilde** arayüz, açık ve koyu tema.
+
+## Kurulum
+
+```text
+/plugin marketplace add Vobank/claude-code-autopilot
+/plugin install autopilot-remote@vobank
+```
+
+Ardından autopilot'un çalıştığı projede Claude'a **"start the autopilot phone app"** deyin (veya `/autopilot-remote:start` çalıştırın). Claude sunucuyu arka planda başlatır.
+
+Claude Code eklentileri olmadan: `python3 remote/server/autopilot_remote.py --project /path/to/project` (Windows: `py remote\server\autopilot_remote.py --project C:\path\to\project`).
+
+## Telefonu eşleştirme
+
+1. Sunucu, bilgisayardaki tarayıcıda bir **eşleştirme sayfasını** kendiliğinden açar. Bu bir web adresi değil, özel bir yerel dosyadır: `<config>/autopilot-remote/pair.html`; sunucunun eşleştirme URL'si yoktur. Açmamak için `--no-browser` kullanın. `--local` ile ve `--host` olmadan QR kodları 127.0.0.1'i gösterir; telefonun taramasını istiyorsanız `--host` ayarlayın.
+2. Telefon kamerasıyla bir QR kodu tarayın: **Android uygulaması** için önce APK'yı kurun (Releases sayfası → `autopilot-remote-<version>.apk`); **tarayıcıda** uygulama tarayıcıda açılır, simge için *Ana ekrana ekle* kullanabilirsiniz.
+3. Telefon ve bilgisayar aynı ağda olmalıdır. Windows'ta sorulduğunda Python'a **özel ağlar** için güvenlik duvarında izin verin.
+
+Tüm telefonların eşleşmesini kaldırmak için sunucuyu durdurun ve `--new-token` ile yeniden başlatın.
+
+## Neler yapabilirsiniz
+
+| Telefonda | Bilgisayarda ne olur |
+|---|---|
+| Durumu görmek | `.claude/autopilot/on` ve `log.md` okunur; limitler `~/.claude/autopilot-usage` dosyasından alınır ve `autopilot.conf` içindeki `five_hour_limit` / `weekly_limit` ile karşılaştırılır |
+| Talimat göndermek | Tek bir dosya yazılır: `<config>/autopilot-remote/inbox/<owner session id>/<time>-<rand>.msg` (projenin dışında, atomik olarak yazılır; en fazla 20 teslim edilmemiş, her biri 2000 karakter). Sahip oturumun bir sonraki durmasında, Stop hook'u hepsini sırayla ve bütün halde sizden gelen mesaj olarak Claude'a verir ve siler. |
+| Durdurmak | `.claude/autopilot/stop` yazılır (autopilot panelindeki Stop'un kullandığı aynı dosya). Claude geçerli adımı bitirir, commit eder ve özetler. |
+| Günlüğü açmak | `log.md` gösterilir (son 64 KB'a kadar) |
+
+autopilot'ta **olmayan** bir oturumla konuşmak için resmi Claude uygulamasındaki Remote Control'ü kullanın. Autopilot Remote onu tek bakışta görülen bir panoyla tamamlar ve telefonda Claude hesabı olmadan çalışır.
+
+## Evden uzakta
+
+Sunucu yerel ağınızda düz HTTP konuşur. Her yerden erişmek için iki cihazı da [Tailscale](https://tailscale.com) üzerine alın (kişisel kullanım için ücretsiz, uçtan uca şifreli):
+
+```bash
+tailscale serve --bg 8787                                          # HTTPS at https://<pc>.<tailnet>.ts.net
+python3 remote/server/autopilot_remote.py --project . --local --host https://<pc>.<tailnet>.ts.net
+```
+
+`--local` yalnızca bu bilgisayarda dinler (Tailscale serve oraya yönlendirir). `--host` hatırlanır ve bu adresi eşleştirme QR kodlarına koyar. Sunucuyu port yönlendirmeyle genel internete **açmayın**; bir tünel kullanıyorsanız (ör. Cloudflare Tunnel) onu ayrıca tünelin erişim denetimiyle koruyun.
+
+## Sunucu seçenekleri
+
+| Seçenek | Anlamı |
+|---|---|
+| `--project DIR` | İzlenecek proje; birden fazla için tekrarlanabilir. `~/.claude/autopilot-remote.json` içindeki hatırlanan listeyi **değiştirir**. Varsayılan: hatırlanan liste, yoksa geçerli klasör |
+| `--add-project DIR` | Hatırlanan listeye diğerlerini koruyarak bir proje ekler (start skill'i bunu kullanır) |
+| `--port N` | Port (varsayılan 8787, hatırlanır) |
+| `--local` | Yalnızca 127.0.0.1'de dinler (Tailscale serve veya tünel arkasında; hatırlanır); `--host` olmadan QR kodları 127.0.0.1'i gösterir |
+| `--lan` | Yerel ağda yeniden dinler (hatırlanan `--local`'ı geri alır) |
+| `--stop` | Bu bilgisayarda çalışan sunucuyu durdurur; proje eklemek için yeniden başlatın |
+| `--host NAME` | Eşleştirme bağlantıları için adres: bir ad/IP veya `https://pc.tailnet.ts.net` gibi tam bir origin (hatırlanır) |
+| `--new-token` | Yeni bir token verir; eşleştirilmiş her telefonun yeniden eşleşmesi gerekir |
+| `--no-browser` | Eşleştirme sayfasını otomatik açmaz (dosya yine de yazılır) |
+
+## Güvenlik
+
+- **Token ağ üzerinden asla gitmez.** Rastgele 256 bitlik bir token (`~/.claude/autopilot-remote.json`, kip 600) eşleştirme QR kodu aracılığıyla yalnızca bir kez paylaşılır (URL parçasında; tarayıcılar bunu asla göndermez veya kaydetmez). Bundan sonra her API çağrısı imzalanır: `X-AR-Time`, `X-AR-Nonce` ve `X-AR-Sig` (HMAC-SHA256) başlıkları. Bir istek imzalandıktan sonra 120 sn geçerlidir ve her nonce yalnızca bir kez kabul edilir; Wi-Fi'ı dinleyen biri token'ı değil imzaları görür, istekleri ne yeniden oynatabilir ne de değiştirebilir.
+- **Şifrelenmemiştir, bunun farkında olun.** Durum, günlük metni ve talimatlarınız LAN'da düz HTTP olarak gider ve Wi-Fi'ı dinleyen biri tarafından okunabilir. Güvenmediğiniz ağlarda Tailscale (şifreli) kullanın.
+- **Denetlemediğiniz ağlarda tarayıcı yerine Android uygulamasını kullanın.** Android uygulaması web uygulamasının kendi kopyasını taşır ve token'ı özel depolamasında tutar; tarayıcı/ana ekran sürümü kodunu bilgisayarın adresinden yükler ve token'ı o adresin tarayıcı depolamasında tutar: telefon sonradan aynı adreste başka bir makinenin yanıt verdiği farklı bir ağa katılırsa (otel Wi-Fi'ı) veya Wi-Fi'ınızdaki biri bilgisayarı taklit ederse, o makine kendi sayfasını sunup token'ı okuyabilir. Evden uzakta tarayıcı sürümü için `tailscale serve` üzerinden HTTPS kullanın; güvenilmeyen ağlarda şüphe varsa `--new-token` ile iptal edin.
+- **Eşleştirme uç noktası yok.** Sunucu `<config>/autopilot-remote/pair.html` dosyasını özel yerel dosya olarak yazar ve açar; `/pair` ve `/pair/info` yoktur, bu yüzden bir ters vekil veya tünel token'ı sızdıramaz.
+- **Hız sınırlama:** yalnızca başarısız imzalar sayılır (adres başına 10 dakikada 20); geçerli bir imza asla kilitlenmez. En fazla 32 bağlantı (adres başına 8), istek gövdesi en fazla 16 KB.
+- **Talimatlar projenin dışında durur:** `<config>/autopilot-remote/inbox/<session id>/*.msg`, mesaj başına bir dosya, atomik yazılır; en fazla 20 teslim edilmemiş, 2000 karakter. Proje içindeki hiçbir şey telefon mesajı olarak değerlendirilmez, bu yüzden klonlanmış bir depo mesaj yerleştiremez.
+- **Dar yazma yüzeyi:** sunucu yalnızca bu mesaj dosyalarını ve `stop` dosyasını yazar (belirttiğiniz projelerde, yalnızca autopilot çalışırken). Asla komut çalıştırmaz ve başka dosya okumaz.
+- **Talimatlar tasarım gereği güvenilen girdidir:** token'a sahip olan, tıpkı sohbete yazar gibi Claude'a ne yapacağını söyleyebilir. Eşleştirme sayfasına ve `~/.claude/autopilot-remote.json` dosyasına parola gibi davranın; `--new-token` tüm telefonları iptal eder.
+
+Tam belgeler: README.md (İngilizce)

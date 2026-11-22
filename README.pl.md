@@ -1,0 +1,82 @@
+# Autopilot for Claude Code
+
+[English](README.md) | [Русский](README.ru.md) | [简体中文](README.zh-CN.md) | [Español](README.es.md) | [Português (Brasil)](README.pt-BR.md) | [Deutsch](README.de.md) | [Français](README.fr.md) | [日本語](README.ja.md) | [한국어](README.ko.md) | [Türkçe](README.tr.md) | [**Polski**](README.pl.md) | [Українська](README.uk.md)
+
+**Zamień Claude Code w doświadczony zespół inżynierów, który pracuje, dopóki nie powiesz „stop”.** Autopilot planuje architekturę przed napisaniem kodu, buduje w zweryfikowanych pionowych plasterkach, przy każdej zmianie uruchamia twoje quality gates, wzywa niezależnego recenzenta, który rozbiera pracę na części, i pracuje godzinami, bez „Gotowe!” po dwudziestu minutach.
+
+## Instalacja
+
+**Jako wtyczka (zalecane)**, w Claude Code:
+
+```
+/plugin install autopilot --marketplace Vobank/claude-code-autopilot
+```
+
+Albo w dwóch krokach (działa też w starszych wersjach Claude Code):
+
+```
+/plugin marketplace add Vobank/claude-code-autopilot
+/plugin install autopilot@vobank
+```
+
+Z powłoki: `claude plugin marketplace add Vobank/claude-code-autopilot && claude plugin install autopilot@vobank`.
+
+Opcjonalnie: `/plugin install autopilot-panel@vobank` dodaje panel na żywo obok czatu (zob. [panel/README.md](panel/README.md)); `/plugin install autopilot-remote@vobank` dodaje mały lokalny serwer i aplikację do śledzenia przebiegu i sterowania nim z telefonu (zob. [remote/README.md](remote/README.md)).
+
+**Wymagania:** Claude Code; bash (wbudowany w macOS/Linux; w Windows [Git for Windows](https://git-scm.com/download/win)); git jest opcjonalny (punkt cofania). Reguły limitów wymagają logowania claude.ai Pro/Max: tylko wtedy Claude Code raportuje zużycie limitów.
+
+## Użycie
+
+| Powiedz | Co się dzieje |
+|---|---|
+| `enable autopilot` · `/autopilot:autopilot` · `включи автопилот` | Uruchamia. Jeśli istnieje log, kontynuuje od miejsca, w którym przerwał |
+| `autopilot for 3 hours` · `autopilot until 8 am` | Uruchamia z terminem; hook wyłącza go na czas |
+| Esc → `how much is left?` · `/autopilot:status` | Gotowość w %, pozostały czas jako przedział, główne zostające bloki, co czeka na ciebie, limity. Praca trwa dalej |
+| Esc → `stop` · `/autopilot:stop` | Zapisuje, robi commit i podsumowuje: co zrobiono, decyzje do przeglądu, co czeka na ciebie |
+| `roll everything back` | Pokazuje, co zostałoby utracone, i po twoim potwierdzeniu wraca do tagu `autopilot-start-…`. Twoja własna gałąź pozostaje nietknięta |
+| `remove autopilot completely` | Usuwa hook, przywraca twój pasek stanu i kasuje swoje pliki |
+
+Frazy wywołujące pozostają po angielsku (rosyjski wariant `включи автопилот` też działa). Słowo „autopilot” jest obowiązkowe: zdania bez niego („zrób to sam”) go nie uruchamiają, żeby nikt przypadkiem nie wywołał niekończącego się przebiegu. Przełącz tryb uprawnień klawiszami Shift+Tab, aby autopilot nie czekał na zatwierdzenia.
+
+## Jak wygląda przebieg
+
+1. **Discover:** czyta kod, uruchamia build i testy, porównuje 2–3 podobne projekty, wykrywa quality gates.
+2. **Bar:** 10–30 weryfikowalnych kryteriów gotowego profesjonalnego produktu.
+3. **Architektura** dopasowana do rozmiaru projektu, z ADR i co najmniej dwiema prawdziwymi opcjami dla każdej trudnej do odwrócenia decyzji.
+4. **Pre-mortem:** każda odpowiedź staje się pozycją planu.
+5. **Walking skeleton**, potem **pionowe plasterki**; każdy spełnia Definition of Done przed swoim commitem.
+6. **Ścisły przegląd**, gdy plan się opróżni, i co kilka godzin. Gdy dwa ścisłe przeglądy z rzędu znajdują tylko drobiazgi, autopilot sam się wyłącza i uczciwie o tym mówi.
+
+Wszystko trafia do `.claude/autopilot/log.md`; log przetrwa kompaktowanie kontekstu, a następny przebieg kontynuuje na jego podstawie.
+
+## Limity subskrypcji
+
+| Sytuacja | Zachowanie |
+|---|---|
+| Limit 5-godzinny ≥ 70 % | Nie startuje. Jeśli zostanie przekroczony w trakcie pracy: kończy lub cofa bieżącą zmianę, robi commit i podaje czas resetu |
+| Limit tygodniowy ≥ 70 % | Najpierw pyta; tylko odpowiedź `yes-yes-yes` (`да-да-да`; wielkość liter, spacje i myślniki nie mają znaczenia) odblokowuje go na jeden przebieg |
+| Niedziela lub do resetu tygodniowego < 24 h | Reguła tygodniowa nie obowiązuje |
+| Brak danych o limitach (logowanie kluczem API, pierwsze sekundy sesji) | Reguły limitów nieaktywne; autopilot informuje o tym na starcie |
+
+## Konfiguracja
+
+Opcjonalny plik `~/.claude/autopilot.conf` (pokazano wartości domyślne):
+
+| Nazwa | Domyślnie | Znaczenie |
+|---|---|---|
+| `five_hour_limit` | `70` | Próg limitu 5-godzinnego, %; `0` wyłącza regułę |
+| `weekly_limit` | `70` | Próg limitu tygodniowego, %; `0` wyłącza regułę |
+| `weekly_free_days` | `7` | Dni tygodnia bez reguły tygodniowej, 1 = pon … 7 = niedz., oddzielone spacjami; puste = brak |
+| `idle_limit` | `6` | Próby zatrzymania bez postępu, po których autopilot się wyłącza; `0` wyłącza |
+| `stale_minutes` | `30` | Minuty ciszy, po których sesja-właściciel uznawana jest za nieobecną (nowe „enable autopilot” może wtedy przejąć przebieg); `0` = nigdy |
+| `lang` | `en` | Etykiety paska stanu: `en` lub `ru` |
+
+## Bezpieczeństwo
+
+- **Nic nieodwracalnego.** Żadnego push, wdrożeń, usuwania poza projektem, zakupów ani wiadomości. Takie kroki trafiają do „Waiting for you” w logu.
+- **Cofanie i gałąź.** Autopilot najpierw tworzy gałąź `autopilot/YYYYMMDD-HHMM`, commituje tam twoje niezatwierdzone zmiany w plikach *śledzonych* jako „State before autopilot” i ustawia tag `autopilot-start-…`. Twoja oryginalna gałąź pozostaje nietknięta. Każdy krok to osobny lokalny commit tylko zmienionych plików (nigdy `git add -A`).
+- **Żadnych prawdziwych poświadczeń.** Nie używa twoich prawdziwych kont, kluczy API, płatnych API ani systemów produkcyjnych i niczego nie instaluje globalnie. Przy długich przebiegach bez nadzoru najbezpieczniejszy jest kontener lub VM.
+- **Uczciwość.** Osłabianie testów lub gates, odhaczanie bez weryfikacji i zawyżanie gotowości są wyraźnie zakazane.
+- **Ochrona przed kręceniem się w miejscu.** Sześć prób zatrzymania z rzędu bez postępu wyłącza autopilot.
+
+Pełna dokumentacja: [README.md (po angielsku)](README.md).

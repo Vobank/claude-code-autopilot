@@ -1,5 +1,7 @@
 # Autopilot Panel
 
+[**English**](README.md) | [Русский](README.ru.md) | [简体中文](README.zh-CN.md) | [Español](README.es.md) | [Português (Brasil)](README.pt-BR.md) | [Deutsch](README.de.md) | [Français](README.fr.md) | [日本語](README.ja.md) | [한국어](README.ko.md) | [Türkçe](README.tr.md) | [Polski](README.pl.md) | [Українська](README.uk.md)
+
 A live panel for the [autopilot](../README.md) plugin, drawn by Claude Code next to the chat: in the
 terminal, the desktop app, VS Code and the Claude mobile app (through Remote Control).
 
