@@ -191,7 +191,10 @@ a log entry plus a real change to the project — before autopilot switches off;
 `stale_minutes` (when another session's run counts as abandoned, start step 2; 0 — never take over),
 `lang` (status-line labels, `en` or `ru`).
 
-See everything at once: `cat ~/.claude/autopilot-usage ~/.claude/autopilot.conf 2>/dev/null; date +%s; date +%u`.
+See everything at once (the expression honours `CLAUDE_CONFIG_DIR`):
+`cfg="${CLAUDE_CONFIG_DIR:-$HOME/.claude}"; cat "$cfg/autopilot-usage" "$cfg/autopilot.conf" 2>/dev/null; date +%s; date +%u`.
+`updated=` in the usage file is when the numbers were last seen; older than 15 minutes means they may be
+out of date (the hook says so in its reason).
 Human-readable reset time: `date -d @N '+%d.%m %H:%M'` (macOS: `date -r N '+%d.%m %H:%M'`).
 
 - **5-hour limit at the threshold** — do not start autopilot. Say how much is used and when it

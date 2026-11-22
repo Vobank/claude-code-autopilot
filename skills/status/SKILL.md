@@ -6,21 +6,31 @@ disable-model-invocation: true
 
 # Autopilot status
 
-Answer in the user's language, briefly and honestly. This command never stops autopilot. Afterwards,
-continue working only if the run is this session's own: `.claude/autopilot/on` exists and its
-`session=` line equals this session's id (`grep '^session=' .claude/autopilot/on`; compare with
-`$CLAUDE_CODE_SESSION_ID` in the Bash tool, `${CLAUDE_SESSION_ID}` where substituted). If another session owns the run, just answer and end your turn — two
-sessions editing the same tree would collide.
+Answer in the user's language, briefly and honestly. This command never stops autopilot.
+
+`<config>` below is your Claude Code config directory: `${CLAUDE_CONFIG_DIR:-$HOME/.claude}` in the shell
+(`$CLAUDE_CONFIG_DIR` when it is set, otherwise `~/.claude`). Use that expression in commands, never a
+literal `~/.claude`.
+
+**Whose run is it?** Read only the flag's `session=` and `until=` lines
+(`grep -E '^(session|until)=' .claude/autopilot/on` — never print the whole flag: its nonce is private to
+the session that started the run). The run is **this session's own** when `.claude/autopilot/on` exists
+and its `session=` equals this session's id (`$CLAUDE_CODE_SESSION_ID` in the Bash tool,
+`${CLAUDE_SESSION_ID}` where substituted). Everything below is read-only, except step 4, which only this
+session's own run does.
 
 1. Read `.claude/autopilot/log.md` (and `archive.md` for pace data). If there is no log, say that
    autopilot has not run in this project and how to start it ("enable autopilot" or `/autopilot:autopilot`).
-2. Read limits and settings: `cat ~/.claude/autopilot-usage ~/.claude/autopilot.conf 2>/dev/null; date +%s`.
-   A window whose reset time has passed does not count. Human time: `date -d @N '+%d.%m %H:%M'`
-   (macOS: `date -r N '+%d.%m %H:%M'`).
+   If `.claude`, `.claude/autopilot` or the log is a symbolic link, or git tracks a file in
+   `.claude/autopilot` (`git ls-files .claude/autopilot`), the state came with the repository: say so and
+   do not read or report it.
+2. Read limits and settings:
+   `cfg="${CLAUDE_CONFIG_DIR:-$HOME/.claude}"; cat "$cfg/autopilot-usage" "$cfg/autopilot.conf" 2>/dev/null; date +%s`.
+   A window whose reset time has passed does not count. `updated=` is when the numbers were last seen:
+   if it is more than 15 minutes ago, say the figures may be out of date. Human time:
+   `date -d @N '+%d.%m %H:%M'` (macOS: `date -r N '+%d.%m %H:%M'`).
 3. Report:
-   - **State:** on / off; deadline if `on` has an `until=` line. Read only that line
-     (`grep '^until=' .claude/autopilot/on`) — never print the whole flag: its nonce is private to the
-     session that started the run.
+   - **State:** on / off; whose run (this session or another one); deadline if the flag has `until=`.
    - **Readiness:** NN% = bar criteria met / total (count the ticked boxes — never estimate by eye).
    - **Left:** hours as a range, from plan estimates corrected by real pace (estimate vs. actual in
      "Done" and the archive).
@@ -28,4 +38,6 @@ sessions editing the same tree would collide.
    - **Waiting for you:** the log's "Waiting for you" section, if any.
    - **Limits:** 5-hour and weekly usage and reset times; whether they will last for the remaining work.
    - If the estimate grew since the last update — why.
-4. Update the "Estimate to finished product" section in the log with the new numbers and time.
+4. Only if the run is this session's own: update the "Estimate to finished product" section in the log
+   with the new numbers and time, then continue working. Otherwise (another session's run, or no run)
+   change no file — two sessions editing the same log would collide — and end your turn after answering.
