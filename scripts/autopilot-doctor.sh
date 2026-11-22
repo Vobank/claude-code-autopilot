@@ -1,0 +1,375 @@
+#!/usr/bin/env bash
+# claude-code-autopilot v2.1.0 — doctor: checks the installation and prints a short report with a fix for each problem.
+# https://github.com/Vobank/claude-code-autopilot
+#
+# Usage:  bash autopilot-doctor.sh [project dir]   (default: $CLAUDE_PROJECT_DIR, else the current directory)
+#         Set CLAUDE_PLUGIN_ROOT when the plugin itself runs it (the /autopilot:doctor skill does): the plugin's
+#         Stop hook then counts as registered even without an enabledPlugins entry (e.g. --plugin-dir).
+# Output: one line per check on stdout: "ok", "warn" (worth knowing, nothing broken yet) or "FAIL" (broken, with a
+#         "fix:" line). Exit 0 when nothing FAILed, 1 otherwise.
+# Checks: bash; the Stop hook registered exactly once (plugin and/or hooks.Stop in the user, project and local
+#         settings); the status line and the limit data it writes (<config>/autopilot-usage, fresh = under 15 min);
+#         CLAUDE_CODE_STOP_HOOK_BLOCK_CAP for the project; git and the rollback tag of an existing run; foreign
+#         (linked or git-tracked) state in .claude/autopilot; autopilot.conf errors; a flag left by a dead session.
+# Safety: read-only. Never writes, moves or deletes a file, never changes git state (git runs with
+#         --no-optional-locks and core.fsmonitor off, never over a home-directory repository), never prints the
+#         flag's nonce, never executes anything it reads. <config> = $CLAUDE_CONFIG_DIR or ~/.claude.
+# Compat: bash 3.2+ (macOS), GNU and BSD userlands, Git Bash on Windows.
+
+version=2.1.0
+tab=$'\t'; cr=$'\r'; bom=$'\xef\xbb\xbf'
+cfgdir="${CLAUDE_CONFIG_DIR:-$HOME/.claude}"
+root="${1:-${CLAUDE_PROJECT_DIR:-$PWD}}"
+root="${root%/}"; [ -n "$root" ] || root="/"
+d="$root/.claude/autopilot"; flag="$d/on"; log="$d/log.md"
+here="$(cd "$(dirname "$0")" 2>/dev/null && pwd)"
+usr="$cfgdir/settings.json"; prj="$root/.claude/settings.json"; loc="$root/.claude/settings.local.json"
+fails=0; warns=0
+
+ok()   { printf '  ok    %s\n' "$1"; }
+warn() { warns=$((warns + 1)); printf '  warn  %s\n' "$1"; [ -z "${2:-}" ] || printf '        %s\n' "$2"; }
+fail() { fails=$((fails + 1)); printf '  FAIL  %s\n' "$1"; printf '        fix: %s\n' "$2"; }
+
+# jflat <file>: one "/path/to/key<TAB>value" line per scalar of a JSON file (string values without their quotes,
+# escapes kept as written; array items are numbered from 0). A tolerant scanner, not a validator: it only has to
+# find a few known keys in Claude Code's settings files. At most 1 MB is read.
+jflat() {
+  [ -f "$1" ] || return 0
+  head -c 1048576 "$1" 2>/dev/null | LC_ALL=C awk '
+    function emit(v,   p, x) { p = ""; for (x = 1; x <= d; x++) p = p "/" k[x]; print p "\t" v }
+    { s = s $0 "\n" }
+    END {
+      if (substr(s, 1, 3) == "\357\273\277") s = substr(s, 4)
+      n = length(s); d = 0; i = 1
+      while (i <= n) {
+        c = substr(s, i, 1)
+        if (c == "\"") {
+          j = i + 1
+          while (j <= n) { ch = substr(s, j, 1); if (ch == "\\") { j += 2; continue }; if (ch == "\"") break; j++ }
+          v = substr(s, i + 1, j - i - 1); i = j + 1
+          if (d > 0 && t[d] == "o" && wk[d]) { k[d] = v; wk[d] = 0 } else emit(v)
+          continue
+        }
+        if (c == "{") { d++; t[d] = "o"; wk[d] = 1; k[d] = ""; i++; continue }
+        if (c == "[") { d++; t[d] = "a"; k[d] = 0; i++; continue }
+        if (c == "}" || c == "]") { if (d > 0) d--; i++; continue }
+        if (c == ",") { if (t[d] == "o") wk[d] = 1; else k[d]++; i++; continue }
+        if (index(": \t\r\n", c) > 0) { i++; continue }
+        j = i; while (j <= n && index(",}] \t\r\n", substr(s, j, 1)) == 0) j++
+        emit(substr(s, i, j - i)); i = j
+      }
+    }'
+}
+jget() {   # jget <flattened> <path> -> R: the first value at exactly that path (status 1 if none)
+  R=""; local p v
+  while IFS="$tab" read -r p v; do [ "$p" = "$2" ] && { R="$v"; return 0; }; done <<< "$1"
+  return 1
+}
+stopcount() {   # stopcount <flattened> -> R: hooks.Stop commands that run autopilot-stop.sh
+  R=0; local p v
+  while IFS="$tab" read -r p v; do
+    case "$p" in /hooks/Stop/*/command) case "$v" in *autopilot-stop.sh*) R=$((R + 1)) ;; esac ;; esac
+  done <<< "$1"
+}
+pluginstate() {   # pluginstate <flattened> -> R: true / false / "" for the autopilot plugin in enabledPlugins
+  R=""; local p v
+  while IFS="$tab" read -r p v; do
+    case "$p" in /enabledPlugins/autopilot@*) R="$v"; return 0 ;; esac
+  done <<< "$1"
+}
+unjson() {   # unjson <string as written in JSON> -> R: \" -> ", \\ -> / (Windows paths), $HOME expanded
+  R="${1//\\\"/\"}"; R="${R//\\\\//}"
+  R="${R//\$\{HOME\}/$HOME}"; R="${R//\$HOME/$HOME}"
+  [ -n "${CLAUDE_CONFIG_DIR:-}" ] && { R="${R//\$\{CLAUDE_CONFIG_DIR\}/$CLAUDE_CONFIG_DIR}"; R="${R//\$CLAUDE_CONFIG_DIR/$CLAUDE_CONFIG_DIR}"; }
+}
+scriptpath() {   # scriptpath <command> <script name> -> R: the path of that script named in the command, expanded
+  local re="([^\"' ]*$2)"; R=""
+  [[ $1 =~ $re ]] || return 1
+  R="${BASH_REMATCH[1]}"
+  case "$R" in \~/*) R="$HOME/${R#\~/}" ;; esac   # a literal ~/ in the command
+}
+hdrver() {   # hdrver <script> -> R: the version in its header line
+  R=""; local ln re='autopilot v([0-9.]+)'
+  { IFS= read -r ln; IFS= read -r ln; } < "$1" 2>/dev/null
+  [[ $ln =~ $re ]] && R="${BASH_REMATCH[1]}"
+}
+nowsec() { now="${EPOCHSECONDS:-}"; [ -n "$now" ] || now="$(date +%s)"; }
+nowsec
+
+printf 'autopilot doctor v%s\n  project: %s\n  config:  %s\n' "$version" "$root" "$cfgdir"
+[ -d "$root" ] || { fail "project folder $root does not exist" "run the doctor from the project root or pass the folder as its argument"; printf '\n1 problem.\n'; exit 1; }
+
+# --- bash -----------------------------------------------------------------------------------------------------------
+if bp="$(command -v bash 2>/dev/null)" && [ -n "$bp" ]; then
+  if [ "${BASH_VERSINFO[0]:-0}" -gt 3 ] || { [ "${BASH_VERSINFO[0]:-0}" = 3 ] && [ "${BASH_VERSINFO[1]:-0}" -ge 2 ]; }; then
+    ok "bash ${BASH_VERSINFO[0]}.${BASH_VERSINFO[1]} ($bp)"
+  else
+    fail "bash ${BASH_VERSION:-?} is too old (3.2 or newer is needed)" "install a current bash (Windows: Git for Windows)"
+  fi
+else
+  fail "bash is not on PATH: Claude Code cannot run the hook (\"bash ...\")" "install bash (Windows: Git for Windows, which provides Git Bash) and restart Claude Code"
+fi
+
+# --- settings -------------------------------------------------------------------------------------------------------
+FU="$(jflat "$usr")"; FP="$(jflat "$prj")"; FL="$(jflat "$loc")"
+
+# --- Stop hook: exactly once ----------------------------------------------------------------------------------------
+pl=""; for F in "$FL" "$FP" "$FU"; do pluginstate "$F"; [ -n "$R" ] && { pl="$R"; break; }; done
+plugin=0; plugwhy=""
+[ "$pl" = true ] && { plugin=1; plugwhy="enabled in settings"; }
+if [ -n "${CLAUDE_PLUGIN_ROOT:-}" ] && [ -f "$CLAUDE_PLUGIN_ROOT/hooks/hooks.json" ]; then plugin=1; plugwhy="${plugwhy:-loaded in this session}"; fi
+total=$plugin; where=""; standalone=0
+for f in "$usr" "$prj" "$loc"; do
+  case "$f" in "$usr") F="$FU" ;; "$prj") F="$FP" ;; *) F="$FL" ;; esac
+  stopcount "$F"
+  if [ "$R" -gt 0 ]; then standalone=$((standalone + R)); total=$((total + R)); where="$where${where:+, }$f ($R)"; fi
+done
+if [ "$total" = 0 ]; then
+  fail "the Stop hook is not registered: autopilot cannot hold the session" "install the plugin (claude plugin install autopilot@vobank), or for a bare-skill install say \"enable autopilot\" (it follows references/standalone-setup.md)"
+elif [ "$total" -gt 1 ]; then
+  if [ "$plugin" = 1 ]; then
+    fail "the Stop hook is registered $total times: the plugin ($plugwhy) plus hooks.Stop in $where" "the plugin registers the hook itself: remove every hooks.Stop entry running autopilot-stop.sh from $where"
+  else
+    fail "the Stop hook is registered $total times: hooks.Stop in $where" "keep exactly one hooks.Stop entry running autopilot-stop.sh (in $usr) and remove the others"
+  fi
+elif [ "$plugin" = 1 ]; then
+  ok "Stop hook registered once (plugin, $plugwhy)"
+else
+  ok "Stop hook registered once (standalone: $where)"
+fi
+if [ "$standalone" -gt 0 ]; then
+  sp="$cfgdir/hooks/autopilot-stop.sh"
+  for F in "$FU" "$FP" "$FL"; do
+    while IFS="$tab" read -r p v; do
+      case "$p" in /hooks/Stop/*/command) case "$v" in *autopilot-stop.sh*) unjson "$v"; scriptpath "$R" autopilot-stop.sh && sp="$R"; break 2 ;; esac ;; esac
+    done <<< "$F"
+  done
+  if [ ! -f "$sp" ]; then
+    fail "hooks.Stop runs $sp, which does not exist" "write the script per references/standalone-setup.md (say \"enable autopilot\"), or remove the entry if you use the plugin"
+  else
+    hdrver "$sp"
+    if [ -n "$R" ] && [ "$R" != "$version" ]; then
+      warn "the standalone hook $sp is v$R, this doctor is v$version" "refresh it per references/standalone-setup.md step 1 (the next \"enable autopilot\" does it)"
+    fi
+  fi
+fi
+
+# --- status line and limit data -------------------------------------------------------------------------------------
+slsrc=""; slcmd=""
+for f in "$loc" "$prj" "$usr"; do
+  case "$f" in "$usr") F="$FU" ;; "$prj") F="$FP" ;; *) F="$FL" ;; esac
+  if jget "$F" /statusLine/command; then slsrc="$f"; slcmd="$R"; break; fi
+done
+slok=0
+if [ -z "$slsrc" ]; then
+  fail "no status line is configured: nothing writes the subscription-limit data the hook enforces" "say \"enable autopilot\" (start step 5 sets it), or set statusLine to {\"type\": \"command\", \"command\": \"bash \\\"$cfgdir/hooks/autopilot-statusline.sh\\\"\"} in $usr"
+else
+  case "$slcmd" in
+    *autopilot-statusline*)
+      unjson "$slcmd"; c="$R"
+      if scriptpath "$c" autopilot-statusline.sh && [ ! -f "$R" ]; then
+        fail "the status line runs $R, which does not exist" "copy scripts/autopilot-statusline.sh there (the next \"enable autopilot\" does it)"
+      else
+        slok=1; ok "status line runs autopilot-statusline.sh (from $slsrc)"
+        if [ -n "$R" ] && [ -f "$R" ] && [ -f "$here/autopilot-statusline.sh" ] && ! cmp -s "$R" "$here/autopilot-statusline.sh"; then
+          warn "the status-line copy $R differs from this version's script" "the next \"enable autopilot\" refreshes it (or copy $here/autopilot-statusline.sh over it)"
+        fi
+      fi ;;
+    *)
+      if [ "$slsrc" = "$usr" ]; then
+        fail "the status line in $slsrc runs another command, so no limit data is written" "say \"enable autopilot\": it keeps your line (saved to $cfgdir/hooks/autopilot-statusline-orig.sh and still shown) and wires autopilot-statusline.sh"
+      else
+        fail "$slsrc sets its own status line, which overrides the autopilot one" "put the autopilot statusLine in $loc (personal; the next \"enable autopilot\" does it), keeping the shared file untouched"
+      fi ;;
+  esac
+fi
+u="$cfgdir/autopilot-usage"
+if [ -f "$u" ]; then
+  upd=""; while IFS= read -r ln || [ -n "$ln" ]; do ln="${ln%"$cr"}"; case "$ln" in updated=*) upd="${ln#updated=}" ;; esac; done < "$u"
+  upd="${upd%%.*}"; upd="${upd//[!0-9]/}"; upd="${upd:0:12}"
+  if [ -n "$upd" ] && [ $((now - 10#$upd)) -le 900 ] && [ $((10#$upd - now)) -le 300 ]; then
+    ok "limit data is fresh ($u, $(( (now - 10#$upd) / 60 )) min old)"
+  else
+    age="an unknown time"; [ -n "$upd" ] && age="$(( (now - 10#$upd) / 60 )) min"
+    warn "limit data is stale: $u was last refreshed $age ago (fresh = under 15 min)" "the status line refreshes it while a Claude Code session shows it; with no session open this is expected. In an open session: check the status line above and that you are logged in with a claude.ai Pro/Max account"
+  fi
+else
+  why="the autopilot status line writes it on its first refresh in a claude.ai Pro/Max session"
+  [ "$slok" = 1 ] || why="nothing writes it until the status line above is fixed"
+  warn "no limit data yet ($u is missing): the 5-hour and weekly thresholds are not enforced" "$why; API-key sessions get no limit data at all"
+fi
+
+# --- block cap ------------------------------------------------------------------------------------------------------
+cap=""; capsrc=""
+for f in "$loc" "$prj" "$usr"; do
+  case "$f" in "$usr") F="$FU" ;; "$prj") F="$FP" ;; *) F="$FL" ;; esac
+  if jget "$F" /env/CLAUDE_CODE_STOP_HOOK_BLOCK_CAP; then cap="$R"; capsrc="$f"; break; fi
+done
+if [ -z "$capsrc" ] && [ -n "${CLAUDE_CODE_STOP_HOOK_BLOCK_CAP:-}" ]; then cap="$CLAUDE_CODE_STOP_HOOK_BLOCK_CAP"; capsrc="the environment"; fi
+capfix="add {\"env\": {\"CLAUDE_CODE_STOP_HOOK_BLOCK_CAP\": \"1000\"}} to $loc (or let \"enable autopilot\" do it); it takes effect in new sessions: resume a cut run with claude --continue"
+if [ -z "$capsrc" ]; then
+  if [ -f "$flag" ]; then
+    fail "CLAUDE_CODE_STOP_HOOK_BLOCK_CAP is not set for this project while a run is on: Claude Code ends the turn after 8 Stop-hook blocks (~8 rounds)" "$capfix"
+  else
+    warn "CLAUDE_CODE_STOP_HOOK_BLOCK_CAP is not set for this project: the first run ends after about 8 rounds" "autopilot sets it to \"1000\" in $loc at start (new sessions pick it up: resume with claude --continue); to avoid the short first run, add {\"env\": {\"CLAUDE_CODE_STOP_HOOK_BLOCK_CAP\": \"1000\"}} there now and start a new session"
+  fi
+else
+  cv="${cap//[!0-9]/}"
+  if [ -z "$cv" ] || [ "${#cv}" -lt 3 ]; then
+    warn "CLAUDE_CODE_STOP_HOOK_BLOCK_CAP is \"$cap\" (in $capsrc): too low for a long run" "set it to \"1000\" in $loc"
+  else
+    ok "block cap $cap (from $capsrc)"
+  fi
+fi
+
+# --- foreign state --------------------------------------------------------------------------------------------------
+git_() { git -c core.fsmonitor=false --no-optional-locks -C "$root" "$@"; }
+hasgit=0; git --version >/dev/null 2>&1 && hasgit=1
+top=""
+if [ "$hasgit" = 1 ] && top="$(git_ rev-parse --show-toplevel 2>/dev/null)" && [ -n "$top" ]; then
+  case "$top" in /|/[A-Za-z]|/[A-Za-z]/|[A-Za-z]:|[A-Za-z]:/) top="!root" ;; esac
+  if [ "$top" != "!root" ] && [ -n "${HOME:-}" ] && [ "$top" -ef "$HOME" ]; then top="!home"; fi
+fi
+foreign=0
+if [ -L "$root/.claude" ] || [ -L "$d" ]; then
+  foreign=1
+  fail "$( [ -L "$root/.claude" ] && echo ".claude" || echo ".claude/autopilot" ) is a symbolic link: it came with the repository, and autopilot refuses to start from it" "remove the link (or confirm it is yours), then say \"enable autopilot\" again"
+elif [ -d "$d" ]; then
+  links="$(find "$d" -maxdepth 2 -type l 2>/dev/null | head -n 5)"
+  tracked=""; case "$top" in ''|'!root'|'!home') ;; *) tracked="$(git_ ls-files -- .claude/autopilot 2>/dev/null | head -n 5)" ;; esac
+  if [ -n "$links" ]; then
+    foreign=1; links="$(printf '%s' "$links" | tr '\n' ' ')"
+    fail "linked files in .claude/autopilot ($links): planted state, autopilot refuses to start" "delete them (or confirm they are yours), then say \"enable autopilot\" again"
+  fi
+  if [ -n "$tracked" ]; then
+    foreign=1; tracked="$(printf '%s' "$tracked" | tr '\n' ' ')"
+    fail "git tracks files in .claude/autopilot ($tracked): they came with the repository, autopilot refuses to start" "if they are not yours: git rm -r --cached .claude/autopilot and delete them; then say \"enable autopilot\" again"
+  fi
+  [ "$foreign" = 0 ] && ok "state folder .claude/autopilot is a plain local folder"
+else
+  ok "no autopilot state in this project yet"
+fi
+[ -e "$root/.claude/autopilot.on" ] && warn "a v1 flag .claude/autopilot.on is left over" "the next \"enable autopilot\" migrates it; or delete it"
+
+# --- autopilot.conf -------------------------------------------------------------------------------------------------
+stale=30
+conf="$cfgdir/autopilot.conf"
+if [ -f "$conf" ]; then
+  i=0; seen=" "; bad0=$fails; warn0=$warns; redigits='^[0-9]+$'; refrac='^[0-9]*$'
+  while [ "$i" -lt 500 ] && { IFS= read -r ln || [ -n "$ln" ]; }; do
+    i=$((i + 1)); ln="${ln%"$cr"}"; [ "$i" = 1 ] && ln="${ln#"$bom"}"
+    ln="${ln%%#*}"; t="${ln#"${ln%%[![:space:]]*}"}"; t="${t%"${t##*[![:space:]]}"}"; [ -z "$t" ] && continue
+    case "$ln" in *=*) ;; *) fail "autopilot.conf line $i is not key=value: \"${t:0:60}\"" "write it as key=value (# starts a comment) or delete it"; continue ;; esac
+    k="${ln%%=*}"; k="${k//[[:space:]]/}"; v="${ln#*=}"
+    v="${v#"${v%%[![:space:]]*}"}"; v="${v%"${v##*[![:space:]]}"}"
+    case "$seen" in *" $k "*) warn "autopilot.conf line $i sets $k again: the first value wins, this one is ignored" "delete one of them"; continue ;; esac
+    seen="$seen$k "
+    case "$k" in
+      five_hour_limit|weekly_limit|idle_limit|stale_minutes)
+        case "$v" in
+          ''|*[!0-9]*)
+            n="${v%%[.,]*}"; rest="${v#"$n"}"; frac="${rest#?}"
+            if [[ $n =~ $redigits ]] && [ -n "$rest" ] && [[ $frac =~ $refrac ]]; then   # "85.5" / "85,5"
+              warn "autopilot.conf line $i: $k=$v is read as $((10#$n))" "write a whole number"
+              [ "$k" = stale_minutes ] && stale=$((10#$n))
+            else
+              def=70; [ "$k" = idle_limit ] && def=6; [ "$k" = stale_minutes ] && def=30
+              fail "autopilot.conf line $i: $k=\"$v\" is not a number, so the default ($def) is used" "write a whole number, e.g. $k=$def (0 disables the rule)"
+            fi ;;
+          *) [ "$k" = stale_minutes ] && stale=$((10#${v:0:9})) ;;
+        esac ;;
+      weekly_free_days)
+        w="${v//,/ }"
+        case "$w" in
+          *[!0-9\ ]*) fail "autopilot.conf line $i: weekly_free_days=\"$v\" is not a list of weekday numbers, so the default (7 = Sunday) is used" "use numbers 1 = Mon … 7 = Sun separated by spaces, e.g. weekly_free_days=6 7 (empty = no free days)" ;;
+          *) for x in $w; do case "$x" in [1-7]) ;; *) warn "autopilot.conf line $i: weekly_free_days has \"$x\", which is no weekday (1 = Mon … 7 = Sun)" "remove it"; break ;; esac; done ;;
+        esac ;;
+      lang)
+        lc="$(printf '%s' "$v" | tr 'A-Z' 'a-z')"
+        case "$lc" in en|ru|zh-cn|zh|es|pt-br|pt|de|fr|ja|ko|tr|pl|uk|'') ;;
+          *) warn "autopilot.conf line $i: lang=$v is not a known label language, so English is used" "one of: en ru zh-CN es pt-BR de fr ja ko tr pl uk" ;;
+        esac ;;
+      block_cap_set_by_autopilot) ;;
+      *) warn "autopilot.conf line $i: unknown key \"$k\" is ignored (a typo?)" "known keys: five_hour_limit weekly_limit weekly_free_days idle_limit stale_minutes lang" ;;
+    esac
+  done < "$conf"
+  [ "$fails" = "$bad0" ] && [ "$warns" = "$warn0" ] && ok "autopilot.conf parses cleanly"
+else
+  ok "no autopilot.conf (defaults: 70% limits, Sunday free, idle_limit 6, stale_minutes 30)"
+fi
+
+# --- the run: orphaned flag -----------------------------------------------------------------------------------------
+run=0; { [ -f "$log" ] || [ -f "$flag" ]; } && [ "$foreign" = 0 ] && run=1
+if [ "$foreign" = 0 ] && [ -f "$flag" ] && [ ! -L "$flag" ]; then
+  owner=""; deadline=""; i=0   # only session= and until= are read: the nonce is private to the run's session
+  while [ "$i" -lt 16 ] && { IFS= read -r -n 256 ln || [ -n "$ln" ]; }; do
+    i=$((i + 1)); ln="${ln%"$cr"}"; ln="${ln#"$bom"}"
+    case "$ln" in
+      session=*) [ -z "$owner" ] && owner="${ln#session=}" ;;
+      until=*)   deadline="${ln#until=}" ;;
+    esac
+  done < "$flag"
+  case "$owner" in *[!A-Za-z0-9_-]*) owner="" ;; esac
+  deadline="${deadline%%[.,]*}"; deadline="${deadline//[!0-9]/}"; deadline="${deadline:0:12}"
+  past=""; [ -n "$deadline" ] && [ "$now" -ge $((10#$deadline)) ] && past=" (its deadline has passed)"
+  orphanfix="say \"enable autopilot\" to take the run over, /autopilot:stop to end it with a summary, or delete $flag"
+  if [ -n "$owner" ]; then
+    if [ "$stale" = 0 ]; then
+      ok "autopilot is on, owned by session $owner (stale_minutes=0: a run never counts as abandoned)$past"
+    elif [ -n "$(find "$cfgdir/projects" -name "$owner.jsonl" -mmin "-$stale" 2>/dev/null | head -n 1)" ]; then
+      ok "autopilot is on, owned by live session $owner$past"
+      [ -n "$past" ] && warn "the run's deadline has passed" "the hook switches it off at that session's next stop"
+    else
+      fail "orphaned flag: the owner session $owner has written nothing for over $stale min (crashed, closed or /clear)$past" "$orphanfix"
+    fi
+  else
+    if [ -f "$log" ] && [ -n "$(find "$log" -mmin "-$stale" 2>/dev/null)" ]; then
+      warn "autopilot is on but no session has claimed the flag yet" "normal for a run that has just started; the hook binds it to the session that wrote it"
+    else
+      fail "orphaned flag without an owner session, and the log has not changed for over $stale min$past" "$orphanfix"
+    fi
+  fi
+fi
+
+# --- git ------------------------------------------------------------------------------------------------------------
+if [ "$hasgit" = 0 ]; then
+  warn "git is not installed: no branch, no commits, no rollback point" "install git; autopilot then works on an autopilot/... branch and tags autopilot-start-... for one-step rollback"
+elif [ -z "$top" ]; then
+  if [ "$run" = 1 ]; then
+    warn "a run exists here but the project is not a git repository: it has no rollback point" "the next \"enable autopilot\" runs git init (local only) and commits the current state first"
+  else
+    warn "not a git repository yet" "autopilot runs git init (local only) at start and commits the current state, so everything can be rolled back"
+  fi
+elif [ "$top" = "!home" ] || [ "$top" = "!root" ]; then
+  warn "the enclosing git repository is at the $( [ "$top" = '!home' ] && echo 'home directory' || echo 'filesystem root' ): autopilot will not branch, commit or reset in it" "work in a project folder of its own (git init there) to get a rollback point"
+else
+  br="$(git_ symbolic-ref --short -q HEAD 2>/dev/null)"; [ -n "$br" ] || br="detached HEAD"
+  if [ "$run" = 1 ]; then
+    tag="$(git_ tag -l 'autopilot-start-*' --merged HEAD 2>/dev/null | sort | tail -n 1)"
+    if [ -n "$tag" ]; then
+      nc="$(git_ rev-list --count "$tag..HEAD" 2>/dev/null)"
+      ok "git: branch $br, rollback tag $tag (${nc:-?} commits since)"
+    else
+      any="$(git_ tag -l 'autopilot-start-*' 2>/dev/null | sort | tail -n 1)"
+      if [ -n "$any" ]; then
+        warn "git: branch $br does not contain the run's rollback tag ($any is on another branch)" "switch back to the run's autopilot/... branch (git switch) before continuing or rolling back"
+      else
+        fail "git: a run exists but there is no autopilot-start-* tag: nothing to roll back to in one step" "tag the last commit before the run: git tag autopilot-start-YYYYMMDD-HHMM <commit> (see git log)"
+      fi
+    fi
+  else
+    ok "git: repository at $top, branch $br"
+  fi
+  if [ -d "$d" ] && [ "$foreign" = 0 ] && ! git_ check-ignore -q .claude/autopilot/log.md 2>/dev/null; then
+    ex="$(git_ rev-parse --git-path info/exclude 2>/dev/null)"
+    warn "git does not ignore .claude/autopilot/: the run's state could be committed by accident" "add the line .claude/autopilot/ (from the repository root) to ${ex:-.git/info/exclude}"
+  fi
+fi
+
+echo
+if [ "$fails" = 0 ]; then
+  if [ "$warns" = 0 ]; then echo "All checks passed."; else echo "No problems ($warns warning(s))."; fi
+  exit 0
+fi
+echo "$fails problem(s), $warns warning(s)."
+exit 1

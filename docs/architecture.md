@@ -61,6 +61,7 @@ taken over by the hook, even when its owner looks dead.
 | `hooks/hooks.json` | Register the Stop hook in plugin installs (30 s timeout) | Claude Code plugin hook config | stop script |
 | `agents/*.md` | Specialised subagents with pinned models | Claude Code agent definitions | — |
 | `skills/status`, `skills/stop` | User-invoked commands | `/autopilot:status`, `/autopilot:stop` | state dir |
+| `scripts/autopilot-doctor.sh`, `skills/doctor` | Read-only installation check with a fix per problem: bash, Stop hook registered exactly once (plugin vs. `hooks.Stop` in user/project/local settings), status line and usage-file age, block cap, git and rollback tag, foreign state, `autopilot.conf` errors, orphaned flag | `/autopilot:doctor`; project dir as argument → report on stdout, exit 0 (no problems) or 1; writes nothing, never prints the nonce | settings files, state dir, usage file, conf, git (read-only) |
 | `tools/build.sh` | Embed script sources into `standalone-setup.md` | `--check` for CI | scripts |
 
 ## 4. Data
