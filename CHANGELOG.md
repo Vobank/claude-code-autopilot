@@ -27,6 +27,13 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions follo
   The same for the one-shot reasons that switch autopilot off (Stop pressed, deadline, limits, spinning): the
   reason is kept in `.claude/autopilot/.offnote` and repeated once, only to that session, within a day.
 - Stop hook: a `phone` variable in the environment no longer leaks into the reason.
+- Stop hook speed on Windows: no external command at all on a stop without a flag (builtin stdin read, `rm`
+  only when there is something to remove; 113 → 56 ms), and the per-file modification-time scan runs only
+  when it can decide anything (log moved, status unchanged): with 1000+ untracked files a typical stop
+  went from ~650 to ~290 ms.
+- Stop hook: git runs with `core.fsmonitor=false` (a downloaded repository's config could otherwise run a
+  command on every stop), never over a repository at the home directory or a filesystem root, and the
+  plugin's hook has a 30 s timeout in `hooks.json` (also in the standalone setup).
 - Panel: Stop never writes through a linked `stop` file, and a linked `.claude` folder above the state
   directory is ignored like a linked state directory (as the hook does).
 - Stale or missing limit data is no longer silent. The status line refreshes `updated=` in
