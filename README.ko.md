@@ -8,8 +8,8 @@
 
 ## 실행하기 전에
 
-- **Git 안전.** autopilot은 새 브랜치 `autopilot/YYYYMMDD-HHMM`을 만들어 전환하고, *추적 중인* 파일의 커밋되지 않은 변경 사항을 "State before autopilot"으로 그 브랜치에 커밋하며, 시작 지점에 태그 `autopilot-start-YYYYMMDD-HHMM`을 붙입니다. 사용자의 기존 브랜치는 건드리지 않습니다. 그 이후는 모두 로컬 커밋뿐이며 절대 push하지 않습니다. `roll everything back`이라고 말하면 태그 시점으로 돌아갑니다.
-- **수정하는 설정.** `~/.claude/settings.json`: `statusLine`을 설정합니다(기존 항목은 저장되어 계속 표시됩니다). 프로젝트의 `.claude/settings.local.json`: `CLAUDE_CODE_STOP_HOOK_BLOCK_CAP`을 `"1000"`으로 설정합니다(이 프로젝트에만 적용). Claude Code가 권한을 물을 수 있습니다. 프로젝트 공용 `.claude/settings.json`은 절대 수정하지 않습니다. 전체 목록과 제거 방법은 [README.md](README.md#uninstall)를 참고하세요.
+- **Git 안전.** autopilot은 새 브랜치 `autopilot/YYYYMMDD-HHMM`을 만들어 전환하고, *추적 중인* 파일의 커밋되지 않은 변경 사항을 "State before autopilot"으로 그 브랜치에 커밋하며, 시작 지점에 태그 `autopilot-start-YYYYMMDD-HHMM`을 붙입니다. 사용자의 기존 브랜치는 건드리지 않습니다. 그 이후는 모두 로컬 커밋뿐이며 절대 push하지 않습니다. `roll everything back`이라고 말하면 태그 시점으로 돌아갑니다. 저장소가 없으면 로컬에서 `git init`을 실행하고(홈 디렉터리나 파일 시스템 루트에서는 절대 실행하지 않음), `.gitignore`가 없으면 만들고, 프로젝트 파일을 시작점으로 커밋합니다(비밀 값은 추적되지 않음). git이 없으면 롤백 지점도 없습니다. `.claude/autopilot/`(그 상태)은 `.git/info/exclude`에 추가됩니다.
+- **수정하는 설정.** `~/.claude/settings.json`: `statusLine`을 설정합니다(기존 항목은 저장되어 계속 표시됩니다). 그 상태 표시줄 스크립트는 `~/.claude/hooks/`에 복사됩니다. 프로젝트의 `.claude/settings.local.json`: `CLAUDE_CODE_STOP_HOOK_BLOCK_CAP`을 `"1000"`으로 설정합니다(이 프로젝트에만 적용). 프로젝트 공용 설정이 자체 `statusLine`을 정의한 경우에는 `statusLine`도 설정합니다. Claude Code가 권한을 물을 수 있습니다. 프로젝트 공용 `.claude/settings.json`은 절대 수정하지 않습니다. 전체 목록과 제거 방법은 [README.md](README.md#uninstall)를 참고하세요.
 - **첫 실행.** 이 차단 상한 설정은 새 세션에만 적용되므로 첫 실행은 약 8라운드 후에 멈출 수 있습니다. `claude --continue`를 입력하면 이어서 진행됩니다.
 
 ## 설치

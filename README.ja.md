@@ -8,8 +8,8 @@
 
 ## 実行する前に
 
-- **Git の安全性。** autopilot は新しいブランチ `autopilot/YYYYMMDD-HHMM` を作成して切り替え、*追跡対象*ファイルの未コミットの変更を「State before autopilot」としてそこにコミットし、開始地点にタグ `autopilot-start-YYYYMMDD-HHMM` を付けます。あなた自身のブランチには触れません。それ以降はローカルコミットのみで、push は一切行いません。`roll everything back` と言えばタグの時点に戻ります。
-- **変更される設定。** `~/.claude/settings.json`:`statusLine` を設定します(既存のものは保存され、引き続き表示されます)。プロジェクトの `.claude/settings.local.json`:`CLAUDE_CODE_STOP_HOOK_BLOCK_CAP` を `"1000"` に設定します(このプロジェクトのみ)。Claude Code が許可を求めることがあります。プロジェクト共有の `.claude/settings.json` は編集されません。完全な一覧とアンインストールは [README.md](README.md#uninstall) を参照してください。
+- **Git の安全性。** autopilot は新しいブランチ `autopilot/YYYYMMDD-HHMM` を作成して切り替え、*追跡対象*ファイルの未コミットの変更を「State before autopilot」としてそこにコミットし、開始地点にタグ `autopilot-start-YYYYMMDD-HHMM` を付けます。あなた自身のブランチには触れません。それ以降はローカルコミットのみで、push は一切行いません。`roll everything back` と言えばタグの時点に戻ります。リポジトリがない場合は、ローカルで `git init` を実行し(ホームディレクトリやファイルシステムのルートでは決して実行しません)、`.gitignore` がなければ作成し、プロジェクトのファイルを出発点としてコミットします(シークレットは追跡されません)。git がなければロールバック地点はありません。`.claude/autopilot/`(その状態)は `.git/info/exclude` に追加されます。
+- **変更される設定。** `~/.claude/settings.json`:`statusLine` を設定します(既存のものは保存され、引き続き表示されます)。そのステータスラインのスクリプトは `~/.claude/hooks/` にコピーされます。プロジェクトの `.claude/settings.local.json`:`CLAUDE_CODE_STOP_HOOK_BLOCK_CAP` を `"1000"` に設定します(このプロジェクトのみ)。プロジェクトの共有設定が独自の `statusLine` を定義している場合は、`statusLine` も設定します。Claude Code が許可を求めることがあります。プロジェクト共有の `.claude/settings.json` は編集されません。完全な一覧とアンインストールは [README.md](README.md#uninstall) を参照してください。
 - **初回の実行。** このブロック上限の設定は新しいセッションからしか適用されないため、最初の実行は約 8 ラウンドで止まることがあります。`claude --continue` と入力すれば続行します。
 
 ## インストール
