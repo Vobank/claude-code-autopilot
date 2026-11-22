@@ -172,8 +172,9 @@ def lan_address() -> str:
 
 
 def origin_for(host: str, port: int) -> str:
-    """`--host` may be a bare name/address (http on our port) or a full origin such as
-    https://pc.tailnet.ts.net when a proxy (tailscale serve, a tunnel) fronts the server."""
+    """`--host` may be a bare name/IPv4 address (http on our port) or a full origin such as
+    https://pc.tailnet.ts.net when a proxy (tailscale serve, a tunnel) fronts the server. A bare IPv6
+    address is refused: the server listens on IPv4 only, so the phone could never connect to it."""
     if "://" in host:
         return host.rstrip("/")
     if ":" in host:
@@ -182,7 +183,8 @@ def origin_for(host: str, port: int) -> str:
         except ValueError:
             raise ValueError(f"--host {host}: give a name or address without a port, or a full origin "
                              f"such as http://{host}") from None
-        return f"http://[{host.strip('[]')}]:{port}"
+        raise ValueError(f"--host {host}: the server listens on IPv4 only; give an IPv4 address or a name, "
+                         "or a full origin (https://...) when a proxy fronts it")
     return f"http://{host}:{port}"
 
 
@@ -944,7 +946,12 @@ def main(argv: Optional[List[str]] = None) -> int:
     settings["token"] = token
     save_settings(settings)
     host = settings.get("host") or ("127.0.0.1" if local else lan_address())
-    origin = origin_for(host, port)
+    try:
+        origin = origin_for(host, port)
+    except ValueError as e:   # remembered by an older version (bare IPv6 addresses used to be accepted)
+        print(f"autopilot-remote: ignoring the remembered host ({e})", file=sys.stderr)
+        host = "127.0.0.1" if local else lan_address()
+        origin = origin_for(host, port)
     page = write_pairing_page(origin, token)
 
     def remove_page(*_: Any) -> None:
