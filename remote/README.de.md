@@ -32,7 +32,7 @@ Um alle Handys zu entkoppeln, den Server stoppen und mit `--new-token` neu start
 | Auf dem Handy | Was auf dem Computer passiert |
 |---|---|
 | Status ansehen | Liest `.claude/autopilot/on` und `log.md`; Limits aus `~/.claude/autopilot-usage`, gegen `five_hour_limit` / `weekly_limit` aus `autopilot.conf` |
-| Anweisung senden | Schreibt eine Datei, `<config>/autopilot-remote/inbox/<owner session id>/<time>-<rand>.msg` (außerhalb des Projekts, atomar geschrieben; höchstens 20 unzugestellte, je 2000 Zeichen). Beim nächsten Stopp übergibt der Stop-Hook der besitzenden Sitzung sie alle der Reihe nach und vollständig als Nachricht von dir an Claude und löscht sie. |
+| Anweisung senden | Schreibt eine Datei, `<config>/autopilot-remote/inbox/<owner session id>/<time>-<rand>.msg` (außerhalb des Projekts, atomar geschrieben; höchstens 20 unzugestellte, je 2000 Zeichen). Beim nächsten Stopp übergibt der Stop-Hook der besitzenden Sitzung sie alle der Reihe nach und vollständig als Nachricht von dir an Claude benennt sie in `.sent` um und löscht sie beim nächsten Stopp des Zuges, den sie ausgelöst haben (ging dieser Grund verloren, bekommt ein neuer Zug sie innerhalb eines Tages nach der Zustellung erneut, als „erneut gesendet“ markiert). |
 | Stopp | Schreibt `.claude/autopilot/stop` (dieselbe Datei, die das Stop im autopilot-Panel nutzt). Claude beendet den aktuellen Schritt, committet und fasst zusammen. |
 | Log öffnen | Zeigt `log.md` (bis zu den letzten 64 KB) |
 
@@ -74,4 +74,4 @@ python3 remote/server/autopilot_remote.py --project . --local --host https://<pc
 - **Schmale Schreibfläche:** Der Server schreibt nur diese Nachrichtendateien und `stop` (in den von dir aufgeführten Projekten, nur solange autopilot läuft). Er führt nie Befehle aus und liest keine anderen Dateien.
 - **Anweisungen sind bewusst vertrauenswürdige Eingaben:** Wer das Token besitzt, kann Claude sagen, was zu tun ist, genau wie beim Tippen im Chat. Behandle die Kopplungsseite und `~/.claude/autopilot-remote.json` wie ein Passwort; `--new-token` widerruft alle Handys.
 
-Vollständige Dokumentation: README.md (Englisch)
+Vollständige Dokumentation: [README.md (Englisch)](README.md)

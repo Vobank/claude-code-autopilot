@@ -32,7 +32,7 @@ Claude Code プラグインなしの場合：`python3 remote/server/autopilot_re
 | スマホで | パソコンで起きること |
 |---|---|
 | 状態を見る | `.claude/autopilot/on` と `log.md` を読み取ります。上限は `~/.claude/autopilot-usage` から取得し、`autopilot.conf` の `five_hour_limit` / `weekly_limit` と照らして表示します |
-| 指示を送る | ファイルを 1 つ書き込みます：`<config>/autopilot-remote/inbox/<owner session id>/<time>-<rand>.msg`（プロジェクトの外、アトミックに書き込み。未配信は最大 20 件、各 2000 文字）。所有セッションの次の停止時に、その Stop hook がすべてを順番どおり、丸ごと、あなたからのメッセージとして Claude に渡し、削除します。 |
+| 指示を送る | ファイルを 1 つ書き込みます：`<config>/autopilot-remote/inbox/<owner session id>/<time>-<rand>.msg`（プロジェクトの外、アトミックに書き込み。未配信は最大 20 件、各 2000 文字）。所有セッションの次の停止時に、その Stop hook がすべてを順番どおり、丸ごと、あなたからのメッセージとして Claude に渡し、`.sent` に名前を変え、それが始めたターンの次の停止時に削除します（その理由が失われた場合、配信から 1 日以内なら新しいターンが「再送」と記して再度受け取ります）。 |
 | 停止 | `.claude/autopilot/stop` を書き込みます（autopilot パネルの Stop と同じファイル）。Claude は現在のステップを終え、コミットして要約します。 |
 | ログを開く | `log.md` を表示します（最後の 64 KB まで） |
 
@@ -74,4 +74,4 @@ python3 remote/server/autopilot_remote.py --project . --local --host https://<pc
 - **書き込み範囲は限定的：** サーバーが書き込むのは、これらのメッセージファイルと `stop` のみです（あなたが挙げたプロジェクトで、autopilot の実行中だけ）。コマンドを実行することも、他のファイルを読むこともありません。
 - **指示は設計上、信頼される入力です：** トークンを持つ人は、チャットに入力するのと同じように Claude に指示できます。ペアリングページと `~/.claude/autopilot-remote.json` はパスワードと同様に扱ってください。`--new-token` ですべてのスマホが失効します。
 
-完全なドキュメント：README.md（英語）
+完全なドキュメント：[README.md（英語）](README.md)

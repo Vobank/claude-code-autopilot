@@ -32,7 +32,7 @@
 | 在手机上 | 在电脑上发生什么 |
 |---|---|
 | 查看状态 | 读取 `.claude/autopilot/on` 和 `log.md`；额度来自 `~/.claude/autopilot-usage`，对照 `autopilot.conf` 中的 `five_hour_limit` / `weekly_limit` |
-| 发送指令 | 写入一个文件 `<config>/autopilot-remote/inbox/<owner session id>/<time>-<rand>.msg`（在项目之外，原子写入；未送达的最多 20 条，每条最多 2000 个字符）。在所属会话下一次停止时，其 Stop hook 会按顺序、完整地把它们作为你的消息交给 Claude，然后删除。 |
+| 发送指令 | 写入一个文件 `<config>/autopilot-remote/inbox/<owner session id>/<time>-<rand>.msg`（在项目之外，原子写入；未送达的最多 20 条，每条最多 2000 个字符）。在所属会话下一次停止时，其 Stop hook 会按顺序、完整地把它们作为你的消息交给 Claude，把它们改名为 `.sent`，并在它们所启动的那一轮的下一次停止时删除（如果该原因丢失，则在送达后一天内，新的一轮会再次收到它们，并标注“重新发送”）。 |
 | 停止 | 写入 `.claude/autopilot/stop`（与 autopilot 面板的 Stop 使用同一个文件）。Claude 会完成当前步骤、提交并总结。 |
 | 打开日志 | 显示 `log.md`（最多最后 64 KB） |
 
@@ -74,4 +74,4 @@ python3 remote/server/autopilot_remote.py --project . --local --host https://<pc
 - **写入范围很窄：** 服务器只写这些消息文件和 `stop`（仅在你列出的项目中、且仅在 autopilot 运行时）。它从不运行命令，也从不读取其他文件。
 - **指令是被设计为受信任的输入：** 持有令牌的人可以像在聊天中键入一样指挥 Claude。请像对待密码一样对待配对页面和 `~/.claude/autopilot-remote.json`；`--new-token` 会撤销所有手机。
 
-完整文档：README.md（英文）
+完整文档：[README.md（英文）](README.md)
