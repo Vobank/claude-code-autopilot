@@ -30,8 +30,12 @@ u="$cfgdir/autopilot-usage"
 if [ -n "$fp$wp" ]; then
   new="five_pct=$fp${nl}five_reset=$fr${nl}week_pct=$wp${nl}week_reset=$wr"
   old=""; [ -f "$u" ] && old="$(< "$u")"
-  if [ "${old%"${nl}"updated=*}" != "$new" ]; then   # write only when the numbers change; unique temp file per process
-    printf '%s\nupdated=%s\n' "$new" "$(date +%s)" > "$u.$$" && mv -f "$u.$$" "$u"
+  now="${EPOCHSECONDS:-}"; [ -n "$now" ] || now="$(date +%s)"
+  was=""; case "$old" in *"updated="*) was="${old##*updated=}"; was="${was%%[!0-9]*}"; was="${was:0:12}" ;; esac
+  # Write when the numbers change, and at least once a minute anyway: the hook treats data older than
+  # 15 minutes as stale, so `updated=` must say when the numbers were last seen, not last changed.
+  if [ "${old%"${nl}"updated=*}" != "$new" ] || [ -z "$was" ] || [ $((now - 10#$was)) -ge 60 ]; then
+    printf '%s\nupdated=%s\n' "$new" "$now" > "$u.$$" && mv -f "$u.$$" "$u"   # unique temp file per process
   fi
 fi
 

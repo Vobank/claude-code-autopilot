@@ -2,7 +2,7 @@ import { atom, read, update } from 'claude-code'
 import type { EngineInterface, Register } from 'claude-code'
 
 import type { Snapshot } from '../types'
-import { CONF_DEFAULTS, parseConf, parseFlag, parseLog, parseUsage, setConf, span } from './parse'
+import { CONF_DEFAULTS, parseConf, parseFlag, parseLog, parseUsage, setConf, span, usageFileText } from './parse'
 
 const PANE = 'autopilot'
 const POLL_MS = 5000
@@ -80,6 +80,34 @@ async function readConf($: EngineInterface): Promise<ConfRead> {
     const exists = await $.fs.exists(confPath).catch(() => true)
     return exists ? { kind: 'locked' } : { kind: 'missing' }
   }
+}
+
+type RateLimit = { kind: string; percentUsed: number; resetsAt?: string }
+
+// Claude Code hands limit figures only to the status line and to plugins. The hook reads them from
+// <config>/autopilot-usage, which the terminal status line writes, so in the desktop app, VS Code or the mobile
+// app (no status line) it would go stale: the panel writes the same file from its own live readings, in the
+// same format, only the windows it saw. Called from `session.measure`, i.e. right after a turn's API response,
+// so the figures are fresh (an idle session's older figures never overwrite another session's newer ones).
+// The engine has no rename, so the file is written whole in one call; the hook treats a key it cannot read
+// as "no data" for that window. A linked or non-regular file is left alone.
+async function writeUsage($: EngineInterface, rateLimits: readonly RateLimit[]): Promise<void> {
+  const pick = (kind: string) => {
+    const r = rateLimits.find(x => x.kind === kind)
+    if (r === undefined || !Number.isFinite(r.percentUsed)) return undefined
+    const t = r.resetsAt ? Date.parse(r.resetsAt) : NaN
+    return { pct: r.percentUsed, reset: Number.isFinite(t) ? Math.floor(t / 1000) : null }
+  }
+  const live = { five: pick('five_hour'), week: pick('seven_day') }
+  if (live.five === undefined && live.week === undefined) return
+  try {
+    const path = `${await configDir($)}/autopilot-usage`
+    const st = await $.fs.stat(path).catch(() => null)
+    if (st !== null && (st.isLink || st.kind !== 'file')) return
+    const old = st === null ? '' : await $.fs.read(path, { length: READ_CAP })
+    const text = usageFileText(old, live, Math.floor((await $.clock.now()) / 1000))
+    if (text !== null) await $.fs.write(path, text)
+  } catch { /* a missing config folder or a refused write: the status line may still provide the data */ }
 }
 
 function refresh($: EngineInterface): Promise<void> {
@@ -199,6 +227,12 @@ export const register: Register = on => {
     const s = await read($, snap)
     if (s?.isOn && s.isMine) void $.ui.open({ id: PANE, title: T[s.lang].title })
     return next(e)
+  })
+
+  on('session.measure', async ($, e, next) => {
+    const r = await next(e)
+    await writeUsage($, e.rateLimits)
+    return r
   })
 
   on('turn.complete', async ($, e, next) => {

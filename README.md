@@ -279,7 +279,10 @@ lang=en
 
 - Activation is decided by Claude from the skill description: very reliable, but an instruction, not a
   lock. A wrong start is obvious ("Autopilot is on") and stoppable (Esc → stop).
-- Limit percentages update with the status line, so a threshold may trigger one step late (72%).
+- Limit percentages reach the hook through `~/.claude/autopilot-usage`, which the terminal status line
+  and the autopilot panel refresh (at least once a minute while they run), so a threshold may trigger one
+  step late (72%). Without either (desktop app or VS Code without the panel) the data goes stale: when it
+  is missing or older than 15 minutes, the hook says so in its reason instead of silently trusting it.
 - Some Claude Code versions had bugs that kept limit data from the status line; the limit rules then
   stay inactive.
 - One autopilot per project folder at a time (other sessions in the folder are left alone). If the
