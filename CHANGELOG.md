@@ -42,6 +42,9 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions follo
 - `/autopilot:status` no longer contradicts itself: it updates the log's estimate (and keeps working) only
   for this session's own run, otherwise it only answers; its commands honour `CLAUDE_CONFIG_DIR` instead of
   a literal `~/.claude`, it flags limit data older than 15 minutes and refuses to report foreign state.
+- `/autopilot:stop` no longer silently ends another live session's run by deleting its flag: it writes the
+  `stop` file (as the panel does), so that session finishes its step, commits and summarises; it still clears
+  the flag of a session that is gone (no transcript activity within `stale_minutes`).
 - Panel: Stop never writes through a linked `stop` file, and a linked `.claude` folder above the state
   directory is ignored like a linked state directory (as the hook does).
 - Stale or missing limit data is no longer silent. The status line refreshes `updated=` in
