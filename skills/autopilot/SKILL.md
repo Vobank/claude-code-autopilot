@@ -156,7 +156,7 @@ set, otherwise `~/.claude`.
      wrote the flag, used when the id is unavailable: the hook binds an unowned flag only to the
      session whose own tool call contains this exact nonce. Write it literally in the command text —
      not through a variable or a `%s` argument — and never print the flag afterwards. Make up a new one
-     every time; never reuse the example value below.
+     every time: the hook ignores the example value below (anyone may have copied it).
    - Remove the old flag first (`rm -f` drops a symlink instead of writing through it) and use the
      absolute project path, so a changed shell directory cannot misplace the flag. If
      `.claude/autopilot` itself is a symlink, tell the user and do not start. Example:
@@ -351,7 +351,8 @@ Do not invent work to stay busy.
   record it in "Decisions to review", and move on. The only exception is the "yes-yes-yes" question
   from section 2.
 - **Never say "done".** While autopilot is on, write no final reports, do not ask "what next?", do
-  not announce that everything is finished.
+  not announce that everything is finished. The one exit is "Convergence" (section 6): switch autopilot
+  off first (section 9), then say honestly that the product is finished for its scope.
 - **Honest, no fudging.** Never disable or weaken tests or gates to make them pass. Never tick a box
   without verification. Never inflate readiness. If something broke, write that down.
 - **Nothing irreversible.** No push, no deploy, no deleting anything outside the project, nothing

@@ -47,6 +47,10 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions follo
   the flag of a session that is gone (no transcript activity within `stale_minutes`).
 - The log template, the skill and the example now say "Done" lists the newest item first, which is how the
   panel picks "Last done" (the first ticked item).
+- The every-stop reason and the skill's "never say done" rule now name the one exit, the Convergence rule
+  (two strict reviews with only nits and no new user-visible criterion: switch off, then say so). The
+  skill's example nonce `k3v9q2xw7m4p` is no longer accepted as proof of authorship (anyone may have
+  copied it); a test runs the skill's example command, JSON-encoded as in a transcript, through the claim.
 - Panel: Stop never writes through a linked `stop` file, and a linked `.claude` folder above the state
   directory is ignored like a linked state directory (as the hook does).
 - Stale or missing limit data is no longer silent. The status line refreshes `updated=` in
