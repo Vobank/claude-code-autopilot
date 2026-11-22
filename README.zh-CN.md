@@ -8,8 +8,8 @@
 
 ## 运行之前
 
-- **Git 安全。** Autopilot 会创建并切换到新分支 `autopilot/YYYYMMDD-HHMM`,把你对*已跟踪*文件的未提交改动以“State before autopilot”提交到该分支,并打上标签 `autopilot-start-YYYYMMDD-HHMM`;你自己的分支保持不变。之后的一切都只是本地提交,绝不 push。说 `roll everything back` 即可回到该标签。
-- **它会修改的设置。** `~/.claude/settings.json`:设置 `statusLine`(已有的会被保存并继续显示)。项目的 `.claude/settings.local.json`:把 `CLAUDE_CODE_STOP_HOOK_BLOCK_CAP` 设为 `"1000"`(仅限该项目)。Claude Code 可能会请求你的许可。项目共享的 `.claude/settings.json` 绝不会被修改。完整清单与卸载方式见 [README.md](README.md#uninstall)。
+- **Git 安全。** Autopilot 会创建并切换到新分支 `autopilot/YYYYMMDD-HHMM`,把你对*已跟踪*文件的未提交改动以“State before autopilot”提交到该分支,并打上标签 `autopilot-start-YYYYMMDD-HHMM`;你自己的分支保持不变。之后的一切都只是本地提交,绝不 push。说 `roll everything back` 即可回到该标签。 若没有仓库,它会在本地执行 `git init`(绝不在主目录或文件系统根目录),在没有 `.gitignore` 时创建一个,并把项目文件作为起点提交(密钥保持未跟踪);没有 git 就没有回滚点。`.claude/autopilot/`(其状态)会被加入 `.git/info/exclude`。
+- **它会修改的设置。** `~/.claude/settings.json`:设置 `statusLine`(已有的会被保存并继续显示);其状态栏脚本会被复制到 `~/.claude/hooks/`。项目的 `.claude/settings.local.json`:把 `CLAUDE_CODE_STOP_HOOK_BLOCK_CAP` 设为 `"1000"`(仅限该项目),并且在项目的共享设置定义了自己的 `statusLine` 时,也会设置 `statusLine`。Claude Code 可能会请求你的许可。项目共享的 `.claude/settings.json` 绝不会被修改。完整清单与卸载方式见 [README.md](README.md#uninstall)。
 - **首次运行。** 该上限设置只对新会话生效,所以第一次运行可能在大约 8 轮后停止:输入 `claude --continue` 即可继续。
 
 ## 安装
