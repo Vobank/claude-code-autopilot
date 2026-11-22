@@ -68,16 +68,26 @@ if [ ! -f "$flag" ]; then
   # have dropped (block cap, --max-turns). This session's next stop says whether it arrived: in a turn that
   # reason started (stop_hook_active) it did — forget it; in a fresh turn it may not have — repeat it once.
   # Only for the session that was switched off, only within a day, never more than once.
+  # The project (a cloned repository) can plant this file, and every stop of every session reads it: the
+  # header lines are read 256 characters at most, the reason only by its own session and up to a cap, and a
+  # note dated in the future or more than a day ago is dropped by whoever sees it.
   if [ -f "$offnote" ] && [ ! -L "$offnote" ] && [ -n "$sid" ]; then
-    nsid=""; nat=""; ntext=""; i=0
-    while [ "$i" -lt 64 ] && { IFS= read -r ln || [ -n "$ln" ]; }; do
-      i=$((i + 1))
-      case "$i:$ln" in 1:session=*) nsid="${ln#session=}" ;; 2:at=*) nat="${ln#at=}" ;; 1:*|2:*) break ;; *) ntext="$ntext$ln " ;; esac
-    done < "$offnote"
-    digits "$nat"; nat="${R:-0}"; clock
-    if [ "$nsid" = "$sid" ] || [ $((now - nat)) -gt 86400 ]; then
+    nsid=""; nat=""; ntext=""; ln=""; i=0; clock
+    {
+      IFS= read -r -n 256 nsid; IFS= read -r -n 256 nat
+      nsid="${nsid%"$cr"}"; nat="${nat%"$cr"}"
+      case "$nsid" in session=*) nsid="${nsid#session=}" ;; *) nsid="" ;; esac
+      case "$nat" in at=*) digits "${nat#at=}"; nat="${R:-0}" ;; *) nat=0 ;; esac
+      if [ "$nsid" = "$sid" ] && [ "$active" = 0 ] && [ "$nat" -le "$now" ] && [ $((now - nat)) -le 86400 ]; then
+        while [ "$i" -lt 128 ] && { IFS= read -r -n 1024 ln || [ -n "$ln" ]; }; do   # at most 128 KB
+          i=$((i + 1)); ntext="$ntext$ln"
+          [ "${#ln}" -lt 1024 ] && ntext="$ntext "   # a line ended here (a full chunk continues the line)
+        done
+      fi
+    } < "$offnote"
+    if [ "$nsid" = "$sid" ] || [ "$nat" -gt "$now" ] || [ $((now - nat)) -gt 86400 ]; then
       rm -f "$offnote"
-      if [ "$nsid" = "$sid" ] && [ "$active" = 0 ] && [ $((now - nat)) -le 86400 ] && [ -n "$ntext" ]; then
+      if [ -n "$ntext" ]; then
         rm -f "$stamp" "$idlef" "$progf" "$unl" "$stopf" 2>/dev/null
         block "AUTOPILOT IS OFF. Repeated because Claude Code may have dropped this message at the stop that switched autopilot off; if you have already done what it asks, just end your turn. The message was: $ntext"
       fi
