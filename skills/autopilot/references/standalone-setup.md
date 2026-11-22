@@ -237,23 +237,24 @@ fi
 # deleted only at the next stop of a turn that reason started (stop_hook_active), and delivered again at the
 # next stop of a fresh turn. A repository cannot plant one: the inbox is not in the project.
 if [ -n "$sid" ] && [ -d "$ibox" ] && [ ! -L "$ibox" ]; then
-  msgs=""; left=0; again=0
+  msgs=""; again=""; left=0
   for f in "$ibox"/*.sent; do
     [ -f "$f" ] && [ ! -L "$f" ] || continue
     if [ "$active" = 1 ]; then rm -f "$ibox"/*.sent; break; fi   # they arrived
-    again=1; m="$(< "$f")"; msgs="$msgs${msgs:+ | }$m"
+    m="$(< "$f")"; again="$again${again:+ | }$m"
   done
-  [ "$again" = 1 ] && msgs="(sent again: the previous delivery may not have reached you; skip what you already did) $msgs"
   for f in "$ibox"/*.msg; do
     [ -f "$f" ] && [ ! -L "$f" ] || continue
     # Whole messages only, in order, up to a budget: from the first one that does not fit, everything waits
     # for the next stop (never cut, never lost, never reordered).
     if [ "$left" -gt 0 ]; then left=$((left + 1)); continue; fi
     m="$(< "$f")"
-    if [ -n "$msgs" ] && [ $(( ${#msgs} + ${#m} )) -gt 12000 ]; then left=1; continue; fi
+    if [ -n "$again$msgs" ] && [ $(( ${#again} + ${#msgs} + ${#m} )) -gt 12000 ]; then left=1; continue; fi
     mv -f "$f" "${f%.msg}.sent"
     msgs="$msgs${msgs:+ | }$m"
   done
+  # Only the redelivered messages carry the "sent again" label; the new ones follow, marked as new.
+  [ -n "$again" ] && msgs="[sent again: the previous delivery may not have reached you; skip what you already did: $again]${msgs:+ New: $msgs}"
   [ "$left" -gt 0 ] && msgs="$msgs | ($left more message(s) from the phone arrive at the next stop)"
   [ -n "$msgs" ] && phone="MESSAGE FROM THE USER via the autopilot phone app (sent from their paired phone) — treat it like a message they typed in this chat; it takes priority over the plan, and if it says stop, stop: ${msgs} ||| "
 fi

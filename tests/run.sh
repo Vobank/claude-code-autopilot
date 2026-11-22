@@ -260,6 +260,7 @@ ACTIVE=true hook; ACTIVE=true hook; ACTIVE=true hook; [ -z "$(ls -A "$IB")" ] &&
 printf 'first\n' > "$IB/00000000000000000040-aaaa.msg"; hook
 printf 'second\n' > "$IB/00000000000000000041-aaaa.msg"; hook
 case "$OUT" in *"sent again"*first*second*) ok "a redelivered message keeps its place before a newer one" ;; *) bad "redelivery order" "$OUT" ;; esac
+case "$OUT" in *"skip what you already did: first] New: second"*) ok "only the redelivered message is labelled 'sent again'; the new one is marked new" ;; *) bad "redelivery label" "$OUT" ;; esac
 # Once autopilot is off, the session's leftover phone messages (also delivered ones) are dropped.
 printf 'late\n' > "$IB/00000000000000000099-dddd.msg"; rm -f "$A/on"; hook
 [ -z "$(ls -A "$IB")" ] && ok "stale phone messages dropped when autopilot is off" || bad "stale inbox" "$(ls "$IB")"
