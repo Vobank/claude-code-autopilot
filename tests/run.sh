@@ -574,6 +574,12 @@ grep -q 'Only if the run is this session.s own: update' skills/status/SKILL.md \
   && ok "status skill writes the log only for this session's own run" || bad "status skill" "log update not limited to the own run"
 grep -q "printf 'stop=1\\\\n' > .claude/autopilot/stop" skills/stop/SKILL.md && grep -q 'do \*\*not\*\* delete the flag' skills/stop/SKILL.md \
   && ok "stop skill asks another live session's run to stop (stop file) instead of deleting its flag" || bad "stop skill" "no stop-file path for another session's run"
+# stale_minutes=0 means "never stale" (skill, README, ADR), but `find -mmin -0` matches nothing: the skill must
+# not turn it into "gone" and delete a live run's flag. A linked .claude is refused like a linked state dir.
+grep -q '`stale_minutes=0` means a run' skills/stop/SKILL.md && grep -q 'without running `find`' skills/stop/SKILL.md \
+  && ok "stop skill: stale_minutes=0 counts the other session as alive (no find -mmin -0)" || bad "stop skill stale_minutes=0" "not handled"
+grep -q 'If `.claude`, `.claude/autopilot` or the flag is a symbolic link' skills/stop/SKILL.md \
+  && ok "stop skill: a linked .claude is refused, as the hook and the status skill do" || bad "stop skill .claude link" "not checked"
 # The stop file the skill writes is exactly what the hook honours: the owner is switched off with a summary.
 new_case; printf 'session=sk-1\n' > "$A/on"
 cmd="$(grep -o "rm -f .claude/autopilot/stop && printf 'stop=1\\\\n' > .claude/autopilot/stop" skills/stop/SKILL.md | head -1)"
