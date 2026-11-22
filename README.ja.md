@@ -25,6 +25,8 @@
 
 **要件:** Claude Code、bash(macOS/Linux は標準搭載、Windows は [Git for Windows](https://git-scm.com/download/win))。git は任意です(ロールバック地点)。上限ルールには claude.ai の Pro/Max ログインが必要で、そのときだけ Claude Code が上限の使用状況を報告します。
 
+初回起動時、autopilot はプロジェクトの `.claude/settings.local.json` で `CLAUDE_CODE_STOP_HOOK_BLOCK_CAP` を `"1000"` に設定します。この変数は新しいセッションから有効になるため、最初の実行は約 8 ラウンドで終わることがあります。その場合は `claude --continue` で再開してください。
+
 ## 使い方
 
 | 入力する言葉 | 動作 |

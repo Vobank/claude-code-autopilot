@@ -25,6 +25,8 @@
 
 **요구 사항:** Claude Code, bash(macOS/Linux에는 기본 포함, Windows는 [Git for Windows](https://git-scm.com/download/win)). git은 선택 사항입니다(롤백 지점). 한도 규칙에는 claude.ai Pro/Max 로그인이 필요하며, 그래야만 Claude Code가 한도 사용량을 알려 줍니다.
 
+처음 시작할 때 autopilot은 프로젝트의 `.claude/settings.local.json`에서 `CLAUDE_CODE_STOP_HOOK_BLOCK_CAP`을 `"1000"`으로 설정합니다. 이 변수는 새 세션부터 적용되므로 맨 처음 실행은 약 8라운드 뒤에 끝날 수 있습니다. 그럴 때는 `claude --continue`로 이어서 실행하세요.
+
 ## 사용법
 
 | 입력할 말 | 동작 |

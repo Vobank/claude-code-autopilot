@@ -25,6 +25,8 @@ Opcional: `/plugin install autopilot-panel@vobank` añade un panel en vivo junto
 
 **Requisitos:** Claude Code; bash (integrado en macOS/Linux; en Windows, [Git for Windows](https://git-scm.com/download/win)); git es opcional (punto de reversión). Las reglas de límites necesitan una sesión claude.ai Pro/Max: solo entonces Claude Code informa del uso de los límites.
 
+En el primer arranque, autopilot pone `CLAUDE_CODE_STOP_HOOK_BLOCK_CAP` en `"1000"` en el `.claude/settings.local.json` del proyecto. La variable solo vale en sesiones nuevas, así que la primerísima ejecución puede terminar tras unas 8 rondas: retómala con `claude --continue`.
+
 ## Uso
 
 | Di | Qué ocurre |

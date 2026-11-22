@@ -25,6 +25,8 @@ Bir kabuktan: `claude plugin marketplace add Vobank/claude-code-autopilot && cla
 
 **Gereksinimler:** Claude Code; bash (macOS/Linux'ta yerleşik; Windows'ta [Git for Windows](https://git-scm.com/download/win)); git isteğe bağlıdır (geri dönüş noktası). Limit kuralları claude.ai Pro/Max girişi gerektirir; limit kullanımını Claude Code yalnızca o zaman bildirir.
 
+İlk başlatmada autopilot, projenin `.claude/settings.local.json` dosyasında `CLAUDE_CODE_STOP_HOOK_BLOCK_CAP` değerini `"1000"` yapar. Değişken yalnızca yeni oturumlarda geçerli olur, bu yüzden ilk çalıştırma yaklaşık 8 turdan sonra bitebilir: `claude --continue` ile sürdürün.
+
 ## Kullanım
 
 | Söyleyin | Ne olur |
