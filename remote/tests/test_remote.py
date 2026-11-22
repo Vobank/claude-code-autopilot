@@ -708,6 +708,38 @@ class JsSigning(unittest.TestCase):
         self.assertFalse(remote.verify("POST", "/api/message", h, body.encode("utf-8"), time.time()))   # replay
 
 
+def run_node(script, *args):
+    out = subprocess.run(["node", "-e", script, *map(str, args)], capture_output=True, text=True,
+                         encoding="utf-8", timeout=30)
+    if out.returncode != 0:
+        raise AssertionError(out.stderr)
+    return out.stdout
+
+
+@unittest.skipUnless(shutil.which("node"), "node not available")
+class WebApp(unittest.TestCase):
+    """The phone app's own scripts, run under node with just enough of a browser faked around them."""
+
+    def test_service_worker_caches_only_good_answers(self):
+        script = r"""
+const fs = require('fs'), vm = require('vm');
+const handlers = {}, puts = [];
+const caches = { open: async () => ({ put: (req, res) => puts.push(res.status), addAll: async () => {} }),
+                 match: async () => 'cached', keys: async () => [], delete: async () => true };
+const sandbox = { self: { addEventListener: (k, f) => { handlers[k] = f; } }, location: { origin: 'http://pc:8787' },
+                  caches, URL, Promise, console };
+let status = 404;
+sandbox.fetch = async () => ({ ok: status >= 200 && status < 300, status, clone() { return this; } });
+vm.runInNewContext(fs.readFileSync(process.argv[1], 'utf8'), sandbox);
+(async () => {
+  const fire = async () => { let p; handlers.fetch({ request: { url: 'http://pc:8787/app.js' }, respondWith: x => { p = x; } }); await p; await new Promise(r => setTimeout(r, 10)); };
+  await fire(); status = 500; await fire(); status = 200; await fire();
+  process.stdout.write(JSON.stringify(puts));
+})();
+"""
+        self.assertEqual(json.loads(run_node(script, HERE.parent / "web" / "sw.js")), [200])
+
+
 @unittest.skipUnless(shutil.which("bash"), "bash not available")
 class EndToEnd(ServerCase):
     """Phone -> server -> inbox -> Stop hook -> the reason Claude reads."""

@@ -17,8 +17,12 @@ self.addEventListener('activate', e => {
 self.addEventListener('fetch', e => {
   const url = new URL(e.request.url);
   if (url.origin !== location.origin || url.pathname.startsWith('/api/') || url.pathname.startsWith('/pair')) return;
-  // Network first, cache as fallback: a server update is picked up immediately.
+  // Network first, cache as fallback: a server update is picked up immediately. Only a good answer is
+  // cached: a 404 or 500 (server mid-update, wrong port) must not replace a working shell for offline use.
   e.respondWith(fetch(e.request)
-    .then(res => { const copy = res.clone(); caches.open(CACHE).then(c => c.put(e.request, copy)); return res; })
+    .then(res => {
+      if (res.ok) { const copy = res.clone(); caches.open(CACHE).then(c => c.put(e.request, copy)); }
+      return res;
+    })
     .catch(() => caches.match(e.request)));
 });
