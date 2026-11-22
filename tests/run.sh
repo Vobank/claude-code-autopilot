@@ -308,6 +308,19 @@ if mklink "$C/real-on" "$A/on"; then
   SID=lnk-1; hook; expect "symlinked flag is ignored" release
   [ "$(cat "$C/real-on")" = "session=lnk-1" ] && ok "symlink target untouched" || bad "symlink target" "$(cat "$C/real-on")"
 else ok "symlinked flag (skipped: no symlinks here)"; fi
+# Linked files inside the state directory (a cloned repository could commit them) are never the run's own.
+new_case; printf 'session=lf-1\n' > "$A/on"; rm -f "$A/log.md"; printf '# planted log\n' > "$C/planted.md"
+if mklink "$C/planted.md" "$A/log.md"; then
+  SID=lf-1; hook; [ "$(cat "$A/.idle")" = 1 ] && ok "a linked log.md does not count as the run's log" || bad "linked log" "idle=$(cat "$A/.idle")"
+else ok "linked log.md (skipped: no symlinks here)"; fi
+new_case; printf 'session=lf-2\n' > "$A/on"; printf '41\n' > "$C/target"
+if mklink "$C/target" "$A/.idle"; then
+  SID=lf-2; hook; [ "$(cat "$C/target")" = 41 ] && [ ! -L "$A/.idle" ] && ok "a linked .idle is replaced, never written through" || bad "linked .idle" "target=$(cat "$C/target")"
+else ok "linked .idle (skipped: no symlinks here)"; fi
+new_case; printf 'session=lf-3\n' > "$A/on"; usage 10 3600 80 259200; : > "$C/unl"
+if mklink "$C/unl" "$A/unlocked"; then
+  SID=lf-3; hook; expect "[Wed] week 80% with a linked unlock: still switched off" off "weekly limit is 80% used"
+else ok "linked unlock (skipped: no symlinks here)"; fi
 new_case; unowned; mkdir -p "$C/tr"; for i in 1 2 3 4 5 6 7 8; do
   printf '{"type":"tool_use","id":"t%s","name":"Bash","input":{"command":"echo nonce=%s"}}
 ' "$i" "$NONCE" > "$C/tr/race-$i.jsonl"
@@ -536,6 +549,8 @@ for ref in $(grep -o 'references/[a-z-]*\.md' "$SKILL" | sort -u); do [ -f "skil
 grep -q '\${CLAUDE_SESSION_ID}' "$SKILL" && ok "skill binds the flag to the session id" || bad "session id" "no \${CLAUDE_SESSION_ID} in SKILL.md"
 unknown="$(grep -o '\${CLAUDE_[A-Z_]*}' skills/*/SKILL.md | sed 's/.*://' | sort -u | grep -vE '^\$\{CLAUDE_(SESSION_ID|PLUGIN_ROOT|PLUGIN_DATA|SKILL_DIR)\}$')"
 [ -z "$unknown" ] && ok "only placeholders Claude Code substitutes" || bad "unknown placeholders" "$unknown"
+grep -q 'git ls-files .claude/autopilot' "$SKILL" && grep -q 'find .claude/autopilot -maxdepth 2 -type l' "$SKILL" \
+  && ok "skill checks for foreign (linked or committed) state before continuing" || bad "foreign state" "no link / tracked-file check in SKILL.md"
 orphans=""
 for f in skills/autopilot/references/*.md; do
   b="references/$(basename "$f")"; grep -q "$b" "$SKILL" || orphans="$orphans $b"
