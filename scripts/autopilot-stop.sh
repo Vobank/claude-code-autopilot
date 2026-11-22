@@ -6,7 +6,9 @@
 # Output: nothing (let Claude stop) or {"decision":"block","reason":"..."} (keep working). Always exits 0.
 # State:  <project>/.claude/autopilot/{on,log.md,.stamp,.idle,.progress,unlocked}; limits from
 #         <config>/autopilot-usage; settings from <config>/autopilot.conf (<config> = $CLAUDE_CONFIG_DIR or ~/.claude).
-#         Reads only these files, git metadata and — only while the flag has no owner — this session's own
+#         Reads only these files: <project>/.claude/autopilot/{stop,.offnote} and its other state files above,
+#         <config>/autopilot-remote/inbox/<session id>/*.msg|*.sent, the "autopilot@..." plugin entry in
+#         settings.json (<config>, project and project-local), git metadata and — only while the flag has no owner — this session's own
 #         transcript (a search for the flag's nonce inside this session's own tool calls).
 #         Never executes their content, never touches the network.
 # Safety: the hook never pulls a session into autopilot: it holds only the session that owns the flag.
@@ -79,7 +81,7 @@ if [ ! -f "$flag" ]; then
       case "$nsid" in session=*) nsid="${nsid#session=}" ;; *) nsid="" ;; esac
       case "$nat" in at=*) digits "${nat#at=}"; nat="${R:-0}" ;; *) nat=0 ;; esac
       if [ "$nsid" = "$sid" ] && [ "$active" = 0 ] && [ "$nat" -le "$now" ] && [ $((now - nat)) -le 86400 ]; then
-        while [ "$i" -lt 128 ] && { IFS= read -r -n 1024 ln || [ -n "$ln" ]; }; do   # at most 128 KB
+        while [ "$i" -lt 128 ] && { IFS= read -r -n 1024 ln || [ -n "$ln" ]; }; do   # at most 128K characters
           i=$((i + 1)); ntext="$ntext$ln"
           [ "${#ln}" -lt 1024 ] && ntext="$ntext "   # a line ended here (a full chunk continues the line)
         done
