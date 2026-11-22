@@ -2,13 +2,13 @@ import { atom, read, update } from 'claude-code'
 import type { EngineInterface, Register } from 'claude-code'
 
 import type { Snapshot } from '../types'
-import { CONF_DEFAULTS, parseConf, parseFlag, parseLog, parseUsage, setConf, span, usageFileText } from './parse'
+import { CONF_DEFAULTS, USAGE_STALE_S, parseConf, parseFlag, parseLog, parseUsage, setConf, span, usageFileText, usageUpdated } from './parse'
 
 const PANE = 'autopilot'
 const POLL_MS = 5000
 const READ_CAP = 65536   // bytes read from a project file: the hook reads less than this
 // Change the tag when Snapshot's fields change: values an older version stored outlive a reload.
-const snap = atom({ plugin: 'autopilot-panel', key: 'snap' } as const, null, { shape: 'snap-3' })
+const snap = atom({ plugin: 'autopilot-panel', key: 'snap' } as const, null, { shape: 'snap-4' })
 
 const T = {
   en: {
@@ -18,6 +18,8 @@ const T = {
     goal: 'Goal', next: 'Working on', last: 'Last done', ready: 'Readiness',
     logAge: 'Log updated', ago: 'ago', noLog: 'No autopilot log in this project yet.',
     limits: 'Subscription limits', five: '5-hour', week: 'Weekly', resets: 'resets in', noData: 'no data yet',
+    usageStale: 'These figures come from the usage file, last refreshed', usageStaleEnd: 'ago: they may be out of date and a threshold may already be crossed.',
+    usageUnknown: 'These figures come from the usage file, of unknown age: they may be out of date.',
     stopsAt: 'stops at', freeDay: 'rule off today', resetsSoon: 'rule off: resets within a day', unlocked: 'unlocked for this run',
     thresholds: 'Thresholds', idle: 'Stops without progress', disabled: 'off',
     confLocked: 'autopilot.conf cannot be read safely, so the buttons are off. Edit it by hand.',
@@ -33,6 +35,8 @@ const T = {
     goal: 'Цель', next: 'Сейчас делает', last: 'Последнее сделанное', ready: 'Готовность',
     logAge: 'Журнал обновлён', ago: 'назад', noLog: 'В этом проекте ещё нет журнала автопилота.',
     limits: 'Лимиты подписки', five: '5 часов', week: 'Неделя', resets: 'сброс через', noData: 'данных пока нет',
+    usageStale: 'Эти цифры из файла лимитов, обновлённого', usageStaleEnd: 'назад: они могли устареть, и порог уже мог быть пройден.',
+    usageUnknown: 'Эти цифры из файла лимитов неизвестной давности: они могли устареть.',
     stopsAt: 'стоп на', freeDay: 'сегодня правило не действует', resetsSoon: 'правило не действует: сброс меньше чем через сутки', unlocked: 'разблокировано на этот запуск',
     thresholds: 'Пороги', idle: 'Стоп без прогресса после', disabled: 'выкл',
     confLocked: 'autopilot.conf нельзя безопасно прочитать, поэтому кнопки выключены. Правь его вручную.',
@@ -145,16 +149,23 @@ async function readAll($: EngineInterface): Promise<void> {
   const usage = parseUsage(usageText ?? '')
   // Live figures from this session's last API response win over the status line's file. Truncated, like
   // the hook: 69.9% is still under a 70% threshold.
+  let isFiveLive = false
+  let isWeekLive = false
   try {
     for (const r of (await $.session.usage()).rateLimits) {
       const reset = r.resetsAt ? Math.floor(Date.parse(r.resetsAt) / 1000) : null
-      if (r.kind === 'five_hour') { usage.fivePct = Math.floor(r.percentUsed); usage.fiveReset = reset }
-      if (r.kind === 'seven_day') { usage.weekPct = Math.floor(r.percentUsed); usage.weekReset = reset }
+      if (r.kind === 'five_hour') { usage.fivePct = Math.floor(r.percentUsed); usage.fiveReset = reset; isFiveLive = true }
+      if (r.kind === 'seven_day') { usage.weekPct = Math.floor(r.percentUsed); usage.weekReset = reset; isWeekLive = true }
     }
   } catch { /* no live reading: keep the file's */ }
   // A window whose reset time has passed, or is unknown, does not count (as in the hook).
   if (usage.fiveReset === null || usage.fiveReset <= now) usage.fivePct = null
   if (usage.weekReset === null || usage.weekReset <= now) usage.weekPct = null
+  // A figure shown from the file is only as fresh as its `updated=`: say so past the hook's stale limit.
+  const updated = usageUpdated(usageText ?? '')
+  const isFromFile = (usage.fivePct !== null && !isFiveLive) || (usage.weekPct !== null && !isWeekLive)
+  const isUsageStale = isFromFile && (updated === null || now - updated > USAGE_STALE_S)
+  const usageAgeMin = isUsageStale && updated !== null ? Math.max(0, Math.floor((now - updated) / 60)) : null
   // The weekly rule's exceptions, in the hook's order: unlocked, resets within a day, a free weekday.
   const weekday = ((new Date(nowMs).getDay() + 6) % 7) + 1   // 1 = Mon ... 7 = Sun, local time like `date +%u`
   const weeklyOff = unlockedText !== null ? 'unlocked' as const
@@ -173,6 +184,8 @@ async function readAll($: EngineInterface): Promise<void> {
     until: flag.until,
     isStopRequested: flag.isStopRequested || (flagText !== null && stopText !== null),
     ...usage,
+    isUsageStale,
+    usageAgeMin,
     ...settings,
     weeklyOff,
     isConfLocked: conf.kind === 'locked',
@@ -346,6 +359,11 @@ export const register: Register = on => {
           <Text bold>{t.limits}</Text>
           {meter(t.five, s.fivePct, s.fiveReset, s.lim5, null)}
           {meter(t.week, s.weekPct, s.weekReset, s.limw, weeklyNote)}
+          {s.isUsageStale && (
+            <Text color="warning">
+              {s.usageAgeMin === null ? t.usageUnknown : `${t.usageStale} ${span(s.usageAgeMin * 60, s.lang)} ${t.usageStaleEnd}`}
+            </Text>
+          )}
         </Box>
 
         <Box flexDirection="column">
