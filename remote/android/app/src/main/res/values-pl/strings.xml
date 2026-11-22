@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Autopilot</string>
+    <string name="switch_title">Połączyć z innym komputerem?</string>
+    <string name="switch_message">Link parowania prosi o przełączenie na %1$s. Obecnie jesteś sparowany z %2$s. Przełączaj tylko wtedy, gdy przed chwilą zeskanowano kod na własnym komputerze.</string>
+    <string name="switch_yes">Połącz</string>
+    <string name="switch_no">Anuluj</string>
+    <string name="pair_title">Połączyć z tym komputerem?</string>
+    <string name="pair_message">Połączyć aplikację z %1$s? Zrób to tylko wtedy, gdy przed chwilą zeskanowano kod na własnym komputerze.</string>
+</resources>

@@ -47,21 +47,199 @@
   </section>
 </div>
 <script>
-  var RU = (navigator.language || '').toLowerCase().indexOf('ru') === 0;
-  var T = {
-    wTitle: 'Подключение к компьютеру',
-    w1: 'На компьютере попроси Claude: «запусти приложение автопилота для телефона» (или запусти сервер autopilot-remote).',
-    w2: 'Страница сопряжения откроется на том компьютере сама.',
-    w3: 'Отсканируй камерой телефона QR-код «Android-приложение».',
-    wOr: 'Или вставь ссылку сопряжения (она заканчивается на #pair=…):', wGo: 'Подключить',
-    oTitle: 'Компьютер недоступен',
-    o1: 'Проверь, что компьютер включён, сервер autopilot-remote запущен, а телефон в той же сети (или подключён Tailscale).',
-    retry: 'Повторить', forget: 'Подключить другой компьютер',
-    bTitle: 'Код сопряжения неверный', b1: 'Открой страницу сопряжения на компьютере ещё раз и отсканируй код «Android-приложение».', back: 'Назад',
-    bad: 'Это не ссылка сопряжения.'
+  var SUPPORTED = ['en', 'ru', 'zh-CN', 'es', 'pt-BR', 'de', 'fr', 'ja', 'ko', 'tr', 'pl', 'uk'];
+  function pickLang() {
+    var tags = (navigator.languages && navigator.languages.length) ? navigator.languages : [navigator.language || 'en'];
+    for (var i = 0; i < tags.length; i++) {
+      var p = String(tags[i]).toLowerCase().split(/[-_]/)[0];
+      if (p === 'zh') return 'zh-CN';
+      if (p === 'pt') return 'pt-BR';
+      for (var j = 0; j < SUPPORTED.length; j++) if (SUPPORTED[j].toLowerCase() === p) return SUPPORTED[j];
+    }
+    return 'en';
+  }
+  var lang = pickLang();
+  var TT = {
+    'ru': {
+      wTitle: 'Подключение к компьютеру',
+      w1: 'На компьютере попроси Claude: «запусти приложение автопилота для телефона» (или запусти сервер autopilot-remote).',
+      w2: 'Страница сопряжения откроется на том компьютере сама.',
+      w3: 'Отсканируй камерой телефона QR-код «Android-приложение».',
+      wOr: 'Или вставь ссылку сопряжения (она заканчивается на #pair=…):',
+      wGo: 'Подключить',
+      oTitle: 'Компьютер недоступен',
+      o1: 'Проверь, что компьютер включён, сервер autopilot-remote запущен, а телефон в той же сети (или подключён Tailscale).',
+      retry: 'Повторить',
+      forget: 'Подключить другой компьютер',
+      bTitle: 'Код сопряжения неверный',
+      b1: 'Открой страницу сопряжения на компьютере ещё раз и отсканируй код «Android-приложение».',
+      back: 'Назад',
+      bad: 'Это не ссылка сопряжения.'
+    },
+    'zh-CN': {
+      wTitle: '连接到你的电脑',
+      w1: '在电脑上对 Claude 说:“启动 autopilot 手机应用”(或运行 autopilot-remote 服务器)。',
+      w2: '配对页面会在那台电脑上自动打开。',
+      w3: '用这部手机的相机扫描“Android 应用”二维码。',
+      wOr: '或粘贴配对链接(以 #pair=… 结尾):',
+      wGo: '连接',
+      oTitle: '无法连接到你的电脑',
+      o1: '请确认电脑已开机、autopilot-remote 服务器正在运行,并且这部手机与电脑在同一网络(或已连接 Tailscale)。',
+      retry: '重试',
+      forget: '配对另一台电脑',
+      bTitle: '此配对码无效',
+      b1: '请在电脑上重新打开配对页面,并扫描“Android 应用”二维码。',
+      back: '返回',
+      bad: '这不是配对链接。'
+    },
+    'es': {
+      wTitle: 'Conecta con tu ordenador',
+      w1: 'En el ordenador, dile a Claude: «inicia la app de autopilot para el teléfono» (o ejecuta el servidor autopilot-remote).',
+      w2: 'La página de emparejamiento se abre sola en ese ordenador.',
+      w3: 'Escanea con la cámara de este teléfono el código QR de «App de Android».',
+      wOr: 'O pega el enlace de emparejamiento (termina en #pair=…):',
+      wGo: 'Conectar',
+      oTitle: 'No se puede acceder al ordenador',
+      o1: 'Comprueba que el ordenador está encendido, que el servidor autopilot-remote está en marcha y que este teléfono está en la misma red (o Tailscale está conectado).',
+      retry: 'Reintentar',
+      forget: 'Emparejar con otro ordenador',
+      bTitle: 'Este código de emparejamiento no es válido',
+      b1: 'Vuelve a abrir la página de emparejamiento en el ordenador y escanea el código de «App de Android».',
+      back: 'Volver',
+      bad: 'Esto no es un enlace de emparejamiento.'
+    },
+    'pt-BR': {
+      wTitle: 'Conectar ao seu computador',
+      w1: 'No computador, peça ao Claude: “iniciar o app do autopilot para celular” (ou execute o servidor autopilot-remote).',
+      w2: 'A página de pareamento abre sozinha nesse computador.',
+      w3: 'Escaneie com a câmera deste celular o QR code “App Android”.',
+      wOr: 'Ou cole o link de pareamento (ele termina com #pair=…):',
+      wGo: 'Conectar',
+      oTitle: 'Não foi possível alcançar o computador',
+      o1: 'Verifique se o computador está ligado, se o servidor autopilot-remote está em execução e se este celular está na mesma rede (ou o Tailscale está conectado).',
+      retry: 'Tentar novamente',
+      forget: 'Parear com outro computador',
+      bTitle: 'Este código de pareamento não é válido',
+      b1: 'Abra a página de pareamento no computador novamente e escaneie o código “App Android”.',
+      back: 'Voltar',
+      bad: 'Este não é um link de pareamento.'
+    },
+    'de': {
+      wTitle: 'Mit dem Computer verbinden',
+      w1: 'Sage auf dem Computer zu Claude: „Starte die Autopilot-Handy-App“ (oder starte den autopilot-remote-Server).',
+      w2: 'Die Kopplungsseite öffnet sich auf diesem Computer von selbst.',
+      w3: 'Scanne mit der Kamera dieses Handys den QR-Code „Android-App“.',
+      wOr: 'Oder füge den Kopplungslink ein (er endet auf #pair=…):',
+      wGo: 'Verbinden',
+      oTitle: 'Computer nicht erreichbar',
+      o1: 'Prüfe, ob der Computer eingeschaltet und der autopilot-remote-Server gestartet ist und ob dieses Handy im selben Netzwerk ist (oder Tailscale verbunden ist).',
+      retry: 'Erneut versuchen',
+      forget: 'Mit anderem Computer koppeln',
+      bTitle: 'Dieser Kopplungscode ist ungültig',
+      b1: 'Öffne die Kopplungsseite auf dem Computer erneut und scanne den Code „Android-App“.',
+      back: 'Zurück',
+      bad: 'Das ist kein Kopplungslink.'
+    },
+    'fr': {
+      wTitle: 'Connexion à votre ordinateur',
+      w1: 'Sur l’ordinateur, dites à Claude : « lance l’appli autopilot pour téléphone » (ou lancez le serveur autopilot-remote).',
+      w2: 'La page d’appairage s’ouvre toute seule sur cet ordinateur.',
+      w3: 'Scannez avec l’appareil photo de ce téléphone le QR code « Appli Android ».',
+      wOr: 'Ou collez le lien d’appairage (il se termine par #pair=…) :',
+      wGo: 'Connecter',
+      oTitle: 'Ordinateur injoignable',
+      o1: 'Vérifiez que l’ordinateur est allumé, que le serveur autopilot-remote est lancé et que ce téléphone est sur le même réseau (ou que Tailscale est connecté).',
+      retry: 'Réessayer',
+      forget: 'Appairer un autre ordinateur',
+      bTitle: 'Ce code d’appairage n’est pas valide',
+      b1: 'Rouvrez la page d’appairage sur l’ordinateur et scannez le code « Appli Android ».',
+      back: 'Retour',
+      bad: 'Ce n’est pas un lien d’appairage.'
+    },
+    'ja': {
+      wTitle: 'パソコンに接続',
+      w1: 'パソコンで Claude に「autopilot のスマホアプリを起動して」と伝えます(または autopilot-remote サーバーを起動します)。',
+      w2: 'そのパソコンでペアリングページが自動的に開きます。',
+      w3: 'このスマートフォンのカメラで「Android アプリ」の QR コードをスキャンします。',
+      wOr: 'または、ペアリングリンク(末尾が #pair=…)を貼り付けます:',
+      wGo: '接続',
+      oTitle: 'パソコンに接続できません',
+      o1: 'パソコンの電源が入っていて、autopilot-remote サーバーが動作し、このスマートフォンが同じネットワーク(または Tailscale)に接続されているか確認してください。',
+      retry: '再試行',
+      forget: '別のパソコンとペアリング',
+      bTitle: 'このペアリングコードは無効です',
+      b1: 'パソコンでペアリングページをもう一度開き、「Android アプリ」のコードをスキャンしてください。',
+      back: '戻る',
+      bad: 'ペアリングリンクではありません。'
+    },
+    'ko': {
+      wTitle: '컴퓨터에 연결',
+      w1: '컴퓨터에서 Claude에게 “autopilot 휴대폰 앱을 시작해 줘”라고 말하세요(또는 autopilot-remote 서버를 실행하세요).',
+      w2: '그 컴퓨터에서 페어링 페이지가 자동으로 열립니다.',
+      w3: '이 휴대폰 카메라로 “Android 앱” QR 코드를 스캔하세요.',
+      wOr: '또는 페어링 링크(#pair=…로 끝남)를 붙여넣으세요:',
+      wGo: '연결',
+      oTitle: '컴퓨터에 연결할 수 없습니다',
+      o1: '컴퓨터가 켜져 있는지, autopilot-remote 서버가 실행 중인지, 이 휴대폰이 같은 네트워크(또는 Tailscale)에 연결되어 있는지 확인하세요.',
+      retry: '다시 시도',
+      forget: '다른 컴퓨터와 페어링',
+      bTitle: '이 페어링 코드는 유효하지 않습니다',
+      b1: '컴퓨터에서 페어링 페이지를 다시 열고 “Android 앱” 코드를 스캔하세요.',
+      back: '뒤로',
+      bad: '페어링 링크가 아닙니다.'
+    },
+    'tr': {
+      wTitle: 'Bilgisayarına bağlan',
+      w1: 'Bilgisayarda Claude’a şunu söyle: “autopilot telefon uygulamasını başlat” (veya autopilot-remote sunucusunu çalıştır).',
+      w2: 'Eşleştirme sayfası o bilgisayarda kendiliğinden açılır.',
+      w3: 'Bu telefonun kamerasıyla “Android uygulaması” QR kodunu tara.',
+      wOr: 'Veya eşleştirme bağlantısını yapıştır (#pair=… ile biter):',
+      wGo: 'Bağlan',
+      oTitle: 'Bilgisayara ulaşılamıyor',
+      o1: 'Bilgisayarın açık olduğunu, autopilot-remote sunucusunun çalıştığını ve bu telefonun aynı ağda olduğunu (veya Tailscale’in bağlı olduğunu) kontrol et.',
+      retry: 'Tekrar dene',
+      forget: 'Başka bir bilgisayarla eşleştir',
+      bTitle: 'Bu eşleştirme kodu geçerli değil',
+      b1: 'Bilgisayarda eşleştirme sayfasını yeniden aç ve “Android uygulaması” kodunu tara.',
+      back: 'Geri',
+      bad: 'Bu bir eşleştirme bağlantısı değil.'
+    },
+    'pl': {
+      wTitle: 'Połącz z komputerem',
+      w1: 'Na komputerze powiedz Claude: „uruchom aplikację autopilot na telefon” (albo uruchom serwer autopilot-remote).',
+      w2: 'Strona parowania otworzy się sama na tym komputerze.',
+      w3: 'Zeskanuj aparatem tego telefonu kod QR „Aplikacja na Androida”.',
+      wOr: 'Albo wklej link parowania (kończy się na #pair=…):',
+      wGo: 'Połącz',
+      oTitle: 'Nie można połączyć się z komputerem',
+      o1: 'Sprawdź, czy komputer jest włączony, serwer autopilot-remote działa, a ten telefon jest w tej samej sieci (lub Tailscale jest połączony).',
+      retry: 'Spróbuj ponownie',
+      forget: 'Sparuj z innym komputerem',
+      bTitle: 'Ten kod parowania jest nieprawidłowy',
+      b1: 'Otwórz stronę parowania na komputerze jeszcze raz i zeskanuj kod „Aplikacja na Androida”.',
+      back: 'Wstecz',
+      bad: 'To nie jest link parowania.'
+    },
+    'uk': {
+      wTitle: 'Підключення до комп’ютера',
+      w1: 'На комп’ютері попроси Claude: «запусти застосунок автопілота для телефона» (або запусти сервер autopilot-remote).',
+      w2: 'Сторінка сполучення відкриється на тому комп’ютері сама.',
+      w3: 'Скануй камерою телефона QR-код «Android-застосунок».',
+      wOr: 'Або встав посилання сполучення (воно закінчується на #pair=…):',
+      wGo: 'Підключити',
+      oTitle: 'Комп’ютер недоступний',
+      o1: 'Перевір, що комп’ютер увімкнено, сервер autopilot-remote запущено, а телефон в одній мережі (або підключено Tailscale).',
+      retry: 'Повторити',
+      forget: 'Підключити інший комп’ютер',
+      bTitle: 'Код сполучення недійсний',
+      b1: 'Відкрий сторінку сполучення на комп’ютері ще раз і скануй код «Android-застосунок».',
+      back: 'Назад',
+      bad: 'Це не посилання сполучення.'
+    }
   };
-  if (RU) {
-    document.documentElement.lang = 'ru';
+  var T = TT[lang];
+  if (T) {
+    document.documentElement.lang = lang;
     Array.prototype.forEach.call(document.querySelectorAll('[data-t]'), function (el) { if (T[el.dataset.t]) el.textContent = T[el.dataset.t]; });
   }
   var mode = (location.hash || '#welcome').slice(1);
@@ -71,7 +249,7 @@
     var raw = document.getElementById('link').value.trim();
     var m = /^(https?:\/\/[^\/#?]+)\/?[^#]*#pair=([A-Za-z0-9_-]{32,128})$/.exec(raw);
     var err = document.getElementById('err');
-    if (!m) { err.hidden = false; err.textContent = RU ? T.bad : 'This is not a pairing link.'; return; }
+    if (!m) { err.hidden = false; err.textContent = T ? T.bad : 'This is not a pairing link.'; return; }
     location.href = 'autopilotremote://pair?url=' + encodeURIComponent(m[1]) + '&token=' + encodeURIComponent(m[2]);
   });
 </script>

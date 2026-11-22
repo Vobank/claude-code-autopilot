@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Autopilot</string>
+    <string name="switch_title">別のパソコンに接続しますか?</string>
+    <string name="switch_message">ペアリングリンクが %1$s への切り替えを求めています。現在は %2$s とペアリングされています。ご自身のパソコンでコードをスキャンした直後の場合のみ切り替えてください。</string>
+    <string name="switch_yes">接続</string>
+    <string name="switch_no">キャンセル</string>
+    <string name="pair_title">このパソコンに接続しますか?</string>
+    <string name="pair_message">アプリを %1$s に接続しますか?ご自身のパソコンでコードをスキャンした直後の場合のみ接続してください。</string>
+</resources>

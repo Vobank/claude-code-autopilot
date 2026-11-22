@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Autopilot</string>
+    <string name="switch_title">Başka bir bilgisayara bağlanılsın mı?</string>
+    <string name="switch_message">Bir eşleştirme bağlantısı %1$s cihazına geçmek istiyor. Şu anda %2$s ile eşleşmiş durumdasın. Yalnızca kodu az önce kendi bilgisayarında taradıysan geç.</string>
+    <string name="switch_yes">Bağlan</string>
+    <string name="switch_no">İptal</string>
+    <string name="pair_title">Bu bilgisayara bağlanılsın mı?</string>
+    <string name="pair_message">Uygulama %1$s cihazına bağlansın mı? Bunu yalnızca kodu az önce kendi bilgisayarında taradıysan yap.</string>
+</resources>

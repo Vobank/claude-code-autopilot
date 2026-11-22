@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Autopilot</string>
+    <string name="switch_title">连接到另一台电脑?</string>
+    <string name="switch_message">配对链接请求切换到 %1$s。你当前已与 %2$s 配对。仅当你刚在自己的电脑上扫描了该二维码时才切换。</string>
+    <string name="switch_yes">连接</string>
+    <string name="switch_no">取消</string>
+    <string name="pair_title">连接到这台电脑?</string>
+    <string name="pair_message">将应用连接到 %1$s?仅当你刚在自己的电脑上扫描了该二维码时才继续。</string>
+</resources>
