@@ -6,6 +6,7 @@ const MAX_BACKOFF_MS = 60000;
 // The Stop hook acts on a stop request only when the owner session next stops; after this long the app says
 // so instead of showing "stopping…" forever (an idle session may not stop again until someone uses it).
 const STOP_WAIT_S = 120;
+const stopSeen = new Map();   // project id -> when this page first saw its stop request (for stops with no age)
 // The Android app runs this page from its own files (file://) and passes the computer's address as ?api=;
 // in a browser the page comes from the computer itself and calls it same-origin.
 const API_BASE = location.protocol === 'file:' ? (new URLSearchParams(location.search).get('api') || '') : '';
@@ -661,8 +662,8 @@ const I18N = {
     stopping: 'зупиняється…',
     confirmStop: 'Зупинити автопілот у «{p}»? Claude завершить поточний крок, зробить коміт і напише підсумок.',
     sent: 'Надіслано. Claude отримає на наступному кроці.',
-    stopSent: 'Зупинку запрошено. Автопілот завершить поточний крок.',
-    stopQueued: 'зупинку запрошено', stopWait: 'Зупинку запрошено {n} тому: спрацює, коли сесія Claude наступного разу зупиниться. Якщо сесія простоює — коли вона знову запрацює.',
+    stopSent: 'Запит на зупинку надіслано. Автопілот завершить поточний крок.',
+    stopQueued: 'запит на зупинку', stopWait: 'Запит на зупинку надіслано {n} тому: спрацює, коли сесія Claude наступного разу зупиниться. Якщо сесія простоює — коли вона знову запрацює.',
     pending: 'Чекають наступного кроку: {n}',
     waiting: 'Чекає на тебе ({n})',
     connected: 'на зв’язку',
@@ -917,12 +918,20 @@ function createCard(id) {
 function updateCard(card, p, now) {
   $('.pname', card).textContent = p.name;
   const badge = $('.badge', card);
-  const stopWaits = p.on && p.stop_requested && typeof p.stop_age_s === 'number' && p.stop_age_s >= STOP_WAIT_S;
+  // An old-style stop (stop=1 only) has no age from the server: count from when this page first saw it.
+  let stopAge = typeof p.stop_age_s === 'number' ? p.stop_age_s : null;
+  if (p.on && p.stop_requested) {
+    if (!stopSeen.has(p.id)) stopSeen.set(p.id, Date.now() / 1000);
+    if (stopAge === null) stopAge = Math.max(0, Date.now() / 1000 - stopSeen.get(p.id));
+  } else {
+    stopSeen.delete(p.id);
+  }
+  const stopWaits = stopAge !== null && stopAge >= STOP_WAIT_S;
   badge.textContent = p.on ? (p.stop_requested ? t(stopWaits ? 'stopQueued' : 'stopping') : t('on')) : t('off');
   badge.className = 'badge ' + (p.on ? (p.stop_requested ? 'stopping' : 'on') : '');
   const stopHint = $('.stophint', card);
   stopHint.hidden = !stopWaits;
-  stopHint.textContent = stopWaits ? t('stopWait', { n: span(p.stop_age_s) }) : '';
+  stopHint.textContent = stopWaits ? t('stopWait', { n: span(stopAge) }) : '';
   const goal = $('.goal', card);
   goal.textContent = p.goal || '';
   goal.hidden = !p.goal;
