@@ -245,7 +245,7 @@ idle_limit=6
 # an owner session whose transcript is silent this long counts as gone, so a new explicit
 # "enable autopilot" may take the run over; 0 = never
 stale_minutes=30
-# status-line labels: en or ru
+# label language: the panel takes en ru zh-CN es pt-BR de fr ja ko tr pl uk (aliases zh, pt); the status line only en or ru
 lang=en
 ```
 

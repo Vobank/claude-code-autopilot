@@ -234,12 +234,18 @@ if [ -n "$sid" ] && [ -d "$ibox" ] && [ ! -L "$ibox" ]; then
     [ -f "$f" ] && [ ! -L "$f" ] || continue
     if [ "$active" = 1 ]; then rm -f "$ibox"/*.sent; break; fi   # they arrived
     # Like the kept off reason, a message is sent again only within a day of its delivery, which the name
-    # carries (<stem>.<epoch>.sent; no fork). An old-format <stem>.sent has none: one find by file time.
+    # carries (<stem>.<10-digit epoch>.sent; no fork). Any other name (old-format <stem>.sent, a dotted
+    # non-numeric tail, another length) has none: one find by file time. A future epoch is not trusted either.
     b="${f##*/}"; b="${b%.sent}"
     case "$b" in
-      *.*) d="${b##*.}"; case "$d" in ''|*[!0-9]*) ;; *) [ $((now - d)) -le 86400 ] || { rm -f "$f"; continue; } ;; esac ;;
+      *.[0-9][0-9][0-9][0-9][0-9][0-9][0-9][0-9][0-9][0-9])
+        d=$((10#${b##*.}))
+        if [ "$d" -le "$now" ]; then
+          [ $((now - d)) -le 86400 ] || { rm -f "$f"; continue; }
+        elif [ -n "$(find "$f" -maxdepth 0 -mmin +1440 2>/dev/null)" ]; then rm -f "$f"; continue
+        fi ;;
       *) if [ "$aged" = 0 ]; then
-           aged=1; find "$ibox" -maxdepth 1 -type f -name '*.sent' ! -name '*.*.sent' -mmin +1440 -exec rm -f {} + 2>/dev/null
+           aged=1; find "$ibox" -maxdepth 1 -type f -name '*.sent' ! -name '*.[0-9][0-9][0-9][0-9][0-9][0-9][0-9][0-9][0-9][0-9].sent' -mmin +1440 -exec rm -f {} + 2>/dev/null
          fi
          [ -f "$f" ] || continue ;;
     esac

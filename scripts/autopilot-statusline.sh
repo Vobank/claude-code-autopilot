@@ -45,6 +45,7 @@ if [ -f "$cfgdir/autopilot.conf" ]; then
     ln="${ln#"$bom"}"; ln="${ln%%#*}"; ln="${ln//[[:space:]]/}"; case "$ln" in lang=*) lang="${ln#lang=}"; break ;; esac
   done < "$cfgdir/autopilot.conf"
 fi
+case "$lang" in ru|RU|Ru|rU) lang=ru ;; esac   # the panel matches case-insensitively too
 if [ "$lang" = ru ]; then l5="5ч"; lw="неделя"; lap="автопилот"; else l5="5h"; lw="week"; lap="autopilot"; fi
 
 # Autopilot marker: the project directory has an active flag.
