@@ -261,6 +261,12 @@ printf 'first\n' > "$IB/00000000000000000040-aaaa.msg"; hook
 printf 'second\n' > "$IB/00000000000000000041-aaaa.msg"; hook
 case "$OUT" in *"sent again"*first*second*) ok "a redelivered message keeps its place before a newer one" ;; *) bad "redelivery order" "$OUT" ;; esac
 case "$OUT" in *"skip what you already did: first] New: second"*) ok "only the redelivered message is labelled 'sent again'; the new one is marked new" ;; *) bad "redelivery label" "$OUT" ;; esac
+# A delivered message is sent again only within a day (like the kept off reason).
+ACTIVE=true hook; printf 'ancient\n' > "$IB/00000000000000000042-aaaa.msg"; printf 'recent\n' > "$IB/00000000000000000043-aaaa.msg"; hook
+ago 1500 "$IB/00000000000000000042-aaaa.sent"; hook
+case "$OUT" in *"sent again"*ancient*) bad ".sent age limit" "a day-old message sent again" ;; *"sent again"*recent*) ok "a .sent older than a day is dropped, a recent one sent again" ;; *) bad ".sent age limit" "$OUT" ;; esac
+[ ! -e "$IB/00000000000000000042-aaaa.sent" ] && ok "the day-old .sent is deleted" || bad ".sent age limit" "still there"
+ACTIVE=true hook
 # Once autopilot is off, the session's leftover phone messages (also delivered ones) are dropped.
 printf 'late\n' > "$IB/00000000000000000099-dddd.msg"; rm -f "$A/on"; hook
 [ -z "$(ls -A "$IB")" ] && ok "stale phone messages dropped when autopilot is off" || bad "stale inbox" "$(ls "$IB")"

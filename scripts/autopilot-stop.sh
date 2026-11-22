@@ -227,9 +227,15 @@ mkphone() {   # mkphone [off]: the phone part of the reason from again/msgs/left
   [ -n "$all" ] && phone="MESSAGE FROM THE USER via the autopilot phone app (sent from their paired phone) — treat it like a message they typed in this chat; it takes priority over the plan, and if it says stop, stop: ${all} ||| "
 }
 if [ -n "$sid" ] && [ -d "$ibox" ] && [ ! -L "$ibox" ]; then
+  aged=0
   for f in "$ibox"/*.sent; do
     [ -f "$f" ] && [ ! -L "$f" ] || continue
     if [ "$active" = 1 ]; then rm -f "$ibox"/*.sent; break; fi   # they arrived
+    # Like the kept off reason, a message is sent again only within a day of being sent (one find, only here).
+    if [ "$aged" = 0 ]; then
+      aged=1; find "$ibox" -maxdepth 1 -type f -name '*.sent' -mmin +1440 -exec rm -f {} + 2>/dev/null
+      [ -f "$f" ] || continue
+    fi
     m="$(< "$f")"; again="$again${again:+ | }$m"
   done
   takemsgs 12000; mkphone
