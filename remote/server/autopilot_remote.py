@@ -41,6 +41,7 @@ import secrets
 import shutil
 import signal
 import socket
+import stat
 import sys
 import threading
 import time
@@ -235,9 +236,22 @@ def project_id(path: Path) -> str:
     return hashlib.sha256(str(path).encode("utf-8")).hexdigest()[:12]
 
 
+def _linked(path: Any) -> bool:
+    """True for a symlink or, on Windows, a junction / any reparse point (is_symlink() is False for a junction)."""
+    try:
+        p = str(path)
+        if os.path.islink(p):
+            return True
+        return bool(getattr(os.lstat(p), "st_file_attributes", 0) & getattr(stat, "FILE_ATTRIBUTE_REPARSE_POINT", 0x400))
+    except FileNotFoundError:
+        return False
+    except OSError:
+        return True
+
+
 def _regular(path: Path) -> bool:
     try:
-        return path.is_file() and not path.is_symlink()
+        return path.is_file() and not _linked(path)
     except OSError:
         return False
 
@@ -356,13 +370,14 @@ def clean_inboxes(now: float, keep: "set[str]") -> int:
     root = data_dir() / "inbox"
     removed = 0
     try:
-        if root.is_symlink() or not root.is_dir():
+        if _linked(root) or not root.is_dir():
             return 0
         with os.scandir(str(root)) as it:
             for i, entry in enumerate(it):
                 if i >= CLEAN_MAX_DIRS:
                     break
-                if entry.name in keep or not SESSION_RE.fullmatch(entry.name) or not entry.is_dir(follow_symlinks=False):
+                if (entry.name in keep or not SESSION_RE.fullmatch(entry.name) or not entry.is_dir(follow_symlinks=False)
+                        or _linked(entry.path)):
                     continue
                 try:
                     newest = entry.stat(follow_symlinks=False).st_mtime
@@ -390,7 +405,7 @@ def clean_inboxes(now: float, keep: "set[str]") -> int:
 
 def pending_messages(session: str) -> List[Path]:
     d = inbox_dir(session)
-    if not session or not d.is_dir() or d.is_symlink():
+    if not session or not d.is_dir() or _linked(d):
         return []
     return sorted(p for p in d.glob("*.msg") if _regular(p))
 
@@ -467,7 +482,7 @@ class Project:
             if not owner:
                 raise ApiError(HTTPStatus.CONFLICT, "autopilot is just starting; try again in a minute", "starting")
             d = inbox_dir(owner)
-            if d.is_symlink():
+            if _linked(d):
                 raise ApiError(HTTPStatus.CONFLICT, "inbox is a link; refusing to write", "link")
             if len(pending_messages(owner)) >= MAX_PENDING:
                 raise ApiError(HTTPStatus.TOO_MANY_REQUESTS, "too many undelivered messages; wait for the next step",
