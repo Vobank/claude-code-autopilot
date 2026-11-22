@@ -17,7 +17,6 @@ Next release: autopilot 2.1.0 (the Stop hook's behaviour changed), autopilot-pan
 - The phone app and the pairing page speak 12 languages (English, Russian, Chinese, Spanish, Portuguese, German,
   French, Japanese, Korean, Turkish, Polish, Ukrainian), picked from the phone's language; server errors carry a
   code the app translates.
-
 - `autopilot-remote`: new `--add-project DIR` adds to the remembered project list (`--project` replaces it); the start skill uses it. A 401 no longer unpairs the app ("pairing expired", it keeps trying; a new code replaces the token). Android app: one token per computer, Back on the app page closes the app, a pairing link reopened from Recents is ignored, a "Pair with another computer" link. The Stop hook delivers phone messages strictly in order (from the first that does not fit the ~12000-character budget, later ones wait).
 
 ### Security
