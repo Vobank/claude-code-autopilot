@@ -135,6 +135,9 @@ readflag
 
 off() { rm -f "$flag" "$stamp" "$idlef" "$progf" "$unl" "$stopf" "$offnote"; }
 offblock() {   # switch autopilot off, remember the reason until it is known to have arrived, block with it
+  # Phone messages still waiting would be deleted at the next stop (autopilot is off): hand over all that fit
+  # a generous budget now, and say plainly how many were not delivered.
+  if [ "$left" -gt 0 ]; then takemsgs 48000; mkphone off; fi
   off
   local tmp
   if [ -n "$sid" ] && tmp="$(mktemp "$d/.offnote.XXXXXX" 2>/dev/null)"; then   # fresh file: never through a link
@@ -197,27 +200,39 @@ fi
 # renamed to .sent, not deleted: Claude Code can drop a block's reason (block cap, --max-turns), so it is
 # deleted only at the next stop of a turn that reason started (stop_hook_active), and delivered again at the
 # next stop of a fresh turn. A repository cannot plant one: the inbox is not in the project.
-if [ -n "$sid" ] && [ -d "$ibox" ] && [ ! -L "$ibox" ]; then
-  msgs=""; again=""; left=0
-  for f in "$ibox"/*.sent; do
-    [ -f "$f" ] && [ ! -L "$f" ] || continue
-    if [ "$active" = 1 ]; then rm -f "$ibox"/*.sent; break; fi   # they arrived
-    m="$(< "$f")"; again="$again${again:+ | }$m"
-  done
+msgs=""; again=""; left=0
+takemsgs() {   # takemsgs <budget>: move waiting .msg files into msgs, whole and in order, up to <budget> characters
+  local f m; left=0
   for f in "$ibox"/*.msg; do
     [ -f "$f" ] && [ ! -L "$f" ] || continue
     # Whole messages only, in order, up to a budget: from the first one that does not fit, everything waits
     # for the next stop (never cut, never lost, never reordered).
     if [ "$left" -gt 0 ]; then left=$((left + 1)); continue; fi
     m="$(< "$f")"
-    if [ -n "$again$msgs" ] && [ $(( ${#again} + ${#msgs} + ${#m} )) -gt 12000 ]; then left=1; continue; fi
+    if [ -n "$again$msgs" ] && [ $(( ${#again} + ${#msgs} + ${#m} )) -gt "$1" ]; then left=1; continue; fi
     mv -f "$f" "${f%.msg}.sent"
     msgs="$msgs${msgs:+ | }$m"
   done
+}
+mkphone() {   # mkphone [off]: the phone part of the reason from again/msgs/left
+  local all="$msgs"
   # Only the redelivered messages carry the "sent again" label; the new ones follow, marked as new.
-  [ -n "$again" ] && msgs="[sent again: the previous delivery may not have reached you; skip what you already did: $again]${msgs:+ New: $msgs}"
-  [ "$left" -gt 0 ] && msgs="$msgs | ($left more message(s) from the phone arrive at the next stop)"
-  [ -n "$msgs" ] && phone="MESSAGE FROM THE USER via the autopilot phone app (sent from their paired phone) — treat it like a message they typed in this chat; it takes priority over the plan, and if it says stop, stop: ${msgs} ||| "
+  [ -n "$again" ] && all="[sent again: the previous delivery may not have reached you; skip what you already did: $again]${msgs:+ New: $msgs}"
+  if [ "$left" -gt 0 ] && [ "${1:-}" = off ]; then
+    all="$all | ($left more message(s) from the phone were NOT delivered, because autopilot is now off: tell the user, in their summary, that they were not delivered and should be sent again in this chat)"
+  elif [ "$left" -gt 0 ]; then
+    all="$all | ($left more message(s) from the phone arrive at the next stop)"
+  fi
+  phone=""
+  [ -n "$all" ] && phone="MESSAGE FROM THE USER via the autopilot phone app (sent from their paired phone) — treat it like a message they typed in this chat; it takes priority over the plan, and if it says stop, stop: ${all} ||| "
+}
+if [ -n "$sid" ] && [ -d "$ibox" ] && [ ! -L "$ibox" ]; then
+  for f in "$ibox"/*.sent; do
+    [ -f "$f" ] && [ ! -L "$f" ] || continue
+    if [ "$active" = 1 ]; then rm -f "$ibox"/*.sent; break; fi   # they arrived
+    m="$(< "$f")"; again="$again${again:+ | }$m"
+  done
+  takemsgs 12000; mkphone
 fi
 
 flagref="Autopilot flag: $flag."

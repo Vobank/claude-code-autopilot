@@ -264,6 +264,22 @@ case "$OUT" in *"skip what you already did: first] New: second"*) ok "only the r
 # Once autopilot is off, the session's leftover phone messages (also delivered ones) are dropped.
 printf 'late\n' > "$IB/00000000000000000099-dddd.msg"; rm -f "$A/on"; hook
 [ -z "$(ls -A "$IB")" ] && ok "stale phone messages dropped when autopilot is off" || bad "stale inbox" "$(ls "$IB")"
+# Messages deferred by the per-stop budget when the run switches off are handed over now, not dropped later.
+new_case; printf 'session=lo-1\n' > "$A/on"; IB="$H/.claude/autopilot-remote/inbox/lo-1"; mkdir -p "$IB"
+for i in 1 2 3 4 5 6 7 8; do printf 'm%s %s\n' "$i" "$long" > "$IB/0000000000000000000$i-a.msg"; done
+printf 'stop=1\n' > "$A/stop"; SID=lo-1; hook; expect "switch-off with deferred phone messages" off "pressed Stop"
+got=""; for i in 1 2 3 4 5 6 7 8; do case "$OUT" in *" m$i $long"*) got="$got$i" ;; esac; done
+case "$OUT" in *"arrive at the next stop"*|*"NOT delivered"*) bad "leftover messages at switch-off" "promised or dropped: $(printf '%s' "$OUT" | grep -o '([0-9]* more message[^)]*)')" ;;
+  *) [ "$got" = 12345678 ] && ok "switch-off: all 8 waiting phone messages are in the off reason" || bad "leftover messages at switch-off" "got: $got" ;; esac
+json_ok "$OUT" || bad "switch-off with messages: JSON" "$OUT"
+grep -q " m8 $long" "$A/.offnote" && ok "the kept off reason carries them too (repeated if dropped)" || bad "offnote with leftovers" "m8 missing"
+# More than even the generous budget: the rest is reported as not delivered, never silently dropped.
+new_case; printf 'session=lo-2\n' > "$A/on"; IB="$H/.claude/autopilot-remote/inbox/lo-2"; mkdir -p "$IB"
+for i in $(seq 10 39); do printf 'm%s %s\n' "$i" "$long" > "$IB/000000000000000000$i-a.msg"; done
+printf 'stop=1\n' > "$A/stop"; SID=lo-2; hook
+n_in="$(printf '%s' "$OUT" | grep -o " m[0-9]* w" | wc -l | tr -d ' ')"
+case "$OUT" in *"($((30 - n_in)) more message(s) from the phone were NOT delivered, because autopilot is now off: tell the user"*)
+  ok "switch-off: $n_in delivered, the other $((30 - n_in)) reported as not delivered" ;; *) bad "undeliverable leftovers" "delivered $n_in; $(printf '%s' "$OUT" | grep -o '([0-9]* more message[^)]*)')" ;; esac
 # A linked message file or inbox is never read or deleted (the inbox is the user's, but be strict).
 new_case; printf 'session=ph-3\n' > "$A/on"; IB="$H/.claude/autopilot-remote/inbox/ph-3"; mkdir -p "$IB" "$C/elsewhere"
 printf 'secret target\n' > "$C/elsewhere/t.msg"
