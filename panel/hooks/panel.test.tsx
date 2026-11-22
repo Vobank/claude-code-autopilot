@@ -228,9 +228,15 @@ test('usage file: the status line format, only the windows seen, rewritten when 
   expect(usageFileText(file, live, 159)).toBeNull()                            // same numbers, fresh
   expect(usageFileText(file, live, 160)).toContain('updated=160')              // same numbers, a minute old
   expect(usageFileText(file, { ...live, five: { pct: 24, reset: 2000 } }, 101)).toContain('five_pct=24\n')
-  // A window the reading lacks keeps the file's values (written by the status line).
+  // A window the reading lacks keeps the file's values (written by the status line) while they are fresh,
+  // and `updated=` keeps the time they were seen: it never vouches for figures the panel did not see.
   expect(usageFileText(file, { five: { pct: 30, reset: null } }, 101))
-    .toBe('five_pct=30\nfive_reset=\nweek_pct=41\nweek_reset=9000\nupdated=101\n')
+    .toBe('five_pct=30\nfive_reset=\nweek_pct=41\nweek_reset=9000\nupdated=100\n')
+  const kept = usageFileText(file, { five: { pct: 30, reset: null } }, 101)!
+  expect(usageFileText(kept, { five: { pct: 30, reset: null } }, 700)).toBeNull()   // no creeping refresh
+  // Once stale, the unseen window is dropped and the figures the panel saw get a fresh `updated=`.
+  expect(usageFileText(kept, { five: { pct: 31, reset: null } }, 1001))
+    .toBe('five_pct=31\nfive_reset=\nweek_pct=\nweek_reset=\nupdated=1001\n')
   expect(usageFileText(file, {}, 500)).toBeNull()
   expect(usageFileText('five_pct=1\r\nupdated=x\r\n', live, 100)).toContain('updated=100')   // garbage updated=
 })
