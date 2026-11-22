@@ -21,6 +21,12 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions follo
 - Only failing signatures are throttled (20 per address per 10 minutes; a valid signature is never locked out); connection cap 32, idle timeout 15 s, body up to 16 KB, negative Content-Length refused. The Content-Security-Policy is `'self'` only (no CDN).
 
 ### Fixed
+- Stop hook: phone instructions are no longer lost when Claude Code drops a block's reason (block cap,
+  `--max-turns`). A delivered message is renamed to `.sent` and deleted only at the next stop of the turn it
+  started (`stop_hook_active: true`); at the next stop of a fresh turn it is delivered again, marked "sent again".
+  The same for the one-shot reasons that switch autopilot off (Stop pressed, deadline, limits, spinning): the
+  reason is kept in `.claude/autopilot/.offnote` and repeated once, only to that session, within a day.
+- Stop hook: a `phone` variable in the environment no longer leaks into the reason.
 - `autopilot-remote`: closing the Stop confirmation with Android Back (or Esc) after an earlier confirmed Stop no
   longer sends a second Stop; the message limit counts what was typed (a line break is one character, as in the app);
   a malformed request line no longer prints a traceback, and logged request lines are escaped (no raw terminal
