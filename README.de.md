@@ -71,7 +71,7 @@ Optionale Datei `~/.claude/autopilot.conf` (Standardwerte angegeben):
 | `weekly_free_days` | `7` | Wochentage ohne Wochenregel, 1 = Mo … 7 = So, durch Leerzeichen getrennt; leer = keine |
 | `idle_limit` | `6` | Stopp-Versuche ohne Fortschritt, bevor sich Autopilot abschaltet; `0` deaktiviert |
 | `stale_minutes` | `30` | Minuten, nach denen eine stille Besitzer-Sitzung als verschwunden gilt (dann darf ein neues „enable autopilot“ übernehmen); `0` = nie |
-| `lang` | `en` | Beschriftungen der Statuszeile: `en` oder `ru` |
+| `lang` | `en` | Sprache des Panels (12 Codes: `en` `ru` `zh-CN` `es` `pt-BR` `de` `fr` `ja` `ko` `tr` `pl` `uk`; Aliasse `zh`, `pt`); die Statuszeile kennt nur `en` und `ru` |
 
 ## Sicherheit
 

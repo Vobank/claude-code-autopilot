@@ -15,11 +15,11 @@ const T = {
   en: {
     title: 'Autopilot', on: 'ON', mine: 'this session', other: 'another session', unowned: 'starting',
     off: 'OFF', offHint: 'Say "enable autopilot" in the chat to start a run here.',
-    deadline: 'Deadline', left: 'left', noDeadline: 'no deadline', expired: 'passed',
+    deadline: 'Deadline', left: '{n} left', noDeadline: 'no deadline', expired: 'passed',
     goal: 'Goal', next: 'Working on', last: 'Last done', ready: 'Readiness',
     logAge: 'Log updated', ago: '{n} ago', noLog: 'No autopilot log in this project yet.',
     limits: 'Subscription limits', five: '5-hour', week: 'Weekly', resets: 'resets in', noData: 'no data yet',
-    usageStale: 'These figures come from the usage file, last refreshed', usageStaleEnd: 'ago: they may be out of date and a threshold may already be crossed.',
+    usageStale: 'These figures come from the usage file, last refreshed {n} ago: they may be out of date and a threshold may already be crossed.',
     usageUnknown: 'These figures come from the usage file, of unknown age: they may be out of date.',
     usageOnly: 'from the file only:',
     stopsAt: 'stops at', freeDay: 'rule off today', resetsSoon: 'rule off: resets within a day', unlocked: 'unlocked for this run',
@@ -33,11 +33,11 @@ const T = {
   ru: {
     title: 'Автопилот', on: 'ВКЛЮЧЁН', mine: 'эта сессия', other: 'другая сессия', unowned: 'запускается',
     off: 'ВЫКЛЮЧЕН', offHint: 'Скажи в чате «включи автопилот», чтобы запустить его здесь.',
-    deadline: 'Срок', left: 'осталось', noDeadline: 'без срока', expired: 'истёк',
+    deadline: 'Срок', left: 'осталось {n}', noDeadline: 'без срока', expired: 'истёк',
     goal: 'Цель', next: 'Сейчас делает', last: 'Последнее сделанное', ready: 'Готовность',
     logAge: 'Журнал обновлён', ago: '{n} назад', noLog: 'В этом проекте ещё нет журнала автопилота.',
     limits: 'Лимиты подписки', five: '5 часов', week: 'Неделя', resets: 'сброс через', noData: 'данных пока нет',
-    usageStale: 'Эти цифры из файла лимитов, обновлённого', usageStaleEnd: 'назад: они могли устареть, и порог уже мог быть пройден.',
+    usageStale: 'Эти цифры из файла лимитов, обновлённого {n} назад: они могли устареть, и порог уже мог быть пройден.',
     usageUnknown: 'Эти цифры из файла лимитов неизвестной давности: они могли устареть.',
     usageOnly: 'только из файла:',
     stopsAt: 'стоп на', freeDay: 'сегодня правило не действует', resetsSoon: 'правило не действует: сброс меньше чем через сутки', unlocked: 'разблокировано на этот запуск',
@@ -51,11 +51,11 @@ const T = {
   'zh-CN': {
     title: '自动驾驶', on: '已开启', mine: '当前会话', other: '其他会话', unowned: '启动中',
     off: '已关闭', offHint: '在聊天中说“enable autopilot”，即可在此启动。',
-    deadline: '截止时间', left: '剩余', noDeadline: '无截止时间', expired: '已过期',
+    deadline: '截止时间', left: '剩余 {n}', noDeadline: '无截止时间', expired: '已过期',
     goal: '目标', next: '正在进行', last: '最近完成', ready: '完成度',
     logAge: '日志更新于', ago: '{n}前', noLog: '此项目还没有自动驾驶日志。',
     limits: '订阅额度', five: '5 小时', week: '每周', resets: '{n}后重置', noData: '暂无数据',
-    usageStale: '这些数据来自用量文件，上次刷新于', usageStaleEnd: '前：可能已过时，阈值或许已被超出。',
+    usageStale: '这些数据来自用量文件，上次刷新于{n}前：可能已过时，阈值或许已被超出。',
     usageUnknown: '这些数据来自用量文件，刷新时间未知：可能已过时。',
     usageOnly: '仅来自文件：',
     stopsAt: '停止于', freeDay: '今天不适用此规则', resetsSoon: '规则不适用：一天内将重置', unlocked: '本次运行已解锁',
@@ -69,11 +69,11 @@ const T = {
   es: {
     title: 'Autopiloto', on: 'ACTIVO', mine: 'esta sesión', other: 'otra sesión', unowned: 'iniciando',
     off: 'INACTIVO', offHint: 'Escribe «enable autopilot» en el chat para iniciar una ejecución aquí.',
-    deadline: 'Plazo', left: 'restan', noDeadline: 'sin plazo', expired: 'vencido',
+    deadline: 'Plazo', left: 'quedan {n}', noDeadline: 'sin plazo', expired: 'vencido',
     goal: 'Objetivo', next: 'En curso', last: 'Último hecho', ready: 'Avance',
     logAge: 'Registro actualizado', ago: 'hace {n}', noLog: 'Este proyecto aún no tiene registro del autopiloto.',
     limits: 'Límites de la suscripción', five: '5 horas', week: 'Semanal', resets: 'se restablece en', noData: 'aún sin datos',
-    usageStale: 'Estas cifras vienen del archivo de uso, actualizado hace', usageStaleEnd: ': pueden estar desactualizadas y quizá ya se superó un umbral.',
+    usageStale: 'Estas cifras vienen del archivo de uso, actualizado hace {n}: pueden estar desactualizadas y quizá ya se superó un umbral.',
     usageUnknown: 'Estas cifras vienen del archivo de uso, de antigüedad desconocida: pueden estar desactualizadas.',
     usageOnly: 'solo del archivo:',
     stopsAt: 'se detiene al', freeDay: 'regla desactivada hoy', resetsSoon: 'regla desactivada: se restablece en menos de un día', unlocked: 'desbloqueado para esta ejecución',
@@ -87,11 +87,11 @@ const T = {
   'pt-BR': {
     title: 'Piloto automático', on: 'LIGADO', mine: 'esta sessão', other: 'outra sessão', unowned: 'iniciando',
     off: 'DESLIGADO', offHint: 'Diga «enable autopilot» no chat para iniciar uma execução aqui.',
-    deadline: 'Prazo', left: 'restantes', noDeadline: 'sem prazo', expired: 'expirado',
+    deadline: 'Prazo', left: 'restam {n}', noDeadline: 'sem prazo', expired: 'expirado',
     goal: 'Objetivo', next: 'Em andamento', last: 'Último concluído', ready: 'Progresso',
     logAge: 'Log atualizado', ago: 'há {n}', noLog: 'Este projeto ainda não tem log do piloto automático.',
     limits: 'Limites da assinatura', five: '5 horas', week: 'Semanal', resets: 'reinicia em', noData: 'ainda sem dados',
-    usageStale: 'Estes números vêm do arquivo de uso, atualizado há', usageStaleEnd: ': podem estar desatualizados e um limite talvez já tenha sido ultrapassado.',
+    usageStale: 'Estes números vêm do arquivo de uso, atualizado há {n}: podem estar desatualizados e um limite talvez já tenha sido ultrapassado.',
     usageUnknown: 'Estes números vêm do arquivo de uso, de idade desconhecida: podem estar desatualizados.',
     usageOnly: 'só do arquivo:',
     stopsAt: 'para em', freeDay: 'regra desativada hoje', resetsSoon: 'regra desativada: reinicia em menos de um dia', unlocked: 'liberado para esta execução',
@@ -105,11 +105,11 @@ const T = {
   de: {
     title: 'Autopilot', on: 'AN', mine: 'diese Sitzung', other: 'andere Sitzung', unowned: 'startet',
     off: 'AUS', offHint: 'Sag im Chat „enable autopilot“, um hier einen Lauf zu starten.',
-    deadline: 'Frist', left: 'übrig', noDeadline: 'keine Frist', expired: 'abgelaufen',
+    deadline: 'Frist', left: 'noch {n}', noDeadline: 'keine Frist', expired: 'abgelaufen',
     goal: 'Ziel', next: 'In Arbeit', last: 'Zuletzt erledigt', ready: 'Fertigstellung',
     logAge: 'Protokoll aktualisiert', ago: 'vor {n}', noLog: 'In diesem Projekt gibt es noch kein Autopilot-Protokoll.',
     limits: 'Abo-Limits', five: '5 Stunden', week: 'Woche', resets: 'Reset in', noData: 'noch keine Daten',
-    usageStale: 'Diese Werte stammen aus der Nutzungsdatei, zuletzt aktualisiert vor', usageStaleEnd: ': Sie sind womöglich veraltet, und ein Schwellenwert wurde eventuell schon überschritten.',
+    usageStale: 'Diese Werte stammen aus der Nutzungsdatei, zuletzt aktualisiert vor {n}: Sie sind womöglich veraltet, und ein Schwellenwert wurde eventuell schon überschritten.',
     usageUnknown: 'Diese Werte stammen aus der Nutzungsdatei, Alter unbekannt: Sie sind womöglich veraltet.',
     usageOnly: 'nur aus der Datei:',
     stopsAt: 'Stopp bei', freeDay: 'Regel heute aus', resetsSoon: 'Regel aus: Reset innerhalb eines Tages', unlocked: 'für diesen Lauf freigegeben',
@@ -123,11 +123,11 @@ const T = {
   fr: {
     title: 'Pilote automatique', on: 'ACTIF', mine: 'cette session', other: 'autre session', unowned: 'démarrage',
     off: 'INACTIF', offHint: 'Dis « enable autopilot » dans le chat pour lancer une exécution ici.',
-    deadline: 'Échéance', left: 'restant', noDeadline: 'sans échéance', expired: 'dépassée',
+    deadline: 'Échéance', left: 'reste {n}', noDeadline: 'sans échéance', expired: 'dépassée',
     goal: 'Objectif', next: 'En cours', last: 'Dernier terminé', ready: 'Avancement',
     logAge: 'Journal mis à jour', ago: 'il y a {n}', noLog: 'Ce projet n’a pas encore de journal du pilote automatique.',
     limits: 'Limites de l’abonnement', five: '5 heures', week: 'Hebdo', resets: 'réinitialisation dans', noData: 'pas encore de données',
-    usageStale: 'Ces chiffres viennent du fichier d’utilisation, actualisé il y a', usageStaleEnd: ' : ils peuvent être périmés et un seuil a peut-être déjà été franchi.',
+    usageStale: 'Ces chiffres viennent du fichier d’utilisation, actualisé il y a {n} : ils peuvent être périmés et un seuil a peut-être déjà été franchi.',
     usageUnknown: 'Ces chiffres viennent du fichier d’utilisation, d’âge inconnu : ils peuvent être périmés.',
     usageOnly: 'seulement du fichier :',
     stopsAt: 'arrêt à', freeDay: 'règle désactivée aujourd’hui', resetsSoon: 'règle désactivée : réinitialisation sous un jour', unlocked: 'déverrouillé pour cette exécution',
@@ -141,11 +141,11 @@ const T = {
   ja: {
     title: 'オートパイロット', on: '稼働中', mine: 'このセッション', other: '別のセッション', unowned: '起動中',
     off: 'オフ', offHint: 'チャットで「enable autopilot」と伝えると、ここで実行を開始します。',
-    deadline: '期限', left: '残り', noDeadline: '期限なし', expired: '期限切れ',
+    deadline: '期限', left: '残り {n}', noDeadline: '期限なし', expired: '期限切れ',
     goal: '目標', next: '作業中', last: '直近の完了', ready: '達成度',
     logAge: 'ログ更新', ago: '{n}前', noLog: 'このプロジェクトにはまだオートパイロットのログがありません。',
     limits: 'サブスクリプションの上限', five: '5 時間', week: '週間', resets: 'リセットまで', noData: 'データなし',
-    usageStale: 'この数値は使用状況ファイルのもので、最終更新は', usageStaleEnd: '前です。古い可能性があり、しきい値をすでに超えている場合があります。',
+    usageStale: 'この数値は使用状況ファイルのもので、最終更新は{n}前です。古い可能性があり、しきい値をすでに超えている場合があります。',
     usageUnknown: 'この数値は使用状況ファイルのもので、更新時刻は不明です。古い可能性があります。',
     usageOnly: 'ファイル由来は：',
     stopsAt: '停止ライン', freeDay: '本日はルール無効', resetsSoon: 'ルール無効：1 日以内にリセット', unlocked: '今回の実行では解除済み',
@@ -159,11 +159,11 @@ const T = {
   ko: {
     title: '오토파일럿', on: '실행 중', mine: '이 세션', other: '다른 세션', unowned: '시작 중',
     off: '꺼짐', offHint: '채팅에서 “enable autopilot”이라고 말하면 여기서 실행을 시작합니다.',
-    deadline: '마감', left: '남음', noDeadline: '마감 없음', expired: '지남',
+    deadline: '마감', left: '{n} 남음', noDeadline: '마감 없음', expired: '지남',
     goal: '목표', next: '진행 중', last: '최근 완료', ready: '완성도',
     logAge: '로그 갱신', ago: '{n} 전', noLog: '이 프로젝트에는 아직 오토파일럿 로그가 없습니다.',
     limits: '구독 한도', five: '5시간', week: '주간', resets: '초기화까지', noData: '데이터 없음',
-    usageStale: '이 수치는 사용량 파일에서 가져왔으며 마지막 갱신은', usageStaleEnd: '전입니다. 오래된 값일 수 있고 임계값을 이미 넘었을 수도 있습니다.',
+    usageStale: '이 수치는 사용량 파일에서 가져왔으며 마지막 갱신은 {n} 전입니다. 오래된 값일 수 있고 임계값을 이미 넘었을 수도 있습니다.',
     usageUnknown: '이 수치는 사용량 파일에서 가져왔으며 갱신 시점을 알 수 없습니다. 오래된 값일 수 있습니다.',
     usageOnly: '파일에서 온 값:',
     stopsAt: '중지 기준', freeDay: '오늘은 규칙 해제', resetsSoon: '규칙 해제: 하루 안에 초기화', unlocked: '이번 실행에서 잠금 해제됨',
@@ -177,11 +177,11 @@ const T = {
   tr: {
     title: 'Otopilot', on: 'AÇIK', mine: 'bu oturum', other: 'başka oturum', unowned: 'başlıyor',
     off: 'KAPALI', offHint: 'Burada bir çalıştırma başlatmak için sohbette “enable autopilot” de.',
-    deadline: 'Son tarih', left: 'kaldı', noDeadline: 'son tarih yok', expired: 'geçti',
+    deadline: 'Son tarih', left: '{n} kaldı', noDeadline: 'son tarih yok', expired: 'geçti',
     goal: 'Hedef', next: 'Üzerinde çalışılan', last: 'Son tamamlanan', ready: 'Hazırlık',
     logAge: 'Günlük güncellendi', ago: '{n} önce', noLog: 'Bu projede henüz otopilot günlüğü yok.',
     limits: 'Abonelik limitleri', five: '5 saat', week: 'Haftalık', resets: 'sıfırlanmaya', noData: 'henüz veri yok',
-    usageStale: 'Bu değerler kullanım dosyasından geliyor, son yenileme', usageStaleEnd: 'önce: güncel olmayabilir ve bir eşik şimdiden aşılmış olabilir.',
+    usageStale: 'Bu değerler kullanım dosyasından geliyor, son yenileme {n} önce: güncel olmayabilir ve bir eşik şimdiden aşılmış olabilir.',
     usageUnknown: 'Bu değerler kullanım dosyasından geliyor, yaşı bilinmiyor: güncel olmayabilir.',
     usageOnly: 'yalnızca dosyadan:',
     stopsAt: 'durma eşiği', freeDay: 'kural bugün kapalı', resetsSoon: 'kural kapalı: bir günden kısa sürede sıfırlanıyor', unlocked: 'bu çalıştırma için kilidi açıldı',
@@ -195,11 +195,11 @@ const T = {
   pl: {
     title: 'Autopilot', on: 'WŁĄCZONY', mine: 'ta sesja', other: 'inna sesja', unowned: 'uruchamianie',
     off: 'WYŁĄCZONY', offHint: 'Napisz na czacie „enable autopilot”, aby uruchomić go tutaj.',
-    deadline: 'Termin', left: 'zostało', noDeadline: 'bez terminu', expired: 'minął',
+    deadline: 'Termin', left: 'zostało {n}', noDeadline: 'bez terminu', expired: 'minął',
     goal: 'Cel', next: 'W toku', last: 'Ostatnio zrobione', ready: 'Gotowość',
     logAge: 'Dziennik zaktualizowano', ago: '{n} temu', noLog: 'Ten projekt nie ma jeszcze dziennika autopilota.',
     limits: 'Limity subskrypcji', five: '5 godzin', week: 'Tydzień', resets: 'reset za', noData: 'brak danych',
-    usageStale: 'Te liczby pochodzą z pliku użycia, odświeżonego', usageStaleEnd: 'temu: mogą być nieaktualne, a próg mógł już zostać przekroczony.',
+    usageStale: 'Te liczby pochodzą z pliku użycia, odświeżonego {n} temu: mogą być nieaktualne, a próg mógł już zostać przekroczony.',
     usageUnknown: 'Te liczby pochodzą z pliku użycia o nieznanym wieku: mogą być nieaktualne.',
     usageOnly: 'tylko z pliku:',
     stopsAt: 'stop przy', freeDay: 'reguła dziś wyłączona', resetsSoon: 'reguła wyłączona: reset w ciągu doby', unlocked: 'odblokowano na ten przebieg',
@@ -213,11 +213,11 @@ const T = {
   uk: {
     title: 'Автопілот', on: 'УВІМКНЕНО', mine: 'ця сесія', other: 'інша сесія', unowned: 'запускається',
     off: 'ВИМКНЕНО', offHint: 'Скажи в чаті «enable autopilot», щоб запустити його тут.',
-    deadline: 'Термін', left: 'залишилось', noDeadline: 'без терміну', expired: 'минув',
+    deadline: 'Термін', left: 'залишилось {n}', noDeadline: 'без терміну', expired: 'минув',
     goal: 'Мета', next: 'Зараз робить', last: 'Останнє зроблене', ready: 'Готовність',
     logAge: 'Журнал оновлено', ago: '{n} тому', noLog: 'У цьому проєкті ще немає журналу автопілота.',
     limits: 'Ліміти підписки', five: '5 годин', week: 'Тиждень', resets: 'скидання через', noData: 'даних поки немає',
-    usageStale: 'Ці цифри з файлу лімітів, оновленого', usageStaleEnd: 'тому: вони могли застаріти, і поріг уже міг бути перевищений.',
+    usageStale: 'Ці цифри з файлу лімітів, оновленого {n} тому: вони могли застаріти, і поріг уже міг бути перевищений.',
     usageUnknown: 'Ці цифри з файлу лімітів невідомої давності: вони могли застаріти.',
     usageOnly: 'лише з файлу:',
     stopsAt: 'стоп на', freeDay: 'сьогодні правило не діє', resetsSoon: 'правило не діє: скидання менш ніж за добу', unlocked: 'розблоковано на цей запуск',
@@ -522,7 +522,7 @@ export const register: Register = on => {
 
     const deadline = s.until === null ? t.noDeadline
       : s.until <= now ? t.expired
-      : `${span(s.until - now, s.lang)} ${t.left}`
+      : fill(t.left, span(s.until - now, s.lang))
 
     return (
       <Box flexDirection="column" gap={1}>
@@ -552,8 +552,8 @@ export const register: Register = on => {
           {meter(t.week, s.weekPct, s.weekReset, s.limw, weeklyNote)}
           {s.isUsageStale && (
             <Text color="warning">
-              {s.usageAgeMin === null ? t.usageUnknown : `${t.usageStale} ${span(s.usageAgeMin * 60, s.lang)} ${t.usageStaleEnd}`}
-              {s.usageStaleOnly !== null && ` (${t.usageOnly} ${s.usageStaleOnly === 'five' ? t.five : t.week})`}
+              {s.usageAgeMin === null ? t.usageUnknown : fill(t.usageStale, span(s.usageAgeMin * 60, s.lang))}
+              {s.usageStaleOnly !== null && ` (${t.usageOnly}${t.usageOnly.endsWith('：') ? '' : ' '}${s.usageStaleOnly === 'five' ? t.five : t.week})`}
             </Text>
           )}
         </Box>
