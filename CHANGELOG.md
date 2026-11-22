@@ -34,6 +34,11 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions follo
 - Stop hook: git runs with `core.fsmonitor=false` (a downloaded repository's config could otherwise run a
   command on every stop), never over a repository at the home directory or a filesystem root, and the
   plugin's hook has a 30 s timeout in `hooks.json` (also in the standalone setup).
+- A cloned repository can no longer plant the run's memory: the skill treats a linked `.claude`,
+  `.claude/autopilot` or file in it (`log.md`, `archive.md`, `originals/`, `block-cap-set`, …) and any file
+  git tracks there as foreign — it tells the user and does not read, continue from it or start. The hook
+  ignores a linked `log.md` (no progress from it) and a linked `unlocked`, and replaces a linked `.stamp`,
+  `.idle` or `.progress` instead of writing through it.
 - Panel: Stop never writes through a linked `stop` file, and a linked `.claude` folder above the state
   directory is ignored like a linked state directory (as the hook does).
 - Stale or missing limit data is no longer silent. The status line refreshes `updated=` in

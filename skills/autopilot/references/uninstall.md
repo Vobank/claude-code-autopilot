@@ -16,7 +16,7 @@
      `statusLine` that runs `autopilot-statusline.sh`, so the project falls back to its own line. Older
      versions edited the project's `.claude/settings.json` directly: restore it there the same way.
    - In the current project (and any project the user names): if `.claude/autopilot/block-cap-set`
-     exists, remove `env.CLAUDE_CODE_STOP_HOOK_BLOCK_CAP` from that project's
+     exists as a regular file (a link, or a file git tracks, came with the repository: ignore it), remove `env.CLAUDE_CODE_STOP_HOOK_BLOCK_CAP` from that project's
      `.claude/settings.local.json` and delete the marker. Older versions set it globally: remove it from
      `~/.claude/settings.json` only if `~/.claude/autopilot.conf` contains `block_cap_set_by_autopilot=1`.
 4. Delete `~/.claude/hooks/autopilot-*`, `~/.claude/autopilot-usage`, `~/.claude/autopilot.conf`, `~/.claude/autopilot-remote.json` (the phone pairing token) and,

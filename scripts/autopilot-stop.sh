@@ -272,7 +272,7 @@ if [ -f "$u" ]; then
     offblock "The 5-hour limit is ${fp}% used (threshold ${lim5}%) and autopilot is now OFF. Start nothing new: bring the current change to a working state or revert it, commit, note in $logref where you stopped, and give the user the summary from section 9 (Stopping) of the autopilot skill, in their language. Tell them the limit resets at $(hm "$fr") and that they can then say 'enable autopilot' again."
   fi
   if [ "$limw" -gt 0 ] && [ -n "$wp" ] && [ "$now" -lt "$wr" ] && [ "$wp" -ge "$limw" ] \
-     && [ $((wr - now)) -gt 86400 ] && [ ! -f "$unl" ]; then
+     && [ $((wr - now)) -gt 86400 ] && { [ ! -f "$unl" ] || [ -L "$unl" ]; }; then   # a linked unlock is not the skill's
     case "$free" in *" $(date +%u) "*) ;; *)
       offblock "The weekly limit is ${wp}% used (threshold ${limw}%) with no unlock, and autopilot is now OFF. Bring the current change to a working state or revert it, commit and note in $logref where you stopped. Then ask the user per section 2 (Limits) of the autopilot skill whether to continue at the risk of using up the rest of the weekly limit; only the reply 'yes-yes-yes' unlocks it."
     esac
@@ -292,8 +292,12 @@ fi
 # Git runs with the repository's own config, which a downloaded project controls: core.fsmonitor would run a
 # command on every status, so it is switched off (passed on to submodules too). A repository at the home
 # directory or a filesystem root (dotfiles) is not the project's: no status over the whole home folder.
+# A linked file in the state directory is never the run's own (the skill writes regular files): a cloned
+# repository could plant one. A linked log does not count as a log; a linked service file is replaced, never
+# written through.
+for f in "$stamp" "$idlef" "$progf"; do [ -L "$f" ] && rm -f "$f"; done
 logmoved=0
-if [ -f "$log" ] && { [ ! -f "$stamp" ] || [ "$log" -nt "$stamp" ]; }; then logmoved=1; fi
+if [ -f "$log" ] && [ ! -L "$log" ] && { [ ! -f "$stamp" ] || [ "$log" -nt "$stamp" ]; }; then logmoved=1; fi
 gitst=""; prev=""; touched=0; scanmax=1000
 git_() { git -c core.fsmonitor=false "$@"; }
 if top="$(git_ -C "$root" rev-parse --show-toplevel 2>/dev/null)" && [ -n "$top" ]; then
