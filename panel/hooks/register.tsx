@@ -9,7 +9,7 @@ const PANE = 'autopilot'
 const POLL_MS = 5000
 const READ_CAP = 65536   // bytes read from a project file: the hook reads less than this
 // Change the tag when Snapshot's fields change: values an older version stored outlive a reload.
-const snap = atom({ plugin: 'autopilot-panel', key: 'snap' } as const, null, { shape: 'snap-5' })
+const snap = atom({ plugin: 'autopilot-panel', key: 'snap' } as const, null, { shape: 'snap-6' })
 
 const T = {
   en: {
@@ -21,6 +21,7 @@ const T = {
     limits: 'Subscription limits', five: '5-hour', week: 'Weekly', resets: 'resets in', noData: 'no data yet',
     usageStale: 'These figures come from the usage file, last refreshed', usageStaleEnd: 'ago: they may be out of date and a threshold may already be crossed.',
     usageUnknown: 'These figures come from the usage file, of unknown age: they may be out of date.',
+    usageOnly: 'from the file only:',
     stopsAt: 'stops at', freeDay: 'rule off today', resetsSoon: 'rule off: resets within a day', unlocked: 'unlocked for this run',
     thresholds: 'Thresholds', idle: 'Stops without progress', disabled: 'off',
     confLocked: 'autopilot.conf cannot be read safely, so the buttons are off. Edit it by hand.',
@@ -38,6 +39,7 @@ const T = {
     limits: 'Лимиты подписки', five: '5 часов', week: 'Неделя', resets: 'сброс через', noData: 'данных пока нет',
     usageStale: 'Эти цифры из файла лимитов, обновлённого', usageStaleEnd: 'назад: они могли устареть, и порог уже мог быть пройден.',
     usageUnknown: 'Эти цифры из файла лимитов неизвестной давности: они могли устареть.',
+    usageOnly: 'только из файла:',
     stopsAt: 'стоп на', freeDay: 'сегодня правило не действует', resetsSoon: 'правило не действует: сброс меньше чем через сутки', unlocked: 'разблокировано на этот запуск',
     thresholds: 'Пороги', idle: 'Стоп без прогресса после', disabled: 'выкл',
     confLocked: 'autopilot.conf нельзя безопасно прочитать, поэтому кнопки выключены. Правь его вручную.',
@@ -55,6 +57,7 @@ const T = {
     limits: '订阅额度', five: '5 小时', week: '每周', resets: '重置于', noData: '暂无数据',
     usageStale: '这些数据来自用量文件，上次刷新于', usageStaleEnd: '前：可能已过时，阈值或许已被超出。',
     usageUnknown: '这些数据来自用量文件，刷新时间未知：可能已过时。',
+    usageOnly: '仅来自文件：',
     stopsAt: '停止于', freeDay: '今天不适用此规则', resetsSoon: '规则不适用：一天内将重置', unlocked: '本次运行已解锁',
     thresholds: '阈值', idle: '无进展后停止', disabled: '关',
     confLocked: '无法安全读取 autopilot.conf，因此按钮已禁用。请手动编辑。',
@@ -72,6 +75,7 @@ const T = {
     limits: 'Límites de la suscripción', five: '5 horas', week: 'Semanal', resets: 'se restablece en', noData: 'aún sin datos',
     usageStale: 'Estas cifras vienen del archivo de uso, actualizado hace', usageStaleEnd: ': pueden estar desactualizadas y quizá ya se superó un umbral.',
     usageUnknown: 'Estas cifras vienen del archivo de uso, de antigüedad desconocida: pueden estar desactualizadas.',
+    usageOnly: 'solo del archivo:',
     stopsAt: 'se detiene al', freeDay: 'regla desactivada hoy', resetsSoon: 'regla desactivada: se restablece en menos de un día', unlocked: 'desbloqueado para esta ejecución',
     thresholds: 'Umbrales', idle: 'Parar sin avance tras', disabled: 'no',
     confLocked: 'autopilot.conf no se puede leer con seguridad, así que los botones están desactivados. Edítalo a mano.',
@@ -89,6 +93,7 @@ const T = {
     limits: 'Limites da assinatura', five: '5 horas', week: 'Semanal', resets: 'reinicia em', noData: 'ainda sem dados',
     usageStale: 'Estes números vêm do arquivo de uso, atualizado há', usageStaleEnd: ': podem estar desatualizados e um limite talvez já tenha sido ultrapassado.',
     usageUnknown: 'Estes números vêm do arquivo de uso, de idade desconhecida: podem estar desatualizados.',
+    usageOnly: 'só do arquivo:',
     stopsAt: 'para em', freeDay: 'regra desativada hoje', resetsSoon: 'regra desativada: reinicia em menos de um dia', unlocked: 'liberado para esta execução',
     thresholds: 'Limites de parada', idle: 'Parar sem progresso após', disabled: 'off',
     confLocked: 'Não foi possível ler o autopilot.conf com segurança, então os botões estão desativados. Edite-o manualmente.',
@@ -106,6 +111,7 @@ const T = {
     limits: 'Abo-Limits', five: '5 Stunden', week: 'Woche', resets: 'Reset in', noData: 'noch keine Daten',
     usageStale: 'Diese Werte stammen aus der Nutzungsdatei, zuletzt aktualisiert vor', usageStaleEnd: ': Sie sind womöglich veraltet, und ein Schwellenwert wurde eventuell schon überschritten.',
     usageUnknown: 'Diese Werte stammen aus der Nutzungsdatei, Alter unbekannt: Sie sind womöglich veraltet.',
+    usageOnly: 'nur aus der Datei:',
     stopsAt: 'Stopp bei', freeDay: 'Regel heute aus', resetsSoon: 'Regel aus: Reset innerhalb eines Tages', unlocked: 'für diesen Lauf freigegeben',
     thresholds: 'Schwellenwerte', idle: 'Stopp ohne Fortschritt nach', disabled: 'aus',
     confLocked: 'autopilot.conf lässt sich nicht sicher lesen, daher sind die Schaltflächen deaktiviert. Bearbeite sie von Hand.',
@@ -123,6 +129,7 @@ const T = {
     limits: 'Limites de l’abonnement', five: '5 heures', week: 'Hebdo', resets: 'réinitialisation dans', noData: 'pas encore de données',
     usageStale: 'Ces chiffres viennent du fichier d’utilisation, actualisé il y a', usageStaleEnd: ' : ils peuvent être périmés et un seuil a peut-être déjà été franchi.',
     usageUnknown: 'Ces chiffres viennent du fichier d’utilisation, d’âge inconnu : ils peuvent être périmés.',
+    usageOnly: 'seulement du fichier :',
     stopsAt: 'arrêt à', freeDay: 'règle désactivée aujourd’hui', resetsSoon: 'règle désactivée : réinitialisation sous un jour', unlocked: 'déverrouillé pour cette exécution',
     thresholds: 'Seuils', idle: 'Arrêt sans progrès après', disabled: 'non',
     confLocked: 'autopilot.conf ne peut pas être lu en toute sécurité, les boutons sont donc désactivés. Modifie-le à la main.',
@@ -140,6 +147,7 @@ const T = {
     limits: 'サブスクリプションの上限', five: '5 時間', week: '週間', resets: 'リセットまで', noData: 'データなし',
     usageStale: 'この数値は使用状況ファイルのもので、最終更新は', usageStaleEnd: '前です。古い可能性があり、しきい値をすでに超えている場合があります。',
     usageUnknown: 'この数値は使用状況ファイルのもので、更新時刻は不明です。古い可能性があります。',
+    usageOnly: 'ファイル由来は：',
     stopsAt: '停止ライン', freeDay: '本日はルール無効', resetsSoon: 'ルール無効：1 日以内にリセット', unlocked: '今回の実行では解除済み',
     thresholds: 'しきい値', idle: '進捗なしで停止', disabled: 'オフ',
     confLocked: 'autopilot.conf を安全に読み取れないため、ボタンは無効です。手動で編集してください。',
@@ -157,6 +165,7 @@ const T = {
     limits: '구독 한도', five: '5시간', week: '주간', resets: '초기화까지', noData: '데이터 없음',
     usageStale: '이 수치는 사용량 파일에서 가져왔으며 마지막 갱신은', usageStaleEnd: '전입니다. 오래된 값일 수 있고 임계값을 이미 넘었을 수도 있습니다.',
     usageUnknown: '이 수치는 사용량 파일에서 가져왔으며 갱신 시점을 알 수 없습니다. 오래된 값일 수 있습니다.',
+    usageOnly: '파일에서 온 값:',
     stopsAt: '중지 기준', freeDay: '오늘은 규칙 해제', resetsSoon: '규칙 해제: 하루 안에 초기화', unlocked: '이번 실행에서 잠금 해제됨',
     thresholds: '임계값', idle: '진전 없을 때 중지', disabled: '끔',
     confLocked: 'autopilot.conf를 안전하게 읽을 수 없어 버튼이 꺼져 있습니다. 직접 수정하세요.',
@@ -174,6 +183,7 @@ const T = {
     limits: 'Abonelik limitleri', five: '5 saat', week: 'Haftalık', resets: 'sıfırlanmaya', noData: 'henüz veri yok',
     usageStale: 'Bu değerler kullanım dosyasından geliyor, son yenileme', usageStaleEnd: 'önce: güncel olmayabilir ve bir eşik şimdiden aşılmış olabilir.',
     usageUnknown: 'Bu değerler kullanım dosyasından geliyor, yaşı bilinmiyor: güncel olmayabilir.',
+    usageOnly: 'yalnızca dosyadan:',
     stopsAt: 'durma eşiği', freeDay: 'kural bugün kapalı', resetsSoon: 'kural kapalı: bir günden kısa sürede sıfırlanıyor', unlocked: 'bu çalıştırma için kilidi açıldı',
     thresholds: 'Eşikler', idle: 'İlerleme olmazsa durma süresi', disabled: 'kapalı',
     confLocked: 'autopilot.conf güvenle okunamıyor, bu yüzden düğmeler kapalı. Elle düzenle.',
@@ -191,6 +201,7 @@ const T = {
     limits: 'Limity subskrypcji', five: '5 godzin', week: 'Tydzień', resets: 'reset za', noData: 'brak danych',
     usageStale: 'Te liczby pochodzą z pliku użycia, odświeżonego', usageStaleEnd: 'temu: mogą być nieaktualne, a próg mógł już zostać przekroczony.',
     usageUnknown: 'Te liczby pochodzą z pliku użycia o nieznanym wieku: mogą być nieaktualne.',
+    usageOnly: 'tylko z pliku:',
     stopsAt: 'stop przy', freeDay: 'reguła dziś wyłączona', resetsSoon: 'reguła wyłączona: reset w ciągu doby', unlocked: 'odblokowano na ten przebieg',
     thresholds: 'Progi', idle: 'Stop bez postępu po', disabled: 'wył.',
     confLocked: 'Nie można bezpiecznie odczytać autopilot.conf, więc przyciski są wyłączone. Edytuj plik ręcznie.',
@@ -208,6 +219,7 @@ const T = {
     limits: 'Ліміти підписки', five: '5 годин', week: 'Тиждень', resets: 'скидання через', noData: 'даних поки немає',
     usageStale: 'Ці цифри з файлу лімітів, оновленого', usageStaleEnd: 'тому: вони могли застаріти, і поріг уже міг бути перевищений.',
     usageUnknown: 'Ці цифри з файлу лімітів невідомої давності: вони могли застаріти.',
+    usageOnly: 'лише з файлу:',
     stopsAt: 'стоп на', freeDay: 'сьогодні правило не діє', resetsSoon: 'правило не діє: скидання менш ніж за добу', unlocked: 'розблоковано на цей запуск',
     thresholds: 'Пороги', idle: 'Стоп без прогресу після', disabled: 'вимк.',
     confLocked: 'autopilot.conf неможливо безпечно прочитати, тому кнопки вимкнено. Редагуй його вручну.',
@@ -336,6 +348,10 @@ async function readAll($: EngineInterface): Promise<void> {
   const updated = usageUpdated(usageText ?? '')
   const isFromFile = (usage.fivePct !== null && !isFiveLive) || (usage.weekPct !== null && !isWeekLive)
   const isUsageStale = isFromFile && (updated === null || now - updated > USAGE_STALE_S)
+  // Only one window from the file: say which one, so the other (live) figure is not taken for stale.
+  const fileFive = usage.fivePct !== null && !isFiveLive
+  const fileWeek = usage.weekPct !== null && !isWeekLive
+  const usageStaleOnly = isUsageStale && fileFive !== fileWeek ? (fileFive ? 'five' as const : 'week' as const) : null
   const usageAgeMin = isUsageStale && updated !== null ? Math.max(0, Math.floor((now - updated) / 60)) : null
   // The weekly rule's exceptions, in the hook's order: unlocked, resets within a day, a free weekday.
   const weekday = ((new Date(nowMs).getDay() + 6) % 7) + 1   // 1 = Mon ... 7 = Sun, local time like `date +%u`
@@ -357,6 +373,7 @@ async function readAll($: EngineInterface): Promise<void> {
     ...usage,
     isUsageStale,
     usageAgeMin,
+    usageStaleOnly,
     ...settings,
     weeklyOff,
     isConfLocked: conf.kind === 'locked',
@@ -533,6 +550,7 @@ export const register: Register = on => {
           {s.isUsageStale && (
             <Text color="warning">
               {s.usageAgeMin === null ? t.usageUnknown : `${t.usageStale} ${span(s.usageAgeMin * 60, s.lang)} ${t.usageStaleEnd}`}
+              {s.usageStaleOnly !== null && ` (${t.usageOnly} ${s.usageStaleOnly === 'five' ? t.five : t.week})`}
             </Text>
           )}
         </Box>

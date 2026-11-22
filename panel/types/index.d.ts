@@ -19,6 +19,8 @@ export type Snapshot = {
   isUsageStale: boolean
   /** Minutes since the usage file was last refreshed, when stale; null when fresh or of unknown age. */
   usageAgeMin: number | null
+  /** When stale and only one window's figure comes from the file: which one (the other is live). */
+  usageStaleOnly: 'five' | 'week' | null
   /** Thresholds from autopilot.conf (defaults when unset). */
   lim5: number
   limw: number
