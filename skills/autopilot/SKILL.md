@@ -33,7 +33,8 @@ How it works:
 - Project state lives in `.claude/autopilot/`: `on` (flag), `log.md` (log), `archive.md` (done-items
   archive), `unlocked` (weekly-limit unlock), `stop` (Stop pressed in the panel or the phone app), `run`
   (the run's identity: its start tag and isolation mode, start step 4), `worktree` (the run's own git
-  worktree with `isolation=worktree`), service files `.stamp`, `.idle`, `.progress`.
+  worktree with `isolation=worktree`), `canary/` and `canary.tsv` (canary review rounds), service files
+  `.stamp`, `.idle`, `.progress`.
 - Thresholds are configurable in `~/.claude/autopilot.conf` (section 2).
 - The hook is a safety net, not a substitute: never end the work on your own initiative.
 
@@ -304,7 +305,8 @@ Human-readable reset time: `date -d @N '+%d.%m %H:%M'` (macOS: `date -r N '+%d.%
   - **opus** — architecture, hard bugs, the strict reviewer, decisions that determine product quality.
   When unsure whether Haiku will cope 100%, take Sonnet: redoing costs more.
 - With the plugin installed, prefer its agents — they pin the right model: `autopilot:architect`
-  (opus), `autopilot:reviewer` (opus), `autopilot:scout` (haiku).
+  (opus), `autopilot:reviewer` (opus), `autopilot:scout` (haiku), `autopilot:saboteur` (sonnet, canary
+  rounds only).
 
 **Context.** Everything that enters the context rides along on every later step.
 - Search (grep, file search) instead of reading whole files; read only the needed parts. Do not
@@ -395,7 +397,9 @@ that this one does not yet, and that a real user of *this* product would notice)
 **Convergence.** Raising the bar is for real value, not gold-plating. If two strict reviews in a row
 find only nits and you cannot name a new criterion a real user would notice, the product is
 finished for its scope: switch autopilot off per section 9 and say so honestly in the summary.
-Do not invent work to stay busy.
+Do not invent work to stay busy. A nits-only review counts here only from a **canary round** in which
+the reviewer also reported every planted bug (`references/review.md`, "Canary round"): from the first
+nits-only review on, run each strict review as a canary round, and say the canary recall in the summary.
 
 ## 7. If the user writes during work
 

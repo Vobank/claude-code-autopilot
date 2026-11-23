@@ -194,6 +194,17 @@
 [строгое ревью](skills/autopilot/references/review.md) ·
 [шаблоны](skills/autopilot/references/templates.md).
 
+### Канарейки для ревьюера
+
+«Ревьюер нашёл одни придирки» чего-то стоит, только если этот ревьюер поймал бы настоящую ошибку. Поэтому,
+как только ревью начинают возвращать одни придирки, каждое из них — **раунд с канарейками**: агент
+`saboteur` закладывает 1–2 правдоподобные ошибки в одноразовую копию HEAD прогона (`scripts/autopilot-canary.sh`
+делает временный worktree на ветке `autopilot-canary/<id>` — никогда не вашу копию и не ветку прогона — и
+выгружает его без истории), записывает их в запечатанный файл, которого ревьюер не видит, и ревьюер проверяет
+эту копию как обычно. Вердикт «одни придирки» засчитывается к сходимости, только если ревьюер нашёл и все
+канарейки. Скрипт оценивает каждый раунд, удаляет только свои worktree, ветку и копию, а отчёт для проверки
+(`report.md`) показывает долю найденных канареек (recall). Подробнее: [строгое ревью](skills/autopilot/references/review.md#canary-round).
+
 ## Лимиты подписки
 
 | Ситуация | Поведение |
@@ -319,9 +330,9 @@ skills/autopilot/SKILL.md          навык
 skills/autopilot/references/       справочник, проверки, ревью, шаблоны, автономная установка (скрипты встроены)
 skills/status, skills/stop         /autopilot:status и /autopilot:stop
 skills/doctor                      /autopilot:doctor (запускает scripts/autopilot-doctor.sh)
-agents/                            architect, reviewer, scout
+agents/                            architect, reviewer, scout, saboteur
 hooks/hooks.json                   регистрирует Stop-хук в установках плагина
-scripts/                           исходники хука, строки состояния, doctor и отчёта для проверки
+scripts/                           исходники хука, строки состояния, doctor, отчёта для проверки, worktree и канареек
 tests/run.sh                       набор тестов (Linux, macOS, Git Bash)
 evals/                             поведенческие evals для `claude plugin eval`
 tools/build.sh, tools/package.sh   встраивают скрипты в навык; собирают autopilot.zip
