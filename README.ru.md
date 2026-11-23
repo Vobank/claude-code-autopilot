@@ -194,6 +194,16 @@
 [строгое ревью](skills/autopilot/references/review.md) ·
 [шаблоны](skills/autopilot/references/templates.md).
 
+## Квитанция прогона
+
+Рядом с `report.md` отчёт пишет `.claude/autopilot/receipt.json`: цепочку хэшей по коммитам прогона (sha, sha дерева,
+записанные для коммита проверки и раунды ревью; `hash = sha256(prev_hash + канонический JSON записи)`). Проверки и ревью
+попадают туда, только если записаны: `python scripts/autopilot-receipt.py gate -- npm test` запускает проверку и
+сохраняет sha256 её вывода в `flight.jsonl`; `... review --round 1 --verdict approved` сохраняет вердикт.
+`python tools/verify.py receipt.json --repo . [--replay <sha>|all] [--gate текст]` перепроверяет цепочку и деревья и
+может повторить проверки во временном worktree (не в вашей копии) и сравнить вывод. Это доказывает согласованность
+(после записи ничего не правили), а не правдивость. Подпись по желанию: `AUTOPILOT_RECEIPT_SSH_KEY` с ssh-ключом, `ssh-keygen -Y`.
+
 ## Лимиты подписки
 
 | Ситуация | Поведение |

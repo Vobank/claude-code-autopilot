@@ -1524,6 +1524,65 @@ if [ -n "$snip" ]; then
   case "$sout" in *'"decision":"block"'*'5h: 12%'*) ok "standalone self-test snippet prints block + 5h: 12%" ;; *) bad "standalone self-test snippet" "$sout" ;; esac
 else bad "standalone self-test snippet" "not found in standalone-setup.md"; fi
 
+echo "Run receipt (receipt.json hash chain, tools/verify.py)"
+RCP="$REPO/scripts/autopilot-receipt.py"; VER="$REPO/tools/verify.py"
+if [ "$HASGIT" = 1 ] && [ -n "$PY" ]; then
+  rep_case
+  : > "$A/flight.jsonl"
+  c1="$(git -C "$P" rev-parse HEAD~1)"; c2="$(git -C "$P" rev-parse HEAD)"
+  # record through the helper: a passing gate at HEAD, a review at the first commit
+  (cd "$P" && CLAUDE_PROJECT_DIR="$P" "$PY" "$RCP" gate --project "$P" -- "echo tests ok") >/dev/null
+  CLAUDE_PROJECT_DIR="$P" "$PY" "$RCP" review --project "$P" --round 1 --verdict "changes requested" --commit "$c1"
+  rep
+  RC="$A/receipt.json"
+  [ -f "$RC" ] && ok "receipt: receipt.json written next to report.md" || bad "receipt" "missing"
+  nent="$("$PY" -c 'import json,sys; print(len(json.load(open(sys.argv[1]))["entries"]))' "$RC" 2>/dev/null)"
+  [ "$nent" = 2 ] && ok "receipt: one entry per commit of the run" || bad "receipt entries" "got $nent"
+  "$PY" - "$RC" "$c1" "$c2" <<'PYEOF' && ok "receipt: sha, tree, gate hash and review recorded" || bad "receipt content" "wrong"
+import json, sys, hashlib
+rc = json.load(open(sys.argv[1])); e = rc["entries"]
+assert e[0]["commit"] == sys.argv[2] and e[1]["commit"] == sys.argv[3]
+assert e[0]["reviews"] == [{"round": 1, "verdict": "changes requested"}] and e[0]["gates"] == []
+assert e[1]["gates"][0]["cmd"] == "echo tests ok"
+assert e[1]["gates"][0]["output_sha256"] == hashlib.sha256(b"tests ok\n").hexdigest()
+assert "consistency" in rc["note"]
+PYEOF
+  OUT="$("$PY" "$VER" "$RC" --repo "$P" 2>&1)"; CODE=$?
+  [ "$CODE" = 0 ] && case "$OUT" in *"chain: consistent"*"not truth"*) true ;; *) false ;; esac \
+    && ok "verify: intact chain accepted, states consistency not truth" || bad "verify intact" "$CODE $OUT"
+  OUT="$("$PY" "$VER" "$RC" --repo "$P" --replay all 2>&1)"; CODE=$?
+  [ "$CODE" = 0 ] && case "$OUT" in *"same output"*) true ;; *) false ;; esac \
+    && ok "verify: replay in a throwaway worktree gives the same output" || bad "verify replay" "$CODE $OUT"
+  [ -z "$(git -C "$P" worktree list | sed -n 2p)" ] && ok "verify: no worktree left behind" || bad "verify worktree" "left"
+  # tamper: edit a gate hash without re-chaining
+  "$PY" - "$RC" "$C/bad.json" <<'PYEOF'
+import json, sys
+rc = json.load(open(sys.argv[1])); rc["entries"][1]["gates"][0]["output_sha256"] = "0" * 64
+json.dump(rc, open(sys.argv[2], "w"))
+PYEOF
+  OUT="$("$PY" "$VER" "$C/bad.json" 2>&1)"; CODE=$?
+  [ "$CODE" = 1 ] && case "$OUT" in *BROKEN*) true ;; *) false ;; esac && ok "verify: edited entry detected" || bad "verify tamper" "$CODE $OUT"
+  # a replay that differs: the recorded output hash is for another output
+  "$PY" - "$RC" "$C/diff.json" <<'PYEOF'
+import json, sys, hashlib
+sys.path.insert(0, sys.argv[1].rsplit("/", 1)[0])
+rc = json.load(open(sys.argv[1])); prev = "0" * 64
+rc["entries"][1]["gates"][0]["output_sha256"] = "1" * 64
+for e in rc["entries"]:
+    b = {k: v for k, v in e.items() if k != "hash"}
+    prev = hashlib.sha256(prev.encode() + json.dumps(b, sort_keys=True, separators=(",", ":"), ensure_ascii=False).encode()).hexdigest()
+    e["hash"] = prev
+rc["head_hash"] = prev
+json.dump(rc, open(sys.argv[2], "w"))
+PYEOF
+  OUT="$("$PY" "$VER" "$C/diff.json" --repo "$P" --replay "${c2:0:10}" 2>&1)"; CODE=$?
+  [ "$CODE" = 3 ] && case "$OUT" in *"DIFFERENT output"*) true ;; *) false ;; esac \
+    && ok "verify: re-chained but different replay output reported (exit 3)" || bad "verify differing replay" "$CODE $OUT"
+  # no start tag / no python-less crash: report still works without a flight file
+  rm -f "$A/flight.jsonl" "$RC"; rep
+  [ "$CODE" = 0 ] && [ -f "$RC" ] && ok "receipt: built even with no gates recorded" || bad "receipt no flight" "code $CODE"
+fi
+
 echo "Docs"
 broken=""
 for md in *.md docs/*.md docs/adr/*.md examples/*.md evals/*.md skills/*/SKILL.md skills/autopilot/references/*.md; do
