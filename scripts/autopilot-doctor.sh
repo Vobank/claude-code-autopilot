@@ -497,7 +497,7 @@ if [ -n "$rmode" ]; then [ "$wlive" = 1 ] && wmine=1
 elif [ "$hasrec" = 1 ] && [ "$isov" = worktree ]; then wmine=1; fi
 mode="${rmode:-$isov}"
 if [ "$rstale" = 2 ]; then
-  warn "$runf (tag=${stag:-?}, mode=$smode) is stamped for a flag, but no stopped= line confirms that the stop flow ended that run: the report and the skills ignore it (this warning is only advice, nothing is wrong with a branch-only run)" "if that run is finished, append stopped=<its flag= stamp> to $runf (the stop flow does it); otherwise ignore it"
+  warn "$runf (tag=${stag:-?}, mode=$smode) is stamped for a flag, but no stopped= line confirms that the stop flow ended that run: the report and the skills ignore it (this warning is only advice, nothing is wrong with a branch-only run)" "if that run is finished, append stopped=<its flag= stamp> to $runf (the stop flow and the hook's own switch-off do it while the flag exists); otherwise ignore it"
 fi
 if [ "$rstale" = 1 ]; then
   warn "$runf (tag=${stag:-?}, mode=$smode) was written for an earlier flag, not for the run that is on: the hook, the report and the skills ignore it" "the run's start step 4 was skipped or not finished: write $runf for this run — tag=autopilot-start-<the start tag of this run's branch>, mode=branch (or worktree), flag=<the last 6 characters of the nonce= in $flag>"
