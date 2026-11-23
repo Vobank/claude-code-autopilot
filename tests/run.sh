@@ -1780,7 +1780,7 @@ if git --version >/dev/null 2>&1; then
   sleep 1.1; echo "step2" >> "$A/log.md"; echo x >> "$P/f.txt"; hook
   case "$OUT" in *keeps\ flipping*) bad "hook churn rerun" "analysed twice for the same HEAD / before the Nth stop" ;; *) ok "hook: not re-run on every stop" ;; esac
   chook_case; for v in B A B A; do setline f.txt 20 "mode $v"; gitq commit -qam "flip $v"; done
-  printf '4 %s\n' "$(git -C "$P" rev-parse HEAD~1)" > "$A/.churn"; sleep 1.1; echo "step" >> "$A/log.md"; hook
+  printf '4 %s autopilot-start-20260101-0000\n' "$(git -C "$P" rev-parse HEAD~1)" > "$A/.churn"; sleep 1.1; echo "step" >> "$A/log.md"; hook
   case "$OUT" in *keeps\ flipping*) ok "hook: every 5th progress stop runs the check" ;; *) bad "hook churn Nth" "$OUT" ;; esac
   chook_case; for v in B A B A; do setline f.txt 20 "mode $v"; gitq commit -qam "flip $v"; done
   printf '4 %s autopilot-start-19990101-0000\n' "$(git -C "$P" rev-parse HEAD~1)" > "$A/.churn"; sleep 1.1; echo "step" >> "$A/log.md"; hook
