@@ -144,6 +144,7 @@ agents, log): [docs/how-it-works.md](docs/how-it-works.md).
 | `autopilot for 3 hours` · `autopilot until 8 am` | Starts with a deadline; the hook switches it off on time |
 | Esc → `how much is left?` · `/autopilot:status` | Readiness %, hours left as a range, main remaining blocks, what waits for you, limits. Work continues |
 | Esc → `stop` · `/autopilot:stop` | Saves, commits, and summarises: what was done, decisions to review, what waits for you. Also writes a review packet, `.claude/autopilot/report.md`: goal, readiness, commits since the start tag with diff totals, tests, decisions, limits, wall time and a ready-to-paste PR description |
+| `/autopilot:lessons` | Lists the lessons waiting for your approval and prints the command you run yourself to approve or reject them. Changes nothing |
 | `/autopilot:doctor` | Checks the installation (hook registered once, status line and limit data, block cap, git and rollback tag, foreign state, `autopilot.conf` errors, a flag left by a dead session) and shows a fix for each problem. Changes nothing |
 | `roll everything back` | Shows what would be lost, then (after you confirm) resets to the `autopilot-start-…` tag — only on the run's own `autopilot/…` branch, never on yours. Your own branch is untouched until you merge the `autopilot/…` branch. With `isolation=worktree` nothing is reset: your checkout was never changed, so rolling back means discarding the run (`git worktree remove`, `git branch -D`) — or, once you like it, merging it and removing the worktree |
 | `remove autopilot completely` | Removes the hook, restores your status line, deletes its files |
@@ -288,12 +289,23 @@ tagged with the stack and a failure class.
   random 6-character flag stamp of `.claude/autopilot/run`). Lessons, `Applied-lesson:` and `Review-found:` lines
   count only after that line; a log that existed before the run (for instance one a cloned repository ships), or a
   missing run file or marker, records nothing. Each run id is recorded once.
-- **You approve first.** New lessons are `pending` and never shown to another project until you run
-  `autopilot-lessons.sh pending` and `approve <id>` (or `reject <id>`, which is remembered so it never returns).
-  The model is told to show pending lessons, never to approve them.
+- **You approve first.** New lessons are `pending` and never shown to another project until you approve them
+  yourself: `/autopilot:lessons` lists them and prints the exact command; you run it in your own terminal
+  window (`bash "<plugin path>/scripts/autopilot-lessons.sh" approve <id>`; a `!` command inside Claude Code has no
+  terminal and is refused). `approve` needs
+  a terminal on stdin and the id typed back; `reject <id>` rejects a pending lesson or revokes an approved one,
+  and is remembered so it never returns. **This is advisory, not a lock**: the model runs shell commands as you,
+  and a determined or injected model could try to edit the store file directly. The terminal check stops the
+  accidental and the naive case only. To make it a rule, add to your `settings.json`:
+  ```json
+  { "permissions": { "deny": ["Bash(*autopilot-lessons.sh approve*)"] } }
+  ```
+  (and, if you want the store itself out of reach, a `Edit`/`Write` deny rule for `~/.claude/autopilot/lessons.jsonl`).
 - **Shown as untrusted advice**: quoted, at most 160 bytes, labelled as never overriding your instructions or the
   bar. Text that looks like a command, shell syntax, a URL or an instruction to the model is dropped. That is a
   keyword blacklist and is bypassable: approval is the real defence.
+- **Dropped**: any lesson with a character outside printable ASCII, Latin and Cyrillic letters (zero-width, bidi
+  overrides, tag characters, BOM, soft hyphen, U+0085), so nothing invisible reaches the approval screen.
 - **Redacted**: e-mails, key-like tokens, `password=`-style values, absolute paths (`C:\...`, `~`, `/home`,
   `/Users`, `/root`, `/etc`, `/var`, `/tmp`, `/mnt`, `/opt`, `/usr`) and `http(s)` URLs. **Not redacted**:
   relative paths such as `src/app.js`, project names and people's names: do not approve a lesson that has them.
@@ -304,7 +316,10 @@ tagged with the stack and a failure class.
   of them helped is retired, whatever its history, and kept as a tombstone. It is not an experiment: do not read
   more into it than "this lesson tends to be followed by fewer findings of its class".
 
-Concurrent stops are serialised with a lock; at most 5 new lessons per run and 200 stored.
+The run must belong to the live flag: the run file's `flag=` has to match the end of the nonce in
+`.claude/autopilot/on`, or, once the flag is deleted at stop, carry the `stopped=<flag>` stamp the settle step writes
+after the same check. Lesson ids are 16 hex characters from two checksums (64 bits, not cryptographic: collisions
+are unlikely by accident, not impossible on purpose, which is one more reason approval is yours). Concurrent stops are serialised with a lock; at most 5 new lessons per run and 200 stored.
 See `scripts/autopilot-lessons.sh`.
 
 ## Safety
@@ -394,6 +409,7 @@ skills/autopilot/SKILL.md          the skill
 skills/autopilot/references/       playbook, gates, review, templates, standalone setup (scripts embedded)
 skills/status, skills/stop         /autopilot:status and /autopilot:stop
 skills/doctor                      /autopilot:doctor (runs scripts/autopilot-doctor.sh)
+skills/lessons                     /autopilot:lessons (lists pending lessons, prints the approve command)
 agents/                            architect, reviewer, scout, saboteur
 hooks/hooks.json                   registers the Stop hook in plugin installs
 scripts/                           hook, status-line, doctor, review-packet, worktree and canary sources

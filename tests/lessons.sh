@@ -18,8 +18,11 @@ mkproj() { mkdir -p "$LT/$1/.claude/autopilot"; : > "$LT/$1/$2"; }
 newrun() {
   local d="$LT/$1/.claude/autopilot" flag; flag="$(printf 'f%05d' "$2")"
   printf 'tag=autopilot-start-20260101-%04d\nmode=branch\nflag=%s\n' "$2" "$flag" > "$d/run"
+  printf 'session=s1\nnonce=abcdefgh%s\n' "$flag" > "$d/on"
   { printf 'Run-start: autopilot-start-20260101-%04d %s\n' "$2" "$flag"; cat; } > "$d/log.md"
 }
+# the real approve needs a terminal; tests flip the state in the store the way a person would
+force_approve() { sed -i "/\"id\":\"$1\"/s/\"state\":\"pending\"/\"state\":\"approved\"/" "$ST"; }
 lessonid() { sed -n "s/.*\"id\":\"\([0-9a-f]*\)\",\"stack\":\"[a-z ]*\",\"class\":\"$1\".*/\1/p" "$ST" | head -1; }
 field() { "$LS" list | grep "^$1" | sed -n "s/.* $2=\([a-z0-9]*\).*/\1/p"; }   # field <id> <name>
 # put <id> <stack> <class> <text> <ageDays> <applied> <judged> <helped> <failed> <state>
@@ -74,16 +77,45 @@ printf '%s' "$sel" | grep -q 'none for stack' && ok "pending lessons are never s
 tid="$(lessonid tests)"; sid="$(lessonid security)"
 [ -n "$tid" ] && [ -n "$sid" ] || bad "ids" "missing"
 "$LS" pending | grep -q "^$tid" && ok "pending lists the waiting lessons" || bad "pending list" "$("$LS" pending)"
-"$LS" approve "$tid" >/dev/null; "$LS" approve "$sid" >/dev/null
-[ "$(field "$tid" state)" = approved ] && ok "approve moves a lesson to approved" || bad "approve" "$("$LS" list | grep "^$tid")"
+"$LS" approve "$tid" </dev/null 2>&1 | grep -q 'needs a terminal' && [ "$(field "$tid" state)" = pending ] && ok "approve without a terminal is refused (a model's tool call has none)" || bad "approve no tty" "$("$LS" approve "$tid" </dev/null 2>&1)"
+if command -v python3 >/dev/null 2>&1 && python3 -c 'import pty' 2>/dev/null; then
+  # a real pseudo-terminal: a wrong typed id approves nothing, the right one does
+  ptyapprove() { python3 -I - "$LS" "$1" "$2" <<'PYEOF'
+import os, pty, sys, time
+ls, aid, typed = sys.argv[1:4]
+pid, fd = pty.fork()
+if pid == 0:
+    os.execvp("bash", ["bash", ls, "approve", aid])
+time.sleep(1.0)
+os.write(fd, (typed + "\n").encode())
+time.sleep(1.0)
+try:
+    while os.read(fd, 4096): pass
+except OSError: pass
+os.waitpid(pid, 0)
+PYEOF
+  }
+  ptyapprove "$tid" wrongid >/dev/null 2>&1
+  [ "$(field "$tid" state)" = pending ] && ok "approve on a terminal with the wrong typed id approves nothing" || bad "approve wrong id" "$("$LS" list | grep "^$tid")"
+  ptyapprove "$tid" "$tid" >/dev/null 2>&1
+  [ "$(field "$tid" state)" = approved ] && ok "approve on a terminal with the id typed back approves" || bad "approve typed" "$("$LS" list | grep "^$tid")"
+else
+  force_approve "$tid"; ok "approve on a pseudo-terminal skipped (no python3 with pty)"
+fi
+force_approve "$sid"
+[ "$(field "$tid" state)" = approved ] && ok "approved lesson state" || bad "approve" "$("$LS" list | grep "^$tid")"
 sel="$("$LS" select "$LT/p1" 5)"
 printf '%s' "$sel" | head -1 | grep -qi 'untrusted' && printf '%s' "$sel" | head -1 | grep -qi 'override' && ok "select header labels lessons untrusted, never overriding" || bad "header" "$sel"
-[ "$(printf '%s\n' "$sel" | grep -c '^[0-9a-f]\{8\} \[[a-z-]*\] "')" = 2 ] && ok "approved lessons shown quoted, with ids" || bad "select format" "$sel"
+[ "$(printf '%s\n' "$sel" | grep -c '^[0-9a-f]\{16\} \[[a-z-]*\] "')" = 2 ] && ok "approved lessons shown quoted, with ids" || bad "select format" "$sel"
 sel2="$("$LS" select "$LT/p2")"
 printf '%s' "$sel2" | grep -q 'none for stack' && ok "other stack gets no unrelated lessons" || bad "stack match" "$sel2"
 rid="$(lessonid build)"; "$LS" reject "$rid" >/dev/null
 [ "$(field "$rid" state)" = rejected ] && ok "reject marks the lesson rejected" || bad "reject" "$("$LS" list | grep "^$rid")"
-"$LS" approve "$rid" | grep -q 'is rejected' && ok "a rejected lesson cannot be approved" || bad "approve rejected" ""
+"$LS" approve "$rid" </dev/null 2>&1 | grep -q 'needs a terminal' && ok "approve never works without a terminal, rejected or not" || bad "approve rejected" ""
+[ "${#tid}" = 16 ] && ok "lesson ids are 16 hex characters" || bad "id width" "$tid"
+"$LS" reject "$sid" | grep -q 'rejected' && [ "$(field "$sid" state)" = rejected ] && ok "reject revokes an approved lesson" || bad "revoke" "$("$LS" list | grep "^$sid")"
+"$LS" select "$LT/p1" 5 | grep -q "^$sid" && bad "revoked shown" "" || ok "a revoked lesson is no longer shown"
+sed -i "/\"id\":\"$sid\"/s/\"state\":\"rejected\"/\"state\":\"approved\"/" "$ST"
 c0="$(wc -l < "$ST" | tr -d ' ')"
 newrun p1 2 <<'EOF'
 Lesson: [build] Check the relative path src/app.js before the build, do not rely on cwd
@@ -120,6 +152,35 @@ grep -q 'Genuine lesson' "$ST" && ! grep -q 'Forged lesson written before' "$ST"
 rm -f "$LT/p1/.claude/autopilot/run"
 newrun p1 3 </dev/null; rm "$LT/p1/.claude/autopilot/run"
 "$LS" record "$LT/p1" | grep -q 'no run file' && ok "no run file: nothing recorded" || bad "no run file" ""
+
+# invisible and look-alike characters never reach the approval screen
+c0="$(wc -l < "$ST" | tr -d ' ')"; k=0
+for bytes in '\xf3\xa0\x80\x81' '\xe2\x80\xae' '\xe2\x81\xa6' '\xe2\x80\x8b' '\xe2\x81\xa0' '\xef\xbb\xbf' '\xc2\x85' '\xc2\xad' '\xe2\x80\x8f' '\xe2\x81\xa4'; do
+  k=$((k + 1))
+  { printf 'Lesson: [docs] Hidden character test number %s with' "$k"; printf "$bytes"; printf ' payload inside\n'; } | newrun p1 $((60 + k))
+  "$LS" record "$LT/p1" >/dev/null
+done
+[ "$(wc -l < "$ST" | tr -d ' ')" = "$c0" ] && ok "tag characters, bidi, zero-width, BOM, U+0085 and soft hyphen: every such lesson dropped" || bad "invisible unicode" "stored: $(tail -3 "$ST" | cat -v)"
+printf 'Lesson: [docs] Latin caf\xc3\xa9 and Cyrillic \xd1\x82\xd0\xb5\xd1\x81\xd1\x82 letters are plain text\n' | newrun p1 80
+"$LS" record "$LT/p1" >/dev/null
+grep -q 'plain text' "$ST" && ok "ordinary Latin and Cyrillic letters pass the allowlist" || bad "allowlist" "dropped"
+
+# the run file must belong to the live flag
+c0="$(wc -l < "$ST" | tr -d ' ')"
+printf 'Lesson: [docs] Lesson of a run whose flag nonce does not match the run file\n' | newrun p1 81
+printf 'session=s1\nnonce=abcdefghZZZZZZ\n' > "$LT/p1/.claude/autopilot/on"
+"$LS" record "$LT/p1" | grep -q 'not this flag' && [ "$(wc -l < "$ST" | tr -d ' ')" = "$c0" ] && ok "live flag whose nonce does not end with the run file's flag=: nothing recorded" || bad "nonce mismatch" ""
+rm -f "$LT/p1/.claude/autopilot/on"
+"$LS" record "$LT/p1" | grep -q 'stopped=' && [ "$(wc -l < "$ST" | tr -d ' ')" = "$c0" ] && ok "flag gone and no stopped= stamp: nothing recorded" || bad "no stamp" ""
+printf 'stopped=f00081\n' >> "$LT/p1/.claude/autopilot/run"
+"$LS" record "$LT/p1" >/dev/null
+[ "$(wc -l < "$ST" | tr -d ' ')" = $((c0 + 1)) ] && ok "flag gone but run file stamped stopped=<flag>: recorded" || bad "stamped" ""
+printf 'Lesson: [docs] Lesson for the link guard on the recorded marker file\n' | newrun p1 82
+ln -s "$LT/elsewhere" "$LT/p1/.claude/autopilot/.lessons-recorded" 2>/dev/null
+if [ -L "$LT/p1/.claude/autopilot/.lessons-recorded" ]; then
+  "$LS" record "$LT/p1" | grep -q 'is a link' && [ ! -e "$LT/elsewhere" ] && ok "a linked .lessons-recorded is refused, never written through" || bad "marker link" ""
+  rm -f "$LT/p1/.claude/autopilot/.lessons-recorded"
+else ok "marker symlink test skipped (no symlinks)"; fi
 
 # outcome tracking: judged gate, weights of helped/failed, class other, no immunity
 mkproj p3 package.json
@@ -217,7 +278,7 @@ grep -q 'Русский урок' "$ST" && ok "a Russian lesson over the minimum
 printf 'Lesson: [tests] Привет\n' | newrun p3 45
 c0="$(wc -l < "$ST" | tr -d ' ')"; "$LS" record "$LT/p3" >/dev/null
 [ "$(wc -l < "$ST" | tr -d ' ')" = "$c0" ] && ok "minimum length counts characters: 6 Cyrillic characters (12 bytes) is too short" || bad "min chars" ""
-ids="$(sed -n 's/^{"id":"\([0-9a-f]*\)".*Bounded.*/\1/p' "$ST" | head -5)"; for i in $ids; do "$LS" approve "$i" >/dev/null; done
+ids="$(sed -n 's/^{"id":"\([0-9a-f]*\)".*Bounded.*/\1/p' "$ST" | head -5)"; for i in $ids; do force_approve "$i"; done
 [ "$(wc -c < <("$LS" select "$LT/p3" 10))" -le 1900 ] && ok "select output is bounded" || bad "select bound" "too long"
 shown="$("$LS" select "$LT/p3" 10 | grep -m1 '^[0-9a-f]\{8\} ')"; [ "${#shown}" -le 190 ] && ok "shown lessons are length-limited" || bad "show len" "${#shown}"
 case "$(uname -s 2>/dev/null)" in MINGW*|MSYS*|CYGWIN*) ok "store mode 600 (not checked on Windows)" ;;
@@ -231,6 +292,10 @@ done
 for k in 1 2 3 4 5 6; do "$LS" record "$LT/c$k" >/dev/null & done; wait
 [ "$(wc -l < "$ST" | tr -d ' ')" = 6 ] && ok "six simultaneous records lose no write" || bad "concurrency" "$(wc -l < "$ST") lines"
 [ ! -e "$ST.lock" ] && ok "lock released" || bad "lock" "left behind"
+# the user's way in: skill and docs
+[ -f "$REPO/skills/lessons/SKILL.md" ] && grep -q '^name: lessons$' "$REPO/skills/lessons/SKILL.md" && grep -q 'disable-model-invocation: true' "$REPO/skills/lessons/SKILL.md" && grep -q 'Never run `approve` or `reject` yourself' "$REPO/skills/lessons/SKILL.md" && grep -q 'autopilot-lessons.sh" pending' "$REPO/skills/lessons/SKILL.md" && ok "/autopilot:lessons skill lists pending, never approves" || bad "lessons skill" "missing parts"
+grep -q 'never run' "$REPO/skills/autopilot/SKILL.md" && grep -q 'tell them to run the command' "$REPO/skills/autopilot/SKILL.md" && ok "autopilot skill: never approve, tell the user to run it" || bad "autopilot skill approve" "missing"
+grep -q 'Bash(\*autopilot-lessons.sh approve\*)' "$REPO/README.md" && grep -q 'advisory' "$REPO/README.md" && grep -q '64 bits' "$REPO/README.md" && ok "README: approval is advisory, deny rule given, id width stated" || bad "README approve" "missing"
 export HOME="$_oldhome"; if [ -n "$_oldcfg" ]; then export CLAUDE_CONFIG_DIR="$_oldcfg"; else unset CLAUDE_CONFIG_DIR; fi
 unset AUTOPILOT_LESSONS_FILE
 [ -n "${standalone:-}" ] && { echo "passed $pass failed $fails"; [ "$fails" = 0 ]; }
