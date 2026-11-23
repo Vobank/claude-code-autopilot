@@ -199,6 +199,32 @@ The full method lives in [`skills/autopilot/references/`](skills/autopilot/refer
 | Sunday, or the weekly reset is < 24 h away | Weekly rule does not apply |
 | No limit data (API-key login, first seconds of a session) | Limit rules inactive; autopilot says so at start |
 
+### Limits as a schedule
+
+`schedule=` lines (as many as you like, unlike the other keys) change the thresholds by time of day, date or distance to the weekly reset. The first line that parses and matches right now wins; no line matches (or none exists) means the thresholds above, exactly as without the feature.
+
+```ini
+schedule=until 18:40 five<=90          # before 18:40 local: stop the 5-hour window at 90%
+schedule=after 18:40 five<=75          # from 18:40: stop at 75%
+schedule=week-last 20m burn            # the last 20 min before the weekly reset: use it or lose it
+schedule=date 2026-11-23 only          # that day: no limits at all
+```
+
+Grammar, words separated by spaces, after the optional window in any order:
+`[WINDOW] [five<=N] [week<=N] [burn] [only] [expires YYYY-MM-DD]`
+
+| Word | Meaning |
+|---|---|
+| `always` (default), `until HH:MM`, `after HH:MM`, `HH:MM-HH:MM` | Local 24 h time window; the range may wrap midnight (`22:00-06:00`) |
+| `date YYYY-MM-DD` | That local day only |
+| `week-last 30m` / `2h` / `3d` | The last N before the weekly reset (needs limit data) |
+| `five<=N`, `week<=N` | This rule's threshold: stop when usage reaches N% (0 = no limit); replaces `five_hour_limit` / `weekly_limit` |
+| `only` | Caps the rule does not name are off (otherwise they keep the conf values) |
+| `burn` | Weekly limit off (unless `week<=N`), and the reason tells Claude to split the work and run subagents in parallel, because the unused weekly quota is lost at the reset |
+| `expires YYYY-MM-DD` | The rule is ignored after that day (inclusive) |
+
+A line that does not parse is ignored, so a typo never loosens the limits by accident. The status line (`⏱ <rule>`) and the review packet show the rule that is active; they need `scripts/autopilot-schedule.sh` next to them (the plugin has it). The hook only reads these lines, it never runs them. Tests set a fake clock with `AUTOPILOT_TEST_NOW` (epoch seconds); do not set it yourself.
+
 ## Configuration
 
 Optional `~/.claude/autopilot.conf` (defaults shown):

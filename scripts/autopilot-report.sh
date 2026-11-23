@@ -44,7 +44,7 @@ fi
 if [ -n "$top" ] && [ -n "$(git_ ls-files -- .claude/autopilot 2>/dev/null | head -n 1)" ]; then
   die "git tracks files in $d: they came with the repository, not reported"
 fi
-now="${EPOCHSECONDS:-}"; [ -n "$now" ] || now="$(date +%s)"
+now="${AUTOPILOT_TEST_NOW:-${EPOCHSECONDS:-}}"; [ -n "$now" ] || now="$(date +%s)"   # AUTOPILOT_TEST_NOW: tests only
 
 # --- isolation=worktree: the run's commits live in its own worktree, recorded in .claude/autopilot/worktree ----------
 # (worktree=, branch=, base=, from=; written by autopilot-worktree.sh). Which run the report is about is said by the
@@ -413,6 +413,26 @@ if [ -f "$u" ]; then
   if [ -n "$limits" ] && [ -n "$upd" ]; then
     limits="$limits · $T_asof $(fmt "$upd" '%d.%m %H:%M')"
     [ $((now - upd)) -gt 900 ] && limits="$limits ($T_stale)"
+  fi
+fi
+
+# Active schedule= rule (autopilot-schedule.sh next to this script; without it no rule is shown).
+lib="${BASH_SOURCE[0]%/*}/autopilot-schedule.sh"
+if [ -f "$cfgdir/autopilot.conf" ] && [ -f "$lib" ]; then
+  sched=""
+  while IFS= read -r ln || [ -n "$ln" ]; do
+    ln="${ln#"$bom"}"; ln="${ln%%#*}"; ln="${ln%"$cr"}"
+    case "$ln" in *=*) k="${ln%%=*}"; k="${k//[[:space:]]/}"; v="${ln#*=}"; v="${v#"${v%%[![:space:]]*}"}"
+      [ "$k" = schedule ] && [ -n "$v" ] && sched="$sched$v$nl" ;; esac
+  done < "$cfgdir/autopilot.conf"
+  if [ -n "$sched" ]; then
+    # shellcheck source=autopilot-schedule.sh
+    . "$lib"
+    sched_pick "$now" "${wr:-0}"
+    if [ -n "$SCH_RULE" ]; then
+      T_rule="Schedule rule"; [ "$lang" = ru ] && T_rule="Правило расписания"
+      limits="${limits:+$limits · }$T_rule: $SCH_RULE"
+    fi
   fi
 fi
 

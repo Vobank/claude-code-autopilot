@@ -4,6 +4,14 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions follo
 
 ## [Unreleased]
 
+### Added (limit schedule)
+- `schedule=` lines in `autopilot.conf`: thresholds by local time window (`until`, `after`, `HH:MM-HH:MM`), `date`,
+  or `week-last <N>m|h|d` before the weekly reset, with `five<=N` / `week<=N` caps, `only`, `burn` (weekly limit off and
+  the reason tells Claude to parallelise, since unused weekly quota expires) and `expires YYYY-MM-DD`. First matching
+  line wins; a line that does not parse is ignored; without `schedule=` lines behaviour is unchanged. The grammar lives
+  in `scripts/autopilot-schedule.sh` (the hook carries a byte-identical copy, compared by a test). The status line
+  (`⏱ rule`) and the review packet show the active rule. Tests use a fake clock, `AUTOPILOT_TEST_NOW`.
+
 Next release: autopilot 2.1.0 (the Stop hook's behaviour changed), autopilot-panel 0.2.0.
 
 ### Added
