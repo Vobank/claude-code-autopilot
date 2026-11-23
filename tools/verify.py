@@ -1,15 +1,18 @@
 #!/usr/bin/env python3
 """Verify an autopilot run receipt (python stdlib only).
 
-  verify.py receipt.json [--repo DIR] [--replay SHA[,SHA...]|all] [--gate SUBSTRING] [--allowed-signers FILE --identity ID]
+  verify.py receipt.json [--repo DIR] [--replay SHA[,SHA...]|all --run-commands] [--gate SUBSTRING] [--allowed-signers FILE --identity ID]
 
 Always: recompute the hash chain (hash = sha256(prev_hash + canonical entry JSON)); with --repo also check that every
-commit exists and its tree sha matches. With --replay: for the chosen commits, run the gate commands recorded for them
-in a THROWAWAY git worktree (a temp folder, removed afterwards; your checkout is never used) and compare the sha256 of
-the output with the recorded one. Replay runs the commands written in the receipt: only replay receipts you trust.
+commit exists and its tree sha matches. By default NOTHING is executed: only the chain and trees are checked.
+With --replay AND --run-commands: for the chosen commits, run the gate commands recorded for them in a THROWAWAY git
+worktree (a temp folder, removed afterwards; your checkout is never used) and compare the sha256 of the output with the
+recorded one. The commands come from the receipt file, i.e. this is ARBITRARY CODE from that file running on your machine
+(a throwaway worktree is not a sandbox: it has your user's full access). Replay only receipts you wrote or fully trust.
 
 This proves CONSISTENCY, not truth: the chain shows the record was not edited after it was written; it does not show
-the gates really ran as recorded. A signature (ssh-keygen -Y) only adds who vouches for the chain.
+the gates really ran as recorded. A hash chain without a signature proves only internal consistency: anyone can build a new valid chain, so it shows
+neither authorship nor that the receipt was not replaced. A signature (ssh-keygen -Y) adds who vouches for the head hash.
 Exit: 0 ok, 1 chain/repo mismatch, 2 usage, 3 replay output differs.
 """
 import argparse, hashlib, json, os, shutil, subprocess, sys, tempfile
@@ -79,6 +82,8 @@ def main(argv):
     ap.add_argument("receipt")
     ap.add_argument("--repo")
     ap.add_argument("--replay", help="comma-separated commit prefixes, or 'all'")
+    ap.add_argument("--run-commands", action="store_true",
+                    help="required with --replay: allow running the commands recorded in the receipt (arbitrary code)")
     ap.add_argument("--gate", help="replay only gates whose command contains this text")
     ap.add_argument("--allowed-signers")
     ap.add_argument("--identity")
@@ -119,10 +124,14 @@ def main(argv):
         print("chain: BROKEN")
         return 1
     print("chain: consistent (%d entries, head %s)" % (len(rc["entries"]), rc.get("head_hash", "")[:12]))
-    print("Note: this proves consistency, not truth. The record is only as honest as whoever wrote it.")
+    print("Note: this proves consistency, not truth or authorship (a chain without a signature can be rebuilt by anyone).")
     if a.replay:
         if not a.repo:
             print("--replay needs --repo")
+            return 2
+        if not a.run_commands:
+            print("--replay would run the commands recorded in the receipt, which is arbitrary code from that file.\n"
+                  "Nothing was run. Read the commands first; if you trust the receipt, add --run-commands.")
             return 2
         return replay(a.repo, rc, "all" if a.replay == "all" else [w for w in a.replay.split(",") if w], a.gate)
     return 0
