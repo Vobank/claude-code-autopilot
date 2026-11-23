@@ -33,7 +33,8 @@ How it works:
 - Project state lives in `.claude/autopilot/`: `on` (flag), `log.md` (log), `archive.md` (done-items
   archive), `unlocked` (weekly-limit unlock), `stop` (Stop pressed in the panel or the phone app), `run`
   (the run's identity: its start tag and isolation mode, start step 4), `worktree` (the run's own git
-  worktree with `isolation=worktree`), service files `.stamp`, `.idle`, `.progress`.
+  worktree with `isolation=worktree`), `bar-status` (results of the bar's `check:` commands), service files
+  `.stamp`, `.idle`, `.progress`.
 - Thresholds are configurable in `~/.claude/autopilot.conf` (section 2).
 - The hook is a safety net, not a substitute: never end the work on your own initiative.
 
@@ -336,6 +337,10 @@ Read `references/engineering.md` now. In short:
    documented and coherent; reliability (errors, edge cases, bad data, clear messages); automated
    tests for the main journeys and failure paths; usability and look; performance; security;
    one-command install and run; documentation; clean structure; CI and release hygiene.
+   **Make every criterion provable.** Under each one write `check: <command>` whenever a command can
+   prove it (exit 0 = met: a test file, a lint, a build, a grep, a smoke script you add — read-only, a few
+   minutes at most), else `judged by: review #N` (the strict review that judged it). Keep these two keys in
+   English, literally (template: `references/templates.md`). A ticked box with no check is only *claimed*.
 3. **Architecture before the first non-trivial change**, sized to the project: design notes for a
    script, `docs/architecture.md` + ADRs for an app, an as-is map for an existing codebase. Ranked
    quality attributes with measurable scenarios; components and dependencies; data; cross-cutting
@@ -369,7 +374,11 @@ Repeat without end:
    `click`, …) to look at and click through a desktop or web UI — in its parallel world only, never
    the user's real desktop unless they allowed it in this conversation.
 4. Mark it in the log: what was done, how it was verified, estimate vs. actual time; tick the bar
-   criteria it satisfies; update the architecture doc/ADRs if the design moved. If there is git —
+   criteria it satisfies, then prove them: plugin install —
+   `bash "${CLAUDE_PLUGIN_ROOT}/scripts/autopilot-verify-bar.sh" "<project root>"` (with isolation add
+   `--in '<worktree>'`); it runs every `check:` (timeout, project dir, destructive commands refused) and
+   prints "verified X/Y · claimed Z/Y" and the gap. Untick a box whose check fails; never weaken a check to
+   pass. Standalone: run the checks yourself. Update the architecture doc/ADRs if the design moved. If there is git —
    stage only the files you changed (`git add <paths>`; never `git add -A` or `git add .`, which
    would sweep in the user's scratch files or secrets) and commit with a message that explains why
    (no push).
@@ -403,7 +412,8 @@ Do not invent work to stay busy.
 - **"How much is left?", "How ready is it?", "Сколько ещё нужно?", "Насколько готово?"**
   1. Recompute from the log: which bar criteria are met, what remains in the plan and what it adds up
      to. Correct the estimates by your real pace: compare estimate vs. actual in "Done" and the archive.
-  2. Answer briefly and honestly: readiness in percent — by bar criteria, not by eye; hours left to a
+  2. Answer briefly and honestly: readiness in percent — by bar criteria, not by eye, and say how many are
+     verified by a passing check vs. only claimed (`autopilot-verify-bar.sh --status`); hours left to a
      finished product as a range ("about 6–9 hours"), not one number; the 3–5 main remaining blocks;
      what does not depend on time and waits for the user ("Waiting for you"); if the estimate grew
      since last time — why (e.g. the reviewer found new issues); whether the limits will last: how
@@ -469,7 +479,8 @@ When the user asks to stop:
    that path, since your shell may have changed directory. This switches the hook off (it cleans up its
    service files and the unlock itself).
 2. Update the log; if there is git — a final commit (with isolation: in the worktree).
-3. Write the review packet `.claude/autopilot/report.md` (goal, readiness and bar, what was done, commits
+3. Run the bar's checks once more (plugin install: `autopilot-verify-bar.sh`, as in section 6 step 4), then
+   write the review packet `.claude/autopilot/report.md` (goal, readiness and bar with verified vs. claimed, what was done, commits
    since the start tag with diff totals, tests and gates, decisions to review, what waits for the user,
    limits, wall time, a ready-to-paste PR description). Plugin install:
    `bash "${CLAUDE_PLUGIN_ROOT}/scripts/autopilot-report.sh" "<project root>"` — it prints the path and

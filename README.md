@@ -190,6 +190,28 @@ The full method lives in [`skills/autopilot/references/`](skills/autopilot/refer
 [strict review](skills/autopilot/references/review.md) ·
 [templates](skills/autopilot/references/templates.md).
 
+## Verified vs claimed
+
+A ticked box in the bar is only a claim. Under each criterion autopilot writes how it is proven: a command
+(`check:`, exit 0 = met) or the strict review that judged it (`judged by: review #N`):
+
+```markdown
+- [x] Every CLI error names the bad input and exits non-zero
+  check: bash tests/cli-errors.sh
+- [x] The UI reads clearly on a phone-width screen
+  judged by: review #2
+```
+
+`scripts/autopilot-verify-bar.sh` runs every `check:` in the project folder (or the run's worktree with `--in`), each
+with a timeout (300 s, `--timeout N`) and stdin from `/dev/null`, and records pass/fail with the time in
+`.claude/autopilot/bar-status`. Commands that look destructive or irreversible — `rm`, `mv`, `> file`, `sed -i`,
+`git reset`/`clean`/`checkout`/`push`, `publish`, `deploy`, `sudo`, `shutdown`, … — are refused, not run (a guard
+against accidents, not a sandbox); linked or git-tracked state is refused entirely. The status line then shows
+`verified 7/12 · claimed 9/12`, and the review packet lists the gap: criteria ticked `[x]` whose check fails, timed
+out, was refused, has not run since it changed, or does not exist. `--status` prints the same without running
+anything; `--list` shows what would run. Autopilot runs the script after each item and before the review packet; the
+checks never run from the Stop hook or the status line.
+
 ## Subscription limits
 
 | Situation | Behaviour |
