@@ -125,7 +125,9 @@ set, otherwise `~/.claude`.
      prints the path; continuing a run, it returns the recorded worktree and re-attaches it to its branch
      if the folder is gone (also when it was deleted before the run's first commit). It refuses a record
      that names the user's own checkout or another worktree of the repository: the recorded path must be a
-     worktree of this repository with the recorded `autopilot/…` branch checked out. A finished run's record — its worktree folder is gone and its branch is merged
+     worktree of this repository with the recorded `autopilot/…` branch checked out (a rebase or bisect of
+     it in progress there is fine; another branch checked out there is refused, with how to switch
+     back). A finished run's record — its worktree folder is gone and its branch is merged
      into the user's branch or gone (the clean-up of section 9) — is moved to
      `.claude/autopilot/worktree.done-<YYYYMMDD-HHMMSS>` (archived, never deleted) and a new worktree is
      made (only after the new worktree exists, so a failure never leaves the record archived; the name gets
@@ -138,7 +140,10 @@ set, otherwise `~/.claude`.
    - **With isolation, all work happens in the worktree**, for the whole run. The state folder
      `.claude/autopilot/` (flag, log, report) stays in the original project: that is where the Stop hook
      looks for it (`$CLAUDE_PROJECT_DIR`), and its reasons name the worktree (only while `autopilot.conf`
-     says `isolation=worktree`: otherwise it ignores the record). Your shell starts in the
+     says `isolation=worktree`: otherwise it ignores the record — `autopilot.conf` is global, so if
+     isolation is switched off mid-run, keep working in the worktree and tell the user to put
+     `isolation=worktree` back until the run stops; never move or archive a live run's record). Your
+     shell starts in the
      original project on every call, so `cd '<worktree>' && …` within each command or use
      **absolute paths** under the worktree for every read, edit, test, run and commit; never edit, commit, check
      out, stash or reset anything in the user's checkout. The worktree is a fresh checkout of the last
@@ -382,7 +387,11 @@ Do not invent work to stay busy.
   to and what will be lost. `git reset --hard` only after their confirmation. Files added to git
   after the tag (`git diff --name-only --diff-filter=A <tag> HEAD`) are deleted from disk by the
   reset: list them, and for any that existed before the run (see the "Original … before autopilot"
-  commits and `.claude/autopilot/originals/`) restore the user's version after the reset. With
+  commits and `.claude/autopilot/originals/`) restore the user's version after the reset. Reset only
+  when the checkout is on the run's own `autopilot/…` branch and no record (`.claude/autopilot/worktree`,
+  `worktree.done-*`) names the tag as `base=` — such a tag sits on the user's own branch; otherwise
+  reset nothing and say why: show the range (`git log '<tag>..HEAD'`), offer `git revert <commit>` or
+  switching back to the run's branch. With
   isolation the user's checkout was never touched: never reset it (it holds their own commits made
   meanwhile). Rolling back means discarding the run — `git worktree remove '<worktree>'` and
   `git branch -D 'autopilot/…'` — only after their confirmation, and say that this deletes all of the
@@ -433,7 +442,9 @@ When the user asks to stop:
    - decisions worth reviewing;
    - what waits for the user;
    - what would come next;
-   - how to roll everything back at once if needed: the `autopilot-start-…` tag;
+   - how to roll everything back at once if needed: the `autopilot-start-…` tag — a reset only on the
+     run's own `autopilot/…` branch and never to a tag a worktree record names as `base=` (else only the
+     safe commands the review packet's Rollback section lists, and why);
    - with isolation: the worktree path and its branch, which stay in place — never merge them and
      never remove them yourself — and how the user reviews and merges: `git diff <their branch>...autopilot/<ts>`,
      then in their checkout `git merge autopilot/<ts>`, and afterwards `git worktree remove <worktree>` and
