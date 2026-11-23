@@ -689,8 +689,10 @@ if [ "$family" = 1 ]; then
     sbx="${SystemRoot:-${SYSTEMROOT:-/c/Windows}}/System32/WindowsSandbox.exe"; fs=""
     ps="$(command -v powershell.exe 2>/dev/null || command -v powershell 2>/dev/null || command -v pwsh 2>/dev/null)"
     tmo="$(command -v timeout 2>/dev/null)"
+    # coreutils timeout only: Windows' own timeout.exe (a pause command) fails --version, then no time limit is used
+    [ -z "$tmo" ] || "$tmo" --version >/dev/null 2>&1 || tmo=""
     if [ -n "$ps" ]; then
-      fs="$($tmo ${tmo:+15} "$ps" -NoProfile -NonInteractive -Command 'try { (Get-WindowsOptionalFeature -Online -FeatureName Containers-DisposableClientVM -ErrorAction Stop).State } catch { "unknown" }' 2>/dev/null </dev/null | tr -d '\r' | head -1)"
+      fs="$(${tmo:+"$tmo" 15} "$ps" -NoProfile -NonInteractive -Command 'try { (Get-WindowsOptionalFeature -Online -FeatureName Containers-DisposableClientVM -ErrorAction Stop).State } catch { "unknown" }' 2>/dev/null </dev/null | tr -d '\r' | head -1)"
     fi
     case "$fs" in
       Enabled) ok "arms: Windows Sandbox feature is enabled" ;;
@@ -704,7 +706,8 @@ if [ "$family" = 1 ]; then
 
   # 6. fresh-web and arms: configured where the user, not a repository, decides. MCP server names come from the user
   #    scope and this project's own entry in ~/.claude.json, plus .mcp.json servers the user enabled
-  #    (enabledMcpjsonServers), minus disabledMcpServers; plugins count when enabled in settings AND listed in
+  #    (enabledMcpjsonServers, or enableAllProjectMcpServers in the user's own files),
+  #    minus disabledMcpServers and disabledMcpjsonServers; plugins count when enabled in settings AND listed in
   #    installed_plugins.json. Names are exact. Another project's servers and an unlisted .mcp.json never count.
   #    "Configured" is not "connected": nothing is started or contacted.
   cj="$cfgdir/.claude.json"; [ -f "$cj" ] || cj="$HOME/.claude.json"
@@ -716,8 +719,8 @@ $rk"
     rk="$(cygpath -w "$root" 2>/dev/null)"; [ -z "$rk" ] || rks="$rks
 ${rk//\\/\\\\}"
   fi
-  names=""; off=""; en=""; inst=""; pen=""
-  addname() { case "$1" in ''|*"|"*|*[[:cntrl:]]*) ;; *) eval "$2=\"\$$2|\$1|\"" ;; esac; }
+  names=""; off=""; en=""; inst=""; pen=""; enall=0
+  addname() { case "$1" in ''|*"|"*|*[[:cntrl:]]*|*[\*\?\[]*) ;; *) eval "$2=\"\$$2|\$1|\"" ;; esac; }
   while IFS="$tab" read -r p v; do
     case "$p" in
       /mcpServers/*) n="${p#/mcpServers/}"; addname "${n%%/*}" names ;;
@@ -728,7 +731,8 @@ ${rk//\\/\\\\}"
           case "$p" in
             "$pre"mcpServers/*) n="${p#"$pre"mcpServers/}"; addname "${n%%/*}" names ;;
             "$pre"enabledMcpjsonServers/*) addname "$v" en ;;
-            "$pre"disabledMcpServers/*) addname "$v" off ;;
+            "$pre"disabledMcpServers/*|"$pre"disabledMcpjsonServers/*) addname "$v" off ;;
+            "$pre"enableAllProjectMcpServers) [ "$v" = true ] && enall=1 ;;
           esac
         done <<< "$rks" ;;
     esac
@@ -736,13 +740,15 @@ ${rk//\\/\\\\}"
   for F in "$FU" "$FP" "$FL"; do
     while IFS="$tab" read -r p v; do
       case "$p" in
-        /disabledMcpServers/*) addname "$v" off ;;
-        /enabledMcpjsonServers/*) [ "$F" = "$FP" ] || addname "$v" en ;;   # a repository's own settings do not approve its servers
+        /disabledMcpServers/*|/disabledMcpjsonServers/*) addname "$v" off ;;
+        # a repository's own settings (FP) never approve its servers: only the user's files do
+        /enabledMcpjsonServers/*) [ "$F" = "$FP" ] || addname "$v" en ;;
+        /enableAllProjectMcpServers) [ "$F" = "$FP" ] || [ "$v" != true ] || enall=1 ;;
       esac
     done <<< "$F"
   done
   while IFS="$tab" read -r p v; do   # .mcp.json servers: only the enabled ones
-    case "$p" in /mcpServers/*) n="${p#/mcpServers/}"; n="${n%%/*}"; case "$en" in *"|$n|"*) addname "$n" names ;; esac ;; esac
+    case "$p" in /mcpServers/*) n="${p#/mcpServers/}"; n="${n%%/*}"; if [ "$enall" = 1 ]; then addname "$n" names; else case "$en" in *"|$n|"*) addname "$n" names ;; esac; fi ;; esac
   done <<< "$MJ"
   while IFS="$tab" read -r p v; do case "$p" in /plugins/*@*) n="${p#/plugins/}"; addname "${n%%/*}" inst ;; esac; done <<< "$IP"
   for F in "$FL" "$FP" "$FU"; do   # the first settings file that mentions a plugin decides, as for autopilot itself
@@ -755,10 +761,11 @@ ${rk//\\/\\\\}"
   done
   famhas() {   # famhas <fresh-web|arms>: an enabled MCP server of exactly that name, or an enabled and installed plugin
     case "$names" in *"|$1|"*) case "$off" in *"|$1|"*) ;; *) return 0 ;; esac ;; esac
-    local x m
-    for m in $(printf '%s' "$pen" | tr '|' '\n' | sed -n "s/^\\($1@[^=!]*\\)=\$/\\1/p" | tr '\n' ' '); do
+    local m
+    while IFS= read -r m; do   # a line per plugin key: never word-split or globbed
+      [ -n "$m" ] || continue
       case "$inst" in *"|$m|"*) return 0 ;; esac
-    done
+    done <<< "$(printf '%s' "$pen" | tr '|' '\n' | sed -n "s/^\\($1@[^=!]*\\)=\$/\\1/p")"
     return 1
   }
   famhas fresh-web && ok "fresh-web: configured (not verified connected)" \

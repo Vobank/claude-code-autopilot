@@ -898,6 +898,23 @@ fam_case; printf '{"mcpServers": {"arms": {"command": "y"}}, "projects": {"%s": 
 case "$OUT" in *"warn  arms is not configured"*) ok "family: a disabled MCP server does not count" ;; *) bad "family disabled mcp" "$OUT" ;; esac
 fam_case; printf '{"mcpServers": {"*": {"command": "y"}, "x|arms|y": {"command": "z"}}}\n' > "$H/.claude.json"; fdoc
 case "$OUT" in *"warn  arms is not configured"*) ok "family: a server named * or holding | counts for nothing" ;; *) bad "family glob name" "$OUT" ;; esac
+fam_case; printf '{"mcpServers": {"arms": {"command": "y"}}}\n' > "$P/.mcp.json"; printf '{"enabledMcpjsonServers": ["arms"]}\n' > "$P/.claude/settings.json"; fdoc
+case "$OUT" in *"warn  arms is not configured"*) ok "family: the repository's own settings.json cannot approve its .mcp.json servers" ;; *) bad "family shared settings approve" "$OUT" ;; esac
+fam_case; printf '{"mcpServers": {"arms": {"command": "y"}}}\n' > "$P/.mcp.json"; printf '{"projects": {"%s": {"enabledMcpjsonServers": ["arms"]}}}\n' "$P" > "$H/.claude.json"; fdoc
+case "$OUT" in *"$CONA"*) ok "family: enabledMcpjsonServers in this project's ~/.claude.json entry approves" ;; *) bad "family cj enabled" "$OUT" ;; esac
+fam_case; printf '{"mcpServers": {"arms": {"command": "y"}}}\n' > "$P/.mcp.json"; printf '{"enabledMcpjsonServers": ["arms"], "disabledMcpjsonServers": ["arms"]}\n' > "$P/.claude/settings.local.json"; fdoc
+case "$OUT" in *"warn  arms is not configured"*) ok "family: disabledMcpjsonServers wins over enabled" ;; *) bad "family disabledMcpjson" "$OUT" ;; esac
+fam_case; printf '{"mcpServers": {"arms": {"command": "y"}}}\n' > "$P/.mcp.json"; printf '{"enableAllProjectMcpServers": true}\n' > "$P/.claude/settings.local.json"; fdoc
+case "$OUT" in *"$CONA"*) ok "family: enableAllProjectMcpServers in settings.local.json approves .mcp.json servers" ;; *) bad "family enableAll" "$OUT" ;; esac
+fam_case; printf '{"mcpServers": {"arms": {"command": "y"}}}\n' > "$P/.mcp.json"; printf '{"enableAllProjectMcpServers": true}\n' > "$P/.claude/settings.json"; fdoc
+case "$OUT" in *"warn  arms is not configured"*) ok "family: enableAllProjectMcpServers in the repository's settings.json is ignored" ;; *) bad "family enableAll shared" "$OUT" ;; esac
+# A plugin key with glob characters must not expand against files in the current directory.
+fam_case; printf '{"enabledPlugins": {"autopilot@vobank": true, "arms@*": true}}\n' > "$CFG/settings.json"; instp '"arms@x": [{"scope": "user"}]'
+mkdir -p "$C/cwd" && : > "$C/cwd/arms@x"; OUT="$(cd "$C/cwd" && env HOME="$H" CLAUDE_PROJECT_DIR="$P" CLAUDE_CONFIG_DIR= CLAUDE_PLUGIN_ROOT= PATH="$FB:$PATH" ProgramFiles="$C/nope" PROGRAMFILES="$C/nope" LOCALAPPDATA="$C/nope" AUTOPILOT_DOCTOR_OS=Linux "$SH" "$DOC" --family 2>>"$ERR")"
+case "$OUT" in *"warn  arms is not configured"*) ok "family: a plugin key like arms@* does not glob-expand into an installed plugin" ;; *) bad "family glob plugin" "$OUT" ;; esac
+# python must be run isolated: -I first.
+fam_case; fake python3 'if [ "$1" = -I ]; then echo 3.12; else exit 1; fi'; fdoc
+case "$OUT" in *"ok    python 3.12 (python3)"*) ok "family: python is probed with -I as its first argument" ;; *) bad "family python -I" "$OUT" ;; esac
 # Unknown flags are an error.
 OUT="$(env HOME="$H" "$SH" "$DOC" --famly 2>&1)"; CODE=$?
 [ "$CODE" = 2 ] && ok "doctor: an unknown flag is an error (exit 2)" || bad "doctor unknown flag" "exit $CODE: $OUT"
