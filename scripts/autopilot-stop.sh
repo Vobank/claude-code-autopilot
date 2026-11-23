@@ -153,7 +153,7 @@ readflag
 # (older runs, the example value): nothing is changed. Builtins only, except one mv (and date on bash < 5) when a file
 # is moved aside. No git.
 settle() {
-  local f="$1/run" fl="$1/on" ln i=0 fn="" rflag="" rstop="" ts dst n=0 nonl=0 big=0 rc=0 pk="" lim=1024
+  local f="$1/run" fl="$1/on" ln i=0 fn="" rflag="" rstop="" ts dst n=0 nonl=0 big=0 rc=0 full=0
   { [ -f "$f" ] && [ ! -L "$f" ] && [ -f "$fl" ] && [ ! -L "$fl" ]; } || return 0
   while [ "$i" -lt 16 ] && { IFS= read -r -n 256 ln || [ -n "$ln" ]; }; do
     i=$((i + 1)); ln="${ln%"$cr"}"; ln="${ln#"$bom"}"
@@ -163,23 +163,26 @@ settle() {
   { [ "${#fn}" -ge 8 ] && [ "$fn" != k3v9q2xw7m4p ]; } || return 0
   i=0
   {
+    # the same reading as runid: at most 16 reads of up to 1024 characters (a longer line counts once per 1024)
     while [ "$i" -lt 16 ]; do
-      rc=0; IFS= read -r -n "$lim" ln || rc=1
-      ln="$pk$ln"; pk=""; lim=1024
-      if [ "$rc" = 1 ]; then [ -n "$ln" ] && nonl=1 || break
-      elif [ "${#ln}" -ge 1024 ]; then
-        # a full buffer: the line ended here, or goes on, or the file ends without a newline (peek one character)
-        if IFS= read -r -n 1 pk; then [ -z "$pk" ] || lim=1023; else pk=""; nonl=1; fi
+      rc=0; IFS= read -r -n 1024 ln || rc=1
+      if [ "$rc" = 1 ]; then
+        # end of file: a last line without its newline, or a full 1024-character read that was not followed by one
+        { [ -n "$ln" ] || [ "$full" = 1 ]; } && nonl=1
+        [ -n "$ln" ] || break
       fi
+      full=0; [ "${#ln}" -ge 1024 ] && full=1
       i=$((i + 1)); ln="${ln%"$cr"}"; ln="${ln#"$bom"}"
       case "$ln" in
         flag=*)    [ -z "$rflag" ] && rflag="${ln#flag=}" ;;
         stopped=*) [ -z "$rstop" ] && rstop="${ln#stopped=}" ;;
       esac
     done
-    # 16 lines or more: stopped= would be line 17+, outside the window runid reads, so malformed (moved aside below)
+    # 16 reads or more: stopped= would be line 17+, outside the window runid reads, so malformed (moved aside below)
     [ "$i" -ge 16 ] && big=1
   } < "$f"
+  # a file that already carries this stamp's stopped= is settled, whatever its size: a second settle changes nothing
+  [ -n "$rstop" ] && [ "$rstop" = "$rflag" ] && [ "${fn: -6}" = "$rflag" ] && return 0
   if [ "$big" = 0 ] && [ -n "$rflag" ] && [ "${fn: -6}" = "$rflag" ] && { [ -z "$rstop" ] || [ "$rstop" = "$rflag" ]; }; then
     if [ -z "$rstop" ]; then
       # a last line without its newline gets one first, so stopped= is a line of its own
