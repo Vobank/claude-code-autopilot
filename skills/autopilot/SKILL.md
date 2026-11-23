@@ -458,7 +458,14 @@ Do not invent work to stay busy.
 
 When the user asks to stop:
 
-1. Delete the flag `.claude/autopilot/on` in the project root — the hook's messages show its absolute path; use
+1. First settle the run file while the flag still exists (afterwards an earlier run's leftover could not be
+   told from this run's): when the flag has a nonce and the run file's `flag=` is the last 6 characters of
+   it, append `stopped=<that stamp>` to the run file (the report and the doctor trust a stamped run file
+   without a flag only with that line); when the stamp is missing or different, move the file aside
+   (`mv -f .claude/autopilot/run .claude/autopilot/run.stale-$(date +%s)`). The exact one-command form,
+   which prints no nonce, is step 1 of `skills/stop/SKILL.md`; by hand: `n=$(sed -n 's/^nonce=//p' .claude/autopilot/on | head -n 1); r=$(sed -n 's/^flag=//p' .claude/autopilot/run | head -n 1); [ "${n: -6}" = "$r" ] && printf 'stopped=%s\n' "$r" >> .claude/autopilot/run || mv -f .claude/autopilot/run ".claude/autopilot/run.stale-$(date +%s)"`
+   (skip it when the flag has no nonce or there is no run file). Then delete the flag `.claude/autopilot/on`
+   in the project root — the hook's messages show its absolute path; use
    that path, since your shell may have changed directory. This switches the hook off (it cleans up its
    service files and the unlock itself).
 2. Update the log; if there is git — a final commit (with isolation: in the worktree).

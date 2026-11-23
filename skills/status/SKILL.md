@@ -34,7 +34,7 @@ session's own run does.
      with isolation the worktree path and branch from the record's `worktree=` and `branch=` lines, and
      whether that folder still exists. Which run is which: the run's identity `.claude/autopilot/run`
      (`grep -E '^(tag|mode)=' .claude/autopilot/run`), fixed when the run started; a run file whose
-     `flag=` line is not the last 6 characters of the live flag's `nonce=` belongs to an earlier run (do not print the nonce): treat it as no run file. `mode=worktree`: the
+     `flag=` line is not the last 6 characters of the live flag's `nonce=` belongs to an earlier run: treat it as no run file. Compare without printing the nonce: `n=$(sed -n 's/^nonce=//p' .claude/autopilot/on | head -n 1); [ "${n: -6}" = "$(sed -n 's/^flag=//p' .claude/autopilot/run | head -n 1)" ] && echo stamp-matches || echo stamp-differs` (no flag at all: a stamped run file counts only with a `stopped=` line equal to its `flag=`). `mode=worktree`: the
      run's record is `.claude/autopilot/worktree` when its `base=` equals that `tag=` (a record without a
      `base=` line counts through its `branch=autopilot/<ts>`: its base is `autopilot-start-<ts>`; else say the record
      is missing or another run's — the run's branch is `autopilot/<ts>` for `autopilot-start-<ts>`);

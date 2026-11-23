@@ -15,7 +15,13 @@ your shell may have changed directory). `<config>` is `${CLAUDE_CONFIG_DIR:-$HOM
    compare it with this session's id (`$CLAUDE_CODE_SESSION_ID` in the Bash tool, `${CLAUDE_SESSION_ID}`
    where substituted). If `.claude`, `.claude/autopilot` or the flag is a symbolic link (`test -L` on
    each), tell the user and touch nothing.
-   - **This session's run** (or the flag has no `session=` owner): delete the flag. This switches the
+   - **This session's run** (or the flag has no `session=` owner): first settle the run file while the
+     flag still exists — once the flag is gone, a leftover run file of an earlier run could no longer be
+     told from this run's. In one command (it prints no nonce):
+     `n=$(sed -n 's/^nonce=//p' .claude/autopilot/on | head -n 1); r=$(sed -n 's/^flag=//p' .claude/autopilot/run | head -n 1); if [ "${#n}" -ge 8 ] && [ "$n" != k3v9q2xw7m4p ] && [ -f .claude/autopilot/run ] && [ ! -L .claude/autopilot/run ]; then if [ "${n: -6}" = "$r" ]; then printf 'stopped=%s\n' "$r" >> .claude/autopilot/run; else mv -f .claude/autopilot/run ".claude/autopilot/run.stale-$(date +%s)"; fi; fi`
+     (stamp matches: the run file gets `stopped=<its stamp>`, which is what the report and the doctor
+     require once the flag is gone; stamp missing or different: it is an earlier run's leftover and is
+     moved aside, so nothing after this trusts it). Then delete the flag. This switches the
      Stop hook off; it cleans up its service files and the weekly unlock by itself. Go on with step 2.
    - **Another session's run, still alive** — its transcript was modified recently
      (`find "${CLAUDE_CONFIG_DIR:-$HOME/.claude}/projects" -name '<that id>.jsonl' -mmin -30`, using
@@ -28,7 +34,7 @@ your shell may have changed directory). `<config>` is `${CLAUDE_CONFIG_DIR:-$HOM
      and summarise. Tell the user so, that the summary will appear in that session, and end your turn:
      skip steps 2–4 (the other session owns the log and the work tree).
    - **Another session's run, gone** (no recent transcript: crashed or closed): the user typed this
-     command, so clear the run left behind — delete the flag and go on with step 2.
+     command, so clear the run left behind — settle the run file with the same command as above, delete the flag and go on with step 2.
 2. Bring the current change to a working state or revert it. Update `.claude/autopilot/log.md`
    (Done, Estimate, Decisions to review, Waiting for you). If there is git — a final commit (no push).
    **Isolation — which run is this?** The run's identity is `.claude/autopilot/run` (a regular file;
