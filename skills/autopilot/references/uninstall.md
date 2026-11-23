@@ -23,5 +23,8 @@
    the folder `~/.claude/autopilot-remote/` (phone instruction inboxes and the pairing page) and,
    for a bare-skill install, `~/.claude/skills/autopilot`.
 5. Project state (`.claude/autopilot/`, the `autopilot-start-*` tags and `autopilot/*` branches) belongs
-   to the user's projects: list what exists and delete it only if the user asks.
+   to the user's projects: list what exists and delete it only if the user asks. With `isolation=worktree`
+   that includes the run's worktree (`git worktree list`; the path is also in `.claude/autopilot/worktree`)
+   and its path in `permissions.additionalDirectories` of the project's `.claude/settings.local.json` —
+   remove a worktree only after the user has merged or discarded its branch.
 6. Tell the user what was removed and that Claude Code picks up the settings change in new sessions.

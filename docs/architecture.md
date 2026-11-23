@@ -1,6 +1,6 @@
 # Autopilot — architecture
 
-Status: living document · last reviewed 2026-11-22
+Status: living document · last reviewed 2026-11-23
 
 ## 1. Context and scope
 
@@ -63,6 +63,7 @@ taken over by the hook, even when its owner looks dead.
 | `skills/status`, `skills/stop` | User-invoked commands | `/autopilot:status`, `/autopilot:stop` | state dir |
 | `scripts/autopilot-doctor.sh`, `skills/doctor` | Read-only installation check with a fix per problem: bash, Stop hook registered exactly once (plugin vs. `hooks.Stop` in user/project/local settings), status line and usage-file age, block cap, git and rollback tag, foreign state, `autopilot.conf` errors, orphaned flag | `/autopilot:doctor`; project dir as argument → report on stdout, exit 0 (no problems) or 1; writes nothing, never prints the nonce | settings files, state dir, usage file, conf, git (read-only) |
 | `scripts/autopilot-report.sh` | Review packet at the end of a run (run by `/autopilot:stop` and the skill's section 9) | Project dir as argument → writes `.claude/autopilot/report.md` (temp file + rename), prints its path; refuses a linked or git-tracked state folder; git read-only (no external diff/textconv, never a home-directory repository) | log, archive, usage file, conf (`lang=`), git |
+| `scripts/autopilot-worktree.sh` | `isolation=worktree`: give the run its own git worktree (run by the skill's start step 4) | Project dir (+ optional `YYYYMMDD-HHMM`) → tags HEAD `autopilot-start-<ts>`, `git worktree add <parent>/<project>-autopilot-<ts> -b autopilot/<ts>`, writes `.claude/autopilot/worktree` (temp file + rename), prints the path; a recorded worktree is reused, or re-attached to its branch when its folder is gone; never touches the user's checkout, never deletes or merges; refuses a subfolder project, a home or root repository, foreign state, an existing target | git, state dir |
 | `tools/build.sh` | Embed script sources into `standalone-setup.md` | `--check` for CI | scripts |
 
 ## 4. Data
@@ -73,6 +74,7 @@ taken over by the hook, even when its owner looks dead.
 | `<project>/.claude/autopilot/log.md` | model | Markdown sections (template; "Done" newest first) | Persists across runs; excluded from git. A linked or git-tracked log came with the repository: the skill refuses to continue from it, the hook does not count it |
 | `<project>/.claude/autopilot/archive.md` | model | Markdown | Persists |
 | `<project>/.claude/autopilot/report.md` | `autopilot-report.sh` | Markdown review packet: goal, readiness and bar, done (newest first), commits since the `autopilot-start-*` tag with `--shortstat` totals, gates, decisions, waiting, limits, wall time (from the tag's name), rollback, PR description; English or Russian labels (`lang=ru` or Russian log headings) | Rewritten at every stop of a run; excluded from git with the folder |
+| `<project>/.claude/autopilot/worktree` | `autopilot-worktree.sh` (or the skill by hand, standalone) | `worktree=<absolute path>`, `branch=autopilot/<ts>`, `base=autopilot-start-<ts>`, `from=<the user's branch>` | Written at the start of an `isolation=worktree` run and kept with the log (a continuing run reuses it). Hook, report and doctor trust the path only if its `.git` file points into this repository's `<git dir>/worktrees/`; the hook then names it in every reason and measures progress there, the report reads the run's branch, the doctor warns when it is missing |
 | `stop` | panel or the phone app writes (`stop=1`), hook deletes | one line `stop=1` | Honoured at the owner's next stop; removed when the flag is gone or the run is switched off |
 | `<config>/autopilot-remote/inbox/<session id>/<time>-<rand>.msg` | autopilot-remote server, one file per message, written atomically (outside the project, so a repository cannot plant one) | text; at most 20 undelivered, 2000 characters each; accepted only once the run's flag has a session owner | The Stop hook of that session delivers them in order and whole at its next stop (~12000-character budget; from the first message that does not fit, all later ones wait for the next stop), in front of its reason, and renames them to `.sent`; at the next stop of the turn that reason started (`stop_hook_active: true`) it deletes `*.sent`, at the next stop of a fresh turn (Claude Code dropped the reason: block cap, `--max-turns`) it delivers them again, marked "sent again", before newer ones, but only within a day of their delivery (the delivery time is in the file name: `<time>-<rand>.<epoch>.sent`) — older ones are dropped; the server removes an inbox of a session with no watched run once nothing in it has been touched for a week; a stop that switches the run off hands over every message still waiting (48000-character budget) in its reason and says how many, if any, were not delivered; all of a session's `*.msg`/`*.sent` are deleted once its autopilot is off; a symlinked inbox or message is ignored |
 | `<config>/autopilot-remote/pair.html` (+ `pair.js`, `style.css`, `vendor/qrcode.min.js`) | autopilot-remote server | private local page with the token and QR codes; the server has no pairing endpoint | Rewritten at each server start and opened in the browser (`--no-browser` skips opening); deleted on Ctrl+C, SIGTERM and console close (a hard kill leaves it until the next start) |
@@ -92,7 +94,11 @@ for such a session.
 `autopilot/…` branch, snapshot of tracked changes (`git add -u`) on it, `autopilot-start-…` tag (before
 any file is changed) → configures status line (and, standalone only, the hook) and the project-local
 block cap → writes `on` with `session=` and a literal `nonce=` → discovers, sets the bar, designs,
-plans → loop.
+plans → loop. With `isolation=worktree` the branch step is replaced: the user's checkout is not switched
+or committed; `autopilot-worktree.sh` tags HEAD and adds the worktree, and all work happens there by
+absolute path while the state folder stays in the project (the hook is keyed by `CLAUDE_PROJECT_DIR`, and
+the session's shell keeps starting in the project). Stopping leaves the worktree and branch for the user
+to review and merge.
 
 **Stop event.** Claude Code runs the hook with the session id → no flag: repeat this session's kept switch-off reason once if this stop starts a fresh turn (`.offnote`), clean up only what exists (no fork otherwise), release → flag
 owned by another session (even a dead one): release untouched → unowned flag (blank or placeholder owner counts as
@@ -133,6 +139,7 @@ projects, a real file change since the previous stop; git with `core.fsmonitor=f
 | Session id unavailable (no `$CLAUDE_CODE_SESSION_ID` in the shell and no `${CLAUDE_SESSION_ID}` substitution — e.g. skills uploaded to claude.ai, old Claude Code, other hosts) | Flag has no valid owner | Hook binds only a session whose own transcript contains the flag's random nonce; others (incl. sessions that merely loaded autopilot's skill text) are released; tests cover both |
 | Model ignores parts of the method under long contexts | Lower output quality | Log as external memory; hook reason restates the core loop and points to the playbook on every stop |
 | Two autopilots wanted in one folder | Second one refused | Documented limitation; use separate worktrees |
+| Model edits the user's checkout under `isolation=worktree` (its shell starts there) | The user's work mixed with the run's | Every hook reason names the worktree and forbids the checkout; progress counts only worktree changes, so work done in the wrong place reads as spinning; a missing worktree is named, never silently replaced by the checkout |
 | Owner session dies and leaves a flag | Run stays unattended | The hook never takes over; the skill takes over on an explicit "enable autopilot" after `stale_minutes` (default 30, 0 = never) of owner-transcript silence |
 | Status line slow or self-recursive | Laggy UI, runaway process | Pure-bash parsing (~160 ms per refresh on Git Bash, was ~860 ms), recursion guard on the wrapped previous status line, `CLAUDE_CONFIG_DIR` honoured |
 

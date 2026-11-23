@@ -6,6 +6,8 @@
 # Usage:  bash autopilot-report.sh [project dir]   (default: $CLAUDE_PROJECT_DIR, else the current directory)
 # Reads:  .claude/autopilot/{log.md,archive.md}; <config>/autopilot-usage and <config>/autopilot.conf (lang=);
 #         git: the newest autopilot-start-* tag on HEAD, the commits since it, diff totals, uncommitted tracked changes.
+#         With isolation=worktree (.claude/autopilot/worktree): the run's branch and worktree instead of HEAD, plus
+#         how to review, merge and clean up (never done here).
 # Writes: only .claude/autopilot/report.md (a fresh temporary file renamed into place: never through a link).
 # Safety: never pushes, commits, tags, checks out or resets. Git is only read (--no-optional-locks, core.fsmonitor
 #         off, no external diff or textconv) and never over a home-directory or filesystem-root repository. The log's
@@ -35,6 +37,45 @@ if [ -n "$top" ] && [ -n "$(git_ ls-files -- .claude/autopilot 2>/dev/null | hea
   die "git tracks files in $d: they came with the repository, not reported"
 fi
 now="${EPOCHSECONDS:-}"; [ -n "$now" ] || now="$(date +%s)"
+
+# --- isolation=worktree: the run's commits live in its own worktree, recorded in .claude/autopilot/worktree ----------
+# (worktree=, branch=, base=, from=; written by autopilot-worktree.sh). Trusted only when the path is a linked worktree
+# of this repository (its .git file points into <git dir>/worktrees/); then the branch, commits, totals and
+# uncommitted changes are read there, and the user's own checkout is left out of the report.
+wt=""; wbr=""; wbase=""; wfrom=""; wtok=0; rec="$d/worktree"
+if [ -n "$top" ] && [ -f "$rec" ] && [ ! -L "$rec" ]; then
+  i=0
+  while [ "$i" -lt 16 ] && { IFS= read -r -n 1024 ln || [ -n "$ln" ]; }; do
+    i=$((i + 1)); ln="${ln%"$cr"}"; ln="${ln#"$bom"}"
+    case "$ln" in
+      worktree=*) [ -z "$wt" ] && wt="${ln#worktree=}" ;;
+      branch=*)   [ -z "$wbr" ] && wbr="${ln#branch=}" ;;
+      base=*)     [ -z "$wbase" ] && wbase="${ln#base=}" ;;
+      from=*)     [ -z "$wfrom" ] && wfrom="${ln#from=}" ;;
+    esac
+  done < "$rec"
+  case "$wt" in *[[:cntrl:]]*) wt="" ;; /*|[A-Za-z]:/*) ;; *) wt="" ;; esac
+  case "$wbr" in autopilot/*) case "$wbr" in *[!A-Za-z0-9/_.-]*) wbr="" ;; esac ;; *) wbr="" ;; esac
+  case "$wbase" in autopilot-start-*) case "$wbase" in *[!A-Za-z0-9_.-]*) wbase="" ;; esac ;; *) wbase="" ;; esac
+  case "$wfrom" in *[!A-Za-z0-9/_.-]*|-*) wfrom="" ;; esac
+  gitdirof() {
+    R=""; local g="$1/.git" l=""
+    if [ -d "$g" ] && [ ! -L "$g" ]; then R="$g"; return 0; fi
+    { [ -f "$g" ] && [ ! -L "$g" ]; } || return 1
+    IFS= read -r -n 1024 l < "$g" || [ -n "$l" ] || return 1
+    l="${l%"$cr"}"; case "$l" in "gitdir: "*) R="${l#gitdir: }" ;; *) return 1 ;; esac
+    case "$R" in /*|[A-Za-z]:/*) ;; *) R="$1/$R" ;; esac
+    R="${R%/}"
+  }
+  if [ -n "$wt" ] && [ -d "$wt" ] && gitdirof "$top"; then
+    common="$R"; [ -f "$top/.git" ] && common="${common%/worktrees/*}"
+    if [ -f "$wt/.git" ] && gitdirof "$wt"; then
+      w="${R%/*}"; [ "${w##*/}" = worktrees ] && [ "${w%/worktrees}" -ef "$common" ] && wtok=1
+    fi
+  fi
+fi
+gr="$root"; [ "$wtok" = 1 ] && gr="$wt"
+gw_() { git -c core.fsmonitor=false --no-optional-locks -C "$gr" "$@"; }   # the checkout the run works in
 
 # --- the log: "<section><TAB><line>" for the template's sections (headings in English or Russian) ---------------------
 parsed="$(head -c 1048576 "$log" | LC_ALL=C awk '
@@ -111,6 +152,10 @@ if [ "$lang" = ru ]; then
   T_paste="Готово к вставке:"; P_sum="## Кратко"; P_chg="## Изменения"; P_test="## Проверка"; P_notes="## На что посмотреть"
   P_nogates="Команды проверок — в разделе «Проверки качества» лога."; T_readiness="Готовность"
   U_d="д"; U_h="ч"; U_min="мин"
+  T_wt="Рабочая копия прогона"; T_wtgone="не найдена: коммиты взяты из ветки"; H_merge="Проверка и слияние"
+  T_untouched="Автопилот работал в своей рабочей копии (git worktree); ваша копия %s не менялась. Ничего не сливается автоматически."
+  T_review="Посмотреть"; T_merge="Слить: в своей копии"; T_mergenote="(свои незакоммиченные изменения сначала закоммитьте или уберите в stash)"
+  T_cleanup="Убрать после слияния"; T_discard="Ваша копия не менялась, сбрасывать нечего. Отказаться от прогона: \`git worktree remove %s\` и \`git branch -D %s\` — это удалит работу прогона, только после проверки."
 else
   T_title="Autopilot review packet"; T_project="Project"; T_branch="Branch"; T_generated="Generated"
   H_goal="Goal"; H_ready="Readiness and bar"; H_done="What was done (newest first)"; H_commits="Commits since"
@@ -126,6 +171,10 @@ else
   T_paste="Ready to paste:"; P_sum="## Summary"; P_chg="## Changes"; P_test="## Testing"; P_notes="## Notes for reviewers"
   P_nogates="The gate commands are in the log's Quality gates section."; T_readiness="Readiness"
   U_d="d"; U_h="h"; U_min="min"
+  T_wt="Run worktree"; T_wtgone="missing: commits are read from the branch"; H_merge="Review and merge"
+  T_untouched="Autopilot worked in its own git worktree; your checkout %s was not touched. Nothing is merged automatically."
+  T_review="Review"; T_merge="Merge: in your checkout"; T_mergenote="(commit or stash your own uncommitted changes first)"
+  T_cleanup="Clean up after merging"; T_discard="Your checkout was never changed, so there is nothing to reset. To discard the run instead: \`git worktree remove %s\` and \`git branch -D %s\` — this deletes the run's work; only after review."
 fi
 fmt() { date -d "@$1" "+$2" 2>/dev/null || date -r "$1" "+$2" 2>/dev/null; }
 dur() {   # dur <seconds> -> R: "2 h 05 min" / "1 d 3 h" / "7 min"
@@ -165,16 +214,26 @@ sect stuck 10; stuck="$R"
 # --- git ------------------------------------------------------------------------------------------------------------------
 tag=""; br=""; ncommits=0; commits=""; short=""; added=""; dirty=0
 if [ -n "$top" ]; then
-  br="$(git_ symbolic-ref --short -q HEAD 2>/dev/null)"
-  [ -n "$br" ] || br="$(git_ rev-parse --short HEAD 2>/dev/null) (detached)"
-  tag="$(git_ tag -l 'autopilot-start-*' --merged HEAD 2>/dev/null | sort | tail -n 1)"
-  if [ -n "$tag" ]; then
-    ncommits="$(git_ rev-list --count "$tag..HEAD" 2>/dev/null)"; ncommits="${ncommits:-0}"
-    commits="$(git_ log --oneline --no-decorate --no-color -n 60 "$tag..HEAD" 2>/dev/null)"
-    short="$(git_ diff --no-ext-diff --no-textconv --shortstat "$tag" HEAD 2>/dev/null)"; short="${short# }"
-    added="$(git_ diff --no-ext-diff --no-textconv --name-only --diff-filter=A "$tag" HEAD 2>/dev/null | head -n 21)"
+  # Isolation: the run's branch (also when its worktree folder is gone); otherwise whatever is checked out here.
+  ref=HEAD
+  if [ -n "$wbr" ] && gw_ show-ref --verify -q "refs/heads/$wbr" 2>/dev/null; then ref="refs/heads/$wbr"; br="$wbr"
+  else
+    br="$(gw_ symbolic-ref --short -q HEAD 2>/dev/null)"
+    [ -n "$br" ] || br="$(gw_ rev-parse --short HEAD 2>/dev/null) (detached)"
   fi
-  dirty="$(git_ status --porcelain --untracked-files=no -- . ':(exclude).claude/autopilot' 2>/dev/null | wc -l | tr -d ' ')"
+  # The recorded start tag first (when it is on that branch), else the newest one on it.
+  if [ -n "$wbase" ] && gw_ merge-base --is-ancestor "refs/tags/$wbase" "$ref" 2>/dev/null; then tag="$wbase"
+  else tag="$(gw_ tag -l 'autopilot-start-*' --merged "$ref" 2>/dev/null | sort | tail -n 1)"; fi
+  if [ -n "$tag" ]; then
+    ncommits="$(gw_ rev-list --count "$tag..$ref" 2>/dev/null)"; ncommits="${ncommits:-0}"
+    commits="$(gw_ log --oneline --no-decorate --no-color -n 60 "$tag..$ref" 2>/dev/null)"
+    short="$(gw_ diff --no-ext-diff --no-textconv --shortstat "$tag" "$ref" 2>/dev/null)"; short="${short# }"
+    added="$(gw_ diff --no-ext-diff --no-textconv --name-only --diff-filter=A "$tag" "$ref" 2>/dev/null | head -n 21)"
+  fi
+  # Uncommitted work of the run: in its worktree (the user's own checkout is theirs, not the run's).
+  if [ "$wtok" = 1 ] || [ -z "$wt" ]; then
+    dirty="$(gw_ status --porcelain --untracked-files=no -- . ':(exclude).claude/autopilot' 2>/dev/null | wc -l | tr -d ' ')"
+  fi
 fi
 
 # --- wall time: from the tag's name (the local time the run started), else the tag's date ---------------------------------
@@ -222,6 +281,11 @@ tmp="$(mktemp "$d/.report.XXXXXX" 2>/dev/null)" || die "cannot create a file in 
   printf '%s: `%s`' "$T_project" "$root"
   [ -n "$br" ] && printf ' · %s: `%s`' "$T_branch" "$br"
   printf ' · %s: %s\n' "$T_generated" "$(fmt "$now" '%Y-%m-%d %H:%M')"
+  if [ -n "$wt" ]; then
+    printf '\n%s: `%s`' "$T_wt" "$wt"
+    [ "$wtok" = 1 ] || printf ' — %s `%s`' "$T_wtgone" "${wbr:-?}"
+    printf '\n'
+  fi
 
   printf '\n## %s\n\n' "$H_goal"
   if [ -n "$goal" ]; then printf '%s' "$goal"; else printf '%s\n' "$T_none"; fi
@@ -266,7 +330,20 @@ tmp="$(mktemp "$d/.report.XXXXXX" 2>/dev/null)" || die "cannot create a file in 
     dur $((now - start)); printf '%s %s · %s %s · %s: %s\n' "$T_started" "$(fmt "$start" '%Y-%m-%d %H:%M')" "$T_now" "$(fmt "$now" '%Y-%m-%d %H:%M')" "$T_total" "$R"
   else printf '%s\n' "$T_notime"; fi
 
-  if [ -n "$tag" ]; then
+  if [ "${ref:-HEAD}" != HEAD ]; then
+    # Isolation: the user's checkout was never touched; the run waits on its branch for review. Never merged here.
+    wfrom="${wfrom:-HEAD}"
+    printf '\n## %s\n\n' "$H_merge"
+    # shellcheck disable=SC2059
+    printf "$T_untouched\n\n" "\`$root\`"
+    printf -- '- %s: `git diff %s...%s`%s\n' "$T_review" "$wfrom" "$wbr" "$( [ "$wtok" = 1 ] && printf ' · `%s`' "$wt")"
+    printf -- '- %s `%s` %s\n' "$T_merge" "git merge $wbr" "$T_mergenote"
+    if [ "$wtok" = 1 ]; then printf -- '- %s: `git worktree remove %s` · `git branch -d %s`\n' "$T_cleanup" "$wt" "$wbr"
+    else printf -- '- %s: `git worktree prune` · `git branch -d %s`\n' "$T_cleanup" "$wbr"; fi
+    printf '\n## %s\n\n' "$H_rollback"
+    # shellcheck disable=SC2059
+    printf "$T_discard\n" "$wt" "$wbr"
+  elif [ -n "$tag" ]; then
     printf '\n## %s\n\n' "$H_rollback"
     # shellcheck disable=SC2059
     printf "$T_reset\n" "$tag"
