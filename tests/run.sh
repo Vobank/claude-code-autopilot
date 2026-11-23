@@ -1150,6 +1150,23 @@ from=$(git -C "$P" symbolic-ref --short HEAD)" ] && ok "helper: record in the OR
     && ok "the user's worktree, plugged back in, still has its detached commit and staged change" || bad "user's worktree after archive" "$(git -C "$C/usb" status 2>&1 | head -3)"
   git -C "$P" worktree remove --force "${PTOP%/*}/proj-autopilot-20261124-0900" >/dev/null 2>&1
 
+  # Lock: two helpers at once never make two runs or overwrite each other's record.
+  iso_case
+  ( HOME="$H" "$SH" "$WTS" "$P" 20261127-0900 > "$C/o1" 2>"$C/e1" ) & lp1=$!
+  ( HOME="$H" "$SH" "$WTS" "$P" 20261127-0901 > "$C/o2" 2>"$C/e2" ) & lp2=$!
+  wait "$lp1"; wait "$lp2"
+  o1="$(cat "$C/o1")"; o2="$(cat "$C/o2")"; recwt="$(sed -n 's/^worktree=//p' "$A/worktree")"; nb="$(git -C "$P" branch --list 'autopilot/*' | wc -l | tr -d ' ')"
+  [ -n "$o1" ] && [ "$o1" = "$o2" ] && [ "$recwt" = "$o1" ] && [ "$nb" = 1 ] && [ ! -e "$A/.wtlock" ] \
+    && ok "helper: two at once make one worktree and one record (lock)" || bad "helper lock" "o1=$o1 o2=$o2 rec=$recwt branches=$nb e1=$(cat "$C/e1") e2=$(cat "$C/e2")"
+  for o in "$o1" "$o2"; do [ -n "$o" ] && git -C "$P" worktree remove --force "$o" >/dev/null 2>&1; done
+  iso_case; mkdir "$A/.wtlock"; ( exit 0 ) & dpid=$!; wait "$dpid"; printf '%s\n' "$dpid" > "$A/.wtlock/pid"; wth "$P" "$TS"
+  [ "$CODE" = 0 ] && [ "$OUT" = "$WT" ] && [ ! -e "$A/.wtlock" ] && ok "helper: a dead helper's lock is taken over" || bad "helper stale lock" "code $CODE err=$(cat "$C/wt-err")"
+  git -C "$P" worktree remove --force "$WT" >/dev/null 2>&1
+  iso_case; mkdir "$A/.wtlock"; sleep 20 & hpid=$!; printf '%s\n' "$hpid" > "$A/.wtlock/pid"
+  ( sleep 1; rm -f "$A/.wtlock/pid"; rmdir "$A/.wtlock" ) & rpid=$!
+  t0="$(date +%s)"; wth "$P" "$TS"; t1="$(date +%s)"; wait "$rpid"; kill "$hpid" 2>/dev/null; wait "$hpid" 2>/dev/null
+  [ "$CODE" = 0 ] && [ "$OUT" = "$WT" ] && [ $((t1 - t0)) -ge 1 ] && [ ! -e "$A/.wtlock" ] && ok "helper: a live helper's lock is waited for, not taken over" || bad "helper live lock" "code $CODE took $((t1 - t0))s err=$(cat "$C/wt-err")"
+  git -C "$P" worktree remove --force "$WT" >/dev/null 2>&1
 else ok "isolation tests skipped (no git)"; fi
 grep -q 'isolation=worktree' "$SKILL" && grep -q 'autopilot-worktree.sh' "$SKILL" && grep -q 'absolute paths' "$SKILL" && grep -q 'Never merge' "$SKILL" \
   && ok "skill: isolation=worktree runs the helper, works by absolute path, never merges" || bad "skill isolation" "missing isolation text in SKILL.md"
