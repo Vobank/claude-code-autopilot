@@ -17,7 +17,9 @@
 #         (line ranges); each commit's hunk that removes lines is matched to a region by line-range overlap (the
 #         ranges are shifted as later commits insert or delete lines above them) and bumps its counter once per
 #         commit. Pure additions never count, so appending code, and one big refactor (a single commit), are not
-#         churn. Read-only; never touches the network or writes anything.
+#         churn. A region is reported only with at least one real flip (flips >= 1): repeated forward edits of
+#         one line (ver 2->3->4, status lines, checklists) are not oscillation. Lock files, dist/ build/ *.min.*
+#         CHANGELOG* and .claude/autopilot/* are ignored. Read-only; never touches the network or writes anything.
 set -u
 repo="."; tag=""; min=3; top=3; maxc=300; maxb=4000000
 while [ $# -gt 0 ]; do
@@ -40,10 +42,31 @@ fi
 [ -n "$tag" ] || exit 0
 git_ rev-parse -q --verify "refs/tags/$tag^{commit}" >/dev/null 2>&1 || exit 0
 
-git_ log --reverse --no-merges --no-renames --no-color -p --unified=0 --max-count="$maxc" \
+# Newest-first output is cut at maxb (so the NEWEST commits survive), then the commit blocks are put back in
+# chronological order; a block cut in the middle (the oldest one) is dropped.
+git_ log --no-merges --no-renames --no-color -p --unified=0 --max-count="$maxc" \
     --format='#C# %H' "$tag..HEAD" -- . ':(exclude).claude/autopilot' ':(exclude)*.lock' ':(exclude)*package-lock.json' 2>/dev/null \
   | head -c "$maxb" \
+  | awk -v maxb="$maxb" '
+/^#C# / { n++ }
+{ blk[n] = blk[n] $0 "\n"; tot += length($0) + 1 }
+END { last = (tot >= maxb - 1) ? 2 : 1; for (i = n; i >= last; i--) printf "%s", blk[i] }' \
   | awk -v min="$min" '
+function skippath(f) {
+  if (f ~ /(^|\/)(package-lock\.json|yarn\.lock|pnpm-lock\.yaml|go\.sum|Cargo\.lock|poetry\.lock)$/) return 1
+  if (f ~ /\.lock$/ || f ~ /\.min\./) return 1
+  if (f ~ /(^|\/)(dist|build)\// || f ~ /(^|\/)\.claude\/autopilot\//) return 1
+  if (f ~ /(^|\/)CHANGELOG[^\/]*$/) return 1
+  return 0
+}
+function unq(f) {                       # git quotes odd names: "b/a\"b" -> a"b
+  if (substr(f, 1, 1) == "\"") {
+    f = substr(f, 2, length(f) - 2)
+    gsub(/\\"/, "\001", f); gsub(/\\\\/, "\\", f); gsub(/\001/, "\"", f)
+    gsub(/\\t/, " ", f)
+  }
+  return f
+}
 function norm(s) { gsub(/^[ \t]+|[ \t\r]+$/, "", s); return s }
 function flush(   k, i) {
   if (file != "" && !skipfile) for (k = hn; k >= 1; k--) proc(file, hA[k], hB[k], hD[k], hAdd[k], hRm[k])
@@ -97,7 +120,12 @@ function proc(f, a, b, d, addt, rmt,   i, lo, hi, m, delta, ns, ne, oe) {
 inh && /^--- / { if ($0 ~ /^--- \/dev\/null/) skipfile = 1; next }
 inh && /^\+\+\+ / {
   if ($0 ~ /^\+\+\+ \/dev\/null/) skipfile = 1
-  else { file = substr($0, 7) }
+  else {
+    file = substr($0, 5)
+    if (substr(file, 1, 1) == "\"") file = unq(file)
+    file = substr(file, 3)
+    if (skippath(file)) skipfile = 1
+  }
   next
 }
 inh && /^Binary files / { skipfile = 1; next }
@@ -116,7 +144,7 @@ END {
   flush()
   for (key in cc) {
     split(key, kk, SUBSEP); f = kk[1]; i = kk[2]
-    if (dead[f, i] || cc[key] < min) continue
+    if (dead[f, i] || cc[key] < min || cf[key] < 1) continue
     printf "%d\t%d\t%s\t%d\t%d\n", cc[key], cf[key], f, cs[key], ce[key]
   }
 }' \
