@@ -302,8 +302,13 @@ if [ -f "$conf" ]; then
         case "$lc" in worktree) isov=worktree ;; branch|'') ;;
           *) warn "autopilot.conf line $i: isolation=$v is neither worktree nor branch, so branch is used" "isolation=worktree runs autopilot in its own git worktree next to the project; isolation=branch (the default) works in the project folder" ;;
         esac ;;
+      taint)
+        lc="$(printf '%s' "$v" | tr 'A-Z' 'a-z')"
+        case "$lc" in on|off|1|0|yes|no|true|false|'') ;;
+          *) warn "autopilot.conf line $i: taint=$v is neither on nor off, so off is used" "taint=on asks you to confirm sensitive actions (settings, hooks, CI files, git push, uploads, ssh) after the session read web pages or screen text; taint=off (the default) never asks" ;;
+        esac ;;
       block_cap_set_by_autopilot) ;;
-      *) warn "autopilot.conf line $i: unknown key \"$k\" is ignored (a typo?)" "known keys: five_hour_limit weekly_limit weekly_free_days idle_limit stale_minutes lang isolation" ;;
+      *) warn "autopilot.conf line $i: unknown key \"$k\" is ignored (a typo?)" "known keys: five_hour_limit weekly_limit weekly_free_days idle_limit stale_minutes lang isolation taint" ;;
     esac
   done < "$conf"
   [ "$fails" = "$bad0" ] && [ "$warns" = "$warn0" ] && ok "autopilot.conf parses cleanly"
