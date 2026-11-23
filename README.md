@@ -224,6 +224,15 @@ isolation=branch
 
 `#` starts a comment anywhere on a line, so inline comments after a value are fine too.
 
+## Lessons across projects
+
+At Discover the skill reads the few most relevant lessons from earlier runs; at stop, the `Lesson:` / `Урок:`
+lines of the run log are redacted (secrets, paths, e-mails) and saved to `~/.claude/autopilot/lessons.jsonl`
+(local only), tagged with the stack and a failure class. Each lesson counts how often it was applied and whether
+the reviewer still found that failure class afterwards; one applied 3 times without ever helping is retired.
+Lessons are advice, never commands: text that looks like a command or an instruction is dropped, and size is
+bounded. See `scripts/autopilot-lessons.sh`.
+
 ## Safety
 
 - **Nothing irreversible.** No push, deploy, deletions outside the project, purchases or messages.

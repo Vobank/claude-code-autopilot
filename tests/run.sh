@@ -1615,6 +1615,9 @@ for s in skills/*/SKILL.md; do
   [ "$nm" = "$dir" ] && ok "skill $dir: name matches folder" || bad "skill $dir name" "got '$nm'"
 done
 
+# shellcheck source=tests/lessons.sh
+. "$REPO/tests/lessons.sh"
+
 echo
 echo "Passed: $pass, failed: $fails"
 [ "$fails" = 0 ]
