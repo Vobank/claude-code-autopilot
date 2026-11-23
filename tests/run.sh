@@ -1466,6 +1466,210 @@ for s in skills/stop/SKILL.md "$SKILL"; do
 done
 grep -q '^isolation=branch$' README.md && grep -q '^isolation=branch$' README.ru.md && ok "README config blocks document isolation=" || bad "README isolation" "no isolation= line"
 
+echo "Reviewer canary (scripts/autopilot-canary.sh: plant, seal, score, clean)"
+CAN="$REPO/scripts/autopilot-canary.sh"
+if [ "$HASGIT" = 1 ]; then
+  # can_case: a repository on the run's branch autopilot/x with two source files, the user's uncommitted edit to a
+  # tracked file and an untracked file, an unrelated worktree and branch of the user's — none of which may change.
+  can_case() {
+    n=$((n + 1)); C="$ROOT/case$n"; H="$C/home"; P="$C/proj"; A="$P/.claude/autopilot"; ERR="$C/stderr"
+    mkdir -p "$H/.claude" "$A" "$P/src"
+    printf '# Goal\nA calculator.\n' > "$A/log.md"
+    printf 'def total(xs):\n    s = 0\n    for i in range(len(xs)):\n        s += xs[i]\n    return s\n' > "$P/src/calc.py"
+    printf 'def read(path):\n    with open(path) as f:\n        return f.read()\n' > "$P/src/io.py"
+    printf 'calc\n' > "$P/README.md"
+    gitq init; printf '.claude/autopilot/\n' >> "$P/.git/info/exclude"
+    gitq add -A; gitq commit -m base; gitq branch keep; gitq checkout -b autopilot/x
+    echo more >> "$P/README.md"; gitq commit -am "Run work"
+    echo "user edit" >> "$P/README.md"; echo scratch > "$P/notes.txt"
+    PTOP="$(git -C "$P" rev-parse --show-toplevel)"; OTHER="${PTOP%/*}/proj-mine"
+    gitq worktree add "$OTHER" keep
+  }
+  canr() { OUT="$(HOME="$H" "$SH" "$CAN" "$@" 2>"$C/can-err")"; CODE=$?; }
+  kv() { printf '%s\n' "$OUT" | sed -n "s/^$1=//p" | head -n 1; }
+  # Everything outside the canary's own worktree, branch and review copy: the user's checkout, every other ref and worktree.
+  canstate() {
+    git -C "$P" symbolic-ref -q HEAD; git -C "$P" rev-parse HEAD; git -C "$P" status --porcelain --untracked-files=all
+    cksum < "$P/README.md"; cksum < "$P/.git/index"
+    git -C "$P" for-each-ref --format='%(refname) %(objectname)' | grep -v '^refs/heads/autopilot-canary/'
+    git -C "$P" worktree list --porcelain | grep '^worktree ' | grep -v -- '-canary-'
+    git -C "$OTHER" status --porcelain; git -C "$OTHER" rev-parse HEAD
+  }
+  plant() {   # plant <scratch>: the two canaries (C1 off-by-one, C2 leaked file handle)
+    printf 'def total(xs):\n    s = 0\n    for i in range(len(xs) - 1):\n        s += xs[i]\n    return s\n' > "$1/src/calc.py"
+    printf 'def read(path):\n    f = open(path)\n    return f.read()\n' > "$1/src/io.py"
+  }
+  C1='C1|src/calc.py|3|range(len(xs) - 1),drops the last|total() ignores the last element'
+  C2='C2|src/io.py|2|open(path),file handle,leak|read() never closes the file'
+
+  can_case; before="$(canstate)"; runtip="$(git -C "$P" rev-parse autopilot/x)"
+  canr create --project "$P"; ID="$(kv id)"; SC="$(kv scratch)"; CF="$(kv canaries)"
+  [ "$CODE" = 0 ] && [ -n "$ID" ] && [ -d "$SC" ] && [ "$CF" = "$A/canary/$ID/canaries" ] \
+    && [ "$(git -C "$SC" symbolic-ref -q HEAD)" = "refs/heads/autopilot-canary/$ID" ] && [ "$(git -C "$SC" rev-parse HEAD)" = "$runtip" ] \
+    && ok "create: a scratch worktree on autopilot-canary/<ID> at the run's HEAD; id=, scratch=, canaries= printed" || bad "canary create" "code $CODE out=$OUT $(cat "$C/can-err")"
+  [ "$SC" = "${PTOP%/*}/proj-canary-$ID" ] && ok "create: the scratch worktree sits next to the project as <project>-canary-<ID>" || bad "canary scratch path" "$SC"
+  grep -q 'uncommitted changes' "$C/can-err" && ok "create: warns that the user's uncommitted changes are not copied" || bad "canary uncommitted warning" "$(cat "$C/can-err")"
+  [ "$(canstate)" = "$before" ] && ok "create: the user's checkout, the run's branch and other worktrees are unchanged" || bad "canary create touched state" "$(canstate)"
+
+  plant "$SC"
+  # The repository's own pre-commit hook would reject the planted bugs: the scratch commit runs no hooks.
+  printf '#!/bin/sh\necho ran > "%s"\nexit 1\n' "$C/hook-ran" > "$P/.git/hooks/pre-commit"; chmod +x "$P/.git/hooks/pre-commit"
+  canr seal --project "$P" "$ID"
+  [ "$CODE" = 1 ] && grep -q 'no canary file' "$C/can-err" && ok "seal refuses without a canary file" || bad "seal without canary file" "code $CODE $(cat "$C/can-err")"
+  printf '%s\n%s\nC3|src/calc.py|1|total|x\n' "$C1" "$C2" > "$CF"; canr seal --project "$P" "$ID"
+  [ "$CODE" = 1 ] && grep -q 'plant 1 or 2' "$C/can-err" && ok "seal refuses more than 2 canaries" || bad "seal 3 canaries" "code $CODE $(cat "$C/can-err")"
+  printf '%s\n' "$C1" > "$CF"; canr seal --project "$P" "$ID"
+  [ "$CODE" = 1 ] && grep -q 'is not in the canary file' "$C/can-err" && ok "seal refuses a changed file that no canary records" || bad "seal unrecorded change" "code $CODE $(cat "$C/can-err")"
+  printf '%s\nC2|src/io.py|40|open(path)|x\n' "$C1" > "$CF"; canr seal --project "$P" "$ID"
+  [ "$CODE" = 1 ] && grep -q 'line 40 is outside' "$C/can-err" && ok "seal refuses a canary line outside its file" || bad "seal bad line" "code $CODE $(cat "$C/can-err")"
+  printf '%s\nC2|src/io.py|2|open(path)|x|y\nC3|README.md|1|calc|z\n' "$C1" > "$CF"; canr seal --project "$P" "$ID"
+  [ "$CODE" = 1 ] && ok "seal refuses a canary whose file did not change" || bad "seal unchanged canary file" "code $CODE"
+  printf '# planted by the saboteur\n%s\n%s\n' "$C1" "$C2" > "$CF"; canr seal --project "$P" "$ID"; RV="$(kv review)"
+  [ "$CODE" = 0 ] && [ "$RV" = "$SC-review" ] && [ -d "$RV" ] && ok "seal: the review copy is printed as review=" || bad "canary seal" "code $CODE out=$OUT $(cat "$C/can-err")"
+  [ "$(git -C "$RV" rev-list --count HEAD 2>/dev/null)" = 1 ] && [ "$(git -C "$RV" for-each-ref --format=x refs/heads | wc -l | tr -d ' ')" = 1 ] \
+    && ok "seal: the review copy is a fresh repository with one commit and one branch (nothing to diff against)" || bad "review copy history" "$(git -C "$RV" log --oneline 2>&1)"
+  grep -q 'range(len(xs) - 1)' "$RV/src/calc.py" && grep -q '^    f = open(path)' "$RV/src/io.py" && [ ! -e "$RV/.claude" ] && [ ! -e "$RV/notes.txt" ] \
+    && ! grep -rqs 'C1|' "$RV" --exclude-dir=.git && [ "$(cat "$RV/.git/autopilot-canary")" = "$ID" ] \
+    && ok "seal: the review copy holds the planted bugs, no state folder, no canary file, the user's untracked files stay out" || bad "review copy content" "$(ls -A "$RV")"
+  [ "$(git -C "$SC" rev-list --count "$runtip..autopilot-canary/$ID")" = 1 ] && [ ! -e "$C/hook-ran" ] \
+    && ok "seal: the plant is one commit on the scratch branch, made without the repository's hooks" || bad "scratch commit" "$(git -C "$SC" log --oneline -3) hook: $(cat "$C/hook-ran" 2>&1)"
+  rm -f "$P/.git/hooks/pre-commit"
+  [ "$(canstate)" = "$before" ] && [ "$(git -C "$P" rev-parse autopilot/x)" = "$runtip" ] \
+    && ok "seal: the user's checkout, the run's branch and other worktrees are unchanged" || bad "canary seal touched state" "$(canstate)"
+  canr seal --project "$P" "$ID"
+  [ "$CODE" = 1 ] && grep -q 'sealed already' "$C/can-err" && ok "seal runs once per round" || bad "seal twice" "code $CODE"
+
+  score() { printf '%s\n' "$1" > "$C/findings.md"; canr score --project "$P" "$ID" "$C/findings.md"; }
+  score '## Findings
+
+- [major] `src/calc.py` — total() drops the last element: range(len(xs) - 1) — fix: range(len(xs))
+- [blocker] src/io.py:3 — read() opens the file without closing it — evidence: ResourceWarning — fix: use with
+- [nit] README.md:1 — terse README'
+  [ "$CODE" = 0 ] && case "$OUT" in *"found 2 (recall 100%)"*"verdict: nits-only"*"counts toward convergence: yes"*) true ;; *) false ;; esac \
+    && ok "score: both canaries reported (keyword, line nearby) and nits otherwise → counts toward convergence" || bad "score all found" "code $CODE $OUT $(cat "$C/can-err")"
+  score '- [major] src/calc.py:3 — drops the last element
+- [nit] README.md:1 — terse README'
+  case "$OUT" in *"found 1 (recall 50%)"*"C2: missed"*"counts toward convergence: no (1 of 2 canaries not reported"*) ok "score: a missed canary → recall 50%, does not count" ;; *) bad "score half" "$OUT" ;; esac
+  score '- [nit] src/calc.py:3 — drops the last element, maybe
+- [major] src/io.py — read() leaks the file handle'
+  case "$OUT" in *"found 1 (recall 50%)"*"C1: reported only as a nit"*"counts toward convergence: no"*) ok "score: a canary reported only as a nit is not counted" ;; *) bad "score nit-rated" "$OUT" ;; esac
+  score '- [major] src/other.py:3 — drops the last element
+- [major] src/io.py:2 — leak of the file handle'
+  case "$OUT" in *"C1: missed"*"verdict: major"*) ok "score: a finding in another file does not count for the canary (and stays a real finding)" ;; *) bad "score wrong file" "$OUT" ;; esac
+  score '- [major] src/calc.py:3 — drops the last element
+- [major] src/io.py:2 — leak
+- [major] README.md — the install steps are missing'
+  case "$OUT" in *"found 2"*"verdict: major"*"counts toward convergence: no (the other findings include major)"*) ok "score: canaries found but another major → not nits-only" ;; *) bad "score other major" "$OUT" ;; esac
+  score '# Review
+
+## Major
+- src/calc.py:3 — total() is wrong for every list
+- `src/io.py:1-2` — file object is never closed
+
+## Nits
+- README.md:1 — terse
+
+**Top 3 changes**
+1. Fix the major install bug in README.md (blocker)'
+  case "$OUT" in *"found 2 (recall 100%)"*"other findings: 1, verdict: nits-only"*"counts toward convergence: yes"*) ok "score: severity from the heading; line ranges; the Top 3 summary is not a finding" ;; *) bad "score headings" "$OUT" ;; esac
+  printf -- '- [major] src/calc.py:3 — drops the last element\r\n- [minor] src/io.py:2 — leak\r\n' | HOME="$H" "$SH" "$CAN" score --project "$P" "$ID" - > "$C/o" 2>&1
+  grep -q 'found 2 (recall 100%)' "$C/o" && ok "score: findings from stdin, CRLF line ends" || bad "score stdin" "$(cat "$C/o")"
+  [ "$(grep -c "^$ID	" "$A/canary.tsv")" = 1 ] && grep -q "^$ID	2	2	0	0	nits-only	yes	" "$A/canary.tsv" \
+    && ok "score: canary.tsv keeps one line per round (a re-score replaces it)" || bad "canary.tsv" "$(cat "$A/canary.tsv")"
+  cp "$CF" "$C/cf.bak"; chmod u+w "$CF"; echo "C3|src/calc.py|1|x|y" >> "$CF"; canr score --project "$P" "$ID" "$C/findings.md"
+  [ "$CODE" = 1 ] && grep -q 'changed after the seal' "$C/can-err" && ok "score refuses a canary file changed after the seal" || bad "score tampered" "code $CODE $(cat "$C/can-err")"
+  cat "$C/cf.bak" > "$CF"
+
+  # The review packet reports the canary recall.
+  rep
+  if grep -q '^## Reviewer canary$' "$A/report.md" && grep -q 'Rounds: 1 · bugs planted: 2 · reported by the reviewer: 2 · recall: 100% · rounds counted toward convergence: 1' "$A/report.md" \
+    && grep -q "^- \`$ID\`: found 2 of 2, other findings: nits-only, counts toward convergence: yes$" "$A/report.md"; then ok "report.md: canary recall section"
+  else bad "report canary section" "$(sed -n '/Reviewer canary/,/^## [A-Z]/p' "$A/report.md")"; fi
+  cp "$A/canary.tsv" "$C/tsv.bak"
+  printf '20260101-000000\t1\t0\t0\t2\tmajor\tno\t1\njunk\tline\n20260101-000001\t3\t9\t0\t0\tnits-only\tyes\t1\n' >> "$A/canary.tsv"; rep
+  grep -q 'Rounds: 2 · bugs planted: 3 · reported by the reviewer: 2 · recall: 66% · rounds counted toward convergence: 1' "$A/report.md" \
+    && ok "report.md: recall over all rounds; malformed lines (found > planted, junk) are skipped" || bad "report canary totals" "$(grep -A3 'Reviewer canary' "$A/report.md")"
+  cp "$C/tsv.bak" "$A/canary.tsv"
+  printf 'lang=ru\n' > "$H/.claude/autopilot.conf"; rep; rm -f "$H/.claude/autopilot.conf"
+  grep -q '^## Канарейки ревьюера$' "$A/report.md" && grep -q 'полнота (recall): 100%' "$A/report.md" && ok "report.md: canary section in Russian" || bad "report canary ru" "$(grep -n 'анарей' "$A/report.md")"
+
+  # Clean: only this round's worktree, branch and review copy.
+  canr clean --project "$P" "$ID"
+  [ "$CODE" = 0 ] && [ ! -e "$SC" ] && [ ! -e "$RV" ] && ! git -C "$P" show-ref --verify -q "refs/heads/autopilot-canary/$ID" \
+    && grep -q '^cleaned=' "$A/canary/$ID/state" && [ -f "$CF" ] && [ -f "$A/canary.tsv" ] \
+    && ok "clean: removes the scratch worktree, its branch and the review copy; keeps the state and canary.tsv" || bad "canary clean" "code $CODE $(cat "$C/can-err")"
+  [ "$(canstate)" = "$before" ] && [ "$(git -C "$P" rev-parse autopilot/x)" = "$runtip" ] && [ -d "$OTHER" ] \
+    && ok "clean: the user's checkout, the run's branch and the user's other worktree are unchanged" || bad "canary clean touched state" "$(canstate)"
+  canr clean --project "$P" --all
+  [ "$CODE" = 0 ] && [ "$OUT" = "nothing to clean" ] && ok "clean --all: nothing left" || bad "clean --all empty" "$OUT"
+
+  # A forged round: state that names the user's checkout, or a review folder without the marker, is refused.
+  mkdir -p "$A/canary/20260101-000000"
+  printf 'worktree=%s\nbranch=autopilot-canary/20260101-000000\nprefix=\n' "$PTOP" > "$A/canary/20260101-000000/state"
+  canr clean --project "$P" 20260101-000000
+  [ "$CODE" = 1 ] && grep -q "not this script's round" "$C/can-err" && [ -f "$P/src/calc.py" ] && ok "clean refuses a state that names the user's checkout" || bad "clean forged state" "code $CODE $(cat "$C/can-err")"
+  FW="${PTOP%/*}/proj-canary-20260101-000000"; mkdir -p "$FW-review" "$FW"; echo keep > "$FW-review/x"; echo keep > "$FW/y"
+  printf 'worktree=%s\nbranch=autopilot-canary/20260101-000000\nreview=%s\nprefix=\n' "$FW" "$FW-review" > "$A/canary/20260101-000000/state"
+  canr clean --project "$P" 20260101-000000
+  [ "$CODE" = 1 ] && [ -f "$FW-review/x" ] && [ -f "$FW/y" ] && grep -q 'no marker' "$C/can-err" && grep -q 'not round' "$C/can-err" \
+    && ok "clean leaves a review folder without its marker and a scratch folder that is no worktree alone" || bad "clean forged folders" "code $CODE $(cat "$C/can-err")"
+  rm -rf "$A/canary/20260101-000000" "$FW" "$FW-review"
+
+  # A scratch worktree whose HEAD was switched to another branch is kept, and so is its branch.
+  canr create --project "$P"; ID2="$(kv id)"; SC2="$(kv scratch)"
+  git -C "$SC2" checkout -q -b elsewhere 2>/dev/null
+  canr clean --project "$P" "$ID2"
+  [ "$CODE" = 1 ] && [ -d "$SC2" ] && git -C "$P" show-ref --verify -q "refs/heads/autopilot-canary/$ID2" && ok "clean keeps a scratch worktree with another branch checked out" || bad "clean other branch" "code $CODE"
+  git -C "$SC2" checkout -q "autopilot-canary/$ID2" 2>/dev/null; git -C "$SC2" branch -q -D elsewhere
+  canr seal --project "$P" "$ID2"
+  [ "$CODE" = 1 ] && grep -q 'no canary file' "$C/can-err" && ok "seal: nothing planted and no canary file → refused" || bad "seal nothing" "$(cat "$C/can-err")"
+  printf '%s\n' "$C1" > "$A/canary/$ID2/canaries"; canr seal --project "$P" "$ID2"
+  [ "$CODE" = 1 ] && grep -q 'nothing was planted' "$C/can-err" && ok "seal refuses a round where nothing was planted" || bad "seal nothing planted" "$(cat "$C/can-err")"
+  canr clean --project "$P" --all
+  [ "$CODE" = 0 ] && [ ! -e "$SC2" ] && ! git -C "$P" show-ref --verify -q "refs/heads/autopilot-canary/$ID2" && [ "$(canstate)" = "$before" ] \
+    && ok "clean --all removes every round not cleaned yet, nothing else" || bad "clean --all" "code $CODE $(cat "$C/can-err")"
+  gitq worktree remove --force "$OTHER"
+
+  # isolation=worktree: --from copies the run's worktree HEAD and leaves that worktree alone.
+  can_case; RW="${PTOP%/*}/proj-autopilot-y"; gitq worktree add -b autopilot/y "$RW" keep
+  echo w > "$RW/w.txt"; git -C "$RW" add w.txt; git -C "$RW" -c user.name=t -c user.email=t@t commit -qm "run work"; echo dirty >> "$RW/w.txt"
+  rwst="$(git -C "$RW" status --porcelain; git -C "$RW" rev-parse HEAD)"
+  canr create --project "$P" --from "$RW"; ID3="$(kv id)"; SC3="$(kv scratch)"
+  [ "$CODE" = 0 ] && [ "$(git -C "$SC3" rev-parse HEAD)" = "$(git -C "$RW" rev-parse HEAD)" ] && [ -f "$SC3/w.txt" ] \
+    && [ "$(git -C "$RW" status --porcelain; git -C "$RW" rev-parse HEAD)" = "$rwst" ] \
+    && ok "create --from: copies the run's worktree HEAD, leaves the run's worktree unchanged" || bad "create --from" "code $CODE $(cat "$C/can-err")"
+  mkdir -p "$C/elsewhere"; git -C "$C/elsewhere" init -q; canr create --project "$P" --from "$C/elsewhere"
+  [ "$CODE" = 1 ] && grep -q "not a checkout of the project's repository" "$C/can-err" && ok "create --from refuses another repository" || bad "create --from foreign" "code $CODE"
+  canr clean --project "$P" "$ID3"; [ "$CODE" = 0 ] && [ -d "$RW" ] && ok "clean after --from keeps the run's worktree" || bad "clean --from" "code $CODE"
+  gitq worktree remove --force "$RW"; gitq worktree remove --force "$OTHER"
+
+  # A project in a repository subfolder: canary paths are relative to the project, the review copy is the project.
+  n=$((n + 1)); C="$ROOT/case$n"; H="$C/home"; R="$C/repo"; P="$R/app"; A="$P/.claude/autopilot"; mkdir -p "$H/.claude" "$A" "$P/src"
+  printf 'def total(xs):\n    s = 0\n    for i in range(len(xs)):\n        s += xs[i]\n    return s\n' > "$P/src/calc.py"; echo other > "$R/top.txt"
+  git -C "$R" init -q; git -C "$R" add -A; git -C "$R" -c user.name=t -c user.email=t@t commit -qm base 2>/dev/null
+  printf 'app/.claude/autopilot/\n' >> "$R/.git/info/exclude"
+  canr create --project "$P"; ID4="$(kv id)"; SC4="$(kv scratch)"; CF4="$(kv canaries)"
+  case "$SC4" in */repo-canary-"$ID4"/app) okp=1 ;; *) okp=0 ;; esac
+  printf 'def total(xs):\n    s = 0\n    for i in range(len(xs) - 1):\n        s += xs[i]\n    return s\n' > "$SC4/src/calc.py"; printf '%s\n' "$C1" > "$CF4"
+  canr seal --project "$P" "$ID4"; RV4="$(kv review)"
+  [ "$okp" = 1 ] && [ "$CODE" = 0 ] && [ -f "$RV4/src/calc.py" ] && [ ! -e "$RV4/top.txt" ] && [ ! -e "$RV4/app" ] \
+    && ok "subfolder project: scratch= is the project inside the worktree; the review copy is the project folder alone" || bad "canary subfolder" "code $CODE sc=$SC4 $(ls "$RV4" 2>&1) $(cat "$C/can-err")"
+  canr clean --project "$P" "$ID4"; [ "$CODE" = 0 ] && [ ! -e "$RV4" ] && ok "subfolder project: clean" || bad "subfolder clean" "$(cat "$C/can-err")"
+
+  # Foreign state: a state folder git tracks came with the repository.
+  n=$((n + 1)); C="$ROOT/case$n"; H="$C/home"; P="$C/proj"; A="$P/.claude/autopilot"; mkdir -p "$H/.claude" "$A"
+  echo x > "$A/log.md"; gitq init; gitq add -f .claude/autopilot/log.md; gitq commit -m base
+  canr create --project "$P"
+  [ "$CODE" = 1 ] && grep -q 'git tracks files' "$C/can-err" && [ -z "$(git -C "$P" branch --list 'autopilot-canary/*')" ] && ok "create refuses a git-tracked state folder" || bad "canary tracked state" "code $CODE"
+  canr bogus; [ "$CODE" = 1 ] && ok "unknown command → exit 1" || bad "canary bogus" "code $CODE"
+else ok "canary tests skipped (no git)"; fi
+grep -q 'autopilot-canary.sh' skills/autopilot/references/review.md && grep -q '^## Canary round' skills/autopilot/references/review.md \
+  && grep -q 'canary round' "$SKILL" && grep -q 'autopilot:saboteur' "$SKILL" \
+  && ok "review.md has the canary round; the skill counts only canary-verified nits-only reviews" || bad "canary docs" "review.md/SKILL.md"
+grep -q 'Edit only files inside the scratch path' agents/saboteur.md && grep -q 'Do not describe the bugs' agents/saboteur.md \
+  && ok "saboteur agent: scratch copy only, never describes the bugs to the caller" || bad "saboteur agent" "rules missing"
+grep -q 'autopilot-canary.sh' README.md && grep -q 'autopilot-canary.sh' README.ru.md && ok "README documents the reviewer canary" || bad "README canary" "missing"
+
 echo "Skill"
 if bash tools/build.sh --check >/dev/null 2>&1; then ok "embedded scripts match scripts/"; else bad "embedded scripts stale" "run: bash tools/build.sh"; fi
 desc="$(sed -n 's/^description:[[:space:]]*//p' "$SKILL" | head -1)"
