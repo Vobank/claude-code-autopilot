@@ -424,19 +424,34 @@ wtrestore() {
 # before run files existed), the record's wt, wbr, wbase, wfrom (hasrec=1 when there is a record; with no base= line the
 # base is the helper's autopilot-start-<ts> for branch=autopilot/<ts>) and wlive=1 when the record is the run's own:
 # mode=worktree and the record's base= is the run's tag. Bounded reads, never through a link. Builtins only (no fork).
+# A run file is trusted only for the flag it was written for: its flag= line is the last 6 characters of the flag's
+# nonce= (the skill stamps it when it writes the flag). While the flag has a nonce, a run file with another flag= (or
+# none) is an earlier run's leftover: rstale=1, stag/smode say what it names, and rtag/rmode stay empty (as with no run
+# file). A flag without a usable nonce (older runs, the example value) is not checked.
 runid() {
-  local f="$1/run" ln i=0
-  rtag=""; rmode=""; wt=""; wbr=""; wbase=""; wfrom=""; hasrec=0; wlive=0
+  local f="$1/run" ln i=0 rflag="" fn=""
+  rtag=""; rmode=""; rstale=0; stag=""; smode=""; wt=""; wbr=""; wbase=""; wfrom=""; hasrec=0; wlive=0
   if [ -f "$f" ] && [ ! -L "$f" ]; then
     while [ "$i" -lt 16 ] && { IFS= read -r -n 1024 ln || [ -n "$ln" ]; }; do
       i=$((i + 1)); ln="${ln%"$cr"}"; ln="${ln#"$bom"}"
       case "$ln" in
         tag=*)  [ -z "$rtag" ] && rtag="${ln#tag=}" ;;
         mode=*) [ -z "$rmode" ] && rmode="${ln#mode=}" ;;
+        flag=*) [ -z "$rflag" ] && rflag="${ln#flag=}" ;;
       esac
     done < "$f"
     case "$rtag" in autopilot-start-*) case "$rtag" in *[!A-Za-z0-9_.-]*) rtag="" ;; esac ;; *) rtag="" ;; esac
     case "$rmode" in branch|worktree) ;; *) rmode=""; rtag="" ;; esac
+    if [ -n "$rmode" ] && [ -f "$1/on" ] && [ ! -L "$1/on" ]; then
+      i=0
+      while [ "$i" -lt 16 ] && { IFS= read -r -n 256 ln || [ -n "$ln" ]; }; do
+        i=$((i + 1)); ln="${ln%"$cr"}"; ln="${ln#"$bom"}"
+        case "$ln" in nonce=*) fn="${ln#nonce=}" ;; esac
+      done < "$1/on"
+      case "$fn" in *[!A-Za-z0-9_-]*) fn="" ;; esac
+      { [ "${#fn}" -ge 8 ] && [ "$fn" != k3v9q2xw7m4p ]; } || fn=""
+      if [ -n "$fn" ] && [ "${fn: -6}" != "$rflag" ]; then rstale=1; stag="$rtag"; smode="$rmode"; rtag=""; rmode=""; fi
+    fi
   fi
   f="$1/worktree"; i=0
   if [ -f "$f" ] && [ ! -L "$f" ]; then
@@ -473,6 +488,9 @@ wmine=0
 if [ -n "$rmode" ]; then [ "$wlive" = 1 ] && wmine=1
 elif [ "$hasrec" = 1 ] && [ "$isov" = worktree ]; then wmine=1; fi
 mode="${rmode:-$isov}"
+if [ "$rstale" = 1 ]; then
+  warn "$runf (tag=${stag:-?}, mode=$smode) was written for an earlier flag, not for the run that is on: the hook, the report and the skills ignore it" "the run's start step 4 was skipped or not finished: write $runf for this run — tag=autopilot-start-<the start tag of this run's branch>, mode=branch (or worktree), flag=<the last 6 characters of the nonce= in $flag>"
+fi
 if [ "$rmode" = worktree ] && [ "$wlive" = 0 ] && [ -f "$flag" ]; then
   # The run that is on started in its own worktree, but the record does not name it: the hook has nowhere to send it.
   if [ "$hasrec" = 1 ]; then what="names another run (base=${wbase:-none})"; else what="is missing"; fi
@@ -556,7 +574,11 @@ else
       warn "git: branch $br does not contain the run's start tag $rtag (from $runf)" "switch back to the run's branch${runbr:+ ($runbr)} before continuing or rolling back: git switch ${runbr:-autopilot/...}"
     elif [ -n "$tag" ]; then
       nc="$(git_ rev-list --count "$tag..$href" 2>/dev/null)"
-      ok "git: branch $br, rollback tag $tag (${nc:-?} commits since)"
+      if [ -n "$runbr" ] && [ "$href" = HEAD ] && [ "$br" != "$runbr" ]; then
+        ok "git: branch $br; the run file's start tag $tag (the run's branch $runbr) is reachable from it, but this checkout is not on that branch (${nc:-?} commits since)"
+      else
+        ok "git: branch $br, rollback tag $tag (${nc:-?} commits since)"
+      fi
     else
       any="$(git_ tag -l 'autopilot-start-*' 2>/dev/null | newest)"
       if [ -n "$any" ]; then
@@ -567,6 +589,15 @@ else
     fi
   else
     ok "git: repository at $top, branch $br"
+  fi
+  # HEAD is on an autopilot/<ts> branch with a start tag newer than the run file's: the run file is an earlier run's.
+  if [ "$run" = 1 ] && [ "$href" = HEAD ] && [ -n "${rtag}${stag}" ]; then
+    case "$br" in autopilot/*)
+      hts="${br#autopilot/}"; rts="${rtag:-$stag}"; rts="${rts#autopilot-start-}"
+      if [ "$hts" != "$rts" ] && [[ "$hts" > "$rts" ]] && git_ show-ref --verify -q "refs/tags/autopilot-start-$hts" 2>/dev/null; then
+        warn "git: HEAD is on $br, whose start tag autopilot-start-$hts is newer than the run file's tag autopilot-start-$rts ($runf): the run file is an earlier run's" "write $runf for this run: tag=autopilot-start-$hts, mode=branch, flag=<the last 6 characters of the nonce= in $flag>"
+      fi ;;
+    esac
   fi
   if [ -d "$d" ] && [ "$foreign" = 0 ] && ! git_ check-ignore -q .claude/autopilot/log.md 2>/dev/null; then
     ex="$(git_ rev-parse --git-path info/exclude 2>/dev/null)"

@@ -33,8 +33,10 @@ session's own run does.
    - **State:** on / off; whose run (this session or another one); deadline if the flag has `until=`;
      with isolation the worktree path and branch from the record's `worktree=` and `branch=` lines, and
      whether that folder still exists. Which run is which: the run's identity `.claude/autopilot/run`
-     (`grep -E '^(tag|mode)=' .claude/autopilot/run`), fixed when the run started. `mode=worktree`: the
-     run's record is `.claude/autopilot/worktree` when its `base=` equals that `tag=` (else say the record
+     (`grep -E '^(tag|mode)=' .claude/autopilot/run`), fixed when the run started; a run file whose
+     `flag=` line is not the last 6 characters of the live flag's `nonce=` belongs to an earlier run (do not print the nonce): treat it as no run file. `mode=worktree`: the
+     run's record is `.claude/autopilot/worktree` when its `base=` equals that `tag=` (a record without a
+     `base=` line counts through its `branch=autopilot/<ts>`: its base is `autopilot-start-<ts>`; else say the record
      is missing or another run's — the run's branch is `autopilot/<ts>` for `autopilot-start-<ts>`);
      if `autopilot.conf` no longer says `isolation=worktree`, say that the setting applies from the next
      run and this run stays in its worktree. `mode=branch`: any record is a leftover of an earlier run —

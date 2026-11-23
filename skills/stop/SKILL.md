@@ -35,7 +35,8 @@ your shell may have changed directory). `<config>` is `${CLAUDE_CONFIG_DIR:-$HOM
    `grep -E '^(tag|mode)=' .claude/autopilot/run`): its `tag=` start tag and its `mode=`, fixed when the
    run started — `autopilot.conf` is global and may have changed since, so it does not decide this.
    - `mode=worktree`: the isolation case. Its worktree is the one in `.claude/autopilot/worktree` whose
-     `base=` equals that tag: the run's work is in the git worktree its `worktree=` line names — commit
+     `base=` equals that tag (a record without a `base=` line counts through its `branch=autopilot/<ts>`:
+     its base is `autopilot-start-<ts>`): the run's work is in the git worktree its `worktree=` line names — commit
      there (`cd '<worktree>' && …` or absolute paths), never in the user's own checkout, and leave the
      worktree and its branch in place: never merge or remove them yourself. If the record is missing or
      names another `base=`, the run's branch is still `autopilot/<ts>` for `autopilot-start-<ts>`

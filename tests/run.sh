@@ -1299,10 +1299,43 @@ mode=worktree" ] && ok "helper: writes the run's identity .claude/autopilot/run 
   [ "$CODE" = 0 ] && grep -qx "tag=autopilot-start-$TS" "$A/run" && grep -qx "mode=worktree" "$A/run" && ok "helper: a continuing run's identity is written again" || bad "helper run file (continuing)" "code $CODE $(cat "$A/run" 2>&1)"
   # W1: a worktree run, stopped, its worktree kept for review; then isolation=branch.
   gcw "$WT" commit --allow-empty -m w1; rm -f "$A/on"; printf 'isolation=branch\n' > "$H/.claude/autopilot.conf"
-  # (r9 a2) a re-enabled branch run that makes no new tag (its run file names the newest tag on HEAD: W1's own).
+  # (r9 a2) a run file of mode=branch naming W1's tag while the checkout is on the user's own branch. The skill never
+  # writes this (start step 4: a run file is written only for the autopilot/<ts> branch the checkout is on; "continuing"
+  # needs mode=branch AND that branch), but the hook still must not follow W1's record for it.
   touch "$A/on"; setrunf "autopilot-start-$TS" branch; fresh; withrec="$OUT"
   mv "$A/worktree" "$C/rec.hold"; fresh; norec="$OUT"; mv "$C/rec.hold" "$A/worktree"
-  noiso "$withrec" && [ "$withrec" = "$norec" ] && ok "hook (r9 a2): a branch-mode run never follows an earlier worktree run's record, even when it made no new tag" || bad "hook r9 a2" "with: $withrec / without: $norec"
+  noiso "$withrec" && [ "$withrec" = "$norec" ] && ok "hook (r9 a2): a branch-mode run file never makes the hook follow an earlier worktree run's record" || bad "hook r9 a2" "with: $withrec / without: $norec"
+  # (r13) stale run file (mode=worktree, W1) + a new branch run that skipped step 4: the flag has its own nonce, the run
+  # file was never stamped with it (flag=), so the hook, doctor and report treat it as no run file.
+  gitq switch -c autopilot/20261123-1150; gitq tag autopilot-start-20261123-1150
+  setrunf "autopilot-start-$TS" worktree; printf 'session=s13\nnonce=abcdefgh123456\n' > "$A/on"; SID=s13
+  fresh; noiso "$OUT" && ok "hook (r13): a stale run file (mode=worktree) not stamped for the live flag is ignored: W1's worktree is not followed" || bad "hook r13" "$OUT"
+  doc_iso
+  case "$OUT" in *"warn  $A/run (tag=autopilot-start-$TS, mode=worktree) was written for an earlier flag"*) ok "doctor (r13): warns that the run file is an earlier run's" ;; *) bad "doctor r13 stale" "$OUT" ;; esac
+  case "$OUT" in *"warn  git: HEAD is on autopilot/20261123-1150, whose start tag autopilot-start-20261123-1150 is newer than the run file's tag autopilot-start-$TS"*) ok "doctor (r13): warns that HEAD's autopilot/<ts> start tag is newer than the run file's" ;; *) bad "doctor r13 newer tag" "$OUT" ;; esac
+  rep; case "$(cat "$A/report.md")" in *"Run worktree"*) bad "report r13" "$(grep -n 'Run worktree' "$A/report.md")" ;; *) ok "report (r13): a stale run file does not send the review to W1's worktree" ;; esac
+  printf 'tag=autopilot-start-%s\nmode=worktree\nflag=123456\n' "$TS" > "$A/run"; fresh
+  case "$OUT" in *Isolation*) ok "hook (r13): the same run file stamped with the live flag's nonce is trusted (W1's own run)" ;; *) bad "hook r13 stamped" "$OUT" ;; esac
+  printf 'session=s13\nnonce=abcdefgh123456\n' > "$A/on"; printf 'tag=autopilot-start-%s\nmode=worktree\n' "$TS" > "$A/run"; fresh
+  noiso "$OUT" && ok "hook (r13): an unstamped run file is ignored while the flag has a nonce" || bad "hook r13 unstamped" "$OUT"
+  gitq switch "$FROM"; gitq branch -D autopilot/20261123-1150; gitq tag -d autopilot-start-20261123-1150; : > "$A/on"; SID=""; setrunf "autopilot-start-$TS" branch
+  # a finished run's flag= stamp survives the helper writing the same run's file again
+  printf 'tag=autopilot-start-%s\nmode=worktree\nflag=123456\n' "$TS" > "$A/run"; wth "$P"
+  grep -qx 'flag=123456' "$A/run" && ok "helper: rewriting the run's identity keeps its flag= stamp" || bad "helper flag stamp" "$(cat "$A/run")"
+  setrunf "autopilot-start-$TS" branch
+  # skill text: what "continuing a run" means, the worktree replacement and the stamp
+  grep -q 'Continuing a run\*\* is valid only when `.claude/autopilot/run` says `mode=branch`' "$SKILL" && grep -q 'and the checkout is on `autopilot/<ts>` for that file' "$SKILL" && grep -q 'this is a new run: do the full order (1)–(4)' "$SKILL" \
+    && ok "skill: a run continues only with mode=branch on its own autopilot/<ts> branch; otherwise the full order (1)-(4)" || bad "skill continuing" "rule missing in SKILL.md"
+  grep -q 'Never write a run file whose `tag=` is not the start tag of the `autopilot/<ts>` branch' "$SKILL" && ! grep -q 'newest start tag on that branch' "$SKILL" \
+    && ok "skill: never a run file for a tag whose branch is not the current autopilot/<ts>" || bad "skill run file rule" "rule missing or the old 'newest start tag' text is still there"
+  grep -q 'replace$' "$SKILL" && grep -q 'steps (1)–(4) above' "$SKILL" && grep -q 'do not write `mode=branch`' "$SKILL" && ! grep -q 'three-step branch order' "$SKILL" \
+    && ok "skill: isolation=worktree replaces steps (1)-(4); the helper writes mode=worktree" || bad "skill worktree replace" "text missing"
+  grep -q 'flag=<the last 6 characters' "$SKILL" && grep -q 'flag=<the last 6 characters' "$REPO/skills/autopilot/references/standalone-setup.md" \
+    && ok "skill: the run file is stamped with the flag's nonce (SKILL.md and standalone setup)" || bad "skill flag stamp" "missing"
+  for s in skills/status/SKILL.md skills/stop/SKILL.md; do
+    grep -q 'without a$\|without a `base=` line' "$s" && grep -q 'branch=autopilot/<ts>' "$s" && ok "$s: a record without base= matches through branch=autopilot/<ts> (as runid)" || bad "$s base rule" "missing"
+  done
+  grep -q 'rm -f .claude/autopilot/run' "$REPO/skills/autopilot/references/standalone-setup.md" && ok "standalone setup: the run file is not written through a symlink" || bad "standalone run symlink" "missing"
   # (r9 b) a new branch-mode run R2 per start step 4; the user's checkout is switched back to their branch mid-run.
   branchrun 20261123-1200; fresh
   noiso "$OUT" && ok "hook (r9 b): the new branch run on its branch ignores W1's record" || bad "hook r9 b (on its branch)" "$OUT"

@@ -82,6 +82,8 @@ while ! mkdir "$lk" 2>/dev/null; do
       lockpid "$stl"
       if [ "$R" != "$lpid" ] && [ -n "$R" ] && kill -0 "$R" 2>/dev/null && mkdir "$lk" 2>/dev/null; then
         printf '%s\n' "$R" > "$lk/pid" 2>/dev/null
+      elif [ -z "$R" ] && [ -z "$lpid" ] && [ -z "$(find "$stl" -maxdepth 0 -mmin +1 2>/dev/null)" ]; then
+        mkdir "$lk" 2>/dev/null   # a helper that has just made its lock and not yet written its pid: given back too (its pid write lands in the new folder)
       fi
       rm -f "$stl/pid"; rmdir "$stl" 2>/dev/null
     fi
@@ -166,9 +168,17 @@ wtrestore() {
 # report, the doctor and the stop/status skills use to tell the live run's record from an earlier run's: written
 # afresh (a new file renamed into place, never through a link) whenever this helper hands out a worktree.
 setrun() {
-  local t
+  local t ln i=0 fl=""
+  # The flag= stamp the skill added for the live flag (see runid in the Stop hook) stays when the same run is written again.
+  if [ -f "$runf" ] && [ ! -L "$runf" ]; then
+    while [ "$i" -lt 16 ] && { IFS= read -r -n 1024 ln || [ -n "$ln" ]; }; do
+      i=$((i + 1)); ln="${ln%"$cr"}"; ln="${ln#"$bom"}"
+      case "$ln" in flag=*) fl="${ln#flag=}"; break ;; esac
+    done < "$runf"
+    case "$fl" in *[!A-Za-z0-9_-]*) fl="" ;; esac
+  fi
   t="$(mktemp "$d/.run.XXXXXX" 2>/dev/null)" || die "cannot create a file in $(q "$d") (the worktree $(q "$wt") is ready, but $(q "$runf") was not written)"
-  { printf 'tag=%s\nmode=worktree\n' "$1" > "$t" && mv -f "$t" "$runf"; } || { rm -f "$t"; die "cannot write $(q "$runf") (the worktree $(q "$wt") is ready)"; }
+  { printf 'tag=%s\nmode=worktree\n' "$1" > "$t" && { [ -z "$fl" ] || printf 'flag=%s\n' "$fl" >> "$t"; } && mv -f "$t" "$runf"; } || { rm -f "$t"; die "cannot write $(q "$runf") (the worktree $(q "$wt") is ready)"; }
 }
 # A run that already has a worktree keeps it; a finished run's record is archived — but only once the new worktree
 # exists (every check comes first, so a failure never leaves the record archived and nothing in its place).

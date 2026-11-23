@@ -37,12 +37,14 @@ Stop hook is registered automatically and only the status-line script needs copy
    step 4 write `.claude/autopilot/run` yourself, before the flag — in both isolation modes:
 
    ```bash
-   printf 'tag=%s\nmode=%s\n' autopilot-start-YYYYMMDD-HHMM branch > .claude/autopilot/run   # or: worktree
+   rm -f .claude/autopilot/run   # drops a symbolic link instead of writing through it (the helper refuses one too)
+   [ -e .claude/autopilot/run ] || printf 'tag=%s\nmode=%s\n' autopilot-start-YYYYMMDD-HHMM branch > .claude/autopilot/run   # or: worktree
    ```
 
    With `mode=worktree` the tag is the record's `base=`. The hook below follows a worktree record only
    when this file says `mode=worktree` and the record's `base=` is its `tag=`; a continuing run keeps the
-   file, a new run replaces it.
+   file, a new run replaces it. After writing the flag (start step 6) add a third line
+   `flag=<the last 6 characters of the flag's nonce>`: the hook ignores a run file written for another flag.
 
 ## `~/.claude/hooks/autopilot-stop.sh`
 
@@ -214,6 +216,7 @@ claim() {   # bind the flag to this session: under a lock, re-validated, rewritt
   tmp="$(mktemp "$d/.on.XXXXXX" 2>/dev/null)" || { rmdir "$lock" 2>/dev/null; exit 0; }
   printf 'session=%s\n' "$sid" > "$tmp"
   if [ -n "$deadline" ]; then printf 'until=%s\n' "$deadline" >> "$tmp"; fi
+  if [ -n "$nonce" ]; then printf 'nonce=%s\n' "$nonce" >> "$tmp"; fi   # the run file's flag= stamp refers to it
   if [ ! -f "$flag" ]; then rm -f "$tmp"; rmdir "$lock" 2>/dev/null; exit 0; fi   # stopped meanwhile
   mv -f "$tmp" "$flag"
   rmdir "$lock" 2>/dev/null
@@ -403,19 +406,34 @@ wtvalid() {
 # before run files existed), the record's wt, wbr, wbase, wfrom (hasrec=1 when there is a record; with no base= line the
 # base is the helper's autopilot-start-<ts> for branch=autopilot/<ts>) and wlive=1 when the record is the run's own:
 # mode=worktree and the record's base= is the run's tag. Bounded reads, never through a link. Builtins only (no fork).
+# A run file is trusted only for the flag it was written for: its flag= line is the last 6 characters of the flag's
+# nonce= (the skill stamps it when it writes the flag). While the flag has a nonce, a run file with another flag= (or
+# none) is an earlier run's leftover: rstale=1, stag/smode say what it names, and rtag/rmode stay empty (as with no run
+# file). A flag without a usable nonce (older runs, the example value) is not checked.
 runid() {
-  local f="$1/run" ln i=0
-  rtag=""; rmode=""; wt=""; wbr=""; wbase=""; wfrom=""; hasrec=0; wlive=0
+  local f="$1/run" ln i=0 rflag="" fn=""
+  rtag=""; rmode=""; rstale=0; stag=""; smode=""; wt=""; wbr=""; wbase=""; wfrom=""; hasrec=0; wlive=0
   if [ -f "$f" ] && [ ! -L "$f" ]; then
     while [ "$i" -lt 16 ] && { IFS= read -r -n 1024 ln || [ -n "$ln" ]; }; do
       i=$((i + 1)); ln="${ln%"$cr"}"; ln="${ln#"$bom"}"
       case "$ln" in
         tag=*)  [ -z "$rtag" ] && rtag="${ln#tag=}" ;;
         mode=*) [ -z "$rmode" ] && rmode="${ln#mode=}" ;;
+        flag=*) [ -z "$rflag" ] && rflag="${ln#flag=}" ;;
       esac
     done < "$f"
     case "$rtag" in autopilot-start-*) case "$rtag" in *[!A-Za-z0-9_.-]*) rtag="" ;; esac ;; *) rtag="" ;; esac
     case "$rmode" in branch|worktree) ;; *) rmode=""; rtag="" ;; esac
+    if [ -n "$rmode" ] && [ -f "$1/on" ] && [ ! -L "$1/on" ]; then
+      i=0
+      while [ "$i" -lt 16 ] && { IFS= read -r -n 256 ln || [ -n "$ln" ]; }; do
+        i=$((i + 1)); ln="${ln%"$cr"}"; ln="${ln#"$bom"}"
+        case "$ln" in nonce=*) fn="${ln#nonce=}" ;; esac
+      done < "$1/on"
+      case "$fn" in *[!A-Za-z0-9_-]*) fn="" ;; esac
+      { [ "${#fn}" -ge 8 ] && [ "$fn" != k3v9q2xw7m4p ]; } || fn=""
+      if [ -n "$fn" ] && [ "${fn: -6}" != "$rflag" ]; then rstale=1; stag="$rtag"; smode="$rmode"; rtag=""; rmode=""; fi
+    fi
   fi
   f="$1/worktree"; i=0
   if [ -f "$f" ] && [ ! -L "$f" ]; then
