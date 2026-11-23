@@ -224,6 +224,8 @@ lang=en
 # где работает автопилот: branch = здесь, на ветке autopilot/...; worktree = в собственном git worktree
 # рядом с проектом (<проект>-autopilot-<время>), чтобы вы тем временем продолжали работать здесь
 isolation=branch
+# защита от заражения: on = после веб-страниц или текста с экрана спрашивать перед опасными действиями, пока вы не напишете
+taint=off
 ```
 
 `#` начинает комментарий в любом месте строки, так что комментарии после значения тоже допустимы.
@@ -268,6 +270,19 @@ isolation=branch
   привязывает только ту сессию, чья собственная команда записала случайный nonce флага (прочитать флаг недостаточно). Он читает
   несколько небольших файлов состояния, никогда не выполняет их содержимое и не обращается к сети.
   См. [SECURITY.md](SECURITY.md).
+
+### Защита от заражения (по желанию)
+
+Веб-страница или окно на экране может содержать инструкции, адресованные Claude (prompt injection). С `taint=on` в
+`autopilot.conf` чтение веб-содержимого (WebFetch, WebSearch, [fresh-web](https://github.com/Vobank/fresh-web)) или
+текста с экрана ([claude-arms](https://github.com/Vobank/claude-arms) `screenshot`, `list_elements`, `list_windows`)
+помечает сессию *заражённой*. До вашего следующего сообщения Claude Code просит подтвердить каждый опасный шаг и
+объясняет почему: запись в `.claude/`, `CLAUDE.md`, `.mcp.json`, `settings*.json`, хуки, файлы CI
+(`.github/workflows/` и подобные), конфиг git, `~/.ssh` или профили оболочки, а также команды `git config`,
+`git push`, `ssh`/`scp` и отправку данных через curl, wget или `Invoke-WebRequest`. Всё остальное работает как прежде.
+По умолчанию выключено: долгий прогон без присмотра обычно читает веб в начале (сравнение с аналогами), а файлы CI
+создаёт позже, и с защитой он будет ждать вас на этом шаге. Это растяжка (сопоставление путей и команд по шаблонам), а
+не песочница; работает только при установке плагином.
 
 ## Ограничения
 
@@ -320,8 +335,8 @@ skills/autopilot/references/       справочник, проверки, ре�
 skills/status, skills/stop         /autopilot:status и /autopilot:stop
 skills/doctor                      /autopilot:doctor (запускает scripts/autopilot-doctor.sh)
 agents/                            architect, reviewer, scout
-hooks/hooks.json                   регистрирует Stop-хук в установках плагина
-scripts/                           исходники хука, строки состояния, doctor и отчёта для проверки
+hooks/hooks.json                   регистрирует Stop-хук и защиту от заражения в установках плагина
+scripts/                           исходники хука, защиты от заражения, строки состояния, doctor и отчёта для проверки
 tests/run.sh                       набор тестов (Linux, macOS, Git Bash)
 evals/                             поведенческие evals для `claude plugin eval`
 tools/build.sh, tools/package.sh   встраивают скрипты в навык; собирают autopilot.zip
@@ -329,7 +344,7 @@ tools/build.sh, tools/package.sh   встраивают скрипты в нав
 
 ```bash
 bash tools/build.sh      # после правки scripts/
-bash tests/run.sh        # хук, владение, лимиты, конфиг, строка состояния, упаковка, версии
+bash tests/run.sh        # хук, владение, лимиты, конфиг, защита от заражения, строка состояния, упаковка, версии
 claude plugin validate . # манифесты плагина и маркетплейса
 ```
 

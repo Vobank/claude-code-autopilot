@@ -220,6 +220,8 @@ lang=en
 # where autopilot works: branch = here, on an autopilot/... branch; worktree = in its own git worktree
 # next to the project (<project>-autopilot-<time>), so you can keep coding here meanwhile
 isolation=branch
+# taint guard: on = after web pages or screen text, ask before sensitive actions until you send a message
+taint=off
 ```
 
 `#` starts a comment anywhere on a line, so inline comments after a value are fine too.
@@ -261,6 +263,19 @@ isolation=branch
   If the flag has no owner (no session id was available, e.g. the skill was uploaded to claude.ai), it binds only a session
   whose own tool call wrote the flag's random nonce (reading the flag is not enough). It reads a few small state files, never executes
   their content and never touches the network. See [SECURITY.md](SECURITY.md).
+
+### Taint guard (opt-in)
+
+A web page or a window on screen can carry instructions meant for Claude (prompt injection). With `taint=on` in
+`autopilot.conf`, reading web content (WebFetch, WebSearch, [fresh-web](https://github.com/Vobank/fresh-web)) or
+screen text ([claude-arms](https://github.com/Vobank/claude-arms) `screenshot`, `list_elements`, `list_windows`)
+marks the session *tainted*. Until you send your next message, Claude Code then asks you to confirm each sensitive
+step, with the reason: writes to `.claude/`, `CLAUDE.md`, `.mcp.json`, `settings*.json`, hooks, CI files
+(`.github/workflows/` and friends), git config, `~/.ssh` or shell profiles, and commands that run `git config`,
+`git push`, `ssh`/`scp`, or upload data with curl, wget or `Invoke-WebRequest`. Everything else runs as before. Off by
+default: a long unattended run usually reads the web early (benchmarks) and creates CI files later, so with it on such
+a run waits for you at that step. It is a tripwire (pattern matching on paths and commands), not a sandbox; it needs
+the plugin install.
 
 ## Limitations
 
@@ -312,8 +327,8 @@ skills/autopilot/references/       playbook, gates, review, templates, standalon
 skills/status, skills/stop         /autopilot:status and /autopilot:stop
 skills/doctor                      /autopilot:doctor (runs scripts/autopilot-doctor.sh)
 agents/                            architect, reviewer, scout
-hooks/hooks.json                   registers the Stop hook in plugin installs
-scripts/                           hook, status-line, doctor and review-packet sources
+hooks/hooks.json                   registers the Stop hook and the taint guard in plugin installs
+scripts/                           hook, taint guard, status-line, doctor and review-packet sources
 tests/run.sh                       test suite (Linux, macOS, Git Bash)
 evals/                             behavioural evals for `claude plugin eval`
 tools/build.sh, tools/package.sh   embed scripts into the skill; build autopilot.zip
@@ -321,7 +336,7 @@ tools/build.sh, tools/package.sh   embed scripts into the skill; build autopilot
 
 ```bash
 bash tools/build.sh      # after editing scripts/
-bash tests/run.sh        # hook, ownership, limits, config, status line, packaging, versions
+bash tests/run.sh        # hook, ownership, limits, config, taint guard, status line, packaging, versions
 claude plugin validate . # plugin and marketplace manifests
 ```
 
