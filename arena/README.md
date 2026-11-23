@@ -1,0 +1,61 @@
+# Autopilot Arena
+
+A public, long-horizon benchmark skeleton: does Claude Code with autopilot finish small real projects
+better than Claude Code without it? It complements [`evals/`](../evals/README.md), which checks single
+behaviours (activation, design-before-code) in minutes; the Arena scores finished work.
+
+**Status: a skeleton.** Three tasks, tooling and tests exist; no results are published. Do not quote a
+number until a configuration has n >= 5 scored runs (the report marks fewer as "not publishable").
+
+## Method
+
+1. **Seeded repositories.** Each task (`arena/tasks/<id>/`) has `prompt.md` (the only instruction the agent
+   gets), `seed/` (a small starter repo with stubs), `hidden/` (acceptance tests) and `meta.json`.
+2. **Hidden tests, written blind.** They are written from the prompt alone, before any run, and test only
+   behaviour the prompt specifies (an under-specified test is a bug in the task). `arena/reference/<id>/`
+   holds a known-good solution used only to prove the tests are passable; it is never given to an agent.
+3. **Two arms.** `with`: the plugin is loaded (`--plugin-dir`) and the prompt starts with "Enable autopilot."
+   `without`: same prompt, no plugin. Disable any user-level autopilot install for the `without` arm.
+4. **n >= 5 per configuration** (task x arm x model), a fresh workspace each time. Runs vary; report the
+   mean and spread, not the best run.
+5. **Scoring.** Primary: fraction of hidden tests passed. Also recorded: wall time and total tokens
+   (input + output + cache) from the `claude -p --output-format json` result, and cost when reported.
+
+## Anti-leak rules
+
+- Hidden tests are never in the agent's workspace: `score` copies the workspace to a temp folder and adds
+  the tests there; `prepare` and `run` refuse a workspace that contains any hidden file (by content) or a
+  `hidden` folder.
+- The prompt is stored beside the workspace (`run.json`, `prompt.md`), not inside it.
+- Reference solutions and hidden tests live outside `seed/`. Do not run the agent from the repository root.
+- Never edit a task after seeing results from it; add a new task id instead.
+- The agent has network access in a real run; tasks use the standard library only and nothing to look up.
+
+## Usage
+
+```bash
+python tools/arena.py list
+python tools/arena.py prepare todo-cli --arm with --repeat 5      # prints run directories
+python tools/arena.py run <run-dir>                               # dry run: prints the command
+python tools/arena.py run <run-dir> --i-accept-cost --max-budget-usd 20   # a real, PAID session
+python tools/arena.py score <run-dir>
+python tools/arena.py report [--json]
+```
+
+Runs live under `$TMP/autopilot-arena` (override with `--root`). A real run starts `claude -p` in the
+workspace with `acceptEdits` and `Bash,Read,Write,Edit,Glob,Grep` allowed. Review the command first.
+
+## Tasks
+
+| id | what | hidden tests |
+|---|---|---|
+| `todo-cli` | CLI todo app with JSON persistence | 9 |
+| `rate-limiter` | token-bucket library, fake clock, thread safety | 9 |
+| `md2html` | Markdown subset to HTML | 10 |
+
+## Limitations
+
+Tiny tasks finish fast, so autopilot's hours-long loop is barely exercised; add larger tasks before
+drawing conclusions about long-horizon work. Hidden tests measure behaviour, not code quality or
+architecture (use the `evals/` judge for that). Windows has no Bash sandbox in `claude plugin eval`, which
+does not affect this tool.

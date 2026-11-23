@@ -26,3 +26,6 @@ and add `Bash` to the case's allowed tools.
 
 Add a case whenever you change the skill description or activation rules: write it so it fails before
 your change and passes after.
+
+For multi-hour, whole-task measurements (hidden acceptance tests, wall time, tokens, n>=5 per arm) see
+the [Arena](../arena/README.md): `evals/` checks single behaviours, the Arena scores finished work.
