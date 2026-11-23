@@ -212,8 +212,10 @@ The full method lives in [`skills/autopilot/references/`](skills/autopilot/refer
 once reviews come back nits-only, each one is a **canary round**: the `saboteur` agent plants 1–2
 realistic bugs into a throwaway copy of the run's HEAD (`scripts/autopilot-canary.sh` makes a scratch
 worktree on an `autopilot-canary/<id>` branch, never your checkout or the run's branch, and exports it
-without history), records them in a sealed file the reviewer never sees, and the reviewer reviews that copy
-as usual. A nits-only verdict counts toward convergence only when the reviewer also reported every canary.
+without history), records them in a sealed file kept outside the project (not in the reviewer's brief, and the copy has
+no history to diff), and the reviewer reviews that copy as usual. This hides the canary from the brief; it is
+not a sandbox: the file sits on the same filesystem, read-only, and a reviewer that goes looking can find it.
+It runs only on the round that would confirm convergence, at most twice per attempt, and not when usage is high. A nits-only verdict counts toward convergence only when the reviewer also reported every canary.
 The script scores each round, removes only its own worktree, branch and copy, and the review packet
 (`report.md`) shows the canary recall. Details: [strict review](skills/autopilot/references/review.md#canary-round).
 
