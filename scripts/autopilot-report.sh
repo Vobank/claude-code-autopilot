@@ -5,6 +5,8 @@
 #
 # Usage:  bash autopilot-report.sh [project dir]   (default: $CLAUDE_PROJECT_DIR, else the current directory)
 # Reads:  .claude/autopilot/{log.md,archive.md,canary.tsv}; <config>/autopilot-usage and <config>/autopilot.conf (lang=);
+#         the bar's verified/claimed status and gap through `autopilot-verify-bar.sh --status` next to this script (it
+#         reads .claude/autopilot/bar-status and runs no check);
 #         git: the run's start tag (tag= of .claude/autopilot/run when it is on HEAD, else the newest autopilot-start-*
 #         tag on HEAD), the commits since it, diff totals, uncommitted tracked changes; wall time from the run's start
 #         (its run file's tag, else that newest tag). When the run file says mode=worktree — or, with no run file (a run
@@ -369,6 +371,12 @@ sect gates 15; gates="$R"
 sect decisions 20; decisions="$R"
 sect waiting 20; waiting="$R"
 sect stuck 10; stuck="$R"
+# Verified vs claimed: the bar's check: results recorded by autopilot-verify-bar.sh (next to this script), joined with
+# the log's current bar. Nothing is run here: --status only reads .claude/autopilot/bar-status.
+vstat=""; case "$0" in */*) vb="${0%/*}/autopilot-verify-bar.sh" ;; *) vb="autopilot-verify-bar.sh" ;; esac
+if [ "$total" -gt 0 ] && [ -f "$vb" ]; then
+  vstat="$(CLAUDE_CONFIG_DIR="$cfgdir" "${BASH:-bash}" "$vb" --status --lang "$lang" "$root" 2>/dev/null)" || vstat=""
+fi
 
 # --- git ------------------------------------------------------------------------------------------------------------------
 tag=""; br=""; ncommits=0; commits=""; short=""; added=""; dirty=0
@@ -473,6 +481,7 @@ tmp="$(mktemp "$d/.report.XXXXXX" 2>/dev/null)" || die "cannot create a file in 
     # shellcheck disable=SC2059  # the format is one of the label strings above
     printf "$T_bar\n" "$met" "$total"
     [ -n "$openl" ] && { printf '\n%s\n\n' "$T_open"; printf '%s' "$openl"; }
+    [ -n "$vstat" ] && printf '\n%s\n' "$vstat"
   else printf '%s\n' "$T_nobar"; fi
 
   printf '\n## %s\n\n' "$H_done"
@@ -578,6 +587,7 @@ tmp="$(mktemp "$d/.report.XXXXXX" 2>/dev/null)" || die "cannot create a file in 
   fi
   if [ -n "$ready" ]; then printf -- '- %s: %s\n' "$T_readiness" "$ready"
   elif [ "$total" -gt 0 ]; then printf -- '- %s: %s/%s\n' "$T_readiness" "$met" "$total"; fi
+  [ -n "$vstat" ] && printf -- '- %s\n' "${vstat%%"$nl"*}"
   if [ -n "$tag" ]; then
     # shellcheck disable=SC2059
     printf -- "- $T_ncommits" "$ncommits"; [ -n "$short" ] && printf ' · %s' "$short"; printf '\n'
