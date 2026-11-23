@@ -34,7 +34,10 @@ session's own run does.
      with isolation (`autopilot.conf`, read above, says `isolation=worktree` — the first `isolation=` line
      counts — and a regular file `.claude/autopilot/worktree` exists) the worktree path and branch
      from its `worktree=` and `branch=` lines, and whether that folder still exists. Without
-     `isolation=worktree` a record is a leftover of an earlier run: ignore it.
+     `isolation=worktree` a record is a leftover of an earlier run: ignore it — unless the run is on and
+     the record's `base=` tag is still the newest `autopilot-start-*` tag on HEAD: then isolation was
+     switched off mid-run; show the worktree anyway and warn that the hook now sends the run into the
+     user's checkout (put `isolation=worktree` back until the run is stopped).
    - **Readiness:** NN% = bar criteria met / total (count the ticked boxes — never estimate by eye).
    - **Left:** hours as a range, from plan estimates corrected by real pace (estimate vs. actual in
      "Done" and the archive).

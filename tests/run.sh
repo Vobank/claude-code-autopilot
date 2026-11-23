@@ -1246,6 +1246,9 @@ grep -q 'isolation=worktree' "$SKILL" && grep -q 'autopilot-worktree.sh' "$SKILL
   && ok "skill: isolation=worktree runs the helper, works by absolute path, never merges" || bad "skill isolation" "missing isolation text in SKILL.md"
 grep -q 'git worktree remove' skills/stop/SKILL.md && grep -q 'git worktree remove' "$SKILL" \
   && ok "stop skill and section 9 explain review/merge/remove of the worktree" || bad "stop skill worktree" "no git worktree remove"
+for s in skills/stop/SKILL.md "$SKILL"; do
+  grep -q "run's own \`autopilot/…\` branch" "$s" && grep -q 'git revert <commit>' "$s" && grep -q 'names.*as `base=`' "$s"     && ok "$(basename "$(dirname "$s")") skill: a reset only on the run's own branch, never to a recorded base= tag; safe commands otherwise" || bad "$s rollback rules" "missing the reset conditions"
+done
 grep -q '^isolation=branch$' README.md && grep -q '^isolation=branch$' README.ru.md && ok "README config blocks document isolation=" || bad "README isolation" "no isolation= line"
 
 echo "Skill"
