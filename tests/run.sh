@@ -591,6 +591,74 @@ new_case; printf 'five_hour_limit=$(touch %s/pwned)\nidle_limit=`touch %s/pwned2
 new_case; printf 'idle_limit=0\n' > "$H/.claude/autopilot.conf"; for _ in 1 2 3 4 5 6 7 8; do hook; done
 expect "idle_limit=0: spin check disabled" continue "$ON"
 
+echo "Stop hook: flight recorder (.claude/autopilot/flight.jsonl)"
+FL() { printf '%s' "$A/flight.jsonl"; }
+flines() { if [ -f "$(FL)" ]; then grep -c . "$(FL)"; else echo 0; fi; }
+# fj <key>: that key of the last flight line, as JSON (needs Python); fvalid: every line is a JSON object
+fj() { tail -n 1 "$(FL)" | utf8 "import json; sys.stdout.buffer.write(json.dumps(json.loads(s).get('$1'), ensure_ascii=False).encode())"; }   # UTF-8 bytes, also on Windows
+fvalid() { utf8 'import json
+for l in s.splitlines(): assert isinstance(json.loads(l), dict)' < "$(FL)" 2>/dev/null; }
+flcase() { new_case; printf 'session=fr-1\nnonce=frnonce12345\n' > "$A/on"; SID=fr-1; }
+if [ -n "$PY" ] && git --version >/dev/null 2>&1; then
+  flcase; gitq init; echo a > "$P/f"; gitq add f; gitq commit -m one; printf '.claude/autopilot/\n' >> "$P/.git/info/exclude"
+  cat > "$A/log.md" <<'EOF'
+# Estimate to finished product
+Readiness: 42% (5 of 12 bar criteria met)
+
+# Plan (most valuable first)
+- [x] finished item
+- [ ] [major] Parse "quoted" \ input	with a tab — ~2 h
+- [ ] the next one
+EOF
+  usage 45 3600 30 432000; hook
+  expect "flight recorder: the stop's decision is unchanged" continue "$ON"
+  [ "$(flines)" = 1 ] && fvalid && ok "one valid JSON line per stop" || bad "flight line" "$(cat "$(FL)" 2>&1)"
+  [ "$(fj round)" = 1 ] && [ "$(fj ev)" = '"round"' ] && [ "$(fj progress)" = true ] && [ "$(fj dt)" = null ] \
+    && ok "first line: round 1, progress, no previous line" || bad "first flight line" "$(cat "$(FL)")"
+  [ "$(fj head)" = "\"$(git -C "$P" rev-parse HEAD)\"" ] && ok "HEAD of the measured checkout recorded (no git fork for it)" || bad "flight head" "$(fj head)"
+  [ "$(fj ready)" = 42 ] && [ "$(fj item)" = '"[major] Parse \"quoted\" \\ input with a tab — ~2 h"' ] \
+    && ok "readiness and the first open plan item from the log (quotes, backslash, tab escaped)" || bad "flight log fields" "ready=$(fj ready) item=$(fj item)"
+  [ "$(fj five)" = 45 ] && [ "$(fj week)" = 30 ] && [ "$(fj lim_age)" != null ] && ok "limit figures recorded" || bad "flight limits" "$(cat "$(FL)")"
+  sleep 1.1; hook
+  [ "$(flines)" = 2 ] && [ "$(fj round)" = 2 ] && [ "$(fj progress)" = false ] && [ "$(fj idle)" = 1 ] && [ "$(fj dt)" -ge 1 ] 2>/dev/null \
+    && ok "second stop: round 2, no progress, wall time since the previous line" || bad "second flight line" "$(cat "$(FL)")"
+  if grep -qF -e "$P" -e "$C" -e fr-1 -e frnonce "$(FL)" "$A/.flight"; then bad "flight privacy" "$(cat "$(FL)" "$A/.flight")"
+  else ok "no path, session id or nonce in flight.jsonl (nor the nonce in .flight)"; fi
+  SID=someone-else; hook; SID=fr-1
+  [ "$(flines)" = 2 ] && ok "another session's stop writes nothing" || bad "flight foreign session" "$(flines) lines"
+  printf 'session=fr-1\nnonce=othernonce999\n' > "$A/on"; hook
+  [ "$(fj round)" = 1 ] && [ "$(fj dt)" = null ] && ok "a new run (new flag nonce) counts from round 1 again" || bad "flight new run" "$(fj round)"
+  touch "$A/stop"; hook
+  [ "$(fj ev)" = '"off"' ] && [ "$(fj why)" = '"stop"' ] && fvalid && ok "switch-off recorded: Stop button" || bad "flight off stop" "$(tail -n 1 "$(FL)")"
+  flcase; printf 'until=%s\n' $((NOW - 5)) >> "$A/on"; hook
+  [ "$(fj why)" = '"deadline"' ] && ok "switch-off recorded: deadline" || bad "flight off deadline" "$(cat "$(FL)" 2>&1)"
+  flcase; usage 80 3600 30 432000; hook
+  [ "$(fj why)" = '"limit5"' ] && [ "$(fj five)" = 80 ] && ok "switch-off recorded: 5-hour limit, with its figure" || bad "flight off limit5" "$(cat "$(FL)" 2>&1)"
+  flcase; printf 'idle_limit=2\n' > "$H/.claude/autopilot.conf"; hook; sleep 0.05; hook; sleep 0.05; hook
+  [ "$(fj why)" = '"idle"' ] && [ "$(fj progress)" = false ] && [ "$(flines)" = 3 ] && ok "switch-off recorded: spinning (one line per stop)" || bad "flight off idle" "$(cat "$(FL)" 2>&1)"
+  flcase; printf 'flight_recorder=0\n' > "$H/.claude/autopilot.conf"; hook
+  [ ! -e "$(FL)" ] && ok "flight_recorder=0: nothing recorded" || bad "flight off switch" "file written"
+  flcase; rm "$A/on"; hook
+  [ ! -e "$(FL)" ] && ok "no flag: nothing recorded" || bad "flight no flag" "file written"
+  flcase; mkdir "$(FL)"; : > "$ERR"; hook
+  expect "flight.jsonl is a folder: the hook still decides" continue "$ON"
+  [ ! -s "$ERR" ] && ok "an unwritable flight file never reaches stderr" || bad "flight stderr" "$(cat "$ERR")"
+  flcase; echo keep > "$C/target"
+  if mklink "$C/target" "$(FL)"; then hook; [ "$(cat "$C/target")" = keep ] && ok "a linked flight.jsonl is never written through" || bad "flight link" "target changed"
+  else ok "flight link test skipped (no symlinks here)"; fi
+  flcase; echo '{"old":1}' > "$(FL)"; printf '4000 %s 7 xx\n' "$NOW" > "$A/.flight"; hook
+  [ "$(cat "$A/flight.1.jsonl" 2>/dev/null)" = '{"old":1}' ] && [ "$(flines)" = 1 ] && [ "$(fj round)" = 1 ] \
+    && ok "rotation: after 4000 lines the file moves to flight.1.jsonl" || bad "flight rotation" "$(ls -A "$A")"
+  grep -q '^flight_recorder=1$' README.md && grep -q '^flight_recorder=1$' README.ru.md \
+    && ok "README documents flight_recorder" || bad "README flight_recorder" "missing"
+else
+  ok "flight recorder tests skipped (need Python and git)"
+fi
+if [ -n "$PY" ]; then
+  rout="$("$PY" -I tests/test_replay.py 2>&1)" && ok "tools/replay.py fixture tests ($(printf '%s\n' "$rout" | sed -n 's/^Ran \([0-9]*\) tests.*/\1/p' | tr -d '\r') tests)" \
+    || bad "tools/replay.py fixture tests" "$rout"
+else ok "replay tests skipped (no Python)"; fi
+
 echo "Status line"
 new_case
 line() { OUT="$(printf '%s' "$1" | HOME="$H" "$SH" "$LINE")"; }
