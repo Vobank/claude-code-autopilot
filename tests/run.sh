@@ -1058,6 +1058,16 @@ else ok "verify linked log (skipped: no symlinks here)"; fi
 vb_case; rm -f "$A/log.md"; vb "$P"; [ "$CODE" = 2 ] && ok "verify: no log, exit 2" || bad "verify no log" "code $CODE"
 vb_case; vb --timeout abc "$P"; [ "$CODE" = 2 ] && [ ! -e "$A/bar-status" ] && ok "verify: a bad --timeout is a usage error, nothing run" || bad "verify usage" "code $CODE"
 grep -v -e '^run ' -e '^запуск ' -e '^autopilot-verify-bar: ' "$ROOT/verify-stderr" > "$C/unexpected" 2>/dev/null; [ ! -s "$C/unexpected" ] && ok "verify: stderr carries only progress lines and its own messages" || bad "verify stderr" "$(head -3 "$C/unexpected")"
+# Output is bounded: a newline-free flood neither hangs nor grows bar-status.out.
+n=$((n + 1)); C="$ROOT/case$n"; mkdir -p "$C/p/.claude/autopilot"
+printf '# Bar
+- [x] flood
+  check: yes | head -c 50000000
+' > "$C/p/.claude/autopilot/log.md"
+bash "$VB" --timeout 60 "$C/p" >/dev/null 2>&1
+sz="$(wc -c < "$C/p/.claude/autopilot/bar-status.out" 2>/dev/null | tr -d ' ')"
+[ -n "$sz" ] && [ "$sz" -le 8192 ] && ok "verify: flooding check output stays bounded (bar-status.out <= 8 KB)" || bad "verify output bound" "size=$sz"
+bash "$VB" --list "$C/p" 2>&1 | grep -q 'arbitrary code' && ok "verify: --list carries the arbitrary-code warning" || bad "verify --list warning" ""
 # The denylist: what is refused and what runs.
 vb_case
 { printf '# Bar\n'; while IFS= read -r c; do printf -- '- [x] c\n  check: %s\n' "$c"; done <<'EOF'
