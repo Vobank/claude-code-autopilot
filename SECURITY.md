@@ -56,8 +56,10 @@
   `/autopilot:stop`, never by the Stop hook or the status line), in the project folder (or `--in`), with stdin
   from `/dev/null` and a per-check timeout; it refuses a linked or git-tracked state folder (a log that came with
   a repository) and refuses commands that look destructive or irreversible (`rm`, `mv`, `> file`, `sed -i`,
-  `sudo`, `kill`, `shutdown`, `push`/`publish`/`deploy`, git commands that change or send anything). The
-  denylist catches accidents; it is not a sandbox. It writes only `.claude/autopilot/bar-status` and
+  `sudo`, `kill`, `shutdown`, `push`/`publish`/`deploy`, git commands that change or send anything). A `check:` line is
+  arbitrary code that runs with your rights when the model runs the script; the denylist only catches obvious
+  destructive typos and is trivially bypassed (`python -c`, `curl | sh`, `${r}m`, `git -c alias.x=!…`), it is not a
+  sandbox. The skill therefore runs only checks it wrote itself in this run, never ones from outside content. It writes only `.claude/autopilot/bar-status` and
   `bar-status.out`, through a temporary file and a rename.
 - The **skill** instructs Claude never to push, deploy, delete outside the project, send anything or
   buy anything, not to use real credentials, production systems, paid APIs or global installs, and to

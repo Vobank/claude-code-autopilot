@@ -213,8 +213,9 @@ A ticked box in the bar is only a claim. Under each criterion autopilot writes h
 `scripts/autopilot-verify-bar.sh` runs every `check:` in the project folder (or the run's worktree with `--in`), each
 with a timeout (300 s, `--timeout N`) and stdin from `/dev/null`, and records pass/fail with the time in
 `.claude/autopilot/bar-status`. Commands that look destructive or irreversible — `rm`, `mv`, `> file`, `sed -i`,
-`git reset`/`clean`/`checkout`/`push`, `publish`, `deploy`, `sudo`, `shutdown`, … — are refused, not run (a guard
-against accidents, not a sandbox); linked or git-tracked state is refused entirely. The status line then shows
+`git reset`/`clean`/`checkout`/`push`, `publish`, `deploy`, `sudo`, `shutdown`, … — are refused, not run. This is only a guard against obvious destructive typos, not a sandbox: a `check:` line is
+arbitrary code that runs when the model runs the script (`python -c`, `curl | sh` and the like get through), so
+autopilot runs only checks it wrote itself and never ones from outside content; linked or git-tracked state is refused entirely. The status line then shows
 `verified 7/12 · claimed 9/12`, and the review packet lists the gap: criteria ticked `[x]` whose check fails, timed
 out, was refused, has not run since it changed, or does not exist. `--status` prints the same without running
 anything; `--list` shows what would run. Autopilot runs the script after each item and before the review packet; the

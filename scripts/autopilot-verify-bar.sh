@@ -6,7 +6,8 @@
 # Usage:  bash autopilot-verify-bar.sh [options] [project dir]   (default: $CLAUDE_PROJECT_DIR, else the current directory)
 #   --in DIR      run the checks in DIR (under isolation=worktree: the run's worktree); default: the project dir
 #   --timeout N   seconds per check (default 300, or $AUTOPILOT_CHECK_TIMEOUT); a check still running then is killed
-#   --list        print each check and whether it would run or be refused; runs nothing, writes nothing
+#   --list        print each check and whether it would run or be refused, with a warning header and an origin hint
+#                 (the criterion number, the log's modification time); runs nothing, writes nothing
 #   --status      print "verified X/Y · claimed Z/Y" and the gap from the recorded results; runs nothing, writes nothing
 #   --lang en|ru  labels (default: Russian when the log's bar heading is Russian or autopilot.conf says lang=ru)
 # Log:    the Bar section of .claude/autopilot/log.md (heading "Bar…", "Планка…" or "Критерии…"). Each checkbox line is
@@ -25,7 +26,9 @@
 #         /dev/null), sed -i / perl -i, find -delete, kill/shutdown/sudo, push/publish/deploy/upload, and git commands
 #         that change or send anything (reset, clean, checkout, switch, restore, stash, commit, merge, rebase, push,
 #         pull, fetch, rm, mv, worktree, gc, …; branch/tag with -d/-D/-m/-f). The denylist catches accidents; it is
-#         not a sandbox. Linked or git-tracked state (it came with the repository) is refused: its commands are not
+#         not a sandbox and is easily bypassed (python -c, curl | sh, ${r}m, git -c alias.x='!...'): a check: line is
+#         arbitrary code that runs when this script runs; run only checks you wrote yourself. Output is bounded: each
+#         check's output is cut at 1 MB (head -c), bar-status.out keeps the last 8 KB. Linked or git-tracked state (it came with the repository) is refused: its commands are not
 #         this user's.
 # Exit:   0 — every check passed (or --list / --status); 1 — a check failed, timed out or was refused;
 #         2 — usage error, no log, or foreign state.
@@ -46,7 +49,7 @@ while [ $# -gt 0 ]; do
     --status) mode=status; shift ;;
     --lang) [ $# -ge 2 ] || die "--lang needs en or ru"; lang="$2"; shift 2 ;;
     --lang=*) lang="${1#--lang=}"; shift ;;
-    -h|--help) sed -n '2,32p' "$0"; exit 0 ;;
+    -h|--help) sed -n '2,36p' "$0"; exit 0 ;;
     --) shift; [ $# -gt 0 ] && { root="$1"; shift; } ;;
     -*) die "unknown option $1" ;;
     *) [ -z "$root" ] || die "one project dir only"; root="$1"; shift ;;
@@ -136,6 +139,8 @@ if [ "$lang" = ru ]; then
   L_jd="Оценено ревью (не запускается):"; L_unt="Проверка проходит, но не отмечено:"; L_out="Вывод непрошедших проверок: %s"
   L_run="запуск"; L_would="будет запущено"; L_refl="отклонено"; L_nochk="В планке нет строк check:."
   L_nobar="В логе нет критериев планки."
+  L_warn="ВНИМАНИЕ: строка check: — произвольный код, он выполняется при запуске скрипта. Чёрный список ловит лишь очевидные разрушительные опечатки и легко обходится. Запускайте только проверки, которые написали сами."
+  L_origin="Происхождение: строки check: взяты из лога; он изменён"
 else
   L_head="Verified %s/%s · claimed %s/%s"; L_judged="judged by review %s"; L_asof="checks run %s"; L_never="no checks run yet"
   L_gap="Gap — claimed [x] but not verified by a check (%s):"; L_nogap="No gap: everything claimed is verified by a check or a review."
@@ -144,6 +149,8 @@ else
   L_jd="Judged by review (not runnable):"; L_unt="Check passes but not ticked:"; L_out="Output of the checks that did not pass: %s"
   L_run="run"; L_would="would run"; L_refl="refused"; L_nochk="No check: lines in the bar."
   L_nobar="No bar criteria in the log."
+  L_warn="WARNING: a check: line is arbitrary code that runs when this script runs. The denylist only catches obvious destructive typos and is easily bypassed. Run only checks you wrote yourself."
+  L_origin="Origin: the check: lines come from the log, last modified"
 fi
 fmt() { date -d "@$1" "+$2" 2>/dev/null || date -r "$1" "+$2" 2>/dev/null; }
 clean() { R="${1//$tab/ }"; R="${R//$cr/}"; R="${R//$nl/ }"; }
@@ -226,6 +233,7 @@ refused() {
 
 # --- run one check: run1 <command> <output file> -> exit code (124 = timed out) ---------------------------------------
 shbin="${BASH:-bash}"
+cap=1048576   # bytes of output kept per check (head -c): a newline-free flood cannot grow the temp file
 tobin=""
 if [ -z "${AUTOPILOT_VERIFY_WATCHDOG:-}" ]; then   # (the variable is for the tests: the fallback used on macOS)
   for t in timeout gtimeout; do
@@ -236,13 +244,15 @@ run1() {
   local rc pid wpid mark="$2.timedout"
   if [ -n "$tobin" ]; then
     # GNU timeout runs the check in a process group of its own and signals the whole group (-k: KILL 5 s later).
-    ( cd "$wd" && AUTOPILOT_VERIFY=1 "$tobin" -k 5 "$to" "$shbin" -c "$1" ) < /dev/null > "$2" 2>&1
+    ( ( cd "$wd" && AUTOPILOT_VERIFY=1 "$tobin" -k 5 "$to" "$shbin" -c "$1" ) < /dev/null 2>&1 | head -c "$cap" > "$2"
+      exit "${PIPESTATUS[0]}" )
     rc=$?; [ "$rc" = 137 ] && [ $(( $(date +%s) - t0 )) -ge "$to" ] && rc=124
     return "$rc"
   fi
   rm -f "$mark"
   set -m 2>/dev/null   # its own process group, so the watchdog stops the check's children too
-  ( cd "$wd" && AUTOPILOT_VERIFY=1 exec "$shbin" -c "$1" ) < /dev/null > "$2" 2>&1 &
+  ( ( cd "$wd" && AUTOPILOT_VERIFY=1 exec "$shbin" -c "$1" ) < /dev/null 2>&1 | head -c "$cap" > "$2"
+    exit "${PIPESTATUS[0]}" ) &
   pid=$!
   set +m 2>/dev/null
   ( i=0; while [ "$i" -lt "$to" ]; do sleep 1; kill -0 "$pid" 2>/dev/null || exit 0; i=$((i + 1)); done
@@ -258,11 +268,13 @@ run1() {
 # --- --list -------------------------------------------------------------------------------------------------------------
 if [ "$mode" = list ]; then
   [ "$nk" -gt 0 ] || { printf '%s\n' "$L_nochk"; exit 0; }
+  printf '%s\n' "$L_warn"
+  printf '%s %s\n\n' "$L_origin" "$(fmt "$(stat -c %Y "$log" 2>/dev/null || stat -f %m "$log" 2>/dev/null)" '%Y-%m-%d %H:%M')"
   j=1
   while [ "$j" -le "$nk" ]; do
     i="${kix[j]}"
-    if refused "${kcm[j]}"; then printf '%s (%s): %s — %s\n' "$L_refl" "$R" "${kcm[j]}" "${ctx[i]}"
-    else printf '%s: %s — %s\n' "$L_would" "${kcm[j]}" "${ctx[i]}"; fi
+    if refused "${kcm[j]}"; then printf '%s (%s): %s — %s [criterion #%s]\n' "$L_refl" "$R" "${kcm[j]}" "${ctx[i]}" "$i"
+    else printf '%s: %s — %s [criterion #%s]\n' "$L_would" "${kcm[j]}" "${ctx[i]}" "$i"; fi
     j=$((j + 1))
   done
   exit 0
@@ -273,7 +285,7 @@ if [ "$mode" = run ]; then
   tmp="$(mktemp "$d/.bar-status.XXXXXX" 2>/dev/null)" || die "cannot create a file in $d"
   otmp="$(mktemp "$d/.bar-status-out.XXXXXX" 2>/dev/null)" || { rm -f "$tmp"; die "cannot create a file in $d"; }
   out="$(mktemp "$d/.verify.XXXXXX" 2>/dev/null)" || { rm -f "$tmp" "$otmp"; die "cannot create a file in $d"; }
-  trap 'rm -f "$tmp" "$otmp" "$out" "$out.timedout"' EXIT
+  trap 'rm -f "$tmp" "$otmp" "$otmp.cut" "$out" "$out.timedout"' EXIT
   trap 'exit 130' INT TERM
   recs=""; j=1
   while [ "$j" -le "$nk" ]; do
@@ -287,7 +299,7 @@ if [ "$mode" = run ]; then
       if [ "$rc" = 0 ]; then res=pass; elif [ "$rc" = 124 ]; then res=timeout; else res=fail; fi
       if [ "$res" != pass ]; then
         printf '## %s\n$ %s\n(exit %s after %s s)\n' "${ctx[i]}" "$cmd" "$rc" "$secs" >> "$otmp"
-        tail -n 30 "$out" >> "$otmp" 2>/dev/null; printf '\n' >> "$otmp"
+        tail -n 30 "$out" 2>/dev/null | tail -c 4096 >> "$otmp"; printf '\n' >> "$otmp"
       fi
     fi
     printf '%s %-7s %s\n' "$L_run" "$res" "$cmd" >&2
@@ -360,7 +372,7 @@ if [ "$mode" = run ]; then
   } > "$tmp" || die "cannot write $tmp"
   [ -L "$st" ] && rm -f "$st"; [ -L "$so" ] && rm -f "$so"
   mv -f "$tmp" "$st" || die "cannot write $st"
-  if [ -s "$otmp" ]; then mv -f "$otmp" "$so" || die "cannot write $so"; else rm -f "$so" "$otmp"; fi
+  if [ -s "$otmp" ]; then tail -c 8192 "$otmp" > "$otmp.cut" 2>/dev/null && mv -f "$otmp.cut" "$otmp"; mv -f "$otmp" "$so" || die "cannot write $so"; else rm -f "$so" "$otmp"; fi
 fi
 
 # --- the summary (stdout; the review packet embeds it) -------------------------------------------------------------------
