@@ -31,8 +31,10 @@ session's own run does.
    `date -d @N '+%d.%m %H:%M'` (macOS: `date -r N '+%d.%m %H:%M'`).
 3. Report:
    - **State:** on / off; whose run (this session or another one); deadline if the flag has `until=`;
-     with isolation (a regular file `.claude/autopilot/worktree` exists) the worktree path and branch
-     from its `worktree=` and `branch=` lines, and whether that folder still exists.
+     with isolation (`autopilot.conf`, read above, says `isolation=worktree` — the first `isolation=` line
+     counts — and a regular file `.claude/autopilot/worktree` exists) the worktree path and branch
+     from its `worktree=` and `branch=` lines, and whether that folder still exists. Without
+     `isolation=worktree` a record is a leftover of an earlier run: ignore it.
    - **Readiness:** NN% = bar criteria met / total (count the ticked boxes — never estimate by eye).
    - **Left:** hours as a range, from plan estimates corrected by real pace (estimate vs. actual in
      "Done" and the archive).
