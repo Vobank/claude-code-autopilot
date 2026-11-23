@@ -11,7 +11,7 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions follo
   not enabled or pending a restart (arms; the feature query needs admin and is time-limited, so a failed query with
   WindowsSandbox.exe present is only "state not confirmed"; nothing is ever enabled) and fresh-web/arms not configured:
   exact names only, from user-scope MCP servers, this project's entry in `~/.claude.json` and `.mcp.json` servers the user
-  enabled (minus disabled ones), or plugins both enabled and installed. Reported as "configured (not verified
+  enabled (`enabledMcpjsonServers`, or `enableAllProjectMcpServers` in the user's own files, never in the repository's `.claude/settings.json`; minus `disabledMcpServers` and `disabledMcpjsonServers`), or plugins both enabled and installed. Reported as "configured (not verified
   connected)". Text taken from files is printed without control characters. An unknown flag is an error.
   One-line fix per finding. Without the flag the report is unchanged.
 
