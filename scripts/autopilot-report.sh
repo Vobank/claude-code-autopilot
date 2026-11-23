@@ -400,11 +400,14 @@ tmp="$(mktemp "$d/.report.XXXXXX" 2>/dev/null)" || die "cannot create a file in 
     printf "$T_untouched\n\n" "\`$root\`"
     printf -- '- %s: `git diff %s`%s\n' "$T_review" "$qrange" "$( [ "$wtok" = 1 ] && printf ' · `%s`' "$wt")"
     printf -- '- %s `git merge %s` %s\n' "$T_merge" "$qbr" "$T_mergenote"
-    if [ "$wtok" = 1 ]; then printf -- '- %s: `git worktree remove %s` · `git branch -d %s`\n' "$T_cleanup" "$qwt" "$qbr"; rmwt="\`git worktree remove $qwt\`"
-    else printf -- '- %s: `git worktree prune` · `git branch -d %s`\n' "$T_cleanup" "$qbr"; rmwt="\`git worktree prune\`"; fi
+    # The run's own worktree only (also a missing one: git then forgets just that registration) — never a global
+    # `git worktree prune`, and nothing for a recorded folder that is not this run's worktree.
+    rmwt=""
+    if [ -n "$wt" ] && { [ "$wtok" = 1 ] || [ ! -e "$wt" ] || [ "$W" = head ]; }; then rmwt="\`git worktree remove $qwt\`"; fi
+    printf -- '- %s: %s`git branch -d %s`\n' "$T_cleanup" "${rmwt:+$rmwt · }" "$qbr"
     printf '\n## %s\n\n' "$H_rollback"
     # shellcheck disable=SC2059
-    printf "$T_discard\n" "$rmwt $T_and \`git branch -D $qbr\`"
+    printf "$T_discard\n" "${rmwt:+$rmwt $T_and }\`git branch -D $qbr\`"
   elif [ "$iso" = 1 ]; then
     # Isolation, but the run's branch is gone (merged or deleted): nothing to reset — HEAD is the user's own work.
     printf '\n## %s\n\n%s\n' "$H_rollback" "$T_norollback"
