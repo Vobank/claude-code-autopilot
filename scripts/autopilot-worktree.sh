@@ -68,14 +68,21 @@ while ! mkdir "$lk" 2>/dev/null; do
   { [ -f "$lk/pid" ] && [ ! -L "$lk/pid" ]; } && IFS= read -r -n 32 lpid < "$lk/pid"
   lpid="${lpid//[!0-9]/}"
   if { [ -n "$lpid" ] && ! kill -0 "$lpid" 2>/dev/null; } || { [ -z "$lpid" ] && [ -n "$(find "$lk" -maxdepth 0 -mmin +1 2>/dev/null)" ]; }; then
+    # Take over atomically: of several waiters only one `mv` of the lock folder succeeds (rm + rmdir would let a second
+    # waiter delete the lock the first has just taken). If what was moved is not the dead helper's lock after all
+    # (a fresh one slipped in between the read and the move), it is put back.
     l2=""; { [ -f "$lk/pid" ] && [ ! -L "$lk/pid" ]; } && IFS= read -r -n 32 l2 < "$lk/pid"
-    [ "${l2//[!0-9]/}" = "$lpid" ] && { rm -f "$lk/pid"; rmdir "$lk" 2>/dev/null; }   # still the dead helper's lock
+    if [ "${l2//[!0-9]/}" = "$lpid" ] && mv "$lk" "$lk.stale.$$" 2>/dev/null; then
+      l3=""; { [ -f "$lk.stale.$$/pid" ] && [ ! -L "$lk.stale.$$/pid" ]; } && IFS= read -r -n 32 l3 < "$lk.stale.$$/pid"
+      if [ "${l3//[!0-9]/}" = "$lpid" ]; then rm -f "$lk.stale.$$/pid"; rmdir "$lk.stale.$$" 2>/dev/null
+      else mv "$lk.stale.$$" "$lk" 2>/dev/null || { rm -f "$lk.stale.$$/pid"; rmdir "$lk.stale.$$" 2>/dev/null; }; fi
+    fi
   fi
   [ "$tries" -le 120 ] || die "another autopilot-worktree.sh${lpid:+ (pid $lpid)} is working on $(q "$root"): run again when it is done (if none is running, delete the lock folder $(q "$lk"))"
   [ -d "$lk" ] && { sleep 0.25 2>/dev/null || sleep 1; }
 done
 trap 'rm -f "$lk/pid"; rmdir "$lk" 2>/dev/null' EXIT
-printf '%s\n' "$$" > "$lk/pid"
+printf '%s\n' "$$" > "$lk/pid" || die "cannot write the pid file in $(q "$lk")"
 
 # --- begin wtvalid (identical in autopilot-stop.sh, autopilot-report.sh, autopilot-doctor.sh, autopilot-worktree.sh; tests/run.sh compares them) ---
 gitdirof() {   # gitdirof <checkout> -> R: the git directory its .git names ("" when there is none we trust)
@@ -120,12 +127,29 @@ wtvalid() {
 }
 # --- end wtvalid ---
 gitdirof "$top" || die "cannot read $(q "$top/.git")"
-# merged <branch>: the branch's commits are all in the user's branch (from=) or in what their checkout has out.
-merged() {
-  { [ -n "$from" ] && git_ show-ref --verify -q "refs/heads/$from" && git_ merge-base --is-ancestor "refs/heads/$1" "refs/heads/$from" 2>/dev/null; } \
-    || git_ merge-base --is-ancestor "refs/heads/$1" HEAD 2>/dev/null
+# --- begin wtrestore (identical in autopilot-worktree.sh and autopilot-doctor.sh; tests/run.sh compares them) ---
+# wtrestore <branch> <from> <base>: the helper's decision about a run whose worktree folder is gone. Needs git_ (git in the
+# project). Sets hasbr (the branch exists), merged_ (its commits are all in the user's branch <from> or in HEAD), stale
+# (git still has the branch checked out at a folder that is gone), stalewt, elsewhere (another existing folder has it
+# out) and restore: 1 = re-attach the worktree to the branch (unmerged work, or the folder was lost before the run's
+# first commit — the branch is "merged" only because its tip is still the <base> tag); 0 = the run is finished.
+wtrestore() {
+  local b="$1" f="$2" t="$3" ln cur=""
+  hasbr=0; merged_=0; stale=0; stalewt=""; elsewhere=""; restore=0
+  [ -n "$b" ] && git_ show-ref --verify -q "refs/heads/$b" 2>/dev/null && hasbr=1
+  [ "$hasbr" = 1 ] || return 0
+  while IFS= read -r ln; do
+    case "$ln" in
+      "worktree "*) cur="${ln#worktree }" ;;
+      "branch refs/heads/$b") if [ -d "$cur" ]; then elsewhere="$cur"; else stale=1; stalewt="$cur"; fi ;;
+    esac
+  done < <(git_ worktree list --porcelain 2>/dev/null)
+  if [ -n "$f" ] && git_ show-ref --verify -q "refs/heads/$f" 2>/dev/null && git_ merge-base --is-ancestor "refs/heads/$b" "refs/heads/$f" 2>/dev/null; then merged_=1
+  elif git_ merge-base --is-ancestor "refs/heads/$b" HEAD 2>/dev/null; then merged_=1; fi
+  if [ "$merged_" = 0 ]; then restore=1
+  elif [ "$stale" = 1 ] && [ -n "$t" ] && [ "$(git_ rev-parse -q --verify "refs/heads/$b" 2>/dev/null)" = "$(git_ rev-parse -q --verify "refs/tags/$t^{commit}" 2>/dev/null)" ]; then restore=1; fi
 }
-
+# --- end wtrestore ---
 # A run that already has a worktree keeps it; a finished run's record is archived — but only once the new worktree
 # exists (every check comes first, so a failure never leaves the record archived and nothing in its place).
 fin=0; stale=0
@@ -159,25 +183,7 @@ if [ -f "$rec" ]; then
     printf '%s\n' "$wt"; exit 0
   fi
   { [ -e "$wt" ] || [ -L "$wt" ]; } && die "$(q "$wt") (recorded in $(q "$rec")) exists but is not a folder"
-  hasbr=0; [ -n "$br" ] && git_ show-ref --verify -q "refs/heads/$br" && hasbr=1
-  # Is the branch still checked out at a folder that is gone (stale git registration: the folder was deleted, not
-  # removed with `git worktree remove`), or in another folder that exists?
-  elsewhere=""; cur=""; stalewt=""
-  if [ "$hasbr" = 1 ]; then
-    while IFS= read -r ln; do
-      case "$ln" in
-        "worktree "*) cur="${ln#worktree }" ;;
-        "branch refs/heads/$br") if [ -d "$cur" ]; then elsewhere="$cur"; else stale=1; stalewt="$cur"; fi ;;
-      esac
-    done < <(git_ worktree list --porcelain 2>/dev/null)
-  fi
-  restore=0
-  if [ "$hasbr" = 1 ]; then
-    if ! merged "$br"; then restore=1
-    elif [ "$stale" = 1 ] && [ -n "$base" ] && [ "$(git_ rev-parse -q --verify "refs/heads/$br" 2>/dev/null)" = "$(git_ rev-parse -q --verify "refs/tags/$base^{commit}" 2>/dev/null)" ]; then
-      restore=1   # the folder was lost before the run's first commit: the branch is "merged" only because it has none
-    fi
-  fi
+  wtrestore "$br" "$from" "$base"
   if [ "$restore" = 1 ]; then
     # Restore only where this helper puts worktrees: <parent>/<project>-autopilot-*.
     case "${wt##*/}" in "${top##*/}-autopilot-"*) ;; *) wt_bad=1 ;; esac
