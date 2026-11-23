@@ -600,8 +600,8 @@ mv -f "$tmp" "$out" || { rm -f "$tmp"; die "cannot write $out"; }
 # Best effort: needs python and a start tag; never fails or changes the report.
 if [ -n "$top" ] && [ -n "$tag" ] && [ -n "${ref:-}" ]; then
   for pyc in python3 python; do
-    if "$pyc" -c 'import json' >/dev/null 2>&1; then
-      "$pyc" "$(dirname "${BASH_SOURCE[0]}")/autopilot-receipt.py" build --repo "$gr" --base "$tag" --ref "$ref" \
+    if "$pyc" -I -c 'import json' >/dev/null 2>&1; then
+      "$pyc" -I "$(dirname "${BASH_SOURCE[0]}")/autopilot-receipt.py" build --repo "$gr" --base "$tag" --ref "$ref" \
         --flight "$d/receipt-log.jsonl" --out "$d/receipt.json" >/dev/null || :   # stderr (e.g. "signing requested but ...") reaches the caller
       break
     fi

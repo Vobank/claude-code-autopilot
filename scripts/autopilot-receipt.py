@@ -44,15 +44,40 @@ def shell_argv(cmd):
     return [b, "-c", cmd] if b else None
 
 
+NOFOLLOW = getattr(os, "O_NOFOLLOW", 0)
+
+
+def open_safe(path, flags, mode=0o600):
+    """Open for writing; a symlink at the path is refused (never written through)."""
+    if os.path.islink(path):
+        raise OSError("refusing to write through a link: %s" % path)
+    return os.open(path, flags | NOFOLLOW | getattr(os, "O_BINARY", 0), mode)
+
+
 def append(flight, rec):
     os.makedirs(os.path.dirname(os.path.abspath(flight)), exist_ok=True)
-    with open(flight, "a", encoding="utf-8", newline="\n") as f:
-        f.write(json.dumps(rec, sort_keys=True, ensure_ascii=False) + "\n")
+    line = (json.dumps(rec, sort_keys=True, ensure_ascii=False) + "\n").encode("utf-8")
+    fd = open_safe(flight, os.O_WRONLY | os.O_APPEND | os.O_CREAT)
+    with os.fdopen(fd, "ab") as f:
+        f.write(line)
+
+
+def tmp_name(out, tag):
+    return "%s.%s.%d.%s" % (out, tag, os.getpid(), os.urandom(4).hex())
+
+
+def dirty(repo):
+    try:
+        return bool(git(repo, "status", "--porcelain", "--untracked-files=no"))
+    except RuntimeError:
+        return False
 
 
 def read_flight(path):
     recs = []
     try:
+        if os.path.islink(path):
+            return recs
         with open(path, encoding="utf-8") as f:
             for ln in f:
                 try:
@@ -71,6 +96,7 @@ def build(repo, base, ref, flight, out):
     full = {}
     entries, prev = [], ZERO
     recs = read_flight(flight)
+    used = set()
     for sha in shas:
         full[sha] = sha
         gates, reviews = [], []
@@ -78,10 +104,13 @@ def build(repo, base, ref, flight, out):
             c = str(r.get("commit") or "")
             if len(c) < 7 or not sha.startswith(c):
                 continue
+            used.add(id(r))
             if r["type"] == "gate":
                 g = {"cmd": str(r.get("cmd", "")), "output_sha256": str(r.get("output_sha256", ""))}
                 if "exit" in r:
                     g["exit"] = r["exit"]
+                if r.get("dirty"):
+                    g["dirty"] = True   # the gate ran with uncommitted changes: its output is not of this commit alone
                 gates.append(g)
             else:
                 reviews.append({"round": r.get("round"), "verdict": str(r.get("verdict", ""))})
@@ -90,8 +119,18 @@ def build(repo, base, ref, flight, out):
         entries.append(dict(e, hash=prev))
     rc = {"version": 1, "base": git(repo, "rev-parse", base + "^{commit}"), "head": shas[-1] if shas else None,
           "entries": entries, "head_hash": prev, "note": NOTE}
-    tmp = out + ".tmp"
-    with open(tmp, "wb") as f:
+    orphans = sum(1 for r in recs if id(r) not in used)
+    if orphans:
+        rc["orphan_records"] = orphans
+        print("receipt: %d recorded gate/review record(s) belong to commits no longer in %s..%s (amended or rebased "
+              "away) and are not in the receipt" % (orphans, base, ref), file=sys.stderr)
+    ndirty = sum(1 for e in entries for g in e["gates"] if g.get("dirty"))
+    if ndirty:
+        print("receipt: %d gate run(s) happened with uncommitted changes (marked dirty in the receipt)" % ndirty,
+              file=sys.stderr)
+    tmp = tmp_name(out, "tmp")
+    fd = open_safe(tmp, os.O_WRONLY | os.O_CREAT | os.O_EXCL)
+    with os.fdopen(fd, "wb") as f:
         f.write(json.dumps(rc, indent=1, sort_keys=True, ensure_ascii=False).encode("utf-8") + b"\n")
     os.replace(tmp, out)
     key = os.environ.get("AUTOPILOT_RECEIPT_SSH_KEY", "")
@@ -104,10 +143,10 @@ def build(repo, base, ref, flight, out):
         elif not os.path.isfile(key):
             why = "key file not found: %s" % key
         else:
-            hp = out + ".head"
+            hp = tmp_name(out, "head")
             try:
-                with open(hp, "w", newline="\n") as f:
-                    f.write(prev + "\n")
+                with os.fdopen(open_safe(hp, os.O_WRONLY | os.O_CREAT | os.O_EXCL), "wb") as f:
+                    f.write((prev + "\n").encode("ascii"))
                 subprocess.run(["ssh-keygen", "-Y", "sign", "-q", "-f", key, "-n", "autopilot-receipt", hp],
                                stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=30, check=True)
                 os.replace(hp + ".sig", out + ".sig")
@@ -154,7 +193,11 @@ def main(argv):
         except RuntimeError:
             commit = ""
     if a.op == "review":
-        append(flight, {"type": "review", "commit": commit, "round": a.round, "verdict": a.verdict})
+        try:
+            append(flight, {"type": "review", "commit": commit, "round": a.round, "verdict": a.verdict})
+        except OSError as ex:
+            print("receipt: not recorded: %s" % ex, file=sys.stderr)
+            return 1
         return 0
     cmd = a.cmd
     if cmd and cmd[0] == "--":
@@ -168,8 +211,12 @@ def main(argv):
                        stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
     sys.stdout.buffer.write(r.stdout)
     sys.stdout.buffer.flush()
-    append(flight, {"type": "gate", "commit": commit, "cmd": text, "exit": r.returncode,
-                    "output_sha256": hashlib.sha256(r.stdout).hexdigest()})
+    try:
+        append(flight, {"type": "gate", "commit": commit, "cmd": text, "exit": r.returncode,
+                        "output_sha256": hashlib.sha256(r.stdout).hexdigest(), "dirty": dirty(a.project)})
+    except OSError as ex:
+        print("receipt: gate result not recorded: %s" % ex, file=sys.stderr)
+        return 1
     return r.returncode
 
 

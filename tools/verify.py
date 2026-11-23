@@ -32,6 +32,28 @@ def git(repo, *a, check=True):
     return r.stdout.decode("utf-8", "replace").strip()
 
 
+def malformed(rc):
+    """Return a description of the first structural problem, or None. Checked before anything uses the fields."""
+    if not isinstance(rc, dict) or not isinstance(rc.get("entries"), list):
+        return "not a receipt object with an entries list"
+    for i, e in enumerate(rc["entries"]):
+        if not isinstance(e, dict):
+            return "entry %d is not an object" % i
+        for k in ("commit", "tree", "hash"):
+            if not isinstance(e.get(k), str):
+                return "entry %d: %s is not a string" % (i, k)
+        for k in ("gates", "reviews"):
+            if not isinstance(e.get(k), list) or not all(isinstance(x, dict) for x in e[k]):
+                return "entry %d: %s is not a list of objects" % (i, k)
+        for g in e["gates"]:
+            if not isinstance(g.get("cmd"), str) or not isinstance(g.get("output_sha256"), str):
+                return "entry %d: a gate lacks a string cmd or output_sha256" % i
+    for k in ("head_hash", "base"):
+        if not isinstance(rc.get(k), str):
+            return "%s is not a string" % k
+    return None
+
+
 def check_chain(rc):
     prev, bad = ZERO, []
     for i, e in enumerate(rc.get("entries", [])):
@@ -91,12 +113,22 @@ def main(argv):
     try:
         with open(a.receipt, encoding="utf-8") as f:
             rc = json.load(f)
-        assert isinstance(rc.get("entries"), list)
     except Exception as ex:
         print("cannot read receipt: %s" % ex)
         return 2
+    why = malformed(rc)
+    if why:
+        print("cannot use receipt: %s" % why)
+        return 2
     bad = check_chain(rc)
     if a.repo:
+        try:   # the chain must cover every commit of base..head: a truncated chain is not the run
+            listed = git(a.repo, "rev-list", "--reverse", "%s..%s" % (rc["base"], rc.get("head") or rc["base"])).split()
+            if listed != [e["commit"] for e in rc["entries"]]:
+                bad.append("entries do not match the commits of base..head (%d in the repository, %d in the receipt)"
+                           % (len(listed), len(rc["entries"])))
+        except RuntimeError as ex:
+            bad.append("cannot list base..head: %s" % ex)
         for e in rc["entries"]:
             try:
                 t = git(a.repo, "rev-parse", e["commit"] + "^{tree}")
