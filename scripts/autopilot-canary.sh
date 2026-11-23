@@ -10,27 +10,36 @@
 #         bash autopilot-canary.sh seal   [--project DIR] ID
 #         bash autopilot-canary.sh score  [--project DIR] ID FINDINGS.md   (FINDINGS "-" = stdin)
 #         bash autopilot-canary.sh clean  [--project DIR] ID|--all
+#         bash autopilot-canary.sh gate   [--rounds N]
 #         (project: default $CLAUDE_PROJECT_DIR, else the current directory; CHECKOUT: the checkout whose HEAD is
 #         copied — the run's worktree with isolation=worktree, default the project)
 #
+# gate    gate [--rounds N]: may a canary round run now? Prints canary=yes|no and reason=. no when N (canary rounds already
+#         run in this convergence attempt) is 2 or more, when the 5-hour usage in <config>/autopilot-usage is above 50%,
+#         or when the weekly usage is within 10 points of weekly_limit (default 70) on a day that is not a free day.
+# The sealed canary file is <config>/autopilot-canary/<ID>/canaries (<config> = $CLAUDE_CONFIG_DIR or ~/.claude), outside
+# the project, read-only after the seal. This is NOT a sandbox: it is the same filesystem, and a reviewer that goes
+# looking can find it. What is hidden is the file from the reviewer's brief and its path and the history from the copy.
 # create  adds a scratch worktree <parent>/<project>-canary-<ID> on a new branch autopilot-canary/<ID> at CHECKOUT's
 #         HEAD (commit first: uncommitted changes are not copied) and the state folder .claude/autopilot/canary/<ID>/.
 #         Prints id=, scratch= (where the saboteur plants the bugs) and canaries= (the sealed canary file the
-#         saboteur writes: one line per canary, "ID|path relative to the project|line|keyword,keyword|what").
+#         saboteur writes, outside the project: one line per canary, "ID|path relative to the project|line|keyword,keyword|what").
 # seal    checks the canary file (1–2 canaries; every changed file is a canary file and every canary file changed;
 #         the line exists), commits the saboteur's edits on the scratch branch, and exports the tree into a fresh
-#         repository <parent>/<project>-canary-<ID>-review with a single commit and no history, so the reviewer can
-#         neither see the canary file nor diff the copy against the run's branch. Records the canary file's checksum.
+#         repository <parent>/<project>-canary-<ID>-review with a single commit and no history, so the copy carries neither the canary file nor
+#         the history that would diff against the run's branch (the saboteur is confined by its prompt only: the seal refuses
+#         when the run's branch or main moved while it ran). Records the canary file's checksum.
 #         Prints review= (the path to give the reviewer).
 # score   matches the reviewer's findings (Markdown) against the sealed canaries: a canary is found when one finding
-#         rated minor or worse names its file and either one of its keywords or a line within 3 of it. Findings that
+#         rated minor or worse (no severity word counts as minor) names its file and either one of its specific keywords (4+ characters, not
+#         a generic word like error or bug) or a line within 3 of it. Findings that
 #         match no canary decide the verdict (nits-only, or the highest severity). Appends the round to
 #         .claude/autopilot/canary.tsv (read by autopilot-report.sh) and prints the result; counts=yes only for
 #         all canaries found and a nits-only verdict. Refuses a canary file changed after the seal.
 # clean   removes only what create and seal made for that ID: the scratch worktree (git worktree remove --force,
 #         after checking it is a linked worktree of this repository at the recorded path with autopilot-canary/<ID>
 #         or a detached HEAD checked out), the branch autopilot-canary/<ID>, and the review copy (only at the
-#         recorded path, with its marker .git/autopilot-canary naming that ID). The state folder and canary.tsv stay.
+#         recorded path, with its marker .git/autopilot-canary naming that ID), and the sealed canary file. The state folder and canary.tsv stay.
 #         --all: every round not cleaned yet.
 # Never:  touches the user's checkout or the run's branch or worktree (no checkout, commit, stash, reset there; only
 #         HEAD is read), merges, pushes, deletes any other branch, tag or folder. Git runs with core.fsmonitor off,
@@ -48,7 +57,7 @@ q() {   # q <s> -> stdout: s single-quoted for a POSIX shell (' becomes '\'')
     case "$s" in *"$a"*) r="$r${s%%"$a"*}$a\\$a$a"; s="${s#*"$a"}" ;; *) printf '%s' "$a$r$s$a"; return ;; esac
   done
 }
-usage() { sed -n '9,15p' "$0" | sed 's/^# \{0,1\}//' >&2; exit 1; }
+usage() { sed -n '9,16p' "$0" | sed 's/^# \{0,1\}//' >&2; exit 1; }
 
 cmd="${1:-}"; [ -n "$cmd" ] || usage; shift
 root=""; from=""; args=()
@@ -62,7 +71,59 @@ done
 root="${root:-${CLAUDE_PROJECT_DIR:-$PWD}}"; root="${root%/}"; [ -n "$root" ] || root="/"
 d="$root/.claude/autopilot"; cdir="$d/canary"; tsv="$d/canary.tsv"
 IDC="autopilot-canary"   # identity of the scratch commits (the branch is never merged)
-case "$cmd" in create|seal|score|clean) ;; -h|--help|help) usage ;; *) die "unknown command \"$cmd\" (create, seal, score, clean)" ;; esac
+cfgdir="${CLAUDE_CONFIG_DIR:-${HOME:+$HOME/.claude}}"; cfgdir="${cfgdir%/}"
+# The sealed canary file lives outside the project: <config>/autopilot-canary/<ID>/canaries (the state folder when there is no config dir).
+sealroot=""; [ -n "$cfgdir" ] && sealroot="$cfgdir/autopilot-canary"
+setcf() { if [ -n "$sealroot" ]; then cf="$sealroot/$1/canaries"; else cf="$cdir/$1/canaries"; fi; }
+case "$cmd" in create|seal|score|clean|gate) ;; -h|--help|help) usage ;; *) die "unknown command \"$cmd\" (create, seal, score, clean, gate)" ;; esac
+
+# --- gate: may a canary round run now? (no git needed) -------------------------------------------------------------
+# gate [--rounds N]: N = canary rounds already run in this convergence attempt. Prints canary=yes|no and reason=.
+# no when N >= 2, when the 5-hour usage is above 50%, or when the weekly budget is nearly spent (within 10 points of
+# weekly_limit, default 70, and today is not a weekly_free_day). Windows whose reset time has passed do not count.
+if [ "$cmd" = gate ]; then
+  rounds=0
+  set -- "${args[@]+"${args[@]}"}"
+  while [ "$#" -gt 0 ]; do
+    case "$1" in
+      --rounds) [ "$#" -ge 2 ] || die "--rounds needs a number"; rounds="$2"; shift 2 ;;
+      *) die "gate takes only --rounds N" ;;
+    esac
+  done
+  case "$rounds" in ''|*[!0-9]*) die "--rounds needs a number" ;; esac
+  rounds=$((10#${rounds:0:6}))
+  gno() { printf 'canary=no\nreason=%s\n' "$1"; exit 0; }
+  [ "$rounds" -lt 2 ] || gno "at most 2 canary rounds per convergence attempt: fall back to the normal rule and note \"canary not caught — convergence measured without canary\""
+  fp=""; fr=""; wp=""; wr=""; wl=70; wf="7"; now="$(date +%s)"
+  if [ -n "$cfgdir" ]; then
+    if [ -f "$cfgdir/autopilot-usage" ]; then
+      while IFS= read -r ln || [ -n "$ln" ]; do
+        ln="${ln%"$cr"}"
+        case "$ln" in five_pct=*) fp="${ln#*=}" ;; five_reset=*) fr="${ln#*=}" ;; week_pct=*) wp="${ln#*=}" ;; week_reset=*) wr="${ln#*=}" ;; esac
+      done < "$cfgdir/autopilot-usage"
+    fi
+    if [ -f "$cfgdir/autopilot.conf" ]; then
+      while IFS= read -r ln || [ -n "$ln" ]; do
+        ln="${ln%"$cr"}"
+        case "$ln" in weekly_limit=*) wl="${ln#*=}" ;; weekly_free_days=*) wf="${ln#*=}" ;; esac
+      done < "$cfgdir/autopilot.conf"
+    fi
+  fi
+  num() { case "$1" in ''|*[!0-9]*) return 1 ;; esac; N=$((10#${1:0:12})); }
+  if num "$fp"; then
+    fpn="$N"; live=1; if num "$fr" && [ "$N" -le "$now" ] && [ "$N" -gt 0 ]; then live=0; fi
+    [ "$live" = 0 ] || [ "$fpn" -le 50 ] || gno "5-hour usage is $fpn% (canary rounds run only at 50% or less)"
+  fi
+  if num "$wp"; then
+    wpn="$N"; live=1; if num "$wr" && [ "$N" -le "$now" ] && [ "$N" -gt 0 ]; then live=0; fi
+    num "$wl" || wl=70; [ "$wl" -gt 0 ] || wl=70
+    today="$(date +%u)"; free=0
+    for dd in $wf; do [ "$dd" = "$today" ] && free=1; done
+    if [ "$live" = 1 ] && [ "$free" = 0 ] && [ "$wpn" -ge "$((wl - 10))" ]; then gno "weekly usage is $wpn% of a $wl% limit: the budget is nearly spent"; fi
+  fi
+  printf 'canary=yes\nreason=%s\n' "within the round and usage limits${fp:+ (5-hour usage ${fp}%)}"
+  exit 0
+fi
 
 git --version >/dev/null 2>&1 || die "git is not installed"
 [ -d "$root" ] || die "project folder $(q "$root") does not exist"
@@ -90,16 +151,17 @@ validid() { case "$1" in [0-9]*) case "$1" in *[!0-9-]*) return 1 ;; esac ;; *) 
 load() {   # load <id>: the round's state into S_* (refuses a round this script did not make)
   local id="$1" ln i=0
   validid "$id" || die "\"$id\" is not a canary round ID (YYYYMMDD-HHMMSS)"
-  sd="$cdir/$id"; sf="$sd/state"; cf="$sd/canaries"
+  sd="$cdir/$id"; sf="$sd/state"; setcf "$id"
   { [ -L "$sd" ] || [ -L "$sf" ] || [ -L "$cf" ]; } && die "$(q "$sd") holds a symbolic link: foreign state"
   [ -f "$sf" ] || die "no canary round $id in $(q "$cdir")"
-  S_wt=""; S_br=""; S_base=""; S_review=""; S_sealed=""; S_cleaned=""; S_prefix=""
+  S_wt=""; S_br=""; S_base=""; S_review=""; S_sealed=""; S_cleaned=""; S_prefix=""; S_from=""; S_guard=""
   while [ "$i" -lt 32 ] && { IFS= read -r ln || [ -n "$ln" ]; }; do
     i=$((i + 1)); ln="${ln%"$cr"}"
     case "$ln" in
       worktree=*) S_wt="${ln#worktree=}" ;;  branch=*) S_br="${ln#branch=}" ;;  base=*) S_base="${ln#base=}" ;;
       review=*) S_review="${ln#review=}" ;;  sealed=*) S_sealed="${ln#sealed=}" ;;
       cleaned=*) S_cleaned="${ln#cleaned=}" ;;  prefix=*) S_prefix="${ln#prefix=}" ;;
+      from=*) S_from="${ln#from=}" ;;  guard=*) S_guard="${ln#guard=}" ;;
     esac
   done < "$sf"
   # Only what create itself writes is accepted: the name pattern ties the paths and the branch to this ID.
@@ -152,6 +214,28 @@ readcanaries() {
   [ "${#C_id[@]}" -ge 1 ] || die "$(q "$cf") lists no canary"
   [ "${#C_id[@]}" -le 2 ] || die "$(q "$cf") lists ${#C_id[@]} canaries: plant 1 or 2"
 }
+# guard_snapshot <checkout> -> G: "<run branch ref or detached>@<sha> main@<sha>" — the refs the saboteur must not move.
+guard_snapshot() {
+  local c="$1" ref sha m ms=""
+  ref="$(git -c core.fsmonitor=false -C "$c" symbolic-ref -q HEAD 2>/dev/null)"; sha="$(git -c core.fsmonitor=false -C "$c" rev-parse -q HEAD 2>/dev/null)"
+  for m in main master; do
+    s="$(gitp rev-parse -q --verify "refs/heads/$m" 2>/dev/null)" && { ms="$m@$s"; break; }
+  done
+  G="${ref:-detached}@$sha ${ms:-nomain@-}"
+}
+# Keywords that name no specific identifier: a finding containing only these does not identify a canary.
+GENERIC=" bug bugs error errors fix issue issues check checks value values return returns null none empty off loop condition wrong missing incorrect should function code line lines file files test tests data input output result results variable index bounds bound handling handle logic problem fails failure crash validation "
+generickw() { case "$GENERIC" in *" $1 "*) return 0 ;; esac; [ "${#1}" -lt 4 ]; }
+# haskw <file text> <keywords>: 0 when some keyword is specific (4+ chars, not generic) and occurs in the file text.
+specifickw() {
+  local k kw="$2" IFS=,
+  for k in $kw; do
+    k="${k#"${k%%[![:space:]]*}"}"; k="${k%"${k##*[![:space:]]}"}"; [ -n "$k" ] || continue
+    generickw "$(printf '%s' "$k" | tr 'A-Z' 'a-z')" && continue
+    printf '%s' "$1" | grep -qiF -e "$k" && return 0
+  done
+  return 1
+}
 sum() { cksum < "$1" | { read -r a b _; printf '%s-%s' "$a" "$b"; }; }
 
 # --- create --------------------------------------------------------------------------------------------------------
@@ -169,17 +253,29 @@ if [ "$cmd" = create ]; then
   while :; do
     wt="${top%/*}/${top##*/}-canary-$id"; br="autopilot-canary/$id"
     if ! { [ -e "$wt" ] || [ -L "$wt" ] || [ -e "$wt-review" ] || [ -e "$cdir/$id" ] || gitp show-ref --verify -q "refs/heads/$br"; }; then
-      mkdir "$cdir/$id" 2>/dev/null && break   # mkdir: of two creates at the same moment only one gets the ID
+      setcf "$id"
+      if [ -n "$sealroot" ]; then
+        [ -L "$sealroot" ] && die "$(q "$sealroot") is a symbolic link: foreign state"
+        mkdir -p "$sealroot" 2>/dev/null && chmod go-rwx "$sealroot" 2>/dev/null
+      fi
+      if mkdir "$cdir/$id" 2>/dev/null; then   # mkdir: of two creates at the same moment only one gets the ID
+        [ -z "$sealroot" ] && break
+        mkdir "$sealroot/$id" 2>/dev/null && break
+        rmdir "$cdir/$id" 2>/dev/null
+      fi
     fi
     k=$((k + 1)); [ "$k" -le 99 ] || die "no free canary ID near $id0"
     id="$id0-$k"
   done
-  sd="$cdir/$id"; sf="$sd/state"; cf="$sd/canaries"
+  sd="$cdir/$id"; sf="$sd/state"; setcf "$id"
   # The worktree first: if git refuses, nothing but the empty state folder exists (and is removed).
   if ! gitp worktree add -q -b "$br" "$wt" "$base" >/dev/null 2>&1; then
-    rmdir "$sd" 2>/dev/null; die "git worktree add -b $(q "$br") $(q "$wt") $base failed: nothing was changed"
+    rmdir "$sd" 2>/dev/null; [ -n "$sealroot" ] && rmdir "$sealroot/$id" 2>/dev/null
+    die "git worktree add -b $(q "$br") $(q "$wt") $base failed: nothing was changed"
   fi
-  printf 'worktree=%s\nbranch=%s\nbase=%s\nfrom=%s\nprefix=%s\ncreated=%s\n' "$wt" "$br" "$base" "$from" "$prefix" "$(date +%s)" > "$sf" \
+  # What the seal must find unchanged: the run's branch (the checkout's HEAD) and main (or master).
+  guard_snapshot "$from"
+  printf 'worktree=%s\nbranch=%s\nbase=%s\nfrom=%s\nprefix=%s\ncreated=%s\nguard=%s\n' "$wt" "$br" "$base" "$from" "$prefix" "$(date +%s)" "$G" > "$sf" \
     || die "cannot write $(q "$sf") (the scratch worktree $(q "$wt") exists; remove it with: git worktree remove --force $(q "$wt") && git branch -D $(q "$br"))"
   printf 'id=%s\nscratch=%s\ncanaries=%s\n' "$id" "$wt${prefix:+/$prefix}" "$cf"
   exit 0
@@ -194,6 +290,12 @@ if [ "$cmd" = seal ]; then
   [ -z "$S_cleaned" ] || die "round $id was cleaned up already"
   [ -z "$S_sealed" ] || die "round $id is sealed already (review copy: $(q "$S_review"))"
   scratchok || die "$(q "$S_wt") is not this round's scratch worktree with $(q "$S_br") checked out: not sealed"
+  # The saboteur is confined by its prompt only (it has Bash and Edit): so the seal checks that the run's branch and main
+  # did not move while it ran, and refuses to seal if they did.
+  [ -n "$S_guard" ] || die "round $id has no guard snapshot of the run's branch and main: not sealed"
+  { [ -d "$S_from" ] && commondir "$S_from" && [ "$R" -ef "$common" ]; } || die "the checkout $(q "$S_from") of round $id is gone: not sealed"
+  guard_snapshot "$S_from"
+  [ "$G" = "$S_guard" ] || die "the run's branch or main moved while the saboteur ran (was: $S_guard; now: $G): not sealed, review nothing from this round and clean it up"
   readcanaries
   # The saboteur's edits become one commit on the scratch branch — never anywhere else (scratchok checked HEAD).
   gits add -u -- . >/dev/null 2>&1 || die "git add in $(q "$S_wt") failed"
@@ -218,6 +320,7 @@ if [ "$cmd" = seal ]; then
     p="${prefix:+$prefix/}${C_file[$i]}"
     printf '%s\n' "$changed" | grep -qxF -e "$p" || die "canary ${C_id[$i]}: $(q "${C_file[$i]}") was not changed"
     n="$(gits show "HEAD:$p" 2>/dev/null | wc -l | tr -d ' ')"
+    specifickw "$(gits show "HEAD:$p" 2>/dev/null)" "${C_kw[$i]}" || die "canary ${C_id[$i]}: none of its keywords (${C_kw[$i]}) is a specific identifier (4+ characters, not a generic word like error or bug) that occurs in $(q "${C_file[$i]}"): name the function, variable or faulty expression"
     [ "${C_line[$i]}" -ge 1 ] && [ "${C_line[$i]}" -le "$((n + 1))" ] || die "canary ${C_id[$i]}: line ${C_line[$i]} is outside $(q "${C_file[$i]}") ($n lines)"
     i=$((i + 1))
   done
@@ -275,9 +378,10 @@ if [ "$cmd" = score ]; then
       }
       return 0
     }
-    function flush(   s, sv, j, f, base, k, nk, kw, hit, any) {
+    function flush(   s, sv, j, f, base, k, nk, kw, hit, any, item) {
       if (cur == "") return
       s = tolower(cur); cur = ""
+      item = (s ~ /^[ \t]*(([-*+]|[0-9]+[.)])[ \t]|\*\*\[|\[)/)
       sub(/^[ \t]*([-*+]|[0-9]+[.)])[ \t]+/, "", s)
       sv = sevof(substr(s, 1, 80)); if (sv == 0) sv = hsev
       any = 0
@@ -286,12 +390,16 @@ if [ "$cmd" = score ]; then
         if (index(s, f) == 0 && index(s, base) == 0) continue
         hit = nearline(s, base, L[j]) || (f != base && nearline(s, f, L[j]))
         nk = split(K[j], kw, ",")
-        for (k = 1; k <= nk && !hit; k++) { kw[k] = trim(tolower(kw[k])); if (kw[k] != "" && index(s, kw[k]) > 0) hit = 1 }
-        if (hit) { any = 1; if (sv > B[j]) B[j] = sv }
+        for (k = 1; k <= nk && !hit; k++) { kw[k] = trim(tolower(kw[k])); if (kw[k] != "" && length(kw[k]) >= 4 && !(kw[k] in GEN) && index(s, kw[k]) > 0) hit = 1 }
+        # A finding with no severity word that matches a canary counts as LOW (minor).
+        if (hit) { any = 1; if (sv == 0) sv = 2; if (sv > B[j]) B[j] = sv }
       }
+      # An unrated list item that matches no canary is rated LOW too: it blocks "nits-only".
+      if (!any && sv == 0 && item) sv = 2
       if (!any && sv > 0) { other++; if (sv > omax) omax = sv }
     }
-    BEGIN { R["nit"] = 1; R["minor"] = 2; R["major"] = 3; R["critical"] = 4; R["blocker"] = 4; R["nits"] = 1; R["minors"] = 2; R["majors"] = 3; R["blockers"] = 4; nc = 0; hsev = 0; cur = "" }
+    BEGIN { ng = split("bug bugs error errors fix issue issues check checks value values return returns null none empty off loop condition wrong missing incorrect should function code line lines file files test tests data input output result results variable index bounds bound handling handle logic problem fails failure crash validation", ga, " "); for (g = 1; g <= ng; g++) GEN[ga[g]] = 1
+      R["nit"] = 1; R["minor"] = 2; R["major"] = 3; R["critical"] = 4; R["blocker"] = 4; R["nits"] = 1; R["minors"] = 2; R["majors"] = 3; R["blockers"] = 4; nc = 0; hsev = 0; cur = "" }
     FNR == NR { n = split($0, a, "|"); nc++; I[nc] = a[1]; F[nc] = a[2]; L[nc] = a[3] + 0; K[nc] = a[4]; B[nc] = 0; next }
     {
       l = $0; sub(/\r$/, "", l)
@@ -363,6 +471,11 @@ cleanone() {   # cleanone <id>: 0 when everything of that round is gone; 1 (with
   if gitp show-ref --verify -q "refs/heads/$S_br"; then
     if [ "$ok" = 0 ]; then gitp branch -D "$S_br" >/dev/null 2>&1 || { warn "git branch -D $(q "$S_br") failed (is it checked out somewhere?)"; ok=1; }
     else warn "branch $(q "$S_br") kept until its worktree is gone"; fi
+  fi
+  # The sealed canary file outside the project: only <config>/autopilot-canary/<ID> (its folder and the file in it).
+  if [ -n "$sealroot" ] && [ -d "$sealroot/$id" ] && [ ! -L "$sealroot/$id" ] && [ "$ok" = 0 ]; then
+    chmod -R u+w "$sealroot/$id" 2>/dev/null; rm -rf "$sealroot/$id" 2>/dev/null
+    [ -e "$sealroot/$id" ] && { warn "could not delete $(q "$sealroot/$id")"; ok=1; }
   fi
   [ "$ok" = 0 ] && { setstate cleaned "$(date +%s)"; printf 'cleaned %s\n' "$id"; }
   return "$ok"
