@@ -145,7 +145,7 @@ agents, log): [docs/how-it-works.md](docs/how-it-works.md).
 | Esc → `how much is left?` · `/autopilot:status` | Readiness %, hours left as a range, main remaining blocks, what waits for you, limits. Work continues |
 | Esc → `stop` · `/autopilot:stop` | Saves, commits, and summarises: what was done, decisions to review, what waits for you. Also writes a review packet, `.claude/autopilot/report.md`: goal, readiness, commits since the start tag with diff totals, tests, decisions, limits, wall time and a ready-to-paste PR description |
 | `/autopilot:doctor` | Checks the installation (hook registered once, status line and limit data, block cap, git and rollback tag, foreign state, `autopilot.conf` errors, a flag left by a dead session) and shows a fix for each problem. Changes nothing |
-| `roll everything back` | Shows what would be lost, then (after you confirm) resets to the `autopilot-start-…` tag. Your own branch is untouched until you merge the `autopilot/…` branch |
+| `roll everything back` | Shows what would be lost, then (after you confirm) resets to the `autopilot-start-…` tag. Your own branch is untouched until you merge the `autopilot/…` branch. With `isolation=worktree` nothing is reset: your checkout was never changed, so rolling back means discarding the run (`git worktree remove`, `git branch -D`) — or, once you like it, merging it and removing the worktree |
 | `remove autopilot completely` | Removes the hook, restores your status line, deletes its files |
 
 Phrases **without** the word "autopilot" ("do it yourself", "work on your own") do not start it —
@@ -239,7 +239,9 @@ isolation=branch
   `<project>-autopilot-YYYYMMDD-HHMM` on the branch `autopilot/YYYYMMDD-HHMM` (started from your last commit),
   so you can keep coding meanwhile. Its state stays in your project's `.claude/autopilot/`. At the end the
   worktree and branch stay for your review: `git diff main...autopilot/…`, `git merge autopilot/…`,
-  `git worktree remove …` (the review packet lists the exact commands). Nothing is merged or removed for you.
+  `git worktree remove …` (the review packet lists the exact commands, paths single-quoted). Nothing is merged or
+  removed for you. Once you have merged and removed it, the next run archives the old record
+  (`.claude/autopilot/worktree.done-…`) and starts a new worktree; with `isolation=branch` the record is ignored.
 - **No real credentials.** It does not use your real accounts, API keys, paid APIs or production
   systems, and installs nothing globally — local fakes, fixtures and project-local dependencies only.
   For long unattended runs a container or VM is the safest place.

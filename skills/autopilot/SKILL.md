@@ -123,14 +123,19 @@ set, otherwise `~/.claude`.
      `git worktree add <parent>/<project>-autopilot-YYYYMMDD-HHMM -b autopilot/YYYYMMDD-HHMM` from it,
      records `worktree=<path>` (plus `branch=`, `base=`, `from=`) in `.claude/autopilot/worktree` and
      prints the path; continuing a run, it returns the recorded worktree and re-attaches it to its branch
-     if the folder is gone. Standalone install (that line shows the literal placeholder): do the same by
-     hand — `git tag`, `git worktree add`, then write the record file with those four lines. If it fails
+     if the folder is gone. A finished run's record — its worktree folder is gone and its branch is merged
+     into the user's branch or gone (the clean-up of section 9) — is moved to
+     `.claude/autopilot/worktree.done-<YYYYMMDD-HHMMSS>` (archived, never deleted) and a new worktree is
+     made. Standalone install (that line shows the literal placeholder): do the same by hand — archive a
+     finished run's record that way, then `git tag`, `git worktree add`, then write the record file with
+     those four lines (absolute paths with forward slashes, `C:/Users/…` on Windows). If it fails
      (the project is a subfolder of its repository, a home-directory repository, no git), tell the user
      why in one line and do not start: working in their checkout is what they chose to avoid; they can
      set `isolation=branch`.
    - **With isolation, all work happens in the worktree**, for the whole run. The state folder
      `.claude/autopilot/` (flag, log, report) stays in the original project: that is where the Stop hook
-     looks for it (`$CLAUDE_PROJECT_DIR`), and its reasons name the worktree. Your shell starts in the
+     looks for it (`$CLAUDE_PROJECT_DIR`), and its reasons name the worktree (only while `autopilot.conf`
+     says `isolation=worktree`: otherwise it ignores the record). Your shell starts in the
      original project on every call, so `cd '<worktree>' && …` within each command or use
      **absolute paths** under the worktree for every read, edit, test, run and commit; never edit, commit, check
      out, stash or reset anything in the user's checkout. The worktree is a fresh checkout of the last
@@ -375,9 +380,10 @@ Do not invent work to stay busy.
   after the tag (`git diff --name-only --diff-filter=A <tag> HEAD`) are deleted from disk by the
   reset: list them, and for any that existed before the run (see the "Original … before autopilot"
   commits and `.claude/autopilot/originals/`) restore the user's version after the reset. With
-  isolation the user's checkout was never touched: rolling back means discarding the run —
-  `git worktree remove <worktree>` and `git branch -D autopilot/…` — only after their confirmation, and
-  say that this deletes all of the run's work.
+  isolation the user's checkout was never touched: never reset it (it holds their own commits made
+  meanwhile). Rolling back means discarding the run — `git worktree remove '<worktree>'` and
+  `git branch -D 'autopilot/…'` — only after their confirmation, and say that this deletes all of the
+  run's work; if the branch is already gone (merged or deleted), there is nothing to roll back.
 
 ## 8. Rules
 
@@ -428,7 +434,10 @@ When the user asks to stop:
    - with isolation: the worktree path and its branch, which stay in place — never merge them and
      never remove them yourself — and how the user reviews and merges: `git diff <their branch>...autopilot/<ts>`,
      then in their checkout `git merge autopilot/<ts>`, and afterwards `git worktree remove <worktree>` and
-     `git branch -d autopilot/<ts>` (the review packet lists these with the real names).
+     `git branch -d autopilot/<ts>` (the review packet lists these with the real names, single-quoted);
+     the next start with isolation archives the finished run's record by itself. If at this stop the record
+     is already finished (its folder gone, its branch merged or gone), move it to
+     `.claude/autopilot/worktree.done-<YYYYMMDD-HHMMSS>` now (never delete it) and give no merge steps.
 
 If autopilot switched itself off (deadline, limits or spinning), give the same summary and say why.
 

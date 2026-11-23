@@ -830,7 +830,7 @@ Still open:
   case "$rpt" in *"## Stuck"*) bad "report: empty Stuck" "printed" ;; *) ok "report: an empty Stuck section is left out" ;; esac
   chk "limits used" "5-hour: 42% (resets "
   chk "wall time from the tag's date" "total: 2 h 0"
-  chk "rollback tag and added files" "\`git reset --hard $TAG\` — only after review."
+  chk "rollback tag (single-quoted) and added files" "\`git reset --hard '$TAG'\` — only after review."
   chk "files added since the tag are named" "- \`b.txt\`"
   chk "ready-to-paste PR description" "~~~markdown
 ## Summary
@@ -856,6 +856,9 @@ A CLI that converts CSV to JSON for data engineers.
   # A run without a start tag: commits unknown, said so.
   rep_case; gitq tag -d "$TAG"; rep; rpt="$(cat "$A/report.md")"
   case "$rpt" in *"No autopilot-start-* tag on this branch"*"Unknown (no autopilot-start-* tag)."*) ok "report: no start tag is said, not guessed" ;; *) bad "report no tag" "$rpt" ;; esac
+  # Wall time counts from the latest run's start (the newest autopilot-start-* tag on the branch), not an older one.
+  rep_case; gitq tag autopilot-start-20200101-0000 HEAD~2; gitq tag "autopilot-start-$(when $(($(date +%s) - 1830)) %Y%m%d-%H%M)"
+  rep; case "$(cat "$A/report.md")" in *"## Wall time"*"total: 3"[01]" min"*) ok "report: wall time from the latest run's start tag, not the first one" ;; *) bad "report wall time" "$(grep -A2 'Wall time' "$A/report.md")" ;; esac
 else ok "report git tests skipped (no git)"; fi
 rep_case; rm -rf "$P/.git"; rep; rpt="$(cat "$A/report.md" 2>/dev/null)"
 case "$rpt" in *"No git repository: no commits to show."*"## Decisions to review"*) [ "$CODE" = 0 ] && ok "report without git: written from the log alone" || bad "report no git" "code $CODE" ;; *) bad "report no git" "$rpt" ;; esac
@@ -876,15 +879,25 @@ grep -q 'autopilot-report.sh' skills/stop/SKILL.md && grep -q 'autopilot-report.
 echo "Isolation (isolation=worktree: the run works in its own git worktree)"
 WTS="$REPO/scripts/autopilot-worktree.sh"; TS=20261123-1010
 # iso_case: a repository with one commit, the user's uncommitted edit to a tracked file, an untracked scratch file,
-# and a live run (unowned legacy flag, a log) — before the helper runs. WT is where the worktree must appear.
+# and a live run (unowned legacy flag, a log), isolation=worktree in autopilot.conf — before the helper runs. WT is
+# where the worktree must appear. iso_case [project folder name] (default proj).
 iso_case() {
-  n=$((n + 1)); C="$ROOT/case$n"; H="$C/home"; P="$C/proj"; A="$P/.claude/autopilot"; ERR="$C/stderr"; SID=""; TP=""
-  mkdir -p "$H/.claude" "$A"; echo "# log" > "$A/log.md"; touch "$A/on"
+  local name="${1:-proj}"
+  n=$((n + 1)); C="$ROOT/case$n"; H="$C/home"; P="$C/$name"; A="$P/.claude/autopilot"; ERR="$C/stderr"; SID=""; TP=""
+  mkdir -p "$H/.claude" "$A"
+  # Git Bash cannot convert a POSIX path with a quote for git (a native program): use the Windows form there.
+  [ "$name" = proj ] || { P="$(cd "$P" && { pwd -W 2>/dev/null || pwd; })"; A="$P/.claude/autopilot"; }
+  echo "# log" > "$A/log.md"; touch "$A/on"
+  printf 'isolation=worktree\n' > "$H/.claude/autopilot.conf"
   gitq init; echo base > "$P/a.txt"; gitq add a.txt; gitq commit -m base
   printf '.claude/autopilot/\n' >> "$P/.git/info/exclude"
   echo "my edit" >> "$P/a.txt"; echo scratch > "$P/notes.txt"
-  PTOP="$(git -C "$P" rev-parse --show-toplevel)"; WT="${PTOP%/*}/proj-autopilot-$TS"
+  PTOP="$(git -C "$P" rev-parse --show-toplevel)"; WT="${PTOP%/*}/$name-autopilot-$TS"
 }
+# shq <s>: s single-quoted the way the scripts print paths (' becomes '\'')
+shq() { local s="$1" a="'" r=""; while :; do case "$s" in *"$a"*) r="$r${s%%"$a"*}$a\\$a$a"; s="${s#*"$a"}" ;; *) printf '%s' "$a$r$s$a"; return ;; esac; done; }
+# jesc <s>: s as it appears inside the hook's JSON reason (backslashes doubled)
+jesc() { local s="${1//\\/\\\\}"; printf '%s' "$s"; }
 wth() { OUT="$(HOME="$H" "$SH" "$WTS" "$@" 2>"$C/wt-err")"; CODE=$?; }
 # usercheckout: everything about the user's own checkout that autopilot must never change
 usercheckout() { git -C "$P" symbolic-ref -q HEAD; git -C "$P" rev-parse HEAD; git -C "$P" status --porcelain --untracked-files=all; cksum < "$P/a.txt"; cksum < "$P/notes.txt"; cksum < "$P/.git/index"; }
@@ -906,13 +919,13 @@ from=$(git -C "$P" symbolic-ref --short HEAD)" ] && ok "helper: record in the OR
 
   # Stop hook: points to the worktree, measures progress there.
   hook; expect "hook: worktree run keeps working" continue "$ON"
-  case "$OUT" in *"Isolation: this run works in its own git worktree $WT, not in $P"*"cd into $WT within each command or use absolute paths"*"state (flag, log) stays in $A"*) ok "hook: reason names the worktree, the user's checkout and the state folder" ;; *) bad "hook worktree reason" "$OUT" ;; esac
+  case "$OUT" in *"Isolation: this run works in its own git worktree '$WT', not in '$P'"*"begin each command with cd '$WT' && … or use absolute paths"*"state (flag, log) stays in '$A'"*) ok "hook: reason names the worktree, the user's checkout and the state folder (single-quoted)" ;; *) bad "hook worktree reason" "$OUT" ;; esac
   sleep 1.1; echo "more of my edit" >> "$P/a.txt"; echo "step" >> "$A/log.md"; hook
   [ "$(cat "$A/.idle")" = 1 ] && ok "hook: the user's edits in their own checkout are not the run's progress" || bad "hook progress (user edit)" "idle=$(cat "$A/.idle")"
   sleep 1.1; echo new > "$WT/b.txt"; git -C "$WT" add b.txt; git -C "$WT" -c user.name=t -c user.email=t@t -c commit.gpgsign=false commit -qm "Add b" >/dev/null 2>&1; echo "step 2" >> "$A/log.md"; hook
   [ "$(cat "$A/.idle")" = 0 ] && ok "hook: a commit in the worktree plus a log entry is progress" || bad "hook progress (worktree commit)" "idle=$(cat "$A/.idle")"
   printf 'session=iso-1\nuntil=%s\n' $((NOW - 5)) > "$A/on"; SID=iso-1; hook; SID=""
-  expect "hook: a switch-off reason also says where the work is" off "Isolation: this run works in its own git worktree $WT"
+  expect "hook: a switch-off reason also says where the work is" off "Isolation: this run works in its own git worktree '$WT'"
 
   # Review packet: the run's branch, not the user's checkout.
   echo "user commit" > "$P/u.txt"; gitq add u.txt; gitq commit -m "User's own commit meanwhile"
@@ -921,7 +934,7 @@ from=$(git -C "$P" symbolic-ref --short HEAD)" ] && ok "helper: record in the OR
   case "$rpt" in *"Branch: \`autopilot/$TS\`"*"Run worktree: \`$WT\`"*"## Commits since \`autopilot-start-$TS\`"*"1 commit(s)"*"Add b"*) ok "report (worktree): commits collected from the worktree branch" ;; *) bad "report worktree commits" "$rpt" ;; esac
   case "$rpt" in *"User's own commit"*|*"Uncommitted changes"*) bad "report worktree" "shows the user's own checkout" ;; *) ok "report (worktree): the user's own commits and uncommitted edits are left out" ;; esac
   FROM="$(git -C "$P" symbolic-ref --short HEAD)"
-  case "$rpt" in *"## Review and merge"*"\`git diff $FROM...autopilot/$TS\`"*"\`git merge autopilot/$TS\`"*"\`git worktree remove $WT\`"*) ok "report (worktree): how to review, merge and remove the worktree" ;; *) bad "report merge help" "$rpt" ;; esac
+  case "$rpt" in *"## Review and merge"*"\`git diff '$FROM...autopilot/$TS'\`"*"\`git merge 'autopilot/$TS'\`"*"\`git worktree remove '$WT'\` · \`git branch -d 'autopilot/$TS'\`"*"\`git branch -D 'autopilot/$TS'\`"*) ok "report (worktree): how to review, merge and remove the worktree (paths and branches single-quoted)" ;; *) bad "report merge help" "$rpt" ;; esac
   case "$rpt" in *"git reset --hard"*) bad "report worktree rollback" "suggests a reset of the user's checkout" ;; *) ok "report (worktree): no reset of the user's checkout suggested" ;; esac
 
   # Doctor: the recorded worktree.
@@ -930,13 +943,86 @@ from=$(git -C "$P" symbolic-ref --short HEAD)" ] && ok "helper: record in the OR
   case "$OUT" in *"autopilot.conf parses cleanly"*"ok    isolation: the run works in worktree $WT (branch autopilot/$TS)"*) ok "doctor: recorded worktree present, isolation= is a known key" ;; *) bad "doctor worktree ok" "$OUT" ;; esac
   mv "$WT" "$C/moved"; doc_iso
   case "$OUT" in *"warn  the run's worktree $WT (recorded in $A/worktree) is missing; its branch autopilot/$TS still holds the run's commits"*) ok "doctor: a missing recorded worktree is a warning" ;; *) bad "doctor missing worktree" "$OUT" ;; esac
-  touch "$A/on"; hook; case "$OUT" in *"Isolation: the run's git worktree $WT (recorded in $A/worktree) is missing"*"never fall back to the user's own checkout"*) ok "hook: a missing worktree is named, no fallback to the user's checkout" ;; *) bad "hook missing worktree" "$OUT" ;; esac
+  touch "$A/on"; hook; case "$OUT" in *"Isolation: the run's git worktree '$WT' (recorded in '$A/worktree') is missing"*"never fall back to the user's own checkout"*"Restore it with the start step"*) ok "hook: a missing worktree is named, no fallback to the user's checkout" ;; *) bad "hook missing worktree" "$OUT" ;; esac
+  printf 'until=%s\n' $((NOW - 5)) > "$A/on"; hook
+  expect "hook: switched off with a missing worktree: says there is nowhere to work" off "is missing or is not a worktree of this project, so there is nowhere to work"
+  case "$OUT" in *"Restore it"*|*"if that fails, switch autopilot off"*) bad "hook off + missing worktree" "an OFF reason tells the model to restore or switch off: $OUT" ;; *) ok "hook: an OFF reason does not add 'restore it, else switch off'" ;; esac
+  touch "$A/on"
   rep; case "$(cat "$A/report.md")" in *"missing: commits are read from the branch \`autopilot/$TS\`"*"Add b"*) ok "report: a missing worktree still reports the branch's commits" ;; *) bad "report missing worktree" "$(head -8 "$A/report.md")" ;; esac
   rm -rf "$C/moved"; wth "$P"
   [ "$CODE" = 0 ] && [ "$OUT" = "$WT" ] && [ -f "$WT/b.txt" ] && ok "helper: a missing worktree is re-attached to its branch (the run's work is back)" || bad "helper restore" "code $CODE err=$(cat "$C/wt-err")"
   printf 'isolation=sandbox\n' > "$H/.claude/autopilot.conf"; doc_iso
   case "$OUT" in *"isolation=sandbox is neither worktree nor branch"*) ok "doctor: an unknown isolation value is named" ;; *) bad "doctor isolation value" "$OUT" ;; esac
   git -C "$P" worktree remove --force "$WT" >/dev/null 2>&1
+
+  # The documented clean-up (merge, worktree remove, branch -d), then isolation=branch: the old record means nothing.
+  iso_case; wth "$P" "$TS"; OLDREC="$(cat "$A/worktree")"
+  echo new > "$WT/b.txt"; git -C "$WT" add b.txt; git -C "$WT" -c user.name=t -c user.email=t@t -c commit.gpgsign=false commit -qm "Add b" >/dev/null 2>&1
+  gitq merge -q --no-edit "autopilot/$TS"   # the user merges (their uncommitted a.txt edit is not in the way)
+  git -C "$P" worktree remove "$WT" >/dev/null 2>&1; gitq branch -d "autopilot/$TS"
+  [ ! -e "$WT" ] && [ -z "$(git -C "$P" branch --list "autopilot/$TS")" ] && [ -f "$P/b.txt" ] && ok "setup: finished worktree run merged and cleaned up as documented" || bad "iso cleanup setup" "$(git -C "$P" worktree list)"
+  printf 'isolation=branch\n' > "$H/.claude/autopilot.conf"; hook
+  case "$OUT" in *"AUTOPILOT IS ON"*) case "$OUT" in *Isolation*) bad "hook isolation=branch" "a stale worktree record still steers the run: $OUT" ;; *) ok "hook: isolation=branch ignores a finished worktree run's record (no 'nowhere to work')" ;; esac ;; *) bad "hook isolation=branch" "$OUT" ;; esac
+  doc_iso; case "$OUT" in *"ok    isolation: branch (an earlier worktree run's record, $A/worktree, is ignored)"*) ok "doctor: isolation=branch with an old record: ignored, no warning" ;; *) bad "doctor isolation=branch record" "$OUT" ;; esac
+  mkdir -p "$C/alive"; git -C "$P" worktree add -q -b autopilot/alive "$C/alive/wt" >/dev/null 2>&1
+  printf 'worktree=%s\nbranch=autopilot/alive\n' "$(git -C "$C/alive/wt" rev-parse --show-toplevel)" > "$A/worktree"; hook
+  case "$OUT" in *Isolation*) bad "hook isolation=branch" "a valid record is used without isolation=worktree" ;; *) ok "hook: even a valid worktree record is ignored unless autopilot.conf says isolation=worktree" ;; esac
+  git -C "$P" worktree remove --force "$C/alive/wt" >/dev/null 2>&1; gitq branch -D autopilot/alive
+  # Back to isolation=worktree: the next start archives the finished run's record and makes a new worktree.
+  printf "%s\n" "$OLDREC" > "$A/worktree"; printf 'isolation=worktree\n' > "$H/.claude/autopilot.conf"
+  doc_iso; case "$OUT" in *"ok    isolation: the previous run is finished (its worktree $WT is gone, its branch autopilot/$TS gone)"*"archives this record"*) ok "doctor: a finished run's record is reported as finished (archived at the next start), not as a problem" ;; *) bad "doctor finished run" "$OUT" ;; esac
+  before="$(usercheckout)"; WT2="${PTOP%/*}/proj-autopilot-20261124-0900"; wth "$P" 20261124-0900
+  arch="$(ls "$A" | grep '^worktree\.done-' | head -n 1)"
+  [ "$CODE" = 0 ] && [ "$OUT" = "$WT2" ] && [ -f "$WT2/.git" ] && [ "$(sed -n 1p "$A/worktree")" = "worktree=$WT2" ] \
+    && ok "helper: after the documented clean-up the next start continues with a new worktree" || bad "helper after cleanup" "code $CODE out=$OUT err=$(cat "$C/wt-err")"
+  [ -n "$arch" ] && [ "$(cat "$A/$arch")" = "$OLDREC" ] && grep -q "archived as" "$C/wt-err" \
+    && ok "helper: the finished run's record is archived as worktree.done-<time>, unchanged (not deleted)" || bad "helper archive" "$(ls -a "$A") err=$(cat "$C/wt-err")"
+  [ "$(usercheckout)" = "$before" ] && ok "helper: archiving and the new worktree leave the user's checkout untouched" || bad "helper archive touched user" "$(diff <(echo "$before") <(usercheckout) | head -5)"
+  # Merged but not deleted (branch still there), folder gone: also finished.
+  git -C "$P" worktree remove --force "$WT2" >/dev/null 2>&1; rm -f "$A"/worktree.done-*; wth "$P" 20261124-0901
+  [ "$CODE" = 0 ] && [ -n "$(ls "$A" | grep '^worktree\.done-')" ] && [ -n "$(git -C "$P" branch --list autopilot/20261124-0900)" ] \
+    && ok "helper: a removed worktree whose branch is merged (kept) is archived too; the branch is left alone" || bad "helper merged-kept" "code $CODE err=$(cat "$C/wt-err")"
+  git -C "$P" worktree remove --force "${PTOP%/*}/proj-autopilot-20261124-0901" >/dev/null 2>&1
+
+  # Report with a stale record (branch gone): nothing from HEAD, never a reset of the user's checkout.
+  iso_case; TS0=20261101-0800; wth "$P" "$TS0"; git -C "$P" worktree remove --force "${PTOP%/*}/proj-autopilot-$TS0" >/dev/null 2>&1; gitq branch -D "autopilot/$TS0"
+  echo u > "$P/u.txt"; gitq add u.txt; gitq commit -m "User's parallel commit"; gitq tag autopilot-start-20200101-0000 HEAD~1
+  before="$(usercheckout)"; rep; rpt="$(cat "$A/report.md" 2>/dev/null)"
+  [ "$CODE" = 0 ] && [ "$(usercheckout)" = "$before" ] && ok "report (stale record): written, the user's checkout unchanged" || bad "report stale" "code $CODE"
+  case "$rpt" in *"git reset"*) bad "report stale record" "advises a reset of the user's checkout: $rpt" ;; *) ok "report (stale record): no reset advice at all" ;; esac
+  case "$rpt" in *"User's parallel commit"*|*"Commits since"*) bad "report stale record" "reads commits from HEAD: $rpt" ;; *) ok "report (stale record): no commits read from the user's HEAD" ;; esac
+  case "$rpt" in *"autopilot/$TS0 (branch gone (merged or deleted?))"*"branch gone (merged or deleted?)"*"nothing to reset"*) ok "report (stale record): says the branch is gone (merged or deleted?)" ;; *) bad "report stale wording" "$rpt" ;; esac
+  case "$rpt" in *"## Wall time"*"Started 2026-11-01 08:00"*) ok "report (worktree): wall time from the run's own record (base=), not an older tag" ;; *) bad "report wall time record" "$(grep -A2 'Wall time' "$A/report.md")" ;; esac
+
+  # A copied worktree folder (its .git points into worktrees/, but git's gitdir file links elsewhere) is not trusted;
+  # a missing worktree is restored only at <parent>/<project>-autopilot-*.
+  iso_case; wth "$P" "$TS"; cp -R "$WT" "$C/copy"
+  printf 'worktree=%s\nbranch=autopilot/%s\n' "$C/copy" "$TS" > "$A/worktree"; hook
+  case "$OUT" in *"is missing or is not a worktree of this project"*) ok "hook: a copy of the worktree (gitdir links back elsewhere) is not trusted" ;; *) bad "hook copied worktree" "$OUT" ;; esac
+  rep; case "$(cat "$A/report.md")" in *"Run worktree: \`$C/copy\` — missing: commits are read from the branch"*) ok "report: the copied worktree is not read as the run's" ;; *) bad "report copied worktree" "$(head -6 "$A/report.md")" ;; esac
+  wth "$P"; [ "$CODE" = 1 ] && grep -q "is not a git worktree" "$C/wt-err" && ok "helper: a copied worktree folder is refused" || bad "helper copied worktree" "code $CODE $(cat "$C/wt-err")"
+  echo w > "$WT/w.txt"; git -C "$WT" add w.txt; git -C "$WT" -c user.name=t -c user.email=t@t -c commit.gpgsign=false commit -qm w >/dev/null 2>&1
+  git -C "$P" worktree remove --force "$WT" >/dev/null 2>&1; rm -rf "$C/copy"
+  printf 'worktree=%s\nbranch=autopilot/%s\n' "$C/elsewhere/x" "$TS" > "$A/worktree"; mkdir -p "$C/elsewhere"; wth "$P"
+  [ "$CODE" = 1 ] && [ ! -e "$C/elsewhere/x" ] && grep -q "not restored there" "$C/wt-err" && [ -f "$A/worktree" ] \
+    && ok "helper: a missing worktree recorded outside <parent>/<project>-autopilot-* is not restored there" || bad "helper restore place" "code $CODE $(cat "$C/wt-err")"
+  # A hand-written record with backslashes (C:\Users\...) is read like forward slashes.
+  printf 'worktree=%s\nbranch=autopilot/%s\n' "$WT" "$TS" | tr '/' '\\' | sed 's/^branch=autopilot\\/branch=autopilot\//' > "$A/worktree"
+  wth "$P"; [ "$CODE" = 0 ] && [ -f "$WT/w.txt" ] && ok "helper: a backslashed record is normalised; the worktree is restored" || bad "helper backslash record" "code $CODE $(cat "$C/wt-err")"
+  hook; case "$OUT" in *"Isolation: this run works in its own git worktree '$WT'"*) ok "hook: a backslashed record is normalised" ;; *) bad "hook backslash record" "$OUT" ;; esac
+  git -C "$P" worktree remove --force "$WT" >/dev/null 2>&1
+
+  # Paths with spaces, a quote and $(...): every printed command quotes them, so pasting runs nothing.
+  iso_case "my proj's \$(touch PWNED)"; before="$(usercheckout)"; wth "$P" "$TS"
+  [ "$CODE" = 0 ] && [ "$OUT" = "$WT" ] && [ "$(usercheckout)" = "$before" ] && ok "helper: a project path with a space, a quote and \$(…) works" || bad "helper odd path" "code $CODE err=$(cat "$C/wt-err")"
+  hook; case "$OUT" in *"begin each command with cd $(jesc "$(shq "$WT")") && …"*) ok "hook: the worktree path is single-quoted in the reason ('\\'' for a quote)" ;; *) bad "hook odd path" "$OUT" ;; esac
+  rep; cmd="$(grep -o "git worktree remove '[^\`]*'\` · " "$A/report.md" | head -n 1)"; cmd="${cmd#git worktree remove }"; cmd="${cmd%\` · }"
+  [ "$cmd" = "$(shq "$WT")" ] && ( cd "$C" && eval "x=$cmd" && [ "$x" = "$WT" ] && [ ! -e PWNED ] ) \
+    && ok "report: pasted, the printed worktree path is the path itself and runs nothing" || bad "report odd path" "cmd=$cmd want=$(shq "$WT")"
+  git -C "$P" worktree remove --force "$WT" >/dev/null 2>&1; rm -f "$A/worktree"; mkdir -p "$WT"; wth "$P" "$TS"
+  grep -qF "$(shq "$WT") already exists" "$C/wt-err" && ok "helper: messages single-quote paths" || bad "helper message quoting" "$(cat "$C/wt-err")"
+  [ ! -e "$C/PWNED" ] && [ ! -e "$REPO/PWNED" ] && [ ! -e PWNED ] && ok "nothing ran from the path's \$(…)" || bad "odd path" "PWNED created"
+  rmdir "$WT"
 
   # A record pointing somewhere else is not trusted.
   iso_case; mkdir -p "$C/other"; git -C "$C/other" init -q; git -C "$C/other" -c user.name=t -c user.email=t@t commit -q --allow-empty -m x

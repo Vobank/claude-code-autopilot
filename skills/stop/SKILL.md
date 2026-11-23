@@ -34,7 +34,10 @@ your shell may have changed directory). `<config>` is `${CLAUDE_CONFIG_DIR:-$HOM
    **Isolation:** if `.claude/autopilot/worktree` exists (a regular file; `isolation=worktree`), the run
    works in the git worktree its `worktree=` line names: commit there (`cd '<worktree>' && …` or
    absolute paths), never in the user's own checkout, and leave the worktree and its branch in place —
-   never merge or remove them yourself.
+   never merge or remove them yourself. If the record is already finished — its worktree folder is gone
+   and its branch is merged into the user's branch or gone — move it to
+   `.claude/autopilot/worktree.done-<YYYYMMDD-HHMMSS>` (archived, never deleted) after writing the review
+   packet; the next start with isolation does the same by itself.
    Then write the review packet:
    `bash "${CLAUDE_PLUGIN_ROOT}/scripts/autopilot-report.sh" "<project root>"` (absolute path). It writes
    `.claude/autopilot/report.md` from the log and git — goal, readiness and bar, what was done, the commits
@@ -52,7 +55,8 @@ your shell may have changed directory). `<config>` is `${CLAUDE_CONFIG_DIR:-$HOM
      actual tag name from `git tag -l 'autopilot-start-*'`) — only after the user confirms, and with
      the warning that files added to git after the tag (`git diff --name-only --diff-filter=A
      <tag> HEAD`) disappear from disk; name them;
-   - with isolation instead: the user's checkout was never touched. Give the worktree path and its
+   - with isolation instead (a record exists, even a finished one): never suggest a reset — the user's
+     checkout was never touched and holds their own commits. Give the worktree path and its
      branch and how to review and merge: `git diff <their branch>...autopilot/<ts>` (the `from=` line of
      the record names their branch), then in their checkout `git merge autopilot/<ts>` (their own
      uncommitted changes committed or stashed first), and after merging `git worktree remove <worktree>`

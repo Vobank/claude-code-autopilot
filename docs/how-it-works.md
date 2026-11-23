@@ -12,7 +12,7 @@ autopilot leans on Claude Code's own mechanisms:
 | Status line | Claude Code exposes limit usage only to the status line, so the script saves it for the hook and shows `5h: 23% · week: 41% · ▶ autopilot` |
 | Agents | `autopilot:architect` (opus) drafts and critiques designs, `autopilot:reviewer` (opus) reviews unanchored, `autopilot:scout` (haiku) does cheap read-only searches and summaries |
 | Log | `.claude/autopilot/log.md` — memory between rounds |
-| Worktree (opt-in) | With `isolation=worktree`, `scripts/autopilot-worktree.sh` gives the run its own git worktree next to the project (`<project>-autopilot-<time>`, branch `autopilot/<time>`); the state stays in the project, the hook, report and doctor follow the path recorded in `.claude/autopilot/worktree`, and you keep coding in your checkout |
+| Worktree (opt-in) | With `isolation=worktree`, `scripts/autopilot-worktree.sh` gives the run its own git worktree next to the project (`<project>-autopilot-<time>`, branch `autopilot/<time>`); the state stays in the project, the hook (only while `isolation=worktree` is set), report and doctor follow the path recorded in `.claude/autopilot/worktree`, and you keep coding in your checkout; after you merge and remove it, the next start archives the record as `worktree.done-<time>` and makes a new worktree |
 
 The "bar" is the definition of finished: a written list of checkable criteria for the project.
 
