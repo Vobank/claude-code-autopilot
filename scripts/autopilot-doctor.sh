@@ -84,9 +84,9 @@ unjson() {   # unjson <string as written in JSON> -> R: \" -> ", \\ -> / (Window
   [ -n "${CLAUDE_CONFIG_DIR:-}" ] && { R="${R//\$\{CLAUDE_CONFIG_DIR\}/$CLAUDE_CONFIG_DIR}"; R="${R//\$CLAUDE_CONFIG_DIR/$CLAUDE_CONFIG_DIR}"; }
 }
 scriptpath() {   # scriptpath <command> <script name> -> R: the path of that script named in the command, expanded
-  local re="([^\"' ]*$2)"; R=""
-  [[ $1 =~ $re ]] || return 1
-  R="${BASH_REMATCH[1]}"
+  # A quoted path is taken whole (it may hold spaces: "C:/Users/John Doe/.claude/hooks/..."), else up to a space.
+  local dq="\"([^\"]*$2)\"" sq="'([^']*$2)'" re="([^\"' ]*$2)"; R=""
+  if [[ $1 =~ $dq ]] || [[ $1 =~ $sq ]] || [[ $1 =~ $re ]]; then R="${BASH_REMATCH[1]}"; else return 1; fi
   case "$R" in \~/*) R="$HOME/${R#\~/}" ;; esac   # a literal ~/ in the command
 }
 hdrver() {   # hdrver <script> -> R: the version in its header line
