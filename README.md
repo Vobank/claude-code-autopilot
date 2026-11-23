@@ -190,6 +190,17 @@ The full method lives in [`skills/autopilot/references/`](skills/autopilot/refer
 [strict review](skills/autopilot/references/review.md) ·
 [templates](skills/autopilot/references/templates.md).
 
+### Reviewer canary
+
+"The reviewer found only nits" is worth something only if that reviewer would have caught a real bug. So
+once reviews come back nits-only, each one is a **canary round**: the `saboteur` agent plants 1–2
+realistic bugs into a throwaway copy of the run's HEAD (`scripts/autopilot-canary.sh` makes a scratch
+worktree on an `autopilot-canary/<id>` branch, never your checkout or the run's branch, and exports it
+without history), records them in a sealed file the reviewer never sees, and the reviewer reviews that copy
+as usual. A nits-only verdict counts toward convergence only when the reviewer also reported every canary.
+The script scores each round, removes only its own worktree, branch and copy, and the review packet
+(`report.md`) shows the canary recall. Details: [strict review](skills/autopilot/references/review.md#canary-round).
+
 ## Subscription limits
 
 | Situation | Behaviour |
@@ -311,9 +322,9 @@ skills/autopilot/SKILL.md          the skill
 skills/autopilot/references/       playbook, gates, review, templates, standalone setup (scripts embedded)
 skills/status, skills/stop         /autopilot:status and /autopilot:stop
 skills/doctor                      /autopilot:doctor (runs scripts/autopilot-doctor.sh)
-agents/                            architect, reviewer, scout
+agents/                            architect, reviewer, scout, saboteur
 hooks/hooks.json                   registers the Stop hook in plugin installs
-scripts/                           hook, status-line, doctor and review-packet sources
+scripts/                           hook, status-line, doctor, review-packet, worktree and canary sources
 tests/run.sh                       test suite (Linux, macOS, Git Bash)
 evals/                             behavioural evals for `claude plugin eval`
 tools/build.sh, tools/package.sh   embed scripts into the skill; build autopilot.zip
