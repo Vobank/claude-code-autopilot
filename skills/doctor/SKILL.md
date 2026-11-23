@@ -17,10 +17,13 @@ not even to apply a fix it suggests.
    (`${CLAUDE_CONFIG_DIR:-$HOME/.claude}/autopilot-usage`, fresh = under 15 minutes);
    `CLAUDE_CODE_STOP_HOOK_BLOCK_CAP` for this project; git, the branch and the rollback tag of an existing run;
    foreign (linked or git-tracked) state in `.claude/autopilot/`, which autopilot refuses to start from;
-   `autopilot.conf` errors; a flag left by a session that is gone; with `isolation=worktree`, that the run's
-   recorded worktree (`.claude/autopilot/worktree`) still exists with its branch checked out, or that the run
-   is finished (the next start archives its record); a FAIL when isolation was switched off while a worktree
-   run is on (that run then works in the user's checkout). It never prints the flag's nonce.
+   `autopilot.conf` errors; a flag left by a session that is gone; for a run that started in its own worktree
+   (`.claude/autopilot/run` says `mode=worktree`), that its recorded worktree (`.claude/autopilot/worktree`,
+   `base=` = the run's tag) still exists with its branch checked out, is missing (the worktree helper restores
+   it), or that the run is finished (the next start archives its record); a FAIL when a run that is on in
+   worktree mode has no record of its own; a warning when isolation was switched off in `autopilot.conf`
+   while such a run is on (the run keeps its worktree; the setting applies from the next run). It never
+   prints the flag's nonce.
 2. Report briefly: every `FAIL` with its fix, then the warnings in one line each, then the verdict — exit
    code 0 means no problems. Translate the fixes; keep paths and commands exactly as printed.
 3. Do not apply fixes yourself in this command. Most of them are applied by the next "enable autopilot"

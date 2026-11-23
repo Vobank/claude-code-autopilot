@@ -31,20 +31,24 @@ your shell may have changed directory). `<config>` is `${CLAUDE_CONFIG_DIR:-$HOM
      command, so clear the run left behind — delete the flag and go on with step 2.
 2. Bring the current change to a working state or revert it. Update `.claude/autopilot/log.md`
    (Done, Estimate, Decisions to review, Waiting for you). If there is git — a final commit (no push).
-   **Isolation:** if `autopilot.conf` says `isolation=worktree` (`grep -i '^[[:space:]]*isolation' "${CLAUDE_CONFIG_DIR:-$HOME/.claude}/autopilot.conf"`;
-   the first `isolation=` line counts) and `.claude/autopilot/worktree` exists (a regular file) — or the
-   record exists and its `base=` tag is still the newest `autopilot-start-*` tag on HEAD
-   (`git tag -l 'autopilot-start-*' --merged HEAD`): isolation was switched off after this worktree run
-   started (`autopilot.conf` is global), so it is still the worktree run; tell the user — the run's work
-   is in the git worktree its `worktree=` line names: commit there (`cd '<worktree>' && …` or
-   absolute paths), never in the user's own checkout, and leave the worktree and its branch in place —
-   never merge or remove them yourself. If the record is already finished — its worktree folder is gone
-   and its branch is merged into the user's branch or gone — move it to
-   `.claude/autopilot/worktree.done-<YYYYMMDD-HHMMSS>` (archived, never deleted) after writing the review
-   packet; the next start with isolation does the same by itself. Never move or archive a record whose run
-   is not finished. Otherwise (no `isolation=worktree`, and a later run has tagged HEAD since) such a
-   record is a leftover of an earlier run: ignore it (the run is in the user's checkout, on its own
-   `autopilot/…` branch) and do not archive, merge or remove anything for it.
+   **Isolation — which run is this?** The run's identity is `.claude/autopilot/run` (a regular file;
+   `grep -E '^(tag|mode)=' .claude/autopilot/run`): its `tag=` start tag and its `mode=`, fixed when the
+   run started — `autopilot.conf` is global and may have changed since, so it does not decide this.
+   - `mode=worktree`: the isolation case. Its worktree is the one in `.claude/autopilot/worktree` whose
+     `base=` equals that tag: the run's work is in the git worktree its `worktree=` line names — commit
+     there (`cd '<worktree>' && …` or absolute paths), never in the user's own checkout, and leave the
+     worktree and its branch in place: never merge or remove them yourself. If the record is missing or
+     names another `base=`, the run's branch is still `autopilot/<ts>` for `autopilot-start-<ts>`
+     (`git worktree list` shows where it is checked out); tell the user, and never fall back to their
+     checkout. If the run's record is already finished — its worktree folder is gone and its branch is
+     merged into the user's branch or gone — move it to `.claude/autopilot/worktree.done-<YYYYMMDD-HHMMSS>`
+     (archived, never deleted) after writing the review packet; the next start with isolation does the
+     same by itself. Never move or archive a record whose run is not finished.
+   - `mode=branch`: the run is in the user's checkout, on its own `autopilot/…` branch; a worktree record
+     is a leftover of an earlier run: ignore it and do not archive, merge or remove anything for it.
+   - No run file (a run started before it existed): the isolation case only when `autopilot.conf` says
+     `isolation=worktree` (`grep -i '^[[:space:]]*isolation' "${CLAUDE_CONFIG_DIR:-$HOME/.claude}/autopilot.conf"`;
+     the first `isolation=` line counts) and `.claude/autopilot/worktree` exists; otherwise ignore the record.
    Then write the review packet:
    `bash "${CLAUDE_PLUGIN_ROOT}/scripts/autopilot-report.sh" "<project root>"` (absolute path). It writes
    `.claude/autopilot/report.md` from the log and git — goal, readiness and bar, what was done, the commits
@@ -59,8 +63,10 @@ your shell may have changed directory). `<config>` is `${CLAUDE_CONFIG_DIR:-$HOM
    - what waits for the user;
    - what would come next;
    - how to roll everything back at once if needed: `git reset --hard autopilot-start-…` (the actual
-     tag: the newest of `git tag -l 'autopilot-start-*' --merged HEAD`) — only when the checkout is on
-     the run's own `autopilot/…` branch (`git symbolic-ref --short HEAD`) and no record
+     tag: `tag=` in `.claude/autopilot/run`; without that file, the newest of
+     `git tag -l 'autopilot-start-*' --merged HEAD`) — only when the checkout is on
+     the run's own `autopilot/…` branch (`git symbolic-ref --short HEAD` is `autopilot/<ts>` for that
+     tag `autopilot-start-<ts>`; without a run file, any `autopilot/…` branch) and no record
      (`.claude/autopilot/worktree` or a `worktree.done-*`) names that tag as `base=`; only after the user
      confirms, and with the warning that files added to git after the tag (`git diff --name-only
      --diff-filter=A <tag> HEAD`) disappear from disk; name them. Otherwise suggest no reset and say
@@ -68,8 +74,8 @@ your shell may have changed directory). `<config>` is `${CLAUDE_CONFIG_DIR:-$HOM
      files. Offer only safe commands: `git log '<tag>..HEAD'` to see the range, `git revert <commit>` for
      single commits, or switching back to the run's branch (`git switch autopilot/…`). The review
      packet's Rollback section already applies these rules;
-   - with isolation instead (the isolation case of step 2, even with a finished record; otherwise the
-     record is ignored and this is the normal case above): never suggest a reset — the user's
+   - with isolation instead (the isolation case of step 2, even with a finished or missing record;
+     otherwise the record is ignored and this is the normal case above): never suggest a reset — the user's
      checkout was never touched and holds their own commits. Give the worktree path and its
      branch and how to review and merge: `git diff <their branch>...autopilot/<ts>` (the `from=` line of
      the record names their branch), then in their checkout `git merge autopilot/<ts>` (their own

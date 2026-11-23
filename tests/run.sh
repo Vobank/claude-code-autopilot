@@ -901,6 +901,13 @@ jesc() { local s="${1//\\/\\\\}"; printf '%s' "$s"; }
 wth() { OUT="$(HOME="$H" "$SH" "$WTS" "$@" 2>"$C/wt-err")"; CODE=$?; }
 # usercheckout: everything about the user's own checkout that autopilot must never change
 usercheckout() { git -C "$P" symbolic-ref -q HEAD; git -C "$P" rev-parse HEAD; git -C "$P" status --porcelain --untracked-files=all; cksum < "$P/a.txt"; cksum < "$P/notes.txt"; cksum < "$P/.git/index"; }
+# setrunf <tag> <mode>: the run's identity .claude/autopilot/run, as start step 4 writes it; branchrun <ts>: start step 4
+# with isolation=branch (new branch, the user's tracked changes committed there, the tag, the run file); fresh: the hook
+# with fresh service files; noiso <hook output>: the hook ran and said nothing about a worktree.
+setrunf() { printf 'tag=%s\nmode=%s\n' "$1" "$2" > "$A/run"; }
+branchrun() { gitq switch -c "autopilot/$1"; gitq add -u; gitq commit -m "State before autopilot"; gitq tag "autopilot-start-$1"; setrunf "autopilot-start-$1" branch; }
+fresh() { rm -f "$A/.stamp" "$A/.idle" "$A/.progress"; hook; }
+noiso() { case "$1" in *Isolation*|*"git worktree"*|*"mid-run"*) return 1 ;; *"$ON"*) return 0 ;; esac; return 1; }
 if [ "$HASGIT" = 1 ]; then
   iso_case; before="$(usercheckout)"; wth "$P" "$TS"
   [ "$CODE" = 0 ] && [ "$OUT" = "$WT" ] && [ -f "$WT/.git" ] && ok "helper: worktree created at <parent>/<project>-autopilot-<ts>, its path printed" || bad "helper creates worktree" "code $CODE out=$OUT want=$WT err=$(cat "$C/wt-err")"
@@ -961,17 +968,17 @@ from=$(git -C "$P" symbolic-ref --short HEAD)" ] && ok "helper: record in the OR
   gitq merge -q --no-edit "autopilot/$TS"   # the user merges (their uncommitted a.txt edit is not in the way)
   git -C "$P" worktree remove "$WT" >/dev/null 2>&1; gitq branch -d "autopilot/$TS"
   [ ! -e "$WT" ] && [ -z "$(git -C "$P" branch --list "autopilot/$TS")" ] && [ -f "$P/b.txt" ] && ok "setup: finished worktree run merged and cleaned up as documented" || bad "iso cleanup setup" "$(git -C "$P" worktree list)"
-  printf 'isolation=branch\n' > "$H/.claude/autopilot.conf"; hook
+  printf 'isolation=branch\n' > "$H/.claude/autopilot.conf"; setrunf autopilot-start-20261124-0800 branch; hook   # a later branch-mode run
   case "$OUT" in *"AUTOPILOT IS ON"*) case "$OUT" in *Isolation*) bad "hook isolation=branch" "a stale worktree record still steers the run: $OUT" ;; *) ok "hook: isolation=branch ignores a finished worktree run's record (no 'nowhere to work')" ;; esac ;; *) bad "hook isolation=branch" "$OUT" ;; esac
   doc_iso; case "$OUT" in *"ok    isolation: branch (an earlier worktree run's record, $A/worktree, is ignored: its worktree is gone and its branch merged or gone)"*) ok "doctor: isolation=branch with an old record: ignored, no warning" ;; *) bad "doctor isolation=branch record" "$OUT" ;; esac
   mv "$A/on" "$A/on.hold"; doc_iso; mv "$A/on.hold" "$A/on"
   case "$OUT" in *"is ignored: to archive it, mv '$A/worktree' '$A/worktree.done-"*) ok "doctor: a finished run's record, flag off: how to archive it" ;; *) bad "doctor archive advice (flag off)" "$OUT" ;; esac
   mkdir -p "$C/alive"; git -C "$P" worktree add -q -b autopilot/alive "$C/alive/wt" >/dev/null 2>&1
   printf 'worktree=%s\nbranch=autopilot/alive\n' "$(git -C "$C/alive/wt" rev-parse --show-toplevel)" > "$A/worktree"; hook
-  case "$OUT" in *Isolation*|*"works in its own git worktree"*) bad "hook isolation=branch" "a valid record is used without isolation=worktree: $OUT" ;; *"$ON"*) ok "hook: even a valid worktree record is ignored unless autopilot.conf says isolation=worktree" ;; *) bad "hook isolation=branch" "the hook did not run (no $ON): $OUT" ;; esac
+  case "$OUT" in *Isolation*|*"works in its own git worktree"*) bad "hook isolation=branch" "a valid record is used without isolation=worktree: $OUT" ;; *"$ON"*) ok "hook: even a valid worktree record is ignored by a branch-mode run" ;; *) bad "hook isolation=branch" "the hook did not run (no $ON): $OUT" ;; esac
   git -C "$P" worktree remove --force "$C/alive/wt" >/dev/null 2>&1; gitq branch -D autopilot/alive
   # Back to isolation=worktree: the next start archives the finished run's record and makes a new worktree.
-  printf "%s\n" "$OLDREC" > "$A/worktree"; printf 'isolation=worktree\n' > "$H/.claude/autopilot.conf"
+  printf "%s\n" "$OLDREC" > "$A/worktree"; printf 'isolation=worktree\n' > "$H/.claude/autopilot.conf"; rm -f "$A/run"   # as before run files existed
   doc_iso; case "$OUT" in *"ok    isolation: the previous run is finished (its worktree $WT is gone, its branch autopilot/$TS gone)"*"archives this record"*) ok "doctor: a finished run's record is reported as finished (archived at the next start), not as a problem" ;; *) bad "doctor finished run" "$OUT" ;; esac
   before="$(usercheckout)"; WT2="${PTOP%/*}/proj-autopilot-20261124-0900"; wth "$P" 20261124-0900
   arch="$(ls "$A" | grep '^worktree\.done-' | head -n 1)"
@@ -1032,14 +1039,14 @@ from=$(git -C "$P" symbolic-ref --short HEAD)" ] && ok "helper: record in the OR
   printf 'worktree=%s\n' "$(git -C "$C/otherwt" rev-parse --show-toplevel)" > "$A/worktree"; hook
   case "$OUT" in *"is missing or is not a worktree of this project"*) ok "hook: a recorded worktree of another repository is not trusted" ;; *) bad "hook foreign worktree" "$OUT" ;; esac
 
-  # The record is the run's only under isolation=worktree: a leftover one (merged or not) must not steer the report or
-  # the doctor of a later isolation=branch run in the user's checkout.
+  # A leftover record (merged or not) must not steer the report or the doctor of a later branch-mode run in the user's
+  # checkout.
   for st in merged unmerged; do
     iso_case; wth "$P" "$TS"; OLDWT="$WT"
     echo new > "$WT/b.txt"; git -C "$WT" add b.txt; git -C "$WT" -c user.name=t -c user.email=t@t -c commit.gpgsign=false commit -qm "Old worktree run commit" >/dev/null 2>&1
     if [ "$st" = merged ]; then gitq merge -q --no-edit "autopilot/$TS"; git -C "$P" worktree remove "$WT" >/dev/null 2>&1; gitq branch -d "autopilot/$TS"; fi
     printf 'isolation=branch\n' > "$H/.claude/autopilot.conf"
-    gitq tag autopilot-start-20261125-0900; gitq checkout -b autopilot/20261125-0900
+    gitq tag autopilot-start-20261125-0900; gitq checkout -b autopilot/20261125-0900; setrunf autopilot-start-20261125-0900 branch
     echo c > "$P/c.txt"; gitq add c.txt; gitq commit -m "BRANCH RUN commit"
     printf '# log\n## Done\n- [x] thing\n' > "$A/log.md"
     rep; rpt="$(cat "$A/report.md" 2>/dev/null)"
@@ -1091,14 +1098,17 @@ from=$(git -C "$P" symbolic-ref --short HEAD)" ] && ok "helper: record in the OR
   [ "$same" = 1 ] && [ "$(sed -n '/^# --- begin wtvalid/,/^# --- end wtvalid ---/p' "$WTS" | wc -l | tr -d ' ')" -gt 20 ] \
     && ok "helper, hook, report and doctor carry the same wtvalid code" || bad "wtvalid copies" "the four scripts' wtvalid blocks differ"
 
-  # Isolation off: the hook ignores the record altogether (same output with and without a valid record).
-  # (A leftover record: a later run has tagged HEAD since, so its base= is no longer the newest start tag.)
-  iso_case; wth "$P" "$TS"; gitq tag autopilot-start-20261124-0000; rm -f "$H/.claude/autopilot.conf"; hook; withrec="$OUT"; mv "$A/worktree" "$A/worktree.hold"; hook; norec="$OUT"
+  # A later branch-mode run (its run file says so): the hook ignores the record altogether (same output with and without
+  # a valid record), with isolation off.
+  iso_case; wth "$P" "$TS"; gitq tag autopilot-start-20261124-0000; setrunf autopilot-start-20261124-0000 branch; rm -f "$H/.claude/autopilot.conf"; hook; withrec="$OUT"; mv "$A/worktree" "$A/worktree.hold"; hook; norec="$OUT"
   [ -n "$norec" ] && [ "$withrec" = "$norec" ] && case "$norec" in *"$ON"*) true ;; *) false ;; esac \
     && ok "hook: isolation off: the output is the same with a valid worktree record and without one" || bad "hook isolation off" "with: $withrec / without: $norec"
   mv "$A/worktree.hold" "$A/worktree.done-20261123-1200"; hook; withdone="$OUT"; rm -f "$A/.idle"; printf 'isolation=branch\n' > "$H/.claude/autopilot.conf"; hook; explicit="$OUT"
   [ "$withdone" = "$norec" ] && [ "$explicit" = "$norec" ] \
     && ok "hook: isolation off (no conf, or isolation=branch), no record: the same output; an archived record changes nothing" || bad "hook isolation off (archived)" "archived: $withdone / branch: $explicit / none: $norec"
+  # No run file at all (a run started before run files existed): isolation=branch ignores a valid record, as before.
+  rm -f "$A/run"; mv "$A/worktree.done-20261123-1200" "$A/worktree"; fresh; norun="$OUT"
+  [ "$norun" = "$norec" ] && ok "hook: no run file and isolation=branch: a valid record is ignored (the behaviour before run files)" || bad "hook no run file" "$norun"
   git -C "$P" worktree remove --force "$WT" >/dev/null 2>&1
 
   # A deleted worktree folder (no commit yet): re-attached, not archived as "merged".
@@ -1154,11 +1164,12 @@ from=$(git -C "$P" symbolic-ref --short HEAD)" ] && ok "helper: record in the OR
   case "$rpt" in *"USER OWN commit"*) bad "report r1 commits" "lists the user's own commit as the run's: $rpt" ;; *"RUN WORK commit"*) ok "report (isolation switched off mid-run): lists the run's commit, not the user's" ;; *) bad "report r1 commits" "omits the run's commit: $rpt" ;; esac
   case "$rpt" in *"no longer says isolation=worktree"*"\`$ABASE\`"*) ok "report (isolation switched off mid-run): says the run is still the worktree run" ;; *) bad "report r1 note" "$rpt" ;; esac
   doc_iso
-  case "$OUT" in *"FAIL  isolation was switched off mid-run"*"fix: put isolation=worktree back"*) ok "doctor (isolation switched off mid-run, run on): FAIL with the fix" ;; *) bad "doctor r1" "$OUT" ;; esac
+  case "$OUT" in *"FAIL  isolation"*) bad "doctor r1" "$OUT" ;; *"warn  autopilot.conf no longer says isolation=worktree, but the run that is on started in its own worktree"*"ok    isolation: the run works in worktree $WT"*|*"ok    isolation: the run works in worktree $WT"*"warn  autopilot.conf no longer says isolation=worktree, but the run that is on started in its own worktree"*) ok "doctor (isolation switched off mid-run, run on): the run keeps its worktree; a warning, no FAIL" ;; *) bad "doctor r1" "$OUT" ;; esac
   case "$OUT" in *"to archive it, mv"*|*"can be archived"*|*"archive the record instead"*) bad "doctor r1" "advises archiving a live run's record: $OUT" ;; *) ok "doctor (isolation switched off mid-run): never advises archiving the live run's record" ;; esac
   [ "$(usercheckout)" = "$before" ] && ok "report and doctor (r1) left the user's checkout as it was" || bad "r1 user checkout" "changed"
-  # The record moved away, as older doctor/helper messages advised: still no reset to the worktree run's start tag.
-  printf 'isolation=worktree\n' > "$H/.claude/autopilot.conf"
+  # The record moved away, as older doctor/helper messages advised, in a run from before run files: still no reset to
+  # the worktree run's start tag (with a run file the run stays the worktree run: see the run-identity tests below).
+  printf 'isolation=worktree\n' > "$H/.claude/autopilot.conf"; rm -f "$A/run"
   mv "$A/worktree" "$A/worktree.done-20261123-120000"; rep; rpt="$(cat "$A/report.md")"
   case "$rpt" in *"git reset --hard"*) bad "report record archived (live run)" "$rpt" ;; *"No reset is suggested: '$ABASE' is where a worktree run started"*) ok "report: record moved to worktree.done-*: no reset to its base= tag (it is on the user's branch)" ;; *) bad "report record archived" "$rpt" ;; esac
   mv "$A/worktree.done-20261123-120000" "$C/record.bak"; rep; rpt="$(cat "$A/report.md")"
@@ -1265,7 +1276,7 @@ from=$(git -C "$P" symbolic-ref --short HEAD)" ] && ok "helper: record in the OR
   sleep 1.1; echo mine >> "$P/a.txt"; echo "step2" >> "$A/log.md"; hook; idl="$(cat "$A/.idle" 2>/dev/null)"
   [ "$idl" = 1 ] && [ -f "$A/on" ] && ok "hook (r6): the user's own edits in their checkout are not the run's progress" || bad "hook r6 user edits" "idle=$idl"
   # A finished run's leftover record (a later run has tagged HEAD): ignored, as before.
-  gitq tag autopilot-start-20261124-0000; hook; case "$OUT" in *"git worktree"*|*"mid-run"*) bad "hook r6 leftover" "$OUT" ;; *) ok "hook: a leftover record (newer start tag) is ignored without isolation=worktree" ;; esac
+  gitq tag autopilot-start-20261124-0000; setrunf autopilot-start-20261124-0000 branch; hook; case "$OUT" in *"git worktree"*|*"mid-run"*) bad "hook r6 leftover" "$OUT" ;; *) ok "hook: a leftover record is ignored once a later branch-mode run has started" ;; esac
   git -C "$P" worktree remove --force "$WT" >/dev/null 2>&1
   # r7: the worktree folder deleted before the run's first commit (its branch is "merged": tip == start tag): the helper
   # restores it, so the doctor must not call the run finished or advise archiving, with either isolation.
@@ -1274,12 +1285,89 @@ from=$(git -C "$P" symbolic-ref --short HEAD)" ] && ok "helper: record in the OR
   case "$OUT" in *"finished"*|*"archive"*) bad "doctor r7 (isolation=worktree)" "$OUT" ;; *"warn  "*"is missing"*) ok "doctor (r7, isolation=worktree): a run lost before its first commit is missing, not finished" ;; *) bad "doctor r7 worktree" "$OUT" ;; esac
   printf 'isolation=branch
 ' > "$H/.claude/autopilot.conf"; doc_iso
-  case "$OUT" in *"FAIL  isolation was switched off mid-run"*) ok "doctor (r7, isolation=branch, flag on): mid-run FAIL, not 'finished'" ;; *) bad "doctor r7 branch" "$OUT" ;; esac
+  case "$OUT" in *"FAIL  isolation"*) bad "doctor r7 branch" "$OUT" ;; *"warn  the run's worktree $WT (recorded in $A/worktree) is missing"*) ok "doctor (r7, isolation=branch, flag on): the run's worktree is missing, not 'finished'" ;; *) bad "doctor r7 branch" "$OUT" ;; esac
   case "$OUT" in *"archive"*"mv "*|*"to archive it"*|*"finished"*) bad "doctor r7 archive" "$OUT" ;; *) ok "doctor (r7): no archive advice while the flag is on" ;; esac
-  # a record without base= is not taken for the live run's (as in the report): no false FAIL
+  # a record without base= is still the run's: its base is autopilot-start-<ts> of its branch autopilot/<ts>
   grep -v '^base=' "$A/worktree" > "$A/worktree.new"; mv "$A/worktree.new" "$A/worktree"; doc_iso
-  case "$OUT" in *"FAIL  isolation was switched off"*) bad "doctor no base=" "$OUT" ;; *) ok "doctor: a record without base= gives no mid-run FAIL" ;; esac
+  case "$OUT" in *"FAIL  the run"*|*"FAIL  isolation"*) bad "doctor no base=" "$OUT" ;; *"warn  the run's worktree $WT (recorded in $A/worktree) is missing"*) ok "doctor: a record without base= is still the run's (the base of its branch)" ;; *) bad "doctor no base=" "$OUT" ;; esac
   git -C "$P" worktree remove --force "$WT" >/dev/null 2>&1
+  # --- The run's identity (.claude/autopilot/run: tag=, mode=) decides which record is the live run's ---
+  iso_case; FROM="$(git -C "$P" symbolic-ref --short HEAD)"; wth "$P" "$TS"
+  [ "$(cat "$A/run" 2>/dev/null)" = "tag=autopilot-start-$TS
+mode=worktree" ] && ok "helper: writes the run's identity .claude/autopilot/run (tag= the record's base=, mode=worktree)" || bad "helper run file" "$(cat "$A/run" 2>&1)"
+  rm -f "$A/run"; wth "$P"
+  [ "$CODE" = 0 ] && grep -qx "tag=autopilot-start-$TS" "$A/run" && grep -qx "mode=worktree" "$A/run" && ok "helper: a continuing run's identity is written again" || bad "helper run file (continuing)" "code $CODE $(cat "$A/run" 2>&1)"
+  # W1: a worktree run, stopped, its worktree kept for review; then isolation=branch.
+  gcw "$WT" commit --allow-empty -m w1; rm -f "$A/on"; printf 'isolation=branch\n' > "$H/.claude/autopilot.conf"
+  # (r9 a2) a re-enabled branch run that makes no new tag (its run file names the newest tag on HEAD: W1's own).
+  touch "$A/on"; setrunf "autopilot-start-$TS" branch; fresh; withrec="$OUT"
+  mv "$A/worktree" "$C/rec.hold"; fresh; norec="$OUT"; mv "$C/rec.hold" "$A/worktree"
+  noiso "$withrec" && [ "$withrec" = "$norec" ] && ok "hook (r9 a2): a branch-mode run never follows an earlier worktree run's record, even when it made no new tag" || bad "hook r9 a2" "with: $withrec / without: $norec"
+  # (r9 b) a new branch-mode run R2 per start step 4; the user's checkout is switched back to their branch mid-run.
+  branchrun 20261123-1200; fresh
+  noiso "$OUT" && ok "hook (r9 b): the new branch run on its branch ignores W1's record" || bad "hook r9 b (on its branch)" "$OUT"
+  gitq switch "$FROM"; fresh
+  noiso "$OUT" && ok "hook (r9 b): checkout switched to the user's branch mid-run (W1's tag is the newest there): W1's worktree is still not followed" || bad "hook r9 b (switched)" "$OUT"
+  doc_iso
+  case "$OUT" in *"FAIL  isolation"*|*"FAIL  the run"*|*"ok    isolation: the run works"*) bad "doctor r9 b" "$OUT" ;; *"ok    isolation: branch (an earlier worktree run's record, $A/worktree, is ignored; that run is not finished"*) ok "doctor (r9 b): W1's record is an ignored leftover, no FAIL" ;; *) bad "doctor r9 b" "$OUT" ;; esac
+  case "$OUT" in *"warn  git: branch $FROM does not contain the run's start tag autopilot-start-20261123-1200"*"git switch autopilot/20261123-1200"*) ok "doctor (r9 b): says the checkout left the run's branch and how to switch back" ;; *) bad "doctor r9 b tag" "$OUT" ;; esac
+  case "$OUT" in *"archive it, mv"*) bad "doctor r9 b archive" "advises archiving an unfinished run's record: $OUT" ;; *) ok "doctor (r9 b): no archive advice for an unfinished run's record" ;; esac
+  rep; rpt="$(cat "$A/report.md")"
+  case "$rpt" in *"Run worktree"*|*"git reset --hard"*) bad "report r9 b (switched)" "$rpt" ;; *) ok "report (r9 b, checkout off the run's branch): W1 ignored, no reset" ;; esac
+  gitq switch autopilot/20261123-1200; rep; rpt="$(cat "$A/report.md")"
+  case "$rpt" in *"Run worktree"*) bad "report r9 b" "$rpt" ;; *"## Commits since \`autopilot-start-20261123-1200\`"*"git reset --hard 'autopilot-start-20261123-1200'"*) ok "report (r9 b, on the run's branch): the run's own tag and reset" ;; *) bad "report r9 b" "$rpt" ;; esac
+  gitq switch -c autopilot/other; rep
+  case "$(cat "$A/report.md")" in *"git reset --hard"*) bad "report other autopilot branch" "$(cat "$A/report.md")" ;; *) ok "report: on another autopilot/* branch than the run's own, no reset" ;; esac
+  gitq switch autopilot/20261123-1200
+  # (r9 a1) branch mode: identical output with no run file and no record, a branch run file, a leftover record, and
+  # isolation=worktree switched on mid-run.
+  fresh; a="$OUT"; mv "$A/worktree" "$C/rec.hold"; fresh; b="$OUT"; mv "$A/run" "$C/run.hold"; fresh; c="$OUT"
+  mv "$C/run.hold" "$A/run"; mv "$C/rec.hold" "$A/worktree"; printf 'isolation=worktree\n' > "$H/.claude/autopilot.conf"; fresh; e="$OUT"
+  noiso "$c" && [ "$a" = "$c" ] && [ "$b" = "$c" ] && [ "$e" = "$c" ] && ok "hook (r9 a1): a branch-mode run's output is the same with or without a run file, a leftover record or isolation=worktree switched on mid-run" || bad "hook r9 a1" "a=$a / b=$b / c=$c / e=$e"
+  # No git tag listing on any stop (it cost ~0.6 s per stop on a long history without a commit-graph).
+  mkdir -p "$C/shim"; cp "$WED/date" "$C/shim/date"; : > "$C/gitlog"
+  printf '#!/bin/sh\nprintf "%%s\\n" "$*" >> "%s"\nexec "%s" "$@"\n' "$C/gitlog" "$(command -v git)" > "$C/shim/git"; chmod +x "$C/shim/git"
+  printf 'isolation=branch\n' > "$H/.claude/autopilot.conf"
+  DAYDIR="$C/shim" fresh; setrunf "autopilot-start-$TS" worktree; DAYDIR="$C/shim" fresh; rm -f "$A/run"; DAYDIR="$C/shim" fresh
+  [ -s "$C/gitlog" ] && ! grep -q 'tag' "$C/gitlog" && ok "hook: no git tag listing on a stop (branch run, worktree run, no run file)" || bad "hook git calls" "$(cat "$C/gitlog")"
+  git -C "$P" worktree remove --force "$WT" >/dev/null 2>&1
+
+  # LOW-1: the run's worktree folder lost mid-run with isolation switched off: hook and doctor agree — missing, restore it
+  # with the helper, never the user's checkout.
+  iso_case; wth "$P" "$TS"; printf 'isolation=branch\n' > "$H/.claude/autopilot.conf"; rm -rf "$WT"; fresh
+  case "$OUT" in *"Isolation: the run's git worktree $(jesc "$(shq "$WT")") (recorded in '$A/worktree') is missing"*"never fall back to the user's own checkout"*"isolation was switched off in autopilot.conf mid-run"*"Restore it with the start step's worktree helper, whatever autopilot.conf says now"*) ok "hook (lost folder, isolation=branch): the run's worktree is missing, restore it, never the checkout" ;; *) bad "hook lost folder" "$OUT" ;; esac
+  doc_iso
+  case "$OUT" in *"FAIL  isolation"*|*"finished"*|*"archive it"*) bad "doctor lost folder" "$OUT" ;; *"warn  the run's worktree $WT (recorded in $A/worktree) is missing"*"restore it with the start step's worktree helper"*) ok "doctor (lost folder, isolation=branch): missing, restore with the helper (as the hook says)" ;; *) bad "doctor lost folder" "$OUT" ;; esac
+  case "$OUT" in *"warn  autopilot.conf no longer says isolation=worktree, but the run that is on started in its own worktree"*) ok "doctor: isolation switched off mid-run is a warning (information), not a FAIL" ;; *) bad "doctor conf switched" "$OUT" ;; esac
+  wth "$P"; fresh
+  [ "$CODE" = 0 ] && case "$OUT" in *"Isolation: this run works in its own git worktree"*"isolation was switched off in autopilot.conf mid-run"*) true ;; *) false ;; esac && ok "helper + hook: the lost worktree is re-attached and followed again" || bad "lost folder restore" "$OUT"
+  # W=head under isolation=branch: the hook and the doctor both say HEAD moved, never "missing".
+  gcw "$WT" checkout -b other-in-wt; fresh
+  case "$OUT" in *"HEAD there is not on the run's branch 'autopilot/$TS'"*) ok "hook (isolation=branch): HEAD moved in the run's worktree is said as such" ;; *) bad "hook head branch-conf" "$OUT" ;; esac
+  doc_iso; case "$OUT" in *"warn  the run's worktree $WT (recorded in $A/worktree) is there, but HEAD there is not on the run's branch"*) ok "doctor (isolation=branch): HEAD moved in the run's worktree" ;; *) bad "doctor head branch-conf" "$OUT" ;; esac
+  gcw "$WT" checkout "autopilot/$TS"
+  # The run's record gone, or another run's: never the user's checkout; the doctor FAILs (the hook has nowhere to go).
+  mv "$A/worktree" "$C/rec.hold"; fresh
+  case "$OUT" in *"this run started in its own git worktree"*"does not name it"*"never fall back to the user's own checkout"*"branch 'autopilot/$TS'"*) ok "hook: a worktree run without its record is told so, never sent to the checkout" ;; *) bad "hook no record" "$OUT" ;; esac
+  doc_iso; case "$OUT" in *"FAIL  the run that is on started in its own worktree"*"is missing"*) ok "doctor: a worktree run that is on without its record is a FAIL" ;; *) bad "doctor no record" "$OUT" ;; esac
+  rep; case "$(cat "$A/report.md")" in *"git reset --hard"*) bad "report no record" "$(cat "$A/report.md")" ;; *"Branch: \`autopilot/$TS\`"*"## Review and merge"*) ok "report: a worktree run without its record still reports its branch, no reset" ;; *) bad "report no record" "$(cat "$A/report.md")" ;; esac
+  sed 's/^base=.*/base=autopilot-start-20200101-0000/' "$C/rec.hold" > "$A/worktree"; fresh
+  case "$OUT" in *"does not name it (missing, or another run's base=)"*) ok "hook: a record with another run's base= is not this run's" ;; *) bad "hook other base" "$OUT" ;; esac
+  mv "$C/rec.hold" "$A/worktree"
+  # The run file as PowerShell writes it (BOM, CRLF) is read; a linked one is never the run's.
+  printf '\357\273\277tag=autopilot-start-%s\r\nmode=worktree\r\n' "$TS" > "$A/run"; fresh
+  case "$OUT" in *"Isolation: this run works in its own git worktree"*) ok "hook: a run file with a BOM and CRLF line ends is read" ;; *) bad "hook run file BOM" "$OUT" ;; esac
+  printf 'tag=autopilot-start-%s\nmode=worktree\n' "$TS" > "$C/planted-run"; rm -f "$A/run"
+  if mklink "$C/planted-run" "$A/run"; then
+    fresh; noiso "$OUT" && ok "hook: a linked run file is never the run's (no run file: isolation=branch ignores the record)" || bad "hook linked run file" "$OUT"
+    wth "$P"; [ "$CODE" = 1 ] && grep -q "symbolic link" "$C/wt-err" && ok "helper: a linked run file is refused" || bad "helper linked run file" "code $CODE $(cat "$C/wt-err")"
+    rm -f "$A/run"
+  else ok "linked run file tests skipped (no symbolic links here)"; fi
+  git -C "$P" worktree remove --force "$WT" >/dev/null 2>&1
+  # hook, report and doctor share one run-identity rule: the code is identical (tests keep it so)
+  ridblk() { sed -n '/^# --- begin runid/,/^# --- end runid ---/p' "$1" | cksum; }
+  [ "$(ridblk "$HOOK")" = "$(ridblk "$REP")" ] && [ "$(ridblk "$HOOK")" = "$(ridblk "$DOC")" ] && [ "$(sed -n '/^# --- begin runid/,/^# --- end runid ---/p' "$HOOK" | wc -l | tr -d ' ')" -gt 30 ] \
+    && ok "hook, report and doctor carry the same runid code" || bad "runid copies" "the three scripts' runid blocks differ"
   # Four waiters over a dead helper's lock: one worktree, no lock or stale folder left, nothing nested.
   iso_case; mkdir "$A/.wtlock"; ( exit 0 ) & dpid=$!; wait "$dpid"; printf '%s\n' "$dpid" > "$A/.wtlock/pid"
   for k in 1 2 3 4; do ( HOME="$H" "$SH" "$WTS" "$P" > "$C/o$k" 2>"$C/e$k" ) & eval "lp$k=\$!"; done
@@ -1290,6 +1378,8 @@ from=$(git -C "$P" symbolic-ref --short HEAD)" ] && ok "helper: record in the OR
     && ok "helper: four waiters over a dead helper's lock: one worktree, the lock released, nothing left behind" || bad "helper 4-way takeover" "branches=$nb same=$same $(ls -a "$A" | tr '\n' ' ') e: $(cat "$C"/e[1-4])"
   for k in 1 2 3 4; do o="$(cat "$C/o$k")"; [ -n "$o" ] && git -C "$P" worktree remove --force "$o" >/dev/null 2>&1; done
   grep -q 'mv "\$stl" "\$lk"\|mv "\$lk.stale' "$WTS" && bad "helper lock" "a lock folder is moved back onto the lock's name" || ok "helper: the takeover never moves a folder back onto the lock's name"
+  grep -q 'Builtins only (no fork' "$HOOK" && ! sed -n '/^# Isolation: a run started/,/^# Stop requested/p' "$HOOK" | grep -vE '^ *#|wtnote=|wtfix=' | grep -qE '\$\([^(]|`|(^|[;&|{] *)git_? ' \
+    && ok "hook: the isolation decision is builtins only, as its comment says (no git, no command substitution)" || bad "hook isolation forks" "the isolation block runs a command"
   # the helper's restore decision is one piece of code in helper and doctor
   rblk() { sed -n '/^# --- begin wtrestore/,/^# --- end wtrestore ---/p' "$1" | cksum; }
   [ "$(rblk "$WTS")" = "$(rblk "$DOC")" ] && [ "$(sed -n '/^# --- begin wtrestore/,/^# --- end wtrestore ---/p' "$WTS" | wc -l | tr -d ' ')" -gt 15 ] \

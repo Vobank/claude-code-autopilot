@@ -17,9 +17,11 @@
 #         the from= branch or HEAD, with commits) or gone — is archived as worktree.done-<YYYYMMDD-HHMMSS>, never
 #         deleted, once the new worktree exists (all checks come first); git's registration of that run's deleted
 #         folder is removed (`git worktree remove <that path>`, that entry only). With no time given, a name taken in
-#         the same minute gets a numeric suffix (-2, -3, ...). One helper per project at a time (lock folder
-#         .claude/autopilot/.wtlock; a dead helper's lock is taken over, and a helper whose lock was taken over stops
-#         before it changes anything).
+#         the same minute gets a numeric suffix (-2, -3, ...). Whenever it hands out a worktree (new, reused or
+#         re-attached) it writes the run's identity <project>/.claude/autopilot/run: tag=<the record's base=> and
+#         mode=worktree — the Stop hook, report, doctor and skills follow the record only while its base= is that tag.
+#         One helper per project at a time (lock folder .claude/autopilot/.wtlock; a dead helper's lock is taken
+#         over, and a helper whose lock was taken over stops before it changes anything).
 # Never:  touches the user's checkout (no checkout, switch, commit, stash, reset: their branch, index and
 #         uncommitted changes stay exactly as they are) or their other worktrees (no `git worktree prune`), deletes
 #         or overwrites anything, deletes a tag a record names, pushes, merges. Git runs with core.fsmonitor off,
@@ -56,6 +58,7 @@ git_ rev-parse -q --verify HEAD >/dev/null 2>&1 || die "the repository has no co
 # Foreign state: a linked state folder or record, or one git tracks, came with the repository.
 { [ -L "$root/.claude" ] || [ -L "$d" ]; } && die "$(q "$d") is reached through a symbolic link: foreign state"
 [ -L "$rec" ] && die "$(q "$rec") is a symbolic link: foreign state"
+runf="$d/run"; [ -L "$runf" ] && die "$(q "$runf") is a symbolic link: foreign state"
 [ -n "$(git_ ls-files -- .claude/autopilot 2>/dev/null | head -n 1)" ] && die "git tracks files in $(q "$d"): they came with the repository"
 
 # One helper at a time per project: a second one (another session starting at the same moment) waits, so neither
@@ -159,6 +162,14 @@ wtrestore() {
   elif [ "$stale" = 1 ] && [ -n "$t" ] && [ "$(git_ rev-parse -q --verify "refs/heads/$b" 2>/dev/null)" = "$(git_ rev-parse -q --verify "refs/tags/$t^{commit}" 2>/dev/null)" ]; then restore=1; fi
 }
 # --- end wtrestore ---
+# setrun <tag>: the run's identity .claude/autopilot/run (tag=<its start tag>, mode=worktree), which the Stop hook, the
+# report, the doctor and the stop/status skills use to tell the live run's record from an earlier run's: written
+# afresh (a new file renamed into place, never through a link) whenever this helper hands out a worktree.
+setrun() {
+  local t
+  t="$(mktemp "$d/.run.XXXXXX" 2>/dev/null)" || die "cannot create a file in $(q "$d") (the worktree $(q "$wt") is ready, but $(q "$runf") was not written)"
+  { printf 'tag=%s\nmode=worktree\n' "$1" > "$t" && mv -f "$t" "$runf"; } || { rm -f "$t"; die "cannot write $(q "$runf") (the worktree $(q "$wt") is ready)"; }
+}
 # A run that already has a worktree keeps it; a finished run's record is archived — but only once the new worktree
 # exists (every check comes first, so a failure never leaves the record archived and nothing in its place).
 fin=0; stale=0
@@ -176,6 +187,7 @@ if [ -f "$rec" ]; then
   wt="${wt//\\//}"; wt="${wt%/}"   # a hand-written Windows path (C:\Users\...) works too
   case "$br" in autopilot/*) case "$br" in *[!A-Za-z0-9/_.-]*) br="" ;; esac ;; *) br="" ;; esac
   case "$from" in *[!A-Za-z0-9/_.-]*|-*) from="" ;; esac
+  [ -z "$base" ] && [ -n "$br" ] && base="autopilot-start-${br#autopilot/}"   # the helper names them as a pair
   case "$base" in autopilot-start-*) case "$base" in *[!A-Za-z0-9_.-]*) base="" ;; esac ;; *) base="" ;; esac
   case "$wt" in *[[:cntrl:]]*) wt="" ;; /*|[A-Za-z]:/*) ;; *) wt="" ;; esac
   # The record may be a live run's: never advise archiving it unconditionally (a run without its record would work in
@@ -189,7 +201,8 @@ if [ -f "$rec" ]; then
       if [ -n "$br" ]; then want="the recorded branch $(q "$br")"; else want="an autopilot/... branch (the record has no branch= line)"; fi
       die "$(q "$wt") (recorded in $(q "$rec")) is not a git worktree of $(q "$top") with $want checked out: $fixrec"
     fi
-    printf '%s\n' "$wt"; exit 0
+    [ -n "$base" ] || die "$(q "$rec") has no base= line and no autopilot/... branch= line, so the run's start tag is unknown: $fixrec"
+    mine; setrun "$base"; printf '%s\n' "$wt"; exit 0
   fi
   { [ -e "$wt" ] || [ -L "$wt" ]; } && die "$(q "$wt") (recorded in $(q "$rec")) exists but is not a folder"
   wtrestore "$br" "$from" "$base"
@@ -202,7 +215,7 @@ if [ -f "$rec" ]; then
     [ -z "$elsewhere" ] || [ "$elsewhere" -ef "$wt" ] || die "branch $(q "$br") is checked out in $(q "$elsewhere"): switch that checkout to another branch, then run again"
     # -f: git still has the missing folder registered; it re-creates the folder from the branch, nothing else.
     mine; git_ worktree add -f "$wt" "$br" >/dev/null 2>&1 || die "git worktree add -f $(q "$wt") $(q "$br") failed"
-    printf '%s\n' "$wt"; exit 0
+    setrun "$base"; printf '%s\n' "$wt"; exit 0
   fi
   fin=1; owt="$wt"; obr="$br"   # the run is over: its worktree is gone and its branch merged (with commits) or gone
 fi
@@ -254,4 +267,5 @@ if [ "$fin" = 1 ]; then
   [ "$stale" = 1 ] && [ -n "$stalewt" ] && [ ! -e "$stalewt" ] && git_ worktree remove "$stalewt" >/dev/null 2>&1
 fi
 mv -f "$tmp" "$rec" || { rm -f "$tmp"; die "cannot write $(q "$rec") (the worktree $(q "$wt") was created)"; }
+setrun "$tag"
 printf '%s\n' "$wt"

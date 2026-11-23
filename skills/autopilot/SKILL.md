@@ -31,8 +31,9 @@ How it works:
   (and the autopilot panel, if installed) write them to `~/.claude/autopilot-usage` and the hook reads
   them from there; it says so in its reason when that data is missing or stale.
 - Project state lives in `.claude/autopilot/`: `on` (flag), `log.md` (log), `archive.md` (done-items
-  archive), `unlocked` (weekly-limit unlock), `stop` (Stop pressed in the panel or the phone app), `worktree`
-  (the run's own git worktree with `isolation=worktree`), service files `.stamp`, `.idle`, `.progress`.
+  archive), `unlocked` (weekly-limit unlock), `stop` (Stop pressed in the panel or the phone app), `run`
+  (the run's identity: its start tag and isolation mode, start step 4), `worktree` (the run's own git
+  worktree with `isolation=worktree`), service files `.stamp`, `.idle`, `.progress`.
 - Thresholds are configurable in `~/.claude/autopilot.conf` (section 2).
 - The hook is a safety net, not a substitute: never end the work on your own initiative.
 
@@ -90,6 +91,15 @@ set, otherwise `~/.claude`.
 
 4. **Branch and rollback point** — before you change any file, so the snapshot holds only the user's
    work. If git is not installed, skip this and note it in the log.
+   - **The run's identity.** Every run records its own start tag and isolation mode in
+     `.claude/autopilot/run` — two lines, `tag=autopilot-start-YYYYMMDD-HHMM` and `mode=branch` or
+     `mode=worktree` — written in this step, before the flag (step 6). A new run writes it afresh
+     (replacing an earlier run's); a continuing run keeps it. The hook, the review packet, the doctor and
+     the stop/status commands use it to tell this run's worktree record from an earlier run's, so a
+     change to the global `autopilot.conf` never redirects a live run. A run whose flag still exists
+     (taken over or resumed in step 2) keeps the mode its run file names, whatever `autopilot.conf` says
+     now: `mode=worktree` — run the worktree helper below (it returns the run's worktree); `mode=branch`
+     — stay on its branch. `isolation=` applies to new runs.
    - Never run `git init` in the home directory or a filesystem root — if the project root is one of
      those, skip git and note it in the log. The same goes for an enclosing repository: if
      `git rev-parse --show-toplevel` is the home directory or a filesystem root (a dotfiles repo at
@@ -108,7 +118,10 @@ set, otherwise `~/.claude`.
      autopilot" — their work is preserved as the first commit of this branch, and their own branch is
      untouched; never commit untracked files — list them under "Waiting for you", they may be secrets
      or scratch files; (3) tag `autopilot-start-YYYYMMDD-HHMM` — everything can be rolled back to it
-     at once. Continuing a run: stay on its branch.
+     at once; (4) write `.claude/autopilot/run` with `tag=autopilot-start-YYYYMMDD-HHMM` and
+     `mode=branch` (the branch and the tag always share the same `YYYYMMDD-HHMM`). Continuing a run: stay
+     on its branch and keep `.claude/autopilot/run` if it says `mode=branch`; otherwise write it with the
+     newest start tag on that branch (`git tag -l 'autopilot-start-*' --merged HEAD`) and `mode=branch`.
    - Later, before you edit a file the user already had **untracked** when the run started, commit its
      original content first, on its own ("Original <path> before autopilot"), unless it is secret —
      then copy it to `.claude/autopilot/originals/` instead. Otherwise the user's version exists
@@ -121,8 +134,9 @@ set, otherwise `~/.claude`.
      `bash "${CLAUDE_PLUGIN_ROOT}/scripts/autopilot-worktree.sh" "<project root>"`. It tags HEAD
      `autopilot-start-YYYYMMDD-HHMM`, runs
      `git worktree add <parent>/<project>-autopilot-YYYYMMDD-HHMM -b autopilot/YYYYMMDD-HHMM` from it,
-     records `worktree=<path>` (plus `branch=`, `base=`, `from=`) in `.claude/autopilot/worktree` and
-     prints the path; continuing a run, it returns the recorded worktree and re-attaches it to its branch
+     records `worktree=<path>` (plus `branch=`, `base=`, `from=`) in `.claude/autopilot/worktree`, writes
+     the run's identity `.claude/autopilot/run` (`tag=` that same start tag, `mode=worktree`) and prints
+     the path; continuing a run, it returns the recorded worktree and re-attaches it to its branch
      if the folder is gone (also when it was deleted before the run's first commit). It refuses a record
      that names the user's own checkout or another worktree of the repository: the recorded path must be a
      worktree of this repository with the recorded `autopilot/…` branch checked out (a rebase or bisect of
@@ -133,18 +147,18 @@ set, otherwise `~/.claude`.
      made (only after the new worktree exists, so a failure never leaves the record archived; the name gets
      a number when the same minute was already used). Standalone install (that line shows the literal placeholder): do the same by hand — archive a
      finished run's record that way, then `git tag`, `git worktree add`, then write the record file with
-     those four lines (absolute paths with forward slashes, `C:/Users/…` on Windows). If it fails
+     those four lines (absolute paths with forward slashes, `C:/Users/…` on Windows) and
+     `.claude/autopilot/run` with `tag=<the base= tag>` and `mode=worktree`. If it fails
      (the project is a subfolder of its repository, a home-directory repository, no git), tell the user
      why in one line and do not start: working in their checkout is what they chose to avoid; they can
      set `isolation=branch`.
    - **With isolation, all work happens in the worktree**, for the whole run. The state folder
      `.claude/autopilot/` (flag, log, report) stays in the original project: that is where the Stop hook
-     looks for it (`$CLAUDE_PROJECT_DIR`), and its reasons name the worktree (while `autopilot.conf`
-     says `isolation=worktree`, and also when its record's `base=` tag is still the newest start tag on
-     HEAD, i.e. the run is live: `autopilot.conf` is global, so if isolation is switched off mid-run
-     the hook keeps following the worktree and adds a warning — keep working in the worktree and tell
-     the user to put `isolation=worktree` back until the run stops; never move or archive a live run's
-     record; a leftover record of a finished run is ignored). Your
+     looks for it (`$CLAUDE_PROJECT_DIR`), and its reasons name the worktree — the one whose record's
+     `base=` is the tag in `.claude/autopilot/run`, for the whole run. `autopilot.conf` is global: if
+     isolation is switched off there mid-run, the run stays in its worktree (the hook adds a note; the
+     setting applies from the next run) — keep working there; never move or archive a live run's record.
+     Any other record is a leftover of an earlier run and is ignored. Your
      shell starts in the
      original project on every call, so `cd '<worktree>' && …` within each command or use
      **absolute paths** under the worktree for every read, edit, test, run and commit; never edit, commit, check
@@ -390,8 +404,10 @@ Do not invent work to stay busy.
   after the tag (`git diff --name-only --diff-filter=A <tag> HEAD`) are deleted from disk by the
   reset: list them, and for any that existed before the run (see the "Original … before autopilot"
   commits and `.claude/autopilot/originals/`) restore the user's version after the reset. Reset only
-  when the checkout is on the run's own `autopilot/…` branch and no record (`.claude/autopilot/worktree`,
-  `worktree.done-*`) names the tag as `base=` — such a tag sits on the user's own branch; otherwise
+  to the run's own tag (`tag=` in `.claude/autopilot/run`), only when the checkout is on
+  the run's own `autopilot/…` branch (`autopilot/<ts>` for `autopilot-start-<ts>`) and no record
+  (`.claude/autopilot/worktree`, `worktree.done-*`) names the tag as `base=` — such a tag sits on the
+  user's own branch; otherwise
   reset nothing and say why: show the range (`git log '<tag>..HEAD'`), offer `git revert <commit>` or
   switching back to the run's branch. With
   isolation the user's checkout was never touched: never reset it (it holds their own commits made
@@ -444,11 +460,12 @@ When the user asks to stop:
    - decisions worth reviewing;
    - what waits for the user;
    - what would come next;
-   - how to roll everything back at once if needed: the `autopilot-start-…` tag — a reset only on the
-     run's own `autopilot/…` branch and never to a tag a worktree record names as `base=` (else only the
-     safe commands the review packet's Rollback section lists, and why);
-   - with isolation: the worktree path and its branch, which stay in place — never merge them and
-     never remove them yourself — and how the user reviews and merges: `git diff <their branch>...autopilot/<ts>`,
+   - how to roll everything back at once if needed: the run's `autopilot-start-…` tag (`tag=` in
+     `.claude/autopilot/run`) — a reset only on the run's own `autopilot/…` branch and never to a tag a
+     worktree record names as `base=` (else only the safe commands the review packet's Rollback section
+     lists, and why);
+   - with isolation (`.claude/autopilot/run` says `mode=worktree`): the worktree path and its branch,
+     which stay in place — never merge them and never remove them yourself — and how the user reviews and merges: `git diff <their branch>...autopilot/<ts>`,
      then in their checkout `git merge autopilot/<ts>`, and afterwards `git worktree remove <worktree>` and
      `git branch -d autopilot/<ts>` (the review packet lists these with the real names, single-quoted);
      the next start with isolation archives the finished run's record by itself. If at this stop the record
