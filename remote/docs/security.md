@@ -35,12 +35,22 @@ STATUS
 SHA256hex(BODY)`) over the nonce of the request it answers. The app verifies it
   before rendering anything and otherwise shows "reply not authentic" (a Wi-Fi man in the middle can no longer plant
   a fake "Waiting for you" item or rewrite the log). A reply is tied to one request, so it cannot be replayed to another.
+  **This protects the Android app only**, whose web shell is bundled in the app. In a browser the shell itself
+  (`app.js`, `sw.js`) is fetched over plain HTTP and is not authenticated, so a man in the middle can replace `app.js`
+  with a version that skips the check and sends the token away: reply signing does nothing against that. In a browser
+  use HTTPS (Tailscale) or, better, the Android app. A new app talking to an older server (no signature header, no
+  or an older `version`) says "the PC server is out of date: update autopilot-remote" and still shows nothing.
 - **Connection limits.** A new connection has 5 s to deliver its headers; at most 6 per address may be unsigned
-  (8 in all) and, when the 32 slots are full, a connection that stays silent for 2 s is dropped for a newcomer. A
-  connection that showed a valid signature is never dropped, so a few addresses holding idle sockets cannot lock the phone out.
+  (8 in all). The signature is checked from the headers alone, before any body is read: a POST carries the body's
+  SHA-256 in `X-AR-Body` (the signature covers it), an unsigned or wrongly signed request gets a 401 at once and the
+  connection is closed, and a signed body must then arrive within 5 s and match the signed hash. When the 32 slots
+  are full, any connection that has not shown a valid signature, in whatever phase, and is older than 2 s is dropped
+  for a newcomer. A connection with a valid signature is never dropped, so a few addresses holding slow or idle
+  sockets cannot lock the phone out.
 - **Not encrypted — be aware.** Status, log text and your instructions travel as plain HTTP on the LAN and can
   be read by someone sniffing the Wi-Fi. On networks you do not trust, use Tailscale (encrypted).
-- **Use the Android app rather than the browser on networks you do not control.** The Android app carries its
+- **Use the Android app rather than the browser on networks you do not control.** The browser's page code is not
+  authenticated (see above). The Android app carries its
   own copy of the web app and keeps the token in its private storage; it only *calls* the computer's signed API.
   The browser/home-screen version loads its code from the computer's address (for example
   `http://192.168.1.5:8787`) and keeps the token in that address's browser storage: if the phone later joins
