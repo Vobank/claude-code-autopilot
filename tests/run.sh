@@ -744,6 +744,73 @@ DCFG="$C/cfg" doc; dexpect "CLAUDE_CONFIG_DIR is honoured (settings, usage, conf
 case "$OUT" in *FAIL*) bad "doctor CLAUDE_CONFIG_DIR" "$OUT" ;; *warn*) [ "$HASGIT" = 1 ] && bad "doctor CLAUDE_CONFIG_DIR" "$OUT" || ok "doctor with CLAUDE_CONFIG_DIR: no problems" ;; *) ok "doctor with CLAUDE_CONFIG_DIR: all checks pass" ;; esac
 [ ! -s "$ERR" ] && ok "doctor: nothing on stderr in any case" || bad "doctor stderr" "$(head -3 "$ERR")"
 
+# Doctor --family: fixture HOME dirs, fake python / browser / powershell on a private PATH.
+echo "Doctor --family (read-only family check)"
+fdoc() {   # fdoc [extra env assignments run through env]: the doctor with --family, a fake-tool PATH and no real browser paths
+  OUT="$(env HOME="$H" CLAUDE_PROJECT_DIR="$P" CLAUDE_CONFIG_DIR= CLAUDE_PLUGIN_ROOT="${PLUGIN:-}" PATH="$FB:$PATH" \
+    ProgramFiles="$C/nope" PROGRAMFILES="$C/nope" LOCALAPPDATA="$C/nope" AUTOPILOT_DOCTOR_OS="${FOS:-Linux}" SystemRoot="$C/win" SYSTEMROOT="$C/win" \
+    "$@" "$SH" "$DOC" --family 2>>"$ERR")"; CODE=$?; }
+fake() { printf '#!/bin/sh\n%s\n' "$2" > "$FB/$1"; chmod +x "$FB/$1"; }
+fam_case() { doc_case; FB="$C/bin"; mkdir -p "$FB" "$C/win/System32"; fake python3 'echo 3.12'; FOS=Linux; }
+# The probe runs the interpreter: a fake that prints a version for -c is accepted, one that fails is not.
+fam_case; before="$(snap)"; fdoc
+case "$OUT" in *"family (fresh-web, arms, remote; read-only)"*) ok "--family: the family section is printed" ;; *) bad "family section" "$OUT" ;; esac
+[ "$(snap)" = "$before" ] && ok "--family is read-only: no file changed" || bad "family wrote" "$(diff <(echo "$before") <(snap) | head -5)"
+case "$OUT" in *"python 3.12 (python3)"*) ok "family: Python 3.9+ found" ;; *) bad "family python" "$OUT" ;; esac
+doc_case; doc; case "$OUT" in *"family ("*) bad "no --family" "section printed without the flag: $OUT" ;; *) ok "without --family the report is unchanged (no family section)" ;; esac
+# Exit code: the family section only warns.
+fam_case; fdoc; [ "$CODE" = 0 ] && ok "family: warnings never fail the doctor (exit 0)" || bad "family exit" "exit $CODE: $OUT"
+# Old v1 hooks next to the plugin.
+fam_case; cp "$HOOK" "$CFG/hooks/"; fdoc
+case "$OUT" in *"warn  old v1 hook script(s) in $CFG/hooks (autopilot-stop.sh) next to the plugin"*"fix: remove them"*) ok "family: v1 hook script next to the plugin: warned with a fix" ;; *) bad "family v1 hooks" "$OUT" ;; esac
+case "$OUT" in *"(autopilot-stop.sh, autopilot-statusline"*|*"(autopilot-statusline"*) bad "family v1 hooks" "the plugin's own status line named as v1" ;; *) ok "family: the status line script is not a v1 hook" ;; esac
+fam_case; fdoc; case "$OUT" in *"ok    no old v1 hook scripts"*) ok "family: no v1 hooks: ok" ;; *) bad "family no v1" "$OUT" ;; esac
+fam_case; cp "$HOOK" "$CFG/hooks/"; printf '{"statusLine": {"command": "bash ~/.claude/hooks/autopilot-statusline.sh"}}' > "$CFG/settings.json"; fdoc
+case "$OUT" in *"warn  old v1"*) bad "family standalone" "warned for a standalone install: $OUT" ;; *"the standalone install"*) ok "family: v1 script without the plugin is the standalone install, not a duplicate" ;; *) bad "family standalone" "$OUT" ;; esac
+# Symlinked .claude/autopilot.
+if ln -s "$C" "$C/linktest" 2>/dev/null && [ -L "$C/linktest" ]; then
+  rm -f "$C/linktest"; fam_case; mkdir -p "$C/shared"; rm -rf "$A"; ln -s "$C/shared" "$A"; fdoc
+  case "$OUT" in *"warn  $A is a symlink to $C/shared: projects that share it share one run flag, so one session can switch off another's run"*"fix: give each project its own folder"*) ok "family: symlinked .claude/autopilot: warned with a fix" ;; *) bad "family symlink" "$OUT" ;; esac
+  [ -L "$A" ] && ok "family: the symlink is left alone" || bad "family symlink" "the doctor removed it"
+else rm -f "$C/linktest"; ok "family symlink (skipped: no symlinks here)"; fi
+fam_case; fdoc; case "$OUT" in *"is not a symlink"*) ok "family: a real .claude/autopilot is fine" ;; *) bad "family real dir" "$OUT" ;; esac
+# Python.
+fam_case; fake python3 'echo 3.8; exit 1'; fake python 'exit 9'; fake py 'exit 9'; fdoc
+case "$OUT" in *"warn  no Python 3.9 or newer found"*"fix: install Python 3.9+"*) ok "family: no usable Python: warned with a fix" ;; *) bad "family no python" "$OUT" ;; esac
+fam_case; fake python3 'echo 3.11'; fdoc; case "$OUT" in *"ok    python 3.11"*) ok "family: Python 3.11 accepted" ;; *) bad "family python 3.11" "$OUT" ;; esac
+# Browser.
+fam_case; fake google-chrome 'exit 0'; fdoc
+case "$OUT" in *"ok    browser for fresh-web's JavaScript rendering: $FB/google-chrome"*) ok "family: Chrome on PATH found" ;; *) bad "family chrome" "$OUT" ;; esac
+fam_case; fdoc
+case "$OUT" in *"browser for fresh-web's JavaScript rendering"*) ok "family: a browser installed on this machine is found" ;;
+  *"warn  no Chrome, Chromium or Edge found"*"fix: install Google Chrome or Microsoft Edge"*) ok "family: no browser: warned with a fix" ;; *) bad "family browser" "$OUT" ;; esac
+fam_case; mkdir -p "$C/nope/Microsoft/Edge/Application"; : > "$C/nope/Microsoft/Edge/Application/msedge.exe"; fdoc
+case "$OUT" in *"ok    browser for fresh-web's JavaScript rendering"*"msedge.exe"*) ok "family: Edge under Program Files found" ;; *) bad "family edge" "$OUT" ;; esac
+# Windows Sandbox.
+fam_case; fdoc; case "$OUT" in *"ok    arms: Windows Sandbox check skipped (not Windows)"*) ok "family: Windows Sandbox check is skipped off Windows" ;; *) bad "family sandbox non-windows" "$OUT" ;; esac
+fam_case; FOS=MINGW64_NT; fake powershell.exe 'echo Enabled'; fdoc
+case "$OUT" in *"ok    arms: Windows Sandbox feature is enabled"*) ok "family: Windows Sandbox enabled" ;; *) bad "family sandbox on" "$OUT" ;; esac
+fam_case; FOS=MINGW64_NT; fake powershell.exe 'echo Disabled'; fdoc
+case "$OUT" in *"warn  arms: the Windows Sandbox feature (Containers-DisposableClientVM) is disabled"*"fix: in an administrator PowerShell: Enable-WindowsOptionalFeature"*"the doctor never does this itself"*) ok "family: Windows Sandbox disabled: warned, fix only advised" ;; *) bad "family sandbox off" "$OUT" ;; esac
+fam_case; FOS=MINGW64_NT; fake powershell.exe 'echo "Get-WindowsOptionalFeature : requires elevation" >&2; exit 1'; fdoc
+case "$OUT" in *"warn  arms: Windows Sandbox not found (the feature query needs admin"*) ok "family: feature query without admin and no sandbox program: warned" ;; *) bad "family sandbox no admin" "$OUT" ;; esac
+fam_case; FOS=MINGW64_NT; fake powershell.exe 'echo unknown'; : > "$C/win/System32/WindowsSandbox.exe"; fdoc
+case "$OUT" in *"ok    arms: Windows Sandbox is installed"*"needs admin"*) ok "family: no admin, but WindowsSandbox.exe is there: ok" ;; *) bad "family sandbox exe" "$OUT" ;; esac
+fam_case; FOS=MINGW64_NT; fdoc; [ "$CODE" = 0 ] && ok "family: no powershell at all: still exit 0" || bad "family no powershell" "exit $CODE: $OUT"
+# fresh-web / arms configured.
+fam_case; fdoc
+case "$OUT" in *"warn  fresh-web is not configured"*"fix: claude plugin install fresh-web@vobank"*"warn  arms is not configured"*"fix: claude plugin install arms@vobank"*) ok "family: fresh-web and arms missing: warned with a fix each" ;; *) bad "family mcp none" "$OUT" ;; esac
+fam_case; printf '{"enabledPlugins": {"autopilot@vobank": true, "fresh-web@vobank": true, "arms@vobank": true}}\n' > "$CFG/settings.json"; fdoc
+case "$OUT" in *"ok    fresh-web: plugin or MCP server configured"*"ok    arms: plugin or MCP server configured"*) ok "family: both plugins enabled in settings" ;; *) bad "family plugins" "$OUT" ;; esac
+fam_case; printf '{"enabledPlugins": {"autopilot@vobank": true, "fresh-web@vobank": false}}\n' > "$CFG/settings.json"
+mkdir -p "$CFG/plugins"; printf '{"version": 2, "plugins": {"fresh-web@vobank": [{"scope": "user"}]}}\n' > "$CFG/plugins/installed_plugins.json"; fdoc
+case "$OUT" in *"warn  fresh-web is not configured"*) ok "family: an installed but disabled plugin does not count" ;; *) bad "family disabled plugin" "$OUT" ;; esac
+fam_case; printf '{"mcpServers": {"fresh-web": {"command": "x"}}}\n' > "$P/.mcp.json"; printf '{"projects": {"/x": {"mcpServers": {"claude-arms": {"command": "y"}}}}}\n' > "$H/.claude.json"; fdoc
+case "$OUT" in *"ok    fresh-web: plugin or MCP server configured"*"ok    arms: plugin or MCP server configured"*) ok "family: MCP servers in .mcp.json and ~/.claude.json found" ;; *) bad "family mcp" "$OUT" ;; esac
+fam_case; printf '{"mcpServers": {"alarms": {"command": "x"}, "notfresh-webby": {"command": "y"}}}\n' > "$P/.mcp.json"; fdoc
+case "$OUT" in *"warn  arms is not configured"*) ok "family: a server merely containing \"arms\" does not count" ;; *) bad "family arms name" "$OUT" ;; esac
+[ ! -s "$ERR" ] && ok "doctor --family: nothing on stderr in any case" || bad "family stderr" "$(head -3 "$ERR")"
+
 echo "Review packet (report.md at the end of a run)"
 REP="$REPO/scripts/autopilot-report.sh"
 when() { date -d "@$1" "+$2" 2>/dev/null || date -r "$1" "+$2"; }

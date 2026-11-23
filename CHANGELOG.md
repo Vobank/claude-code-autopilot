@@ -4,6 +4,14 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions follo
 
 ## [Unreleased]
 
+### Added (doctor --family)
+- `/autopilot:doctor --family`: an extra read-only section for the whole Vobank family. Warns (never fails) about old v1
+  `autopilot-*.sh` hook scripts in `<config>/hooks` next to the plugin (double hooks), a symlinked `.claude/autopilot`
+  or `.claude` (one session can switch off another's run), no Python 3.9+ (remote, fresh-web, arms), no Chrome/Edge
+  (fresh-web JavaScript rendering), Windows Sandbox not enabled (arms; the feature query needs admin, so it falls back to
+  the presence of WindowsSandbox.exe; nothing is ever enabled) and fresh-web/arms not configured (plugin lists, settings,
+  `~/.claude.json`, `.mcp.json`). One-line fix per finding. Without the flag the report is unchanged.
+
 Next release: autopilot 2.1.0 (the Stop hook's behaviour changed), autopilot-panel 0.2.0.
 
 ### Added

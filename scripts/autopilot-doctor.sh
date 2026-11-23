@@ -2,7 +2,9 @@
 # claude-code-autopilot v2.1.0 — doctor: checks the installation and prints a short report with a fix for each problem.
 # https://github.com/Vobank/claude-code-autopilot
 #
-# Usage:  bash autopilot-doctor.sh [project dir]   (default: $CLAUDE_PROJECT_DIR, else the current directory)
+# Usage:  bash autopilot-doctor.sh [--family] [project dir]   (default: $CLAUDE_PROJECT_DIR, else the current directory)
+#         --family adds a read-only section for the Vobank family: old v1 hook scripts next to the plugin, a symlinked
+#         .claude/autopilot, Python 3.9+, Chrome/Edge (fresh-web), Windows Sandbox (arms), fresh-web/arms configured.
 #         Set CLAUDE_PLUGIN_ROOT when the plugin itself runs it (the /autopilot:doctor skill does): the plugin's
 #         Stop hook then counts as registered even without an enabledPlugins entry (e.g. --plugin-dir).
 # Output: one line per check on stdout: "ok", "warn" (worth knowing, nothing broken yet) or "FAIL" (broken, with a
@@ -27,7 +29,9 @@
 version=2.1.0
 tab=$'\t'; cr=$'\r'; bom=$'\xef\xbb\xbf'
 cfgdir="${CLAUDE_CONFIG_DIR:-$HOME/.claude}"
-root="${1:-${CLAUDE_PROJECT_DIR:-$PWD}}"
+family=0; arg1=""
+for a in "$@"; do case "$a" in --family) family=1 ;; *) [ -n "$arg1" ] || arg1="$a" ;; esac; done
+root="${arg1:-${CLAUDE_PROJECT_DIR:-$PWD}}"
 root="${root%/}"; [ -n "$root" ] || root="/"
 d="$root/.claude/autopilot"; flag="$d/on"; log="$d/log.md"
 here="$(cd "$(dirname "$0")" 2>/dev/null && pwd)"
@@ -614,6 +618,108 @@ else
     ex="$(git_ rev-parse --git-path info/exclude 2>/dev/null)"
     warn "git does not ignore .claude/autopilot/: the run's state could be committed by accident" "add the line .claude/autopilot/ (from the repository root) to ${ex:-.git/info/exclude}"
   fi
+fi
+
+
+
+# --- family (--family): the rest of the Vobank family around the plugin ----------------------------------------------
+if [ "$family" = 1 ]; then
+  printf '\nfamily (fresh-web, arms, remote; read-only)\n'
+  fos="${AUTOPILOT_DOCTOR_OS:-$(uname -s 2>/dev/null)}"
+  case "$fos" in MINGW*|MSYS*|CYGWIN*|Windows*) fwin=1 ;; *) fwin=0 ;; esac
+
+  # 1. old v1 hook scripts next to the plugin (the status line scripts are the plugin's own, not v1 hooks)
+  v1=""
+  for f in "$cfgdir"/hooks/autopilot-*.sh; do
+    [ -f "$f" ] || continue
+    case "${f##*/}" in autopilot-statusline.sh|autopilot-statusline-orig.sh) continue ;; esac
+    v1="$v1${v1:+, }${f##*/}"
+  done
+  if [ -z "$v1" ]; then ok "no old v1 hook scripts in $cfgdir/hooks"
+  elif [ "$plugin" = 1 ]; then
+    warn "old v1 hook script(s) in $cfgdir/hooks ($v1) next to the plugin: a leftover registration would run the hooks twice" "fix: remove them and any hooks entry that runs them (the plugin registers its own): rm $(q "$cfgdir")/hooks/autopilot-stop.sh (and the other files named above)"
+  else
+    ok "v1 hook scripts in $cfgdir/hooks ($v1): the standalone install (no plugin to double them)"
+  fi
+
+  # 2. a symlinked .claude/autopilot (or .claude) shared between projects
+  fl=""
+  if [ -L "$d" ]; then fl="$d"; elif [ -L "$root/.claude" ]; then fl="$root/.claude"; fi
+  if [ -n "$fl" ]; then
+    ft="$(readlink "$fl" 2>/dev/null)"
+    warn "$fl is a symlink${ft:+ to $ft}: projects that share it share one run flag, so one session can switch off another's run" "fix: give each project its own folder: rm $(q "$fl") (removes the link only) and let the next \"enable autopilot\" create a real one"
+  else ok "$d is not a symlink: this project's run state is its own"; fi
+
+  # 3. Python >= 3.9 (remote, fresh-web, arms). A Windows Store stub fails when run, so each candidate is probed.
+  pyv=""
+  for c in python3 python py; do
+    command -v "$c" >/dev/null 2>&1 || continue
+    v="$("$c" -c 'import sys; print("%d.%d" % sys.version_info[:2]) if sys.version_info >= (3, 9) else sys.exit(1)' 2>/dev/null)" && [ -n "$v" ] && { pyv="$v ($c)"; break; }
+  done
+  if [ -n "$pyv" ]; then ok "python $pyv (3.9 or newer, for remote, fresh-web and arms)"
+  else warn "no Python 3.9 or newer found: remote, fresh-web and arms need it" "fix: install Python 3.9+ from python.org (Windows: also turn off the Microsoft Store python alias if it shadows it), or brew/apt install python3"; fi
+
+  # 4. a local Chrome or Edge for fresh-web's JavaScript rendering
+  br=""
+  for c in google-chrome google-chrome-stable chromium chromium-browser chrome microsoft-edge microsoft-edge-stable msedge; do
+    p="$(command -v "$c" 2>/dev/null)" && [ -n "$p" ] && { br="$p"; break; }
+  done
+  if [ -z "$br" ]; then
+    pf="${ProgramFiles:-${PROGRAMFILES:-}}"; pf86="$(printenv 'ProgramFiles(x86)' 2>/dev/null)"; la="${LOCALAPPDATA:-}"
+    for p in "$pf/Google/Chrome/Application/chrome.exe" "$pf/Microsoft/Edge/Application/msedge.exe" \
+             "$pf86/Google/Chrome/Application/chrome.exe" "$pf86/Microsoft/Edge/Application/msedge.exe" "$la/Google/Chrome/Application/chrome.exe" \
+             "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome" "/Applications/Microsoft Edge.app/Contents/MacOS/Microsoft Edge"; do
+      case "$p" in /Google*|/Microsoft*|"") continue ;; esac
+      [ -f "$p" ] && { br="$p"; break; }
+    done
+  fi
+  [ -n "$br" ] && ok "browser for fresh-web's JavaScript rendering: $br" \
+    || warn "no Chrome, Chromium or Edge found: fresh-web cannot render JavaScript pages (plain pages still work)" "fix: install Google Chrome or Microsoft Edge (Windows has Edge built in: check it was not removed)"
+
+  # 5. arms: Windows Sandbox, a read-only look. Needs Windows; the feature query may need admin, so the
+  #    sandbox program itself is checked too (it is only installed when the feature is on). Nothing is enabled.
+  if [ "$fwin" = 1 ]; then
+    sbx="${SystemRoot:-${SYSTEMROOT:-/c/Windows}}/System32/WindowsSandbox.exe"; fs=""
+    ps="$(command -v powershell.exe 2>/dev/null || command -v powershell 2>/dev/null || command -v pwsh 2>/dev/null)"
+    if [ -n "$ps" ]; then
+      fs="$("$ps" -NoProfile -NonInteractive -Command 'try { (Get-WindowsOptionalFeature -Online -FeatureName Containers-DisposableClientVM -ErrorAction Stop).State } catch { "unknown" }' 2>/dev/null </dev/null | tr -d '\r' | head -1)"
+    fi
+    case "$fs" in
+      Enabled) ok "arms: Windows Sandbox feature is enabled" ;;
+      Disabled) warn "arms: the Windows Sandbox feature (Containers-DisposableClientVM) is disabled" "fix: in an administrator PowerShell: Enable-WindowsOptionalFeature -Online -FeatureName Containers-DisposableClientVM (then restart; the doctor never does this itself)" ;;
+      *) if [ -f "$sbx" ]; then ok "arms: Windows Sandbox is installed ($sbx; the feature query needs admin, so it was not used)"
+         else warn "arms: Windows Sandbox not found (the feature query needs admin: ${fs:-no answer}; $sbx is missing)" "fix: turn on \"Windows Sandbox\" in Windows Features (Pro/Enterprise/Education only), then restart"; fi ;;
+    esac
+  else ok "arms: Windows Sandbox check skipped (not Windows)"; fi
+
+  # 6. fresh-web and arms: plugins or MCP servers present (settings, ~/.claude.json, .mcp.json, plugin lists)
+  names=""; off=""
+  addnames() {   # addnames <flattened json>: names under mcpServers, enabled plugin keys; false ones go to $off
+    local p v n
+    while IFS="$tab" read -r p v; do
+      case "$p" in
+        */mcpServers/*) n="${p#*/mcpServers/}"; names="$names|${n%%/*}|" ;;
+        /enabledPlugins/*) n="${p#/enabledPlugins/}"; n="${n%%@*}"; if [ "$v" = false ]; then off="$off|$n|"; else names="$names|$n|"; fi ;;
+        /plugins/*) n="${p#/plugins/}"; n="${n%%@*}"; names="$names|$n|" ;;
+      esac
+    done <<< "$1"
+  }
+  cj="$cfgdir/.claude.json"; [ -f "$cj" ] || cj="$HOME/.claude.json"
+  for F in "$FU" "$FP" "$FL" "$(jflat "$cj")" "$(jflat "$root/.mcp.json")" "$(jflat "$cfgdir/plugins/installed_plugins.json")"; do addnames "$F"; done
+  famhas() {   # famhas <fresh-web|arms>: is a matching name present and not disabled?
+    local x
+    for x in $(printf '%s' "$names" | tr '|' ' '); do
+      case "$1:$x" in
+        fresh-web:fresh-web*|fresh-web:freshweb*|fresh-web:fresh_web*|arms:arms|arms:arms-*|arms:arms_*|arms:claude-arms*|arms:*-arms|arms:*_arms)
+          case "$off" in *"|$x|"*) continue ;; esac; return 0 ;;
+      esac
+    done
+    return 1
+  }
+  famhas fresh-web && ok "fresh-web: plugin or MCP server configured" \
+    || warn "fresh-web is not configured (no plugin, no MCP server): current web search and page reading are not available" "fix: claude plugin install fresh-web@vobank (optional)"
+  famhas arms && ok "arms: plugin or MCP server configured" \
+    || warn "arms is not configured (no plugin, no MCP server): no screenshots, mouse or keyboard control" "fix: claude plugin install arms@vobank (optional)"
 fi
 
 echo

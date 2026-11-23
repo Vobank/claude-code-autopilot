@@ -24,6 +24,12 @@ not even to apply a fix it suggests.
    worktree mode has no record of its own; a warning when isolation was switched off in `autopilot.conf`
    while such a run is on (the run keeps its worktree; the setting applies from the next run). It never
    prints the flag's nonce.
+   With `--family` in the arguments (`/autopilot:doctor --family`), add the flag to the command
+   (`... autopilot-doctor.sh --family "${CLAUDE_PROJECT_DIR:-$PWD}"`): an extra read-only section checks old v1
+   `autopilot-*.sh` hooks next to the plugin (double hooks), a symlinked `.claude/autopilot` shared between
+   projects, Python 3.9+, Chrome or Edge for fresh-web, the Windows Sandbox feature for arms (the query may need
+   admin; it is never enabled here) and whether fresh-web and arms are configured. These are warnings only, each
+   with a one-line fix.
 2. Report briefly: every `FAIL` with its fix, then the warnings in one line each, then the verdict — exit
    code 0 means no problems. Translate the fixes; keep paths and commands exactly as printed.
 3. Do not apply fixes yourself in this command. Most of them are applied by the next "enable autopilot"
