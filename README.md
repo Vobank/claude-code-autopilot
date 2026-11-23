@@ -226,12 +226,32 @@ isolation=branch
 
 ## Lessons across projects
 
-At Discover the skill reads the few most relevant lessons from earlier runs; at stop, the `Lesson:` / `Урок:`
-lines of the run log are redacted (secrets, paths, e-mails) and saved to `~/.claude/autopilot/lessons.jsonl`
-(local only), tagged with the stack and a failure class. Each lesson counts how often it was applied and whether
-the reviewer still found that failure class afterwards; one applied 3 times without ever helping is retired.
-Lessons are advice, never commands: text that looks like a command or an instruction is dropped, and size is
-bounded. See `scripts/autopilot-lessons.sh`.
+At Discover the skill reads the few most relevant lessons other projects on the same stack taught; at stop, the
+`Lesson:` / `Урок:` lines the run wrote are saved to `~/.claude/autopilot/lessons.jsonl` (local only, mode 600),
+tagged with the stack and a failure class.
+
+- **Only this run's lines.** The skill appends `Run-start: <tag> <flag>` to the log at start (the tag and the
+  random 6-character flag stamp of `.claude/autopilot/run`). Lessons, `Applied-lesson:` and `Review-found:` lines
+  count only after that line; a log that existed before the run (for instance one a cloned repository ships), or a
+  missing run file or marker, records nothing. Each run id is recorded once.
+- **You approve first.** New lessons are `pending` and never shown to another project until you run
+  `autopilot-lessons.sh pending` and `approve <id>` (or `reject <id>`, which is remembered so it never returns).
+  The model is told to show pending lessons, never to approve them.
+- **Shown as untrusted advice**: quoted, at most 160 bytes, labelled as never overriding your instructions or the
+  bar. Text that looks like a command, shell syntax, a URL or an instruction to the model is dropped. That is a
+  keyword blacklist and is bypassable: approval is the real defence.
+- **Redacted**: e-mails, key-like tokens, `password=`-style values, absolute paths (`C:\...`, `~`, `/home`,
+  `/Users`, `/root`, `/etc`, `/var`, `/tmp`, `/mnt`, `/opt`, `/usr`) and `http(s)` URLs. **Not redacted**:
+  relative paths such as `src/app.js`, project names and people's names: do not approve a lesson that has them.
+- **Outcome counters are a weak signal.** `applied / judged / helped / failed` come from lines the model wrote in its
+  own log (`Applied-lesson:`, `Review-found: <classes>`); nobody checks them. A review naming classes is
+  "judged": an applied lesson whose class was not named counts as helped, otherwise as failed;
+  `Review-found: none` is not judged. A lesson judged in 3 runs (`AUTOPILOT_LESSON_RETIRE_N`) with fewer than half
+  of them helped is retired, whatever its history, and kept as a tombstone. It is not an experiment: do not read
+  more into it than "this lesson tends to be followed by fewer findings of its class".
+
+Concurrent stops are serialised with a lock; at most 5 new lessons per run and 200 stored.
+See `scripts/autopilot-lessons.sh`.
 
 ## Safety
 
