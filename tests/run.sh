@@ -161,6 +161,7 @@ new_case; printf 'session=xx-1\r\n' > "$A/on"; SID=xx-1; hook; expect "CRLF flag
 [ "$(tr -d '\r' < "$A/on")" = "session=xx-1" ] && ok "CRLF owner matched without a re-claim" || bad "CRLF re-claim" "$(cat "$A/on")"
 new_case; printf 'session=\nnonce=%s\n' "$NONCE" > "$A/on"; creator aaa-1; hook; expect "blank owner: creator claims" continue "$ON"
 [ "$(grep -c '^session=' "$A/on")" = 1 ] && grep -q '^session=aaa-1$' "$A/on" && ok "claim rewrites, never appends" || bad "claim rewrite" "$(cat "$A/on")"
+grep -qx "nonce=$NONCE" "$A/on" && ok "claim keeps the flag's nonce (a stamped run file still matches after the claim)" || bad "claim keeps nonce" "$(sed 's/nonce=.*/nonce=<changed>/' "$A/on")"
 new_case; printf 'session=${CLAUDE_SESSION_ID}\nnonce=%s\n' "$NONCE" > "$A/on"; creator ccc-3; hook
 grep -q '^session=ccc-3$' "$A/on" && ok "unsubstituted placeholder counts as no owner" || bad "placeholder" "$(cat "$A/on")"
 new_case; printf 'session=bad"id\n' > "$A/on"; SID='x"y'; hook; expect "hostile session ids: no crash, unrelated session released" release
@@ -1401,6 +1402,44 @@ mode=worktree" ] && ok "helper: writes the run's identity .claude/autopilot/run 
   ridblk() { sed -n '/^# --- begin runid/,/^# --- end runid ---/p' "$1" | cksum; }
   [ "$(ridblk "$HOOK")" = "$(ridblk "$REP")" ] && [ "$(ridblk "$HOOK")" = "$(ridblk "$DOC")" ] && [ "$(sed -n '/^# --- begin runid/,/^# --- end runid ---/p' "$HOOK" | wc -l | tr -d ' ')" -gt 30 ] \
     && ok "hook, report and doctor carry the same runid code" || bad "runid copies" "the three scripts' runid blocks differ"
+  # (r14) the stop order: stamp check -> rm on -> report. A stale run file (W1's, stamped for an earlier flag) must not be
+  # trusted again once the flag is gone; the stop skill's command (taken from skills/stop/SKILL.md) settles it first.
+  stopcmd="$(grep -m1 '^     `n=$(sed' "$REPO/skills/stop/SKILL.md")"; stopcmd="${stopcmd#*\`}"; stopcmd="${stopcmd%\`*}"
+  [ -n "$stopcmd" ] && ok "stop skill: carries the one-command stamp check" || bad "stop skill stamp command" "not found"
+  stopflow() { ( cd "$P" && bash -c "$stopcmd" ) ; rm -f "$A/on"; }
+  gitq switch autopilot/20261123-1200; printf 'tag=autopilot-start-%s\nmode=worktree\nflag=AAAAAA\n' "$TS" > "$A/run"
+  printf 'session=\nnonce=zz9q8w7e6rBBBBBB\n' > "$A/on"
+  rep; case "$(cat "$A/report.md")" in *"Run worktree"*) bad "report r14 (flag on)" "W1 named while the flag is on" ;; *) ok "report (r14): flag on, a stale run file does not name W1" ;; esac
+  stopflow; ls "$A" | grep -q '^run\.stale-' && [ ! -e "$A/run" ] && ok "stop flow (r14): the stale run file is moved aside to run.stale-<ts> before the flag is deleted" || bad "stop flow stale" "$(ls -a "$A" | tr '\n' ' ')"
+  rep; rpt="$(cat "$A/report.md")"
+  case "$rpt" in *"Run worktree"*|*"worktree remove"*|*"branch -D 'autopilot/$TS'"*) bad "report r14 (after rm on)" "$rpt" ;; *) ok "report (r14): after the stop flow, W1's worktree/branch are not offered for another run" ;; esac
+  rm -f "$A"/run.stale-*
+  # no stop flow at all (flag deleted by hand): a stamped run file without stopped= is still not trusted
+  printf 'tag=autopilot-start-%s\nmode=worktree\nflag=AAAAAA\n' "$TS" > "$A/run"; rm -f "$A/on"
+  rep; case "$(cat "$A/report.md")" in *"Run worktree"*|*"worktree remove"*) bad "report r14 (no stopped=)" "$(cat "$A/report.md")" ;; *) ok "report (r14): without a flag a stamped run file needs stopped=<stamp>" ;; esac
+  doc_iso; case "$OUT" in *"warn  $A/run"*"no stopped= line"*) case "$OUT" in *"FAIL  $A/run"*|*"FAIL  .claude/autopilot/run"*) bad "doctor r14 FAIL" "$OUT" ;; *) ok "doctor (r14): the unconfirmed run file is a warning, not a FAIL" ;; esac ;; *) bad "doctor r14 warn" "$OUT" ;; esac
+  # a matching stamp: the stop flow appends stopped=<stamp> and the run file is trusted without a flag
+  printf 'tag=autopilot-start-%s\nmode=worktree\nflag=CCCCCC\n' "$TS" > "$A/run"; printf 'session=\nnonce=qwer7tyu8iCCCCCC\n' > "$A/on"
+  stopflow; grep -qx 'stopped=CCCCCC' "$A/run" && [ ! -e "$A/on" ] && ! ls "$A" | grep -q '^run\.stale-' && ok "stop flow (r14): a matching stamp gets stopped=<stamp>, the run file stays" || bad "stop flow match" "$(cat "$A/run")"
+  rep; case "$(cat "$A/report.md")" in *"Run worktree"*|*"worktree"*) ok "report (r14): a stopped run's file (stopped= = flag=) is trusted without a flag" ;; *) bad "report r14 stopped" "$(cat "$A/report.md")" ;; esac
+  # a flag without a nonce / a run file without flag=: unchanged (no stamp rule)
+  setrunf "autopilot-start-$TS" worktree; : > "$A/on"; rm -f "$A/on"; rep
+  case "$(cat "$A/report.md")" in *"worktree"*) ok "report (r14): an unstamped run file without a flag is trusted as before" ;; *) bad "report r14 unstamped" "$(cat "$A/report.md")" ;; esac
+  setrunf "autopilot-start-20261123-1200" branch; : > "$A/on"
+  grep -q 'compares\|stamp-matches' "$REPO/skills/status/SKILL.md" && grep -q 'stamp-matches' "$REPO/skills/status/SKILL.md" && ok "status skill: compares the stamp without printing the nonce" || bad "status skill stamp command" "missing"
+  grep -q 'stopped=' "$SKILL" && grep -q 'run.stale-' "$SKILL" && ok "skill section 9: the run file is settled before the flag is deleted" || bad "skill sec 9" "missing"
+  grep -q "run exists and could not be removed" "$REPO/skills/autopilot/references/standalone-setup.md" && ok "standalone setup: refuses with a message when the run file cannot be replaced" || bad "standalone refuse msg" "missing"
+  # a lock folder without a pid: a fresh one (its helper may be writing the pid right now) is waited for, never taken
+  # over; one older than a minute is taken over
+  iso_case; mkdir "$A/.wtlock"; rm -f "$C/held"
+  ( sleep 2; [ ! -e "$A/worktree" ] && : > "$C/held"; rmdir "$A/.wtlock" ) & rpid=$!
+  wth "$P" "$TS"; wait "$rpid"
+  [ "$CODE" = 0 ] && [ "$OUT" = "$WT" ] && [ -f "$C/held" ] && ok "helper: a fresh pid-less lock is waited for, not taken over" || bad "helper pid-less fresh lock" "code $CODE held=$([ -f "$C/held" ] && echo y || echo n) err=$(cat "$C/wt-err")"
+  git -C "$P" worktree remove --force "$WT" >/dev/null 2>&1
+  iso_case; mkdir "$A/.wtlock"; touch -d '3 minutes ago' "$A/.wtlock" 2>/dev/null || touch -t "$(date -d '3 minutes ago' +%Y%m%d%H%M 2>/dev/null)" "$A/.wtlock"
+  wth "$P" "$TS"
+  [ "$CODE" = 0 ] && [ "$OUT" = "$WT" ] && [ ! -e "$A/.wtlock" ] && ok "helper: an old pid-less lock is taken over" || bad "helper pid-less old lock" "code $CODE err=$(cat "$C/wt-err")"
+  git -C "$P" worktree remove --force "$WT" >/dev/null 2>&1
   # Four waiters over a dead helper's lock: one worktree, no lock or stale folder left, nothing nested.
   iso_case; mkdir "$A/.wtlock"; ( exit 0 ) & dpid=$!; wait "$dpid"; printf '%s\n' "$dpid" > "$A/.wtlock/pid"
   for k in 1 2 3 4; do ( HOME="$H" "$SH" "$WTS" "$P" > "$C/o$k" 2>"$C/e$k" ) & eval "lp$k=\$!"; done

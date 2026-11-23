@@ -38,7 +38,8 @@ Stop hook is registered automatically and only the status-line script needs copy
 
    ```bash
    rm -f .claude/autopilot/run   # drops a symbolic link instead of writing through it (the helper refuses one too)
-   [ -e .claude/autopilot/run ] || printf 'tag=%s\nmode=%s\n' autopilot-start-YYYYMMDD-HHMM branch > .claude/autopilot/run   # or: worktree
+   if [ -e .claude/autopilot/run ]; then echo 'autopilot: .claude/autopilot/run exists and could not be removed: delete it by hand, then repeat' >&2
+   else printf 'tag=%s\nmode=%s\n' autopilot-start-YYYYMMDD-HHMM branch > .claude/autopilot/run; fi   # or: worktree
    ```
 
    With `mode=worktree` the tag is the record's `base=`. The hook below follows a worktree record only
@@ -410,8 +411,12 @@ wtvalid() {
 # nonce= (the skill stamps it when it writes the flag). While the flag has a nonce, a run file with another flag= (or
 # none) is an earlier run's leftover: rstale=1, stag/smode say what it names, and rtag/rmode stay empty (as with no run
 # file). A flag without a usable nonce (older runs, the example value) is not checked.
+# Without a flag (the run was stopped: the stop flow deletes the flag first) a run file that carries a flag= stamp is
+# trusted only if it also has stopped=<the same stamp>, which the stop flow appends while the flag still exists (and
+# a stale file is moved aside to run.stale-<ts> then): otherwise rstale=2 and it counts as no run file. A run file
+# without a flag= line (before stamping existed) is trusted as before.
 runid() {
-  local f="$1/run" ln i=0 rflag="" fn=""
+  local f="$1/run" ln i=0 rflag="" rstop="" fn=""
   rtag=""; rmode=""; rstale=0; stag=""; smode=""; wt=""; wbr=""; wbase=""; wfrom=""; hasrec=0; wlive=0
   if [ -f "$f" ] && [ ! -L "$f" ]; then
     while [ "$i" -lt 16 ] && { IFS= read -r -n 1024 ln || [ -n "$ln" ]; }; do
@@ -420,11 +425,15 @@ runid() {
         tag=*)  [ -z "$rtag" ] && rtag="${ln#tag=}" ;;
         mode=*) [ -z "$rmode" ] && rmode="${ln#mode=}" ;;
         flag=*) [ -z "$rflag" ] && rflag="${ln#flag=}" ;;
+        stopped=*) [ -z "$rstop" ] && rstop="${ln#stopped=}" ;;
       esac
     done < "$f"
     case "$rtag" in autopilot-start-*) case "$rtag" in *[!A-Za-z0-9_.-]*) rtag="" ;; esac ;; *) rtag="" ;; esac
     case "$rmode" in branch|worktree) ;; *) rmode=""; rtag="" ;; esac
-    if [ -n "$rmode" ] && [ -f "$1/on" ] && [ ! -L "$1/on" ]; then
+    if [ -n "$rmode" ] && [ -n "$rflag" ] && { [ ! -f "$1/on" ] || [ -L "$1/on" ]; }; then
+      # No flag: a stamped run file is trusted only once the stop flow wrote stopped=<its flag= stamp> (while the flag existed)
+      if [ "$rstop" != "$rflag" ]; then rstale=2; stag="$rtag"; smode="$rmode"; rtag=""; rmode=""; fi
+    elif [ -n "$rmode" ] && [ -f "$1/on" ] && [ ! -L "$1/on" ]; then
       i=0
       while [ "$i" -lt 16 ] && { IFS= read -r -n 256 ln || [ -n "$ln" ]; }; do
         i=$((i + 1)); ln="${ln%"$cr"}"; ln="${ln#"$bom"}"
