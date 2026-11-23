@@ -321,7 +321,28 @@ Your memory between rounds: the context compacts over hours of work, the log sta
 up to ~150 lines: "Done" lists the newest item first (add new ones at the top); move old items to
 `.claude/autopilot/archive.md`, keep the last 10–15 and a total count. Template: `references/templates.md` (sections: Goal, Bar, Quality gates, Architecture,
 Estimate, Plan, Done, Decisions to review, Waiting for you, Stuck). Write the log in the user's
-language.
+language. Every entry in "Decisions to review" gets the next id — `- D-7: <choice> — <why> (<where>)` —
+and keeps it for good: never renumber, never reuse an id, keep the `D-n` form and the `[approved]` /
+`[vetoed]` markers in English whatever the log's language.
+
+**Decisions from the phone.** The autopilot phone app sends a reaction to one of those entries as a
+phone message (see the Stop hook's "MESSAGE FROM THE USER") that starts with `approve D-n`, `veto D-n` or
+`explain D-n`, maybe followed by `: <the user's note>`. These are the user's own words about your
+choice; act on them before going on with the plan:
+- **approve D-n** — mark the line `D-n [approved]`. Nothing else changes.
+- **veto D-n** — the user overrides that choice. Find what it shaped (the entry names where; search the
+  log and `git log` for it). Undo it as a normal change on the run's branch: `git revert` the commits
+  that are only that choice, or rework the slice the other way — the user's note says how; without one,
+  take the strongest alternative you recorded. Never rewrite history (no reset, no force). Run the gates;
+  everything that passed before must pass. If the rework is bigger than one step, put it at the top of
+  the plan instead and do it next. Then mark the line `D-n [vetoed]` with an indented
+  `  - Veto: <what you undid or redid, commit>` under it, and record any new choice this forced as a
+  new decision with a new id.
+- **explain D-n** — write the answer under that entry as indented `  - Why: …` lines (1–4, in the
+  user's language: what you weighed, the alternatives, the cost of reversing it; answer the note's
+  question if there is one). The phone shows these lines. Change no code for an explain; keep working.
+- An id that is not in the log: say so in one line under "Decisions to review" and go on. A veto of
+  an entry already `[approved]` is a change of mind: act on it like any veto.
 
 ## 5. The method: think like an architect, deliver like a senior team
 
@@ -433,7 +454,7 @@ Do not invent work to stay busy.
 ## 8. Rules
 
 - **Ask no questions and wait for no answers.** When there is a choice, make a reasonable decision,
-  record it in "Decisions to review", and move on. The only exception is the "yes-yes-yes" question
+  record it in "Decisions to review" with the next `D-n` id, and move on. The only exception is the "yes-yes-yes" question
   from section 2.
 - **Never say "done".** While autopilot is on, write no final reports, do not ask "what next?", do
   not announce that everything is finished. The one exit is "Convergence" (section 6): switch autopilot
