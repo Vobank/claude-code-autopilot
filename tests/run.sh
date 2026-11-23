@@ -1735,9 +1735,9 @@ if git --version >/dev/null 2>&1; then
   co="$(bash "$CHURN" --repo "$CR" 2>&1)"; code=$?
   case "$co" in 4"$tab"2"$tab"f.txt"$tab"20"$tab"20) [ "$code" = 0 ] && ok "churn: a line flipped A-B-A-B-A is found (4 rewrites, 2 flips, f.txt:20-20)" || bad "churn exit" "$code" ;; *) bad "churn flip" "$co" ;; esac
   # 2. the same region rewritten with different text each time, lines inserted above it in between
-  cnew; for v in 1 2 3; do setline f.txt 40 "attempt $v"; ccommit "try $v"; printf 'new top line\n' | cat - "$CR/f.txt" > "$CR/f.t" && mv "$CR/f.t" "$CR/f.txt"; ccommit "add header $v"; done
+  cnew; for v in A B A; do setline f.txt 40 "attempt $v"; ccommit "try $v"; printf 'new top line\n' | cat - "$CR/f.txt" > "$CR/f.t" && mv "$CR/f.t" "$CR/f.txt"; ccommit "add header $v"; done
   co="$(bash "$CHURN" --repo "$CR" 2>&1)"
-  case "$co" in 3"$tab"0"$tab"f.txt"$tab"*) ok "churn: a region rewritten again and again is tracked across line shifts" ;; *) bad "churn shifted region" "$co" ;; esac
+  case "$co" in 3"$tab"1"$tab"f.txt"$tab"*) ok "churn: a region flipping back is tracked across line shifts" ;; *) bad "churn shifted region" "$co" ;; esac
   # 3. one single large refactor: no false positive
   cnew; seq 1 60 | sed 's/^/rewritten /' > "$CR/f.txt"; seq 1 30 | sed 's/^/moved /' > "$CR/g.txt"; ccommit "big refactor"
   [ -z "$(bash "$CHURN" --repo "$CR" 2>&1)" ] && ok "churn: one large refactor is not churn" || bad "churn refactor" "$(bash "$CHURN" --repo "$CR" 2>&1)"
@@ -1746,11 +1746,19 @@ if git --version >/dev/null 2>&1; then
   setline f.txt 5 "edit five"; ccommit "e5"; setline f.txt 25 "edit 25"; ccommit "e25"; setline f.txt 45 "edit 45"; ccommit "e45"; setline g.txt 3 "g three"; ccommit "g3"; setline g.txt 3 "g three again"; ccommit "g3b"
   [ -z "$(bash "$CHURN" --repo "$CR" 2>&1)" ] && ok "churn: appends and edits in different places are not churn" || bad "churn normal" "$(bash "$CHURN" --repo "$CR" 2>&1)"
   # 5. ranking and the --min / --top options; two regions, the worse first
-  cnew; for v in 1 2 3 4; do setline f.txt 10 "x$v"; setline g.txt 5 "y$v"; [ "$v" -lt 4 ] || setline g.txt 5 "y1"; ccommit "round $v"; done
-  setline f.txt 10 "x5"; ccommit "again"
+  cnew; for v in 1 2 3 4; do setline f.txt 10 "x$(( (v + 1) % 2 + 1 ))"; setline g.txt 5 "y$v"; [ "$v" -lt 4 ] || setline g.txt 5 "y1"; ccommit "round $v"; done
+  setline f.txt 10 "x1"; ccommit "again"
   co="$(bash "$CHURN" --repo "$CR" 2>&1)"; first="${co%%$'\n'*}"
   case "$first" in 5"$tab"*"$tab"f.txt"$tab"10"$tab"10) ok "churn: worst region first" ;; *) bad "churn ranking" "$co" ;; esac
   [ "$(bash "$CHURN" --repo "$CR" --top 1 | wc -l | tr -d ' ')" = 1 ] && [ -z "$(bash "$CHURN" --repo "$CR" --min 9)" ] && ok "churn: --top and --min respected" || bad "churn options" "$(bash "$CHURN" --repo "$CR" --top 1)"
+  # 5b. repeated forward edits of one line (counters, status lines) are not oscillation; a real A-B-A is
+  cnew; for v in 2 3 4 5; do setline f.txt 7 "ver $v"; ccommit "bump $v"; done
+  [ -z "$(bash "$CHURN" --repo "$CR" 2>&1)" ] && ok "churn: a version counter edited forward again and again is not churn" || bad "churn counter" "$(bash "$CHURN" --repo "$CR" 2>&1)"
+  cnew; for v in 2 3 4 5; do setline f.txt 7 "ver $v"; ccommit "bump $v"; done; setline f.txt 7 "ver 3"; ccommit "back"
+  case "$(bash "$CHURN" --repo "$CR" 2>&1)" in 5"$tab"1"$tab"f.txt"$tab"7"$tab"7) ok "churn: the same counter returning to an earlier value (A-B-A) is reported" ;; *) bad "churn counter ABA" "$(bash "$CHURN" --repo "$CR" 2>&1)" ;; esac
+  # 5c. generated and lock paths are ignored
+  cnew; for v in B A B A; do for f in package-lock.json CHANGELOG.md dist/x.js a.min.js; do mkdir -p "$CR/$(dirname "$f")"; [ -f "$CR/$f" ] || seq 1 30 | sed 's/^/l /' > "$CR/$f"; setline "$f" 5 "m $v"; done; ccommit "gen $v"; done
+  [ -z "$(bash "$CHURN" --repo "$CR" 2>&1)" ] && ok "churn: lock files, CHANGELOG, dist/ and *.min.* are ignored" || bad "churn generated" "$(bash "$CHURN" --repo "$CR" 2>&1)"
   # 6. never fails: no tag, no repository, junk arguments, tiny budget
   cnew; cgit tag -d autopilot-start-20260101-0000
   bash "$CHURN" --repo "$CR" >"$C/o" 2>&1; c1=$?
@@ -1762,20 +1770,30 @@ if git --version >/dev/null 2>&1; then
 
   # The hook: runs the detector rarely and adds one line of advice.
   chook_case() {   # chook_case: a project with the run's tag, autopilot on; the flipped history in $P
-    new_case; gitq init; seq 1 60 | sed 's/^/line /' > "$P/f.txt"; gitq add f.txt; gitq commit -m base; gitq tag autopilot-start-20260101-0000
+    new_case; setrunf autopilot-start-20260101-0000 branch; gitq init; seq 1 60 | sed 's/^/line /' > "$P/f.txt"; gitq add f.txt; gitq commit -m base; gitq tag autopilot-start-20260101-0000
     CR="$P"
   }
   chook_case; for v in B A B A; do sleep 0; setline f.txt 20 "mode $v"; gitq commit -qam "flip $v"; done
-  gitq commit --allow-empty -m "review round"; sleep 1.1; echo "step" >> "$A/log.md"; hook
-  case "$OUT" in *"the same code keeps flipping (f.txt:20-20) — stop patching: write adversarial tests first, replace general rules with explicit lists, or redesign"*) ok "hook: a commit mentioning review triggers the check and the churn advice is in the reason" ;; *) bad "hook churn advice" "$OUT" ;; esac
+  printf '4 %s autopilot-start-20260101-0000
+' "$(git -C "$P" rev-parse HEAD~1)" > "$A/.churn"; sleep 1.1; echo "step" >> "$A/log.md"; hook
+  case "$OUT" in *"the same code keeps flipping (f.txt:20-20) — stop patching: write adversarial tests first, replace general rules with explicit lists, or redesign"*) ok "hook: the 5th progress stop runs the check and the churn advice is in the reason" ;; *) bad "hook churn advice" "$OUT" ;; esac
   json_ok "$OUT" && ok "hook: reason with churn advice is valid JSON" || bad "hook churn json" "$OUT"
   sleep 1.1; echo "step2" >> "$A/log.md"; echo x >> "$P/f.txt"; hook
   case "$OUT" in *keeps\ flipping*) bad "hook churn rerun" "analysed twice for the same HEAD / before the Nth stop" ;; *) ok "hook: not re-run on every stop" ;; esac
   chook_case; for v in B A B A; do setline f.txt 20 "mode $v"; gitq commit -qam "flip $v"; done
   printf '4 %s\n' "$(git -C "$P" rev-parse HEAD~1)" > "$A/.churn"; sleep 1.1; echo "step" >> "$A/log.md"; hook
   case "$OUT" in *keeps\ flipping*) ok "hook: every 5th progress stop runs the check" ;; *) bad "hook churn Nth" "$OUT" ;; esac
+  chook_case; for v in B A B A; do setline f.txt 20 "mode $v"; gitq commit -qam "flip $v"; done
+  printf '4 %s autopilot-start-19990101-0000
+' "$(git -C "$P" rev-parse HEAD~1)" > "$A/.churn"; sleep 1.1; echo "step" >> "$A/log.md"; hook
+  case "$OUT" in *keeps\ flipping*) bad "hook churn tag reset" "$OUT" ;; *) [ "$(cut -d' ' -f1,3 "$A/.churn")" = "1 autopilot-start-20260101-0000" ] && ok "hook: a new run tag resets the churn counter" || bad "hook churn tag reset state" "$(cat "$A/.churn")" ;; esac
+  chook_case; rm -f "$A/run"; for v in B A B A; do setline f.txt 20 "mode $v"; gitq commit -qam "flip $v"; done
+  printf '4 %s
+' "$(git -C "$P" rev-parse HEAD~1)" > "$A/.churn"; sleep 1.1; echo "step" >> "$A/log.md"; hook
+  case "$OUT" in *keeps\ flipping*) bad "hook churn without run file" "$OUT" ;; *) ok "hook: no valid run file, no churn analysis (no newest-tag fallback)" ;; esac
   chook_case; for i in 1 2 3; do echo "a $i" >> "$P/f.txt"; gitq commit -qam "append $i"; done
-  gitq commit --allow-empty -m "review round"; sleep 1.1; echo "step" >> "$A/log.md"; hook
+  printf '4 %s autopilot-start-20260101-0000
+' "$(git -C "$P" rev-parse HEAD~1)" > "$A/.churn"; sleep 1.1; echo "step" >> "$A/log.md"; hook
   case "$OUT" in *keeps\ flipping*) bad "hook churn false positive" "$OUT" ;; *"$ON"*) ok "hook: a normal history gets no churn advice" ;; *) bad "hook churn normal" "$OUT" ;; esac
   [ ! -s "$ERR" ] && ok "hook: churn check writes nothing to stderr" || bad "hook churn stderr" "$(head -3 "$ERR")"
 else ok "oscillation detector (skipped: no git)"; fi

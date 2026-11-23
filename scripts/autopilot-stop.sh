@@ -19,7 +19,7 @@
 #         appends stopped=<stamp>, or moves an earlier run's leftover to run.stale-<epoch>), then deletes the flag.
 # Safety: the hook never pulls a session into autopilot: it holds only the session that owns the flag.
 #         A stale flag is taken over only by the skill, on an explicit "enable autopilot".
-# Churn:   rarely (every 5th progress stop, or after a "review" commit) it also runs scripts/autopilot-churn.sh (read-only) and
+# Churn:   rarely (every 5th progress stop) it also runs scripts/autopilot-churn.sh (read-only) and
 #         adds a one-line advice when the same code keeps flipping across the run's commits.
 # Speed:  runs on every stop, so the hot path uses bash builtins (no fork at all without a flag); external
 #         commands are limited to git and the rare switch-off / claim / phone paths (each fork costs ~30 ms
@@ -689,22 +689,21 @@ if [ "$idlemax" -gt 0 ] && [ "$idle" -ge $(((idlemax + 1) / 2)) ]; then
 fi
 
 # Oscillation check (rare, bounded, never fatal): scripts/autopilot-churn.sh looks for code that keeps flipping across the
-# run's commits. It runs only on a stop that made progress, on a HEAD not analysed yet, and only on every 5th such stop
-# or when the newest commit's subject mentions "review"; one `git log -1` fork per progress stop, the analysis itself
-# is cut off after 4 s. State: $d/.churn = "<progress stops since the last check> <HEAD last analysed>".
+# run's commits. It runs only with a valid run file (rtag), on a stop that made progress, on every 5th such stop and on a
+# HEAD not analysed yet; the one `git rev-parse` fork happens only on that rare path, the analysis itself is cut off
+# after 4 s. State: $d/.churn = "<progress stops since the last check> <HEAD last analysed> <run tag>"; a new run tag resets it.
 churnnote=""
-if [ "$idle" = 0 ] && [ -n "$gitst" ] && [ ! -L "$d/.churn" ]; then
-  cn=0; clast=""; [ -f "$d/.churn" ] && read -r cn clast < "$d/.churn"
+if [ "$idle" = 0 ] && [ -n "$gitst" ] && [ -n "$rtag" ] && [ ! -L "$d/.churn" ]; then
+  cn=0; clast=""; ctag=""; [ -f "$d/.churn" ] && read -r cn clast ctag < "$d/.churn"
+  [ "$ctag" = "$rtag" ] || { cn=0; clast=""; }
   digits "$cn"; cn=$(( ${R:-0} + 1 ))
-  if info="$(git_ -C "$groot" log -1 --format='%H %s' 2>/dev/null)" && [ -n "$info" ] && [ "${info%% *}" != "$clast" ]; then
-    case "$info" in
-      *[Rr]eview*) cn=5 ;;
-    esac
-    if [ "$cn" -ge 5 ]; then
-      clast="${info%% *}"; cn=0
+  if [ "$cn" -ge 5 ]; then
+    chead="$(git_ -C "$groot" rev-parse -q --verify HEAD 2>/dev/null)" || chead=""
+    if [ -n "$chead" ] && [ "$chead" != "$clast" ]; then
+      clast="$chead"; cn=0
       tmo=""; command -v timeout >/dev/null 2>&1 && tmo="timeout 4"
       if [ -f "${0%/*}/autopilot-churn.sh" ]; then
-        co="$($tmo bash "${0%/*}/autopilot-churn.sh" --repo "$groot" ${rtag:+--tag "$rtag"} --top 2 2>/dev/null)" || co=""
+        co="$($tmo bash "${0%/*}/autopilot-churn.sh" --repo "$groot" --tag "$rtag" --top 2 2>/dev/null)" || co=""
         if [ -n "$co" ]; then
           cw=""
           while IFS=$'\t' read -r _ _ cfile cfrom cto; do [ -n "$cfile" ] && cw="${cw:+$cw, }$cfile:$cfrom-$cto"; done <<< "$co"
@@ -713,7 +712,7 @@ if [ "$idle" = 0 ] && [ -n "$gitst" ] && [ ! -L "$d/.churn" ]; then
       fi
     fi
   fi
-  echo "$cn $clast" > "$d/.churn" 2>/dev/null
+  echo "$cn $clast $rtag" > "$d/.churn" 2>/dev/null
 fi
 
 block "AUTOPILOT IS ON: the user has not said stop, so you must not end your turn. If they wrote 'stop' (or 'стоп', 'хватит') — switch autopilot off per section 9 of the autopilot skill. If they asked a question (e.g. how much is left) — answer from the log and continue. Otherwise open $logref, take the most valuable unfinished plan item (empty plan: run a strict review and add items), write its micro-design, build it to professional level, verify it for real against the quality gates, record it in the log with the time spent and commit only the files you changed (never git add -A). Architecture first, vertical slices, no fake verification. Save tokens: subagents get the cheapest model that will certainly cope, never Fable. Forgot the rules? Reopen the autopilot skill and its references/engineering.md. No trivia, no questions, no final reports, never say 'done' — the one exit is the Convergence rule of section 6 (two strict reviews in a row found only nits and you cannot name a new criterion a real user would notice): then switch autopilot off per section 9 and say so honestly. $flagref$wtnote$wtfix$limnote$churnnote"
