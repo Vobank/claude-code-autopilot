@@ -1968,8 +1968,8 @@ grep -q 'autopilot-canary.sh' skills/autopilot/references/review.md && grep -q '
   && grep -q 'canary round' "$SKILL" && grep -q 'autopilot:saboteur' "$SKILL" \
   && ok "review.md has the canary round; the skill counts only canary-verified nits-only reviews" || bad "canary docs" "review.md/SKILL.md"
 RV_MD=skills/autopilot/references/review.md
-grep -q 'not a sandbox' "$RV_MD" && grep -q 'not a sandbox' README.md && grep -q 'not a sandbox' scripts/autopilot-canary.sh && ! grep -q 'can neither see' "$RV_MD" \
-  && grep -q 'autopilot-canary/<ID>' "$RV_MD" && grep -q 'at most \*\*2 canary rounds per convergence attempt\*\*' "$RV_MD" \
+grep -q 'not a sandbox' "$RV_MD" && grep -q 'not a sandbox' README.md && grep -q 'NOT a sandbox' scripts/autopilot-canary.sh && ! grep -q 'can neither see' "$RV_MD" \
+  && grep -q 'autopilot-canary/<ID>' "$RV_MD" && grep -q 'At most \*\*2 canary rounds per convergence attempt\*\*' "$RV_MD" \
   && grep -q 'canary not caught — convergence measured without canary' "$RV_MD" && grep -q 'canary not caught — convergence measured without canary' "$SKILL" \
   && grep -q 'autopilot-canary.sh" gate' "$RV_MD" && grep -q 'above 50%' "$RV_MD" \
   && ok "docs: the canary is hidden, not sandboxed; rounds bounded (confirming round only, max 2, usage gate, fallback note)" || bad "canary docs honesty/bounds" "review.md/SKILL/README wording missing"
