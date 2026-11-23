@@ -1735,7 +1735,7 @@ if git --version >/dev/null 2>&1; then
   co="$(bash "$CHURN" --repo "$CR" 2>&1)"; code=$?
   case "$co" in 4"$tab"2"$tab"f.txt"$tab"20"$tab"20) [ "$code" = 0 ] && ok "churn: a line flipped A-B-A-B-A is found (4 rewrites, 2 flips, f.txt:20-20)" || bad "churn exit" "$code" ;; *) bad "churn flip" "$co" ;; esac
   # 2. the same region rewritten with different text each time, lines inserted above it in between
-  cnew; for v in A B A; do setline f.txt 40 "attempt $v"; ccommit "try $v"; printf 'new top line\n' | cat - "$CR/f.txt" > "$CR/f.t" && mv "$CR/f.t" "$CR/f.txt"; ccommit "add header $v"; done
+  cnew; k=0; for v in A B A; do setline f.txt $((40 + ${k:-0})) "attempt $v"; k=$((${k:-0} + 1)); ccommit "try $v"; printf 'new top line\n' | cat - "$CR/f.txt" > "$CR/f.t" && mv "$CR/f.t" "$CR/f.txt"; ccommit "add header $v"; done
   co="$(bash "$CHURN" --repo "$CR" 2>&1)"
   case "$co" in 3"$tab"1"$tab"f.txt"$tab"*) ok "churn: a region flipping back is tracked across line shifts" ;; *) bad "churn shifted region" "$co" ;; esac
   # 3. one single large refactor: no false positive
@@ -1774,8 +1774,7 @@ if git --version >/dev/null 2>&1; then
     CR="$P"
   }
   chook_case; for v in B A B A; do sleep 0; setline f.txt 20 "mode $v"; gitq commit -qam "flip $v"; done
-  printf '4 %s autopilot-start-20260101-0000
-' "$(git -C "$P" rev-parse HEAD~1)" > "$A/.churn"; sleep 1.1; echo "step" >> "$A/log.md"; hook
+  printf '4 %s autopilot-start-20260101-0000\n' "$(git -C "$P" rev-parse HEAD~1)" > "$A/.churn"; sleep 1.1; echo "step" >> "$A/log.md"; hook
   case "$OUT" in *"the same code keeps flipping (f.txt:20-20) — stop patching: write adversarial tests first, replace general rules with explicit lists, or redesign"*) ok "hook: the 5th progress stop runs the check and the churn advice is in the reason" ;; *) bad "hook churn advice" "$OUT" ;; esac
   json_ok "$OUT" && ok "hook: reason with churn advice is valid JSON" || bad "hook churn json" "$OUT"
   sleep 1.1; echo "step2" >> "$A/log.md"; echo x >> "$P/f.txt"; hook
@@ -1784,16 +1783,13 @@ if git --version >/dev/null 2>&1; then
   printf '4 %s\n' "$(git -C "$P" rev-parse HEAD~1)" > "$A/.churn"; sleep 1.1; echo "step" >> "$A/log.md"; hook
   case "$OUT" in *keeps\ flipping*) ok "hook: every 5th progress stop runs the check" ;; *) bad "hook churn Nth" "$OUT" ;; esac
   chook_case; for v in B A B A; do setline f.txt 20 "mode $v"; gitq commit -qam "flip $v"; done
-  printf '4 %s autopilot-start-19990101-0000
-' "$(git -C "$P" rev-parse HEAD~1)" > "$A/.churn"; sleep 1.1; echo "step" >> "$A/log.md"; hook
+  printf '4 %s autopilot-start-19990101-0000\n' "$(git -C "$P" rev-parse HEAD~1)" > "$A/.churn"; sleep 1.1; echo "step" >> "$A/log.md"; hook
   case "$OUT" in *keeps\ flipping*) bad "hook churn tag reset" "$OUT" ;; *) [ "$(cut -d' ' -f1,3 "$A/.churn")" = "1 autopilot-start-20260101-0000" ] && ok "hook: a new run tag resets the churn counter" || bad "hook churn tag reset state" "$(cat "$A/.churn")" ;; esac
   chook_case; rm -f "$A/run"; for v in B A B A; do setline f.txt 20 "mode $v"; gitq commit -qam "flip $v"; done
-  printf '4 %s
-' "$(git -C "$P" rev-parse HEAD~1)" > "$A/.churn"; sleep 1.1; echo "step" >> "$A/log.md"; hook
+  printf '4 %s autopilot-start-20260101-0000\n' "$(git -C "$P" rev-parse HEAD~1)" > "$A/.churn"; sleep 1.1; echo "step" >> "$A/log.md"; hook
   case "$OUT" in *keeps\ flipping*) bad "hook churn without run file" "$OUT" ;; *) ok "hook: no valid run file, no churn analysis (no newest-tag fallback)" ;; esac
   chook_case; for i in 1 2 3; do echo "a $i" >> "$P/f.txt"; gitq commit -qam "append $i"; done
-  printf '4 %s autopilot-start-20260101-0000
-' "$(git -C "$P" rev-parse HEAD~1)" > "$A/.churn"; sleep 1.1; echo "step" >> "$A/log.md"; hook
+  printf '4 %s autopilot-start-20260101-0000\n' "$(git -C "$P" rev-parse HEAD~1)" > "$A/.churn"; sleep 1.1; echo "step" >> "$A/log.md"; hook
   case "$OUT" in *keeps\ flipping*) bad "hook churn false positive" "$OUT" ;; *"$ON"*) ok "hook: a normal history gets no churn advice" ;; *) bad "hook churn normal" "$OUT" ;; esac
   [ ! -s "$ERR" ] && ok "hook: churn check writes nothing to stderr" || bad "hook churn stderr" "$(head -3 "$ERR")"
 else ok "oscillation detector (skipped: no git)"; fi
