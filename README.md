@@ -241,13 +241,13 @@ isolation=branch
   worktree and branch stay for your review: `git diff main...autopilot/…`, `git merge autopilot/…`,
   `git worktree remove …` (the review packet lists the exact commands, paths single-quoted). Nothing is merged or
   removed for you. Once you have merged and removed it, the next run archives the old record
-  (`.claude/autopilot/worktree.done-…`) and starts a new worktree. `autopilot.conf` is global: do not switch
-  isolation off while a worktree run is on — the hook would then send that run into your checkout (the doctor
-  reports it as a FAIL); the review packet still reports such a run as the worktree run it is. Otherwise, with
-  `isolation=branch`, an earlier run's record is ignored. A record is followed only if it names a real worktree of
-  this repository with its `autopilot/…` branch checked out (or a rebase or bisect of it in progress there): never
-  your own checkout or another of your worktrees, and none of your other worktrees is ever pruned. The run's start
-  tag sits on your branch, so nothing ever suggests a reset to it.
+  (`.claude/autopilot/worktree.done-…`) and starts a new worktree. Each run records its start tag and mode in
+  `.claude/autopilot/run` and keeps them to the end: `autopilot.conf` is global, but switching isolation there
+  mid-run changes nothing for the run that is on — it stays in its worktree (the hook and the doctor mention the
+  change; it applies from the next run). A record of an earlier run is ignored. A record is followed only if it
+  names a real worktree of this repository with its `autopilot/…` branch checked out (or a rebase or bisect of it
+  in progress there): never your own checkout or another of your worktrees, and none of your other worktrees is
+  ever pruned. The run's start tag sits on your branch, so nothing ever suggests a reset to it.
 - **No real credentials.** It does not use your real accounts, API keys, paid APIs or production
   systems, and installs nothing globally — local fakes, fixtures and project-local dependencies only.
   For long unattended runs a container or VM is the safest place.
