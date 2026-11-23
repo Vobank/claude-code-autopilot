@@ -189,7 +189,8 @@ to review, what waits for you. The log survives context compaction; the next run
 use; builtins only, rotated at 4000 lines, `flight_recorder=0` switches it off). `python tools/replay.py <project>`
 turns it and the git history into one offline `replay.html`: the run played back in 90 seconds on a scrubbable
 timeline, the readiness curve, commits per slice with diff stats, the limit burn; light and dark. The page leaves out
-absolute paths, your user name, e-mail addresses and commit authors unless you pass `--include-paths`.
+absolute paths, your user name, e-mail addresses and commit authors unless you pass `--include-paths`; commit
+subjects, relative file names and the project folder name stay, so read the page before you share it.
 
 The full method lives in [`skills/autopilot/references/`](skills/autopilot/references/):
 [engineering playbook](skills/autopilot/references/engineering.md) ·

@@ -527,7 +527,9 @@ def page(data: dict) -> str:
     blob = blob.replace("<", "\\u003c").replace(">", "\\u003e").replace("&", "\\u0026")
     blob = blob.replace("\u2028", "\\u2028").replace("\u2029", "\\u2029")
     title = "Autopilot replay — " + data["project"]
-    return PAGE.replace("<title>Autopilot replay</title>", "<title>" + html.escape(title) + "</title>", 1).replace("__DATA__", blob, 1)
+    # Data first: a title containing the placeholder text must not capture the blob.
+    page = PAGE.replace("__DATA__", blob, 1)
+    return page.replace("<title>Autopilot replay</title>", "<title>" + html.escape(title) + "</title>", 1)
 
 
 def write_atomic(path: str, text: str) -> None:
