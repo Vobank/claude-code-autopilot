@@ -308,6 +308,14 @@ ACTIVE=true hook
 # Once autopilot is off, the session's leftover phone messages (also delivered ones) are dropped.
 printf 'late\n' > "$IB/00000000000000000099-dddd.msg"; rm -f "$A/on"; hook
 [ -z "$(ls -A "$IB")" ] && ok "stale phone messages dropped when autopilot is off" || bad "stale inbox" "$(ls "$IB")"
+# Regression: the .sent loop once stored the delivery time in $d — the state folder — so after a redelivered
+# <stem>.<epoch>.sent the rest of that stop looked for its files in the wrong place (no .offnote, no worktree record).
+new_case; printf 'session=ph-9\nuntil=%s\n' $((NOW - 5)) > "$A/on"; IB9="$H/.claude/autopilot-remote/inbox/ph-9"; mkdir -p "$IB9"
+printf 'redeliver-me\n' > "$IB9/00000000000000000050-aaaa.$((NOW - 60)).sent"; SID=ph-9; hook; SID=""
+expect "redelivered .sent, then the deadline: switched off" off "deadline has passed"
+case "$OUT" in *"sent again"*redeliver-me*) ok "the dated .sent is delivered again with the off reason" ;; *) bad ".sent before off" "$OUT" ;; esac
+[ -f "$A/.offnote" ] && grep -q "deadline has passed" "$A/.offnote" \
+  && ok "regression: a dated .sent leaves the state folder variable intact (the off reason is kept in .claude/autopilot/.offnote)" || bad ".sent clobbers \$d" "$(ls -a "$A")"
 # Messages deferred by the per-stop budget when the run switches off are handed over now, not dropped later.
 new_case; printf 'session=lo-1\n' > "$A/on"; IB="$H/.claude/autopilot-remote/inbox/lo-1"; mkdir -p "$IB"
 for i in 1 2 3 4 5 6 7 8; do printf 'm%s %s\n' "$i" "$long" > "$IB/0000000000000000000$i-a.msg"; done
