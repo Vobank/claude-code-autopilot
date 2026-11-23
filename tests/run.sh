@@ -1760,7 +1760,7 @@ if [ "$HASGIT" = 1 ]; then
 
   can_case; before="$(canstate)"; runtip="$(git -C "$P" rev-parse autopilot/x)"
   canr create --project "$P"; ID="$(kv id)"; SC="$(kv scratch)"; CF="$(kv canaries)"
-  [ "$CODE" = 0 ] && [ -n "$ID" ] && [ -d "$SC" ] && [ "$CF" = "$A/canary/$ID/canaries" ] \
+  [ "$CODE" = 0 ] && [ -n "$ID" ] && [ -d "$SC" ] && [ "$CF" = "$H/.claude/autopilot-canary/$ID/canaries" ] && [ ! -e "$A/canary/$ID/canaries" ] \
     && [ "$(git -C "$SC" symbolic-ref -q HEAD)" = "refs/heads/autopilot-canary/$ID" ] && [ "$(git -C "$SC" rev-parse HEAD)" = "$runtip" ] \
     && ok "create: a scratch worktree on autopilot-canary/<ID> at the run's HEAD; id=, scratch=, canaries= printed" || bad "canary create" "code $CODE out=$OUT $(cat "$C/can-err")"
   [ "$SC" = "${PTOP%/*}/proj-canary-$ID" ] && ok "create: the scratch worktree sits next to the project as <project>-canary-<ID>" || bad "canary scratch path" "$SC"
@@ -1852,7 +1852,7 @@ if [ "$HASGIT" = 1 ]; then
   # Clean: only this round's worktree, branch and review copy.
   canr clean --project "$P" "$ID"
   [ "$CODE" = 0 ] && [ ! -e "$SC" ] && [ ! -e "$RV" ] && ! git -C "$P" show-ref --verify -q "refs/heads/autopilot-canary/$ID" \
-    && grep -q '^cleaned=' "$A/canary/$ID/state" && [ -f "$CF" ] && [ -f "$A/canary.tsv" ] \
+    && grep -q '^cleaned=' "$A/canary/$ID/state" && [ ! -e "$CF" ] && [ -f "$A/canary.tsv" ] \
     && ok "clean: removes the scratch worktree, its branch and the review copy; keeps the state and canary.tsv" || bad "canary clean" "code $CODE $(cat "$C/can-err")"
   [ "$(canstate)" = "$before" ] && [ "$(git -C "$P" rev-parse autopilot/x)" = "$runtip" ] && [ -d "$OTHER" ] \
     && ok "clean: the user's checkout, the run's branch and the user's other worktree are unchanged" || bad "canary clean touched state" "$(canstate)"
@@ -1879,7 +1879,7 @@ if [ "$HASGIT" = 1 ]; then
   git -C "$SC2" checkout -q "autopilot-canary/$ID2" 2>/dev/null; git -C "$SC2" branch -q -D elsewhere
   canr seal --project "$P" "$ID2"
   [ "$CODE" = 1 ] && grep -q 'no canary file' "$C/can-err" && ok "seal: nothing planted and no canary file → refused" || bad "seal nothing" "$(cat "$C/can-err")"
-  printf '%s\n' "$C1" > "$A/canary/$ID2/canaries"; canr seal --project "$P" "$ID2"
+  printf '%s\n' "$C1" > "$H/.claude/autopilot-canary/$ID2/canaries"; canr seal --project "$P" "$ID2"
   [ "$CODE" = 1 ] && grep -q 'nothing was planted' "$C/can-err" && ok "seal refuses a round where nothing was planted" || bad "seal nothing planted" "$(cat "$C/can-err")"
   canr clean --project "$P" --all
   [ "$CODE" = 0 ] && [ ! -e "$SC2" ] && ! git -C "$P" show-ref --verify -q "refs/heads/autopilot-canary/$ID2" && [ "$(canstate)" = "$before" ] \
@@ -1917,6 +1917,51 @@ if [ "$HASGIT" = 1 ]; then
   echo x > "$A/log.md"; gitq init; gitq add -f .claude/autopilot/log.md; gitq commit -m base
   canr create --project "$P"
   [ "$CODE" = 1 ] && grep -q 'git tracks files' "$C/can-err" && [ -z "$(git -C "$P" branch --list 'autopilot-canary/*')" ] && ok "create refuses a git-tracked state folder" || bad "canary tracked state" "code $CODE"
+
+  # Confinement, specific keywords, unrated findings, and the gate (bounded rounds).
+  can_case; gitq branch -f main keep; runtip="$(git -C "$P" rev-parse autopilot/x)"
+  canr create --project "$P"; ID5="$(kv id)"; SC5="$(kv scratch)"; CF5="$(kv canaries)"
+  plant "$SC5"; printf '%s\n' "$C1" > "$CF5"; printf '%s\n' "$C2" >> "$CF5"
+  gitq commit --allow-empty -m "moved while the saboteur ran"
+  canr seal --project "$P" "$ID5"
+  [ "$CODE" = 1 ] && grep -q 'moved while the saboteur ran' "$C/can-err" && ok "seal refuses when the run's branch moved while the saboteur ran" || bad "seal guard run branch" "code $CODE $(cat "$C/can-err")"
+  gitq reset -q --hard "$runtip"; gitq branch -f main autopilot/x
+  canr seal --project "$P" "$ID5"
+  [ "$CODE" = 1 ] && grep -q 'moved while the saboteur ran' "$C/can-err" && ok "seal refuses when main moved while the saboteur ran" || bad "seal guard main" "code $CODE $(cat "$C/can-err")"
+  gitq branch -f main keep
+  printf '%s\nC2|src/io.py|2|error,bug,code|x\n' "$C1" > "$CF5"; canr seal --project "$P" "$ID5"
+  [ "$CODE" = 1 ] && grep -q 'specific identifier' "$C/can-err" && ok "seal refuses a canary whose keywords are only generic words" || bad "seal generic keywords" "code $CODE $(cat "$C/can-err")"
+  printf '%s\n%s\n' "$C1" "$C2" > "$CF5"; canr seal --project "$P" "$ID5"
+  [ "$CODE" = 0 ] && [ "$(stat -c %a "$CF5" 2>/dev/null || echo ok)" != 644 ] && ok "seal: the canary file outside the project is sealed (read-only)" || bad "seal ok after guard" "code $CODE $(cat "$C/can-err")"
+  score5() { printf '%s\n' "$1" > "$C/findings.md"; canr score --project "$P" "$ID5" "$C/findings.md"; }
+  score5 '- src/calc.py:3 — total() drops the last element
+- src/io.py — read() leaks the file handle'
+  case "$OUT" in *"found 2 (recall 100%)"*"verdict: nits-only"*) ok "score: findings without a severity word still match a canary (rated minor)" ;; *) bad "score unrated match" "$OUT" ;; esac
+  score5 '- [major] src/calc.py:3 — drops the last element
+- [major] src/io.py:2 — leaks
+- the README install section is unclear'
+  case "$OUT" in *"found 2"*"verdict: minor"*"counts toward convergence: no"*) ok "score: an unrated finding that matches no canary counts as minor and blocks nits-only" ;; *) bad "score unrated other" "$OUT" ;; esac
+  score5 '- [major] src/calc.py — there is a bug in this file, an error somewhere
+- [major] src/io.py:2 — leaks'
+  case "$OUT" in *"C1: missed"*) ok "score: a generic word (error, bug) with the file is not enough to match a canary" ;; *) bad "score generic" "$OUT" ;; esac
+  canr clean --project "$P" "$ID5"; [ ! -e "$CF5" ] && [ ! -e "$(dirname "$CF5")" ] && ok "clean removes the sealed canary file outside the project" || bad "clean sealed file" "$CF5"
+  gitq worktree remove --force "$OTHER"
+
+  # gate: at most 2 canary rounds per attempt; none above 50% of the 5-hour usage or with the weekly budget nearly spent.
+  can_case; mkdir -p "$H/.claude"
+  canr gate; [ "$CODE" = 0 ] && case "$OUT" in canary=yes*) true ;; *) false ;; esac && ok "gate: no limit data → a canary round may run" || bad "gate no data" "$OUT"
+  canr gate --rounds 2; case "$OUT" in canary=no*"at most 2 canary rounds"*"canary not caught — convergence measured without canary"*) ok "gate: a third canary round is refused (max 2 per attempt)" ;; *) bad "gate rounds" "$OUT" ;; esac
+  printf 'five_pct=40\nfive_reset=%s\nweek_pct=10\nweek_reset=%s\n' "$((NOW + 3600))" "$((NOW + 86400))" > "$H/.claude/autopilot-usage"
+  canr gate --rounds 1; case "$OUT" in canary=yes*) ok "gate: 40% of the 5-hour window, weekly fine → yes" ;; *) bad "gate low usage" "$OUT" ;; esac
+  printf 'five_pct=60\nfive_reset=%s\nweek_pct=10\nweek_reset=%s\n' "$((NOW + 3600))" "$((NOW + 86400))" > "$H/.claude/autopilot-usage"
+  canr gate; case "$OUT" in canary=no*"5-hour usage is 60%"*) ok "gate: 5-hour usage above 50% → no" ;; *) bad "gate five" "$OUT" ;; esac
+  printf 'five_pct=60\nfive_reset=%s\nweek_pct=10\nweek_reset=%s\n' "$((NOW - 10))" "$((NOW + 86400))" > "$H/.claude/autopilot-usage"
+  canr gate; case "$OUT" in canary=yes*) ok "gate: a 5-hour window that has reset does not count" ;; *) bad "gate reset" "$OUT" ;; esac
+  printf 'five_pct=10\nfive_reset=%s\nweek_pct=65\nweek_reset=%s\n' "$((NOW + 3600))" "$((NOW + 86400))" > "$H/.claude/autopilot-usage"
+  printf 'weekly_free_days=\n' > "$H/.claude/autopilot.conf"
+  canr gate; case "$OUT" in canary=no*"weekly usage is 65%"*) ok "gate: weekly budget nearly spent → no" ;; *) bad "gate weekly" "$OUT" ;; esac
+  gitq worktree remove --force "$OTHER"
+
   canr bogus; [ "$CODE" = 1 ] && ok "unknown command → exit 1" || bad "canary bogus" "code $CODE"
 else ok "canary tests skipped (no git)"; fi
 grep -q 'autopilot-canary.sh' skills/autopilot/references/review.md && grep -q '^## Canary round' skills/autopilot/references/review.md \
