@@ -1,23 +1,26 @@
 #!/usr/bin/env python3
 """claude-code-autopilot run receipt (python stdlib only).
 
-  autopilot-receipt.py gate   [--project DIR] -- <command...>   run a gate, append its output hash to the flight file
+  autopilot-receipt.py gate   [--project DIR] -- <command...>   run a gate, append its output hash to the receipt log
   autopilot-receipt.py review [--project DIR] --round N --verdict TEXT [--commit SHA]
   autopilot-receipt.py build  --repo DIR --base REV --ref REV --flight FILE --out FILE
 
-The flight file (<project>/.claude/autopilot/flight.jsonl) is one JSON object per line:
+The receipt log (<project>/.claude/autopilot/receipt-log.jsonl, append-only, separate from the Stop hook's flight.jsonl,
+which the hook rotates and trims) is one JSON object per line:
   {"type":"gate","commit":SHA,"cmd":TEXT,"exit":N,"output_sha256":HEX}
   {"type":"review","commit":SHA,"round":N,"verdict":TEXT}
 `build` writes receipt.json: a hash chain over the commits base..ref (oldest first). Each entry carries the commit sha,
 its tree sha, the gates and reviews recorded for it; hash = sha256(prev_hash + canonical entry JSON), prev_hash of the
 first entry is 64 zeros. The receipt proves CONSISTENCY (nothing was edited after the fact), not truth: whoever writes
-the flight file writes what it says. Optional signature: AUTOPILOT_RECEIPT_SSH_KEY=<private key> and ssh-keygen -Y sign.
+the log writes what it says; without a signature it does not prove authorship either. Optional signature:
+AUTOPILOT_RECEIPT_SSH_KEY=<private key> and ssh-keygen -Y sign; if requested but impossible, build says so on stderr.
 """
 import argparse, hashlib, json, os, shutil, subprocess, sys
 
 ZERO = "0" * 64
 NOTE = ("This receipt proves consistency (the chain was not edited after it was written), not truth: the gate and "
-        "review records are whatever the run wrote down. Replay the gates with tools/verify.py to check results.")
+        "review records are whatever the run wrote down. Unsigned, it also does not prove who wrote it. Re-running the "
+        "recorded commands (verify.py --replay --run-commands) executes whatever the receipt contains.")
 
 
 def canon(obj):
@@ -92,19 +95,32 @@ def build(repo, base, ref, flight, out):
         f.write(json.dumps(rc, indent=1, sort_keys=True, ensure_ascii=False).encode("utf-8") + b"\n")
     os.replace(tmp, out)
     key = os.environ.get("AUTOPILOT_RECEIPT_SSH_KEY", "")
-    if key and shutil.which("ssh-keygen"):   # optional: sign the head hash; best effort
-        try:
+    if os.path.exists(out + ".sig"):
+        os.remove(out + ".sig")   # never leave a signature of an older receipt next to a new one
+    if key:   # optional: sign the head hash; if asked and it fails, say so (the receipt stays, unsigned)
+        why = ""
+        if not shutil.which("ssh-keygen"):
+            why = "ssh-keygen not found"
+        elif not os.path.isfile(key):
+            why = "key file not found: %s" % key
+        else:
             hp = out + ".head"
-            with open(hp, "w", newline="\n") as f:
-                f.write(prev + "\n")
-            if os.path.exists(hp + ".sig"):
-                os.remove(hp + ".sig")
-            subprocess.run(["ssh-keygen", "-Y", "sign", "-q", "-f", key, "-n", "autopilot-receipt", hp],
-                           stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=30, check=True)
-            os.replace(hp + ".sig", out + ".sig")
-            os.remove(hp)
-        except Exception:
-            pass
+            try:
+                with open(hp, "w", newline="\n") as f:
+                    f.write(prev + "\n")
+                subprocess.run(["ssh-keygen", "-Y", "sign", "-q", "-f", key, "-n", "autopilot-receipt", hp],
+                               stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=30, check=True)
+                os.replace(hp + ".sig", out + ".sig")
+            except Exception as ex:
+                why = "ssh-keygen failed (%s)" % (ex.__class__.__name__)
+            for x in (hp, hp + ".sig"):
+                try:
+                    os.remove(x)
+                except OSError:
+                    pass
+        if why:
+            print("receipt: signing requested (AUTOPILOT_RECEIPT_SSH_KEY) but %s; receipt written NOT signed" % why,
+                  file=sys.stderr)
     return 0
 
 
@@ -130,7 +146,7 @@ def main(argv):
         except Exception as ex:
             print("receipt: %s" % ex, file=sys.stderr)
             return 1
-    flight = os.path.join(a.project, ".claude", "autopilot", "flight.jsonl")
+    flight = os.path.join(a.project, ".claude", "autopilot", "receipt-log.jsonl")
     commit = a.commit
     if not commit:
         try:

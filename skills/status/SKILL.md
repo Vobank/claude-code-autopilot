@@ -34,7 +34,7 @@ session's own run does.
      with isolation the worktree path and branch from the record's `worktree=` and `branch=` lines, and
      whether that folder still exists. Which run is which: the run's identity `.claude/autopilot/run`
      (`grep -E '^(tag|mode)=' .claude/autopilot/run`), fixed when the run started; a run file whose
-     `flag=` line is not the last 6 characters of the live flag's `nonce=` belongs to an earlier run: treat it as no run file. Compare without printing the nonce: `n=$(sed -n 's/^nonce=//p' .claude/autopilot/on | head -n 1); [ "${n: -6}" = "$(sed -n 's/^flag=//p' .claude/autopilot/run | head -n 1)" ] && echo stamp-matches || echo stamp-differs` (no flag at all: a stamped run file counts only with a `stopped=` line equal to its `flag=`). `mode=worktree`: the
+     `flag=` line is not the last 6 characters of the live flag's `nonce=` belongs to an earlier run: treat it as no run file. Compare without printing the nonce: `cd '<project root>' && b=$(printf '\357\273\277'); n=$(sed -n -e "1s/^$b//" -e 's/^nonce=//p' .claude/autopilot/on | tr -d '\r' | tail -n 1); case "$n" in *[!A-Za-z0-9_-]*) n="" ;; esac; if [ "${#n}" -lt 8 ] || [ "$n" = k3v9q2xw7m4p ]; then echo no-stamp; elif [ "${n: -6}" = "$(sed -n -e "1s/^$b//" -e 's/^flag=//p' .claude/autopilot/run | tr -d '\r' | head -n 1)" ]; then echo stamp-matches; else echo stamp-differs; fi` (the flag's last `nonce=` line counts, as in the hook; a byte order mark is stripped only at the start of the first line). `stamp-matches`: the run file is this flag's run, use it. `stamp-differs`: an earlier run's file, treat it as no run file. `no-stamp`: the flag has no usable nonce (a legacy flag, one under 8 characters, with other characters than letters, digits, `_` and `-`, or with the skill's example value), so the run file is not checked, as in the hook: use it as it is, and say the run is unchecked (legacy) (no flag at all: a stamped run file counts only with a `stopped=` line equal to its `flag=`). `mode=worktree`: the
      run's record is `.claude/autopilot/worktree` when its `base=` equals that `tag=` (a record without a
      `base=` line counts through its `branch=autopilot/<ts>`: its base is `autopilot-start-<ts>`; else say the record
      is missing or another run's — the run's branch is `autopilot/<ts>` for `autopilot-start-<ts>`);
@@ -44,6 +44,9 @@ session's own run does.
      `isolation=worktree` (the first `isolation=` line counts) and a regular file
      `.claude/autopilot/worktree` exists.
    - **Readiness:** NN% = bar criteria met / total (count the ticked boxes — never estimate by eye).
+     Then how many of them are proven: `bash "${CLAUDE_PLUGIN_ROOT}/scripts/autopilot-verify-bar.sh" --status "<project root>"`
+     prints "verified X/Y · claimed Z/Y" from the last check run and the gap (claimed but failing or
+     unchecked); it runs nothing. Name the gap in one line.
    - **Left:** hours as a range, from plan estimates corrected by real pace (estimate vs. actual in
      "Done" and the archive).
    - **Main remaining blocks:** 3–5 items from the plan.
