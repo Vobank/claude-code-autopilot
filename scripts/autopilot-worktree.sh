@@ -53,6 +53,26 @@ git_ rev-parse -q --verify HEAD >/dev/null 2>&1 || die "the repository has no co
 [ -L "$rec" ] && die "$(q "$rec") is a symbolic link: foreign state"
 [ -n "$(git_ ls-files -- .claude/autopilot 2>/dev/null | head -n 1)" ] && die "git tracks files in $(q "$d"): they came with the repository"
 
+# One helper at a time per project: a second one (another session starting at the same moment) waits, so neither
+# overwrites the other's record nor deletes a tag the other's record names. A lock whose helper is gone (its pid no
+# longer runs, or it never wrote one and is over a minute old) is taken over.
+mkdir -p "$d" 2>/dev/null || die "cannot create $(q "$d")"
+lk="$d/.wtlock"; tries=0
+while ! mkdir "$lk" 2>/dev/null; do
+  { [ -L "$lk" ] || { [ -e "$lk" ] && [ ! -d "$lk" ]; }; } && die "$(q "$lk") is not autopilot's lock folder: foreign state"
+  tries=$((tries + 1)); lpid=""
+  { [ -f "$lk/pid" ] && [ ! -L "$lk/pid" ]; } && IFS= read -r -n 32 lpid < "$lk/pid"
+  lpid="${lpid//[!0-9]/}"
+  if { [ -n "$lpid" ] && ! kill -0 "$lpid" 2>/dev/null; } || { [ -z "$lpid" ] && [ -n "$(find "$lk" -maxdepth 0 -mmin +1 2>/dev/null)" ]; }; then
+    l2=""; { [ -f "$lk/pid" ] && [ ! -L "$lk/pid" ]; } && IFS= read -r -n 32 l2 < "$lk/pid"
+    [ "${l2//[!0-9]/}" = "$lpid" ] && { rm -f "$lk/pid"; rmdir "$lk" 2>/dev/null; }   # still the dead helper's lock
+  fi
+  [ "$tries" -le 120 ] || die "another autopilot-worktree.sh${lpid:+ (pid $lpid)} is working on $(q "$root"): run again when it is done (if none is running, delete the lock folder $(q "$lk"))"
+  [ -d "$lk" ] && { sleep 0.25 2>/dev/null || sleep 1; }
+done
+trap 'rm -f "$lk/pid"; rmdir "$lk" 2>/dev/null' EXIT
+printf '%s\n' "$$" > "$lk/pid"
+
 # --- begin wtvalid (identical in autopilot-stop.sh, autopilot-report.sh, autopilot-doctor.sh, autopilot-worktree.sh; tests/run.sh compares them) ---
 gitdirof() {   # gitdirof <checkout> -> R: the git directory its .git names ("" when there is none we trust)
   R=""; local g="$1/.git" ln=""
@@ -177,8 +197,10 @@ if ! git_ show-ref --verify -q "refs/tags/$tag"; then
   git_ tag "$tag" HEAD >/dev/null 2>&1 || { rm -f "$tmp"; die "git tag $(q "$tag") failed"; }
   newtag=1
 fi
+# recbase <tag>: some record (the current one or an archived worktree.done-*) names the tag as its run's base=.
+recbase() { grep -q -s -x -F -e "base=$1" -e "base=$1$cr" -- "$rec" "$d"/worktree.done-* 2>/dev/null; }
 git_ worktree add -b "$br" "$wt" "$tag" >/dev/null 2>&1 || {
-  rm -f "$tmp"; [ "$newtag" = 1 ] && git_ tag -d "$tag" >/dev/null 2>&1
+  rm -f "$tmp"; [ "$newtag" = 1 ] && ! recbase "$tag" && git_ tag -d "$tag" >/dev/null 2>&1
   die "git worktree add -b $(q "$br") $(q "$wt") $(q "$tag") failed"
 }
 if [ "$fin" = 1 ]; then
