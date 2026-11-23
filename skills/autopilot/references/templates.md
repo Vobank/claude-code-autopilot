@@ -129,7 +129,14 @@ Updated: DD.MM HH:MM
 - [x] ... — how verified — estimate N h, took M h (HH:MM–HH:MM)
 
 # Decisions to review
-(where you chose without the user, and what you chose)
+(where you chose without the user, and what you chose; one line each, numbered D-1, D-2… in order —
+never renumber or reuse an id; the phone app approves, vetoes or asks about them by id)
+- D-1: <what you chose> — <why; the strongest alternative> (<where: file, ADR, plan item or commit>)
+- D-2 [approved]: …
+- D-3 [vetoed]: …
+  - Veto: <what you undid or redid, commit>
+- D-4: …
+  - Why: <the answer to an "explain D-4" from the phone, 1–4 lines>
 
 # Waiting for you
 (what needs a human: push, deploy, payments, access, passwords, taste calls)
@@ -137,3 +144,7 @@ Updated: DD.MM HH:MM
 # Stuck
 (what failed after 3 attempts, and why)
 ```
+
+Decision ids (`D-n`) and the status markers `[approved]` / `[vetoed]` stay in this exact form whatever language
+the log is written in: the autopilot phone app reads them. Explanations and veto notes go on indented lines under
+their decision.
