@@ -4,7 +4,7 @@
 # https://github.com/Vobank/claude-code-autopilot
 #
 # Usage:  bash autopilot-report.sh [project dir]   (default: $CLAUDE_PROJECT_DIR, else the current directory)
-# Reads:  .claude/autopilot/{log.md,archive.md}; <config>/autopilot-usage and <config>/autopilot.conf (lang=);
+# Reads:  .claude/autopilot/{log.md,archive.md,canary.tsv}; <config>/autopilot-usage and <config>/autopilot.conf (lang=);
 #         git: the run's start tag (tag= of .claude/autopilot/run when it is on HEAD, else the newest autopilot-start-*
 #         tag on HEAD), the commits since it, diff totals, uncommitted tracked changes; wall time from the run's start
 #         (its run file's tag, else that newest tag). When the run file says mode=worktree — or, with no run file (a run
@@ -271,6 +271,8 @@ if [ "$lang" = ru ]; then
   T_readylog="Готовность (по логу)"; T_bar="Планка: выполнено %s из %s критериев."; T_open="Ещё открыто:"; T_nobar="В логе нет критериев планки."
   T_none="В логе ничего не записано."; T_older="Ещё %s старых пунктов в archive.md."; T_more="… и ещё %s строк в логе"
   T_nogit="Нет git-репозитория: коммитов нет."; T_notag="На этой ветке нет тега autopilot-start-*: коммиты с начала прогона неизвестны."
+  H_canary="Канарейки ревьюера"; T_canary="Раундов: %s · заложено ошибок: %s · ревьюер нашёл: %s · полнота (recall): %s%% · раундов, засчитанных к сходимости: %s"
+  T_cround="найдено %s из %s, остальные замечания: %s, к сходимости: %s"
   T_ncommits="Коммитов: %s"; T_dirty="Незакоммиченные изменения в %s отслеживаемых файлах: закоммитьте или откатите их перед слиянием."
   T_nolimits="Неизвестны (нет данных о лимитах)."; T_five="5 часов"; T_week="неделя"; T_resets="сброс"; T_asof="данные от"; T_stale="могли устареть"
   T_started="Начало"; T_now="сейчас"; T_total="итого"; T_notime="Неизвестно (нет тега autopilot-start-*)."
@@ -296,6 +298,8 @@ else
   T_readylog="Readiness (from the log)"; T_bar="Bar: %s of %s criteria met."; T_open="Still open:"; T_nobar="No bar criteria in the log."
   T_none="Nothing recorded in the log."; T_older="%s older item(s) in archive.md."; T_more="… and %s more line(s) in the log"
   T_nogit="No git repository: no commits to show."; T_notag="No autopilot-start-* tag on this branch: the commits since the run started are unknown."
+  H_canary="Reviewer canary"; T_canary="Rounds: %s · bugs planted: %s · reported by the reviewer: %s · recall: %s%% · rounds counted toward convergence: %s"
+  T_cround="found %s of %s, other findings: %s, counts toward convergence: %s"
   T_ncommits="%s commit(s)"; T_dirty="Uncommitted changes to %s tracked file(s): commit or revert them before merging."
   T_nolimits="Not known (no limit data)."; T_five="5-hour"; T_week="weekly"; T_resets="resets"; T_asof="as of"; T_stale="may be out of date"
   T_started="Started"; T_now="now"; T_total="total"; T_notime="Unknown (no autopilot-start-* tag)."
@@ -322,6 +326,23 @@ dur() {   # dur <seconds> -> R: "2 h 05 min" / "1 d 3 h" / "7 min"
   else R="$m $U_min"; fi
 }
 digits() { R="${1%%[.,]*}"; R="${R//[!0-9]/}"; R="${R:0:12}"; [ -n "$R" ] && R=$((10#$R)); }
+
+# --- reviewer canary: .claude/autopilot/canary.tsv, one line per scored round (scripts/autopilot-canary.sh) ------------
+# id, planted, found, nit_rated, other, verdict, counts, scored. Only well-formed lines are counted; the newest 5 listed.
+can_n=0; can_p=0; can_f=0; can_y=0; can_rows=""
+if [ -f "$d/canary.tsv" ] && [ ! -L "$d/canary.tsv" ]; then
+  while IFS="$tab" read -r c_id c_p c_f _ _ c_v c_y _ || [ -n "$c_id" ]; do
+    case "$c_id" in ''|*[!0-9-]*) continue ;; esac
+    case "$c_p" in ''|*[!0-9]*) continue ;; esac
+    case "$c_f" in ''|*[!0-9]*) continue ;; esac
+    case "$c_v" in nits-only|minor|major|blocker) ;; *) continue ;; esac
+    case "$c_y" in yes|no) ;; *) continue ;; esac
+    [ "$can_n" -lt 1000 ] || break
+    c_p=$((10#${c_p:0:3})); c_f=$((10#${c_f:0:3})); [ "$c_f" -le "$c_p" ] || continue
+    can_n=$((can_n + 1)); can_p=$((can_p + c_p)); can_f=$((can_f + c_f)); [ "$c_y" = yes ] && can_y=$((can_y + 1))
+    can_rows="$can_rows$c_id$tab$c_f$tab$c_p$tab$c_v$tab$c_y$nl"
+  done < "$d/canary.tsv"
+fi
 
 # --- log sections -------------------------------------------------------------------------------------------------------
 sect goal 8; goal="$R"
@@ -478,6 +499,15 @@ tmp="$(mktemp "$d/.report.XXXXXX" 2>/dev/null)" || die "cannot create a file in 
   [ "${dirty:-0}" -gt 0 ] && printf "\n$T_dirty\n" "$dirty"
 
   section "$H_tests" "$gates"
+  if [ "$can_n" -gt 0 ]; then
+    printf '\n## %s\n\n' "$H_canary"
+    # shellcheck disable=SC2059  # the formats are label strings above
+    printf "$T_canary\n\n" "$can_n" "$can_p" "$can_f" "$(( can_p > 0 ? can_f * 100 / can_p : 0 ))" "$can_y"
+    printf '%s' "$can_rows" | tail -n 5 | while IFS="$tab" read -r c_id c_f c_p c_v c_y; do
+      # shellcheck disable=SC2059
+      printf -- "- \`%s\`: $T_cround\n" "$c_id" "$c_f" "$c_p" "$c_v" "$c_y"
+    done
+  fi
   section "$H_dec" "$decisions"
   section "$H_wait" "$waiting"
   [ -n "$stuck" ] && section "$H_stuck" "$stuck"
