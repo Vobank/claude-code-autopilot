@@ -1542,6 +1542,15 @@ stl 'session=s\nnonce=qwer7tyu8iCCCCCC\n' ''
 stl 'session=s\nnonce=qwer7tyu8iCCCCCC\n' ''
 { printf 'tag=autopilot-start-20261123-1010\nmode=branch\nflag=CCCCCC\n'; printf 'x%.0s' $(seq 1030); } > "$ST/run"; ( cd "$C/elsewhere" && "$SH" "$SETTLE" "$P" )
 [ "$(grep -c '^stopped=CCCCCC$' "$ST/run")" = 1 ] && ok "settle (r20): a 1030-byte last line without a newline: stopped= on its own line" || bad "settle r20 long" "$(tail -c 30 "$ST/run" | cat -v)"
+# (r21) idempotent at the 16-line boundary: a 15-line file stamped to 16 lines is left alone by a second settle
+stl 'session=s\nnonce=qwer7tyu8iCCCCCC\n' ''; runlines 15 y; ( cd "$C/elsewhere" && "$SH" "$SETTLE" "$P" ); ( cd "$C/elsewhere" && "$SH" "$SETTLE" "$P" )
+[ "$(sed -n 16p "$ST/run")" = stopped=CCCCCC ] && [ "$(grep -c '^stopped=' "$ST/run")" = 1 ] && [ "$(nstale)" = 0 ] && ok "settle (r21): a second settle of a 15-line file (now 16 with stopped=) changes nothing" || bad "settle r21 idempotent" "$(ls -a "$ST")"
+# (r21) one way of counting lines: a 1024-character line counts twice (runid reads it in two 1024-character reads), in settle too
+stl 'session=s\nnonce=qwer7tyu8iCCCCCC\n' ''
+{ printf 'tag=autopilot-start-20261123-1010\nmode=branch\nflag=CCCCCC\n'; printf 'x%.0s' $(seq 1024); printf '\n'; k=5; while [ "$k" -le 15 ]; do printf 'f%s\n' "$k"; k=$((k + 1)); done; } > "$ST/run"
+( cd "$C/elsewhere" && "$SH" "$SETTLE" "$P" )
+r21i=0; r21s=""; while [ "$r21i" -lt 16 ] && { IFS= read -r -n 1024 r21l || [ -n "$r21l" ]; }; do r21i=$((r21i + 1)); done < <(cat "$ST"/run.stale-* 2>/dev/null)
+[ ! -e "$ST/run" ] && [ "$(nstale)" = 1 ] && [ "$r21i" = 16 ] && ok "settle (r21): 1024-character line counted like runid (16 reads, malformed): moved aside" || bad "settle r21 count" "$(ls -a "$ST") reads=$r21i"
 # (r19) status skill: the stamp command prints three different answers
 stcmd="$(grep -o "cd '<project root>' && b=\$(printf.*echo stamp-differs; fi" "$REPO/skills/status/SKILL.md" | head -n 1)"; stcmd="${stcmd#cd \'<project root>\' && }"
 stat_() { stl "$1" "$2"; ( cd "$P" && eval "$stcmd" ); }
