@@ -1616,5 +1616,86 @@ for s in skills/*/SKILL.md; do
 done
 
 echo
+echo "Limit schedule (schedule= lines, fake clock)"
+# Fake clock: AUTOPILOT_TEST_NOW (epoch) in UTC. 2026-11-23 18:00 UTC; usage files carry the fake time.
+export TZ=UTC
+T0="$(date -u -d '2026-11-23 18:00' +%s 2>/dev/null || date -u -j -f '%Y-%m-%d %H:%M' '2026-11-23 18:00' +%s)"
+# sched_case <seconds after 18:00> <five%> <five resets in s> <week%> <week resets in s> <conf text>
+sched_case() {
+  new_case; export AUTOPILOT_TEST_NOW=$((T0 + $1))
+  printf 'five_pct=%s\nfive_reset=%s\nweek_pct=%s\nweek_reset=%s\nupdated=%s\n' "$2" $((AUTOPILOT_TEST_NOW + $3)) "$4" $((AUTOPILOT_TEST_NOW + $5)) "$AUTOPILOT_TEST_NOW" > "$H/.claude/autopilot-usage"
+  printf '%b' "$6" > "$H/.claude/autopilot.conf"
+}
+sched_case 0 80 3600 10 432000 'schedule=until 18:40 five<=90\n'; hook
+expect "until 18:40 five<=90 at 18:00: 80% is below the rule's 90 (default 70 would stop)" continue "$ON"
+sched_case 3000 80 3600 10 432000 'schedule=until 18:40 five<=90\n'; hook
+expect "the same rule at 18:50: out of the window, the default 70 stops" off "(threshold 70%)"
+sched_case 0 91 3600 10 432000 'schedule=until 18:40 five<=90\n'; hook
+expect "inside the window the rule's cap is enforced (91 >= 90)" off "(threshold 90%)"
+sched_case 3600 76 3600 10 432000 'schedule=until 18:40 five<=90\nschedule=after 18:40 five<=75\n'; hook
+expect "two rules: at 19:00 the second one applies (76 >= 75)" off "(threshold 75%)"
+sched_case 3600 74 3600 10 432000 'schedule=after 18:40 five<=75\n'; hook
+expect "after 18:40 five<=75 at 19:00: 74% continues" continue "$ON"
+sched_case 0 80 3600 10 432000 'schedule = 18:00-19:00 five<=90  # a range\n'; hook
+expect "HH:MM-HH:MM window with spaces and a comment" continue "$ON"
+sched_case 28800 80 3600 10 432000 'schedule=22:00-06:00 five<=90\n'; hook
+expect "a window that wraps midnight matches at 02:00" continue "$ON"
+sched_case 0 80 3600 10 432000 'schedule=until 17:00 five<=90\nschedule=five<=95\n'; hook
+expect "no window = always (first matching line wins)" continue "$ON"
+sched_case 0 10 3600 80 259200 'schedule=week-last 20m burn\n'; hook
+expect "week-last 20m burn with the reset 3 days away: not in the window, weekly 80% stops" off "weekly limit is 80%"
+sched_case 0 10 3600 80 1200 'schedule=week-last 30m burn\n'; hook
+expect "week-last 30m burn, reset in 20 min: continues and says to parallelise" continue "Burn mode"
+case "$OUT" in *"18:20"*"parallel"*) ok "burn note names the reset time and parallel work" ;; *) bad "burn note" "$OUT" ;; esac
+sched_case 0 10 3600 80 172800 'schedule=week-last 3d burn\n'; hook
+expect "burn switches the weekly limit off (80% would stop at 70)" continue "Burn mode"
+sched_case 0 10 3600 80 172800 'schedule=week-last 3d burn week<=90\n'; hook
+expect "burn with week<=90 keeps that cap (80 < 90)" continue "Burn mode"
+sched_case 0 10 3600 95 172800 'schedule=week-last 3d burn week<=90\n'; hook
+expect "burn with week<=90 stops at 95" off "(threshold 90%)"
+sched_case 0 99 3600 99 432000 'schedule=date 2026-11-23 only\n'; hook
+expect "date <today> only, no caps: all limits off that day" continue "$ON"
+sched_case 0 99 3600 10 432000 'schedule=date 2026-11-24 only\n'; hook
+expect "date <another day> only: not today, defaults stop" off "(threshold 70%)"
+sched_case 0 80 3600 10 432000 'schedule=date 2026-11-23 five<=90\n'; hook
+expect "date without only: unnamed caps keep the defaults, named one overrides" continue "$ON"
+sched_case 0 80 3600 80 432000 'schedule=date 2026-11-23 five<=90\n'; hook
+expect "date without only: the weekly default 70 still applies" off "weekly limit is 80%"
+sched_case 0 80 3600 10 432000 'schedule=until 19:00 five<=90 expires 2026-11-22\n'; hook
+expect "expires yesterday: rule is ignored" off "(threshold 70%)"
+sched_case 0 80 3600 10 432000 'schedule=until 19:00 five<=90 expires 2026-11-23\n'; hook
+expect "expires today: still valid on its last day" continue "$ON"
+for bad_line in 'until 25:00 five<=90' 'until' 'five<=abc' 'five<=90 until 19:00 after 17:00' 'sometime five<=90' 'week-last 20x burn' 'date 2026-13-01'; do
+  sched_case 0 80 3600 10 432000 "schedule=$bad_line\n"; hook
+  expect "bad rule «$bad_line» is ignored (default 70 stops)" off "(threshold 70%)"
+done
+sched_case 0 80 3600 10 432000 '\xef\xbb\xbfschedule=until 19:00 five<=90\r\n'; hook
+expect "BOM and CRLF in autopilot.conf" continue "$ON"
+sched_case 0 80 3600 10 432000 'schedule=until 19:00 five<=$(touch '"$C"'/pwned)\n'; hook
+[ ! -e "$C/pwned" ] && ok "schedule content is never executed" || bad "schedule injection" "command ran"
+# no schedule lines: nothing changes (also with the fake clock set); no extra note
+sched_case 0 80 3600 10 432000 'five_hour_limit=70\n'; hook
+expect "no schedule lines: plain thresholds as before" off "(threshold 70%)"
+sched_case 0 10 3600 10 432000 'idle_limit=6\n'; hook
+case "$OUT" in *Burn*|*schedule*) bad "no schedule: output" "$OUT" ;; *) ok "no schedule lines: no schedule text in the reason" ;; esac
+# the hook's copy of the grammar is the library's
+blk() { sed -n '/^# >>> schedule/,/^# <<< schedule/p' "$1"; }
+[ -n "$(blk "$HOOK")" ] && [ "$(blk "$HOOK")" = "$(blk "$REPO/scripts/autopilot-schedule.sh")" ] && ok "hook's schedule block is identical to scripts/autopilot-schedule.sh" || bad "schedule block drift" "hook and library differ"
+# status line and report show the active rule
+sched_case 0 10 3600 10 432000 'schedule=until 18:40 five<=90\n'
+line "{\"rate_limits\":{\"five_hour\":{\"used_percentage\":7,\"resets_at\":$((AUTOPILOT_TEST_NOW + 60))}}}"
+[ "$OUT" = "5h: 7% · ⏱ until 18:40 five<=90" ] && ok "status line shows the active rule" || bad "status line rule" "output: $OUT"
+export AUTOPILOT_TEST_NOW=$((T0 + 3000))
+line "{\"rate_limits\":{\"five_hour\":{\"used_percentage\":7,\"resets_at\":$((AUTOPILOT_TEST_NOW + 60))}}}"
+[ "$OUT" = "5h: 7%" ] && ok "status line: no rule outside its window" || bad "status line outside" "output: $OUT"
+if [ "$HASGIT" = 1 ]; then
+  rep_case; export AUTOPILOT_TEST_NOW=$T0
+  printf 'five_pct=7\nfive_reset=%s\nweek_pct=7\nweek_reset=%s\nupdated=%s\n' $((T0 + 3600)) $((T0 + 432000)) "$T0" > "$H/.claude/autopilot-usage"
+  printf 'schedule=until 18:40 five<=90\n' > "$H/.claude/autopilot.conf"; rep
+  grep -q 'Schedule rule: until 18:40 five<=90' "$A/report.md" 2>/dev/null && ok "report shows the active rule" || bad "report rule" "$(grep -i -A2 limits "$A/report.md" 2>&1 | head -4)"
+fi
+unset AUTOPILOT_TEST_NOW TZ
+
+echo
 echo "Passed: $pass, failed: $fails"
 [ "$fails" = 0 ]

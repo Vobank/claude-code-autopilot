@@ -65,6 +65,28 @@ if [ -n "$proj" ] && [ -f "$proj/.claude/autopilot/on" ] && [ ! -L "$proj/.claud
   if { [ -n "$owner" ] && [ "$owner" = "$me" ]; } || { [ -z "$owner" ] && [ -z "$me" ]; }; then mark="▶ $lap"; fi
 fi
 
+# Active schedule= rule (autopilot-schedule.sh next to this script; without it no rule is shown).
+rule=""; lib="${BASH_SOURCE[0]%/*}/autopilot-schedule.sh"
+if [ -f "$cfgdir/autopilot.conf" ] && [ -f "$lib" ]; then
+  txt="$(< "$cfgdir/autopilot.conf")"
+  case "$txt" in *schedule*)
+    sched=""
+    while IFS= read -r ln || [ -n "$ln" ]; do
+      ln="${ln#"$bom"}"; ln="${ln%%#*}"; ln="${ln%"$cr"}"
+      case "$ln" in *=*) k="${ln%%=*}"; k="${k//[[:space:]]/}"; v="${ln#*=}"; v="${v#"${v%%[![:space:]]*}"}"
+        [ "$k" = schedule ] && [ -n "$v" ] && sched="$sched$v$nl" ;; esac
+    done <<< "$txt"
+    if [ -n "$sched" ]; then
+      # shellcheck source=autopilot-schedule.sh
+      . "$lib"
+      tnow="${AUTOPILOT_TEST_NOW:-${EPOCHSECONDS:-}}"; [ -n "$tnow" ] || tnow="$(date +%s)"
+      twr="${wr%%.*}"; case "$twr" in ''|*[!0-9]*) twr=0 ;; esac
+      sched_pick "$tnow" "$twr"; [ -n "$SCH_RULE" ] && rule="⏱ $SCH_RULE"
+    fi ;;
+  esac
+fi
+[ -n "$rule" ] && mark="${mark:+$mark · }$rule"
+
 orig="$cfgdir/hooks/autopilot-statusline-orig.sh"
 if [ -f "$orig" ] && [ -z "${AUTOPILOT_STATUSLINE:-}" ]; then
   # The user's previous status line. The guard variable stops infinite recursion if that command

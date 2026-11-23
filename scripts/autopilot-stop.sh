@@ -66,7 +66,78 @@ block() {   # print the block decision (JSON-escaped without forks) and exit
   s="${s//[[:cntrl:]]/ }"
   printf '{"decision":"block","reason":"%s"}\n' "$s"; exit 0
 }
-clock() { now="${EPOCHSECONDS:-}"; [ -n "$now" ] || now="$(date +%s)"; }   # bash 3.2 has no EPOCHSECONDS
+clock() { now="${AUTOPILOT_TEST_NOW:-${EPOCHSECONDS:-}}"; [ -n "$now" ] || now="$(date +%s)"; }   # AUTOPILOT_TEST_NOW: fake clock, tests only   # bash 3.2 has no EPOCHSECONDS
+# >>> schedule
+sched_tm() {   # sched_tm HH:MM -> R minutes since midnight ("" = invalid)
+  local re='^([0-9]{1,2}):([0-9]{2})$'; R=""
+  if [[ $1 =~ $re ]] && [ $((10#${BASH_REMATCH[1]})) -lt 24 ] && [ $((10#${BASH_REMATCH[2]})) -lt 60 ]; then
+    R=$((10#${BASH_REMATCH[1]} * 60 + 10#${BASH_REMATCH[2]}))
+  fi
+}
+sched_dt() {   # sched_dt YYYY-MM-DD -> R as the integer YYYYMMDD ("" = invalid)
+  local re='^([0-9]{4})-([0-9]{2})-([0-9]{2})$'; R=""
+  if [[ $1 =~ $re ]] && [ $((10#${BASH_REMATCH[2]})) -ge 1 ] && [ $((10#${BASH_REMATCH[2]})) -le 12 ] \
+     && [ $((10#${BASH_REMATCH[3]})) -ge 1 ] && [ $((10#${BASH_REMATCH[3]})) -le 31 ]; then
+    R=$((10#${BASH_REMATCH[1]}${BASH_REMATCH[2]}${BASH_REMATCH[3]}))
+  fi
+}
+sched_pick() {   # sched_pick <now> <weekly reset epoch or 0>; reads $sched
+  SCH_RULE=""; SCH_5=""; SCH_W=""; SCH_ONLY=0; SCH_BURN=0
+  [ -n "${sched:-}" ] || return 0
+  local now="$1" wr="${2:-0}" t tod day ln txt w wa wset wb ok c5 cw burn only ex
+  local redur='^([0-9]{1,5})([mhd])$' recap='^[0-9]{1,3}$' rerng='^([0-9]{1,2}:[0-9]{2})-([0-9]{1,2}:[0-9]{2})$'
+  if printf '%(%H)T' 0 >/dev/null 2>&1; then printf -v t '%(%H %M %Y%m%d)T' "$now"
+  else t="$(date -d "@$now" '+%H %M %Y%m%d' 2>/dev/null || date -r "$now" '+%H %M %Y%m%d' 2>/dev/null)"; fi
+  set -f; set -- $t; set +f
+  tod=$((10#${1:-0} * 60 + 10#${2:-0})); day=$((10#${3:-0}))
+  while IFS= read -r ln; do
+    [ -n "$ln" ] || continue
+    set -f; set -- $ln; set +f
+    txt="$*"; w=always; wa=0; wset=0; ok=1; c5=""; cw=""; burn=0; only=0; ex=0
+    while [ $# -gt 0 ] && [ "$ok" = 1 ]; do
+      case "$1" in
+        always)   [ "$wset" = 0 ] && wset=1 || ok=0; w=always ;;
+        until|after|date|week-last)
+          [ "$wset" = 0 ] && [ $# -ge 2 ] || { ok=0; break; }
+          wset=1; w="$1"
+          case "$1" in
+            until|after) sched_tm "$2"; wa="$R" ;;
+            date)        sched_dt "$2"; wa="$R" ;;
+            *)           wa=""
+                         if [[ $2 =~ $redur ]]; then
+                           wa=$((10#${BASH_REMATCH[1]})); case "${BASH_REMATCH[2]}" in m) wa=$((wa * 60)) ;; h) wa=$((wa * 3600)) ;; *) wa=$((wa * 86400)) ;; esac
+                         fi ;;
+          esac
+          [ -n "$wa" ] || ok=0
+          shift ;;
+        expires)  [ $# -ge 2 ] || { ok=0; break; }; sched_dt "$2"; ex="${R:-}"; [ -n "$ex" ] || ok=0; shift ;;
+        five\<=*) c5="${1#*<=}"; if [[ $c5 =~ $recap ]]; then c5=$((10#$c5)); else ok=0; fi ;;
+        week\<=*) cw="${1#*<=}"; if [[ $cw =~ $recap ]]; then cw=$((10#$cw)); else ok=0; fi ;;
+        burn)     burn=1 ;;
+        only)     only=1 ;;
+        *)        if [[ $1 =~ $rerng ]] && [ "$wset" = 0 ]; then
+                    wb="${BASH_REMATCH[2]}"; sched_tm "${BASH_REMATCH[1]}"; wa="$R"; sched_tm "$wb"
+                    if [ -n "$wa" ] && [ -n "$R" ]; then wset=1; w=range; wb="$R"; else ok=0; fi
+                  else ok=0; fi ;;
+      esac
+      shift
+    done
+    [ "$ok" = 1 ] || continue
+    [ "$ex" = 0 ] || [ "$day" -le "$ex" ] || continue
+    case "$w" in
+      until)     [ "$tod" -lt "$wa" ] || continue ;;
+      after)     [ "$tod" -ge "$wa" ] || continue ;;
+      range)     if [ "$wa" -le "$wb" ]; then { [ "$tod" -ge "$wa" ] && [ "$tod" -lt "$wb" ]; } || continue
+                 else [ "$tod" -ge "$wa" ] || [ "$tod" -lt "$wb" ] || continue; fi ;;
+      date)      [ "$day" = "$wa" ] || continue ;;
+      week-last) [ "$wr" -gt "$now" ] && [ $((wr - now)) -le "$wa" ] || continue ;;
+    esac
+    SCH_RULE="$txt"; SCH_5="$c5"; SCH_W="$cw"; SCH_ONLY="$only"; SCH_BURN="$burn"
+    return 0
+  done <<< "$sched"
+  return 0
+}
+# <<< schedule
 
 if [ ! -f "$flag" ]; then
   # Autopilot was switched off by a stop whose reason ("finish, commit, give the summary") Claude Code may
@@ -262,7 +333,7 @@ flagref="Autopilot flag: $flag."
 logref="the autopilot log ($log)"
 
 # Settings: <config>/autopilot.conf, key=value lines; '#' starts a comment; the first occurrence of a key wins.
-five_hour_limit=70; weekly_limit=70; weekly_free_days=7; idle_limit=6; isolation=branch; seen=" "
+five_hour_limit=70; weekly_limit=70; weekly_free_days=7; idle_limit=6; isolation=branch; seen=" "; sched=""
 conf="$cfgdir/autopilot.conf"
 if [ -f "$conf" ]; then
   while IFS= read -r ln || [ -n "$ln" ]; do
@@ -271,6 +342,7 @@ if [ -f "$conf" ]; then
     k="${ln%%=*}"; k="${k//[[:space:]]/}"; raw="${ln#*=}"
     n="${raw%%[.,]*}"; n="${n//[!0-9]/}"                              # single number: integer part ("85.5", "85,5" -> 85)
     v="${raw//,/ }"; v="${v//[[:space:]]/ }"                          # day list: digits separated by spaces/commas
+    if [ "$k" = schedule ]; then raw="${raw//$cr/}"; raw="${raw#"${raw%%[![:space:]]*}"}"; [ -n "$raw" ] && sched="$sched$raw$nl"; continue; fi   # every line counts, see sched_pick
     case "$seen" in *" $k "*) continue ;; esac
     case "$k" in   # a value that does not parse (empty, "six", "Sat Sun") keeps the safe default
       five_hour_limit)  [ -n "$n" ] && five_hour_limit="$n" ;;
@@ -454,10 +526,24 @@ if [ -n "$deadline" ] && [ "$now" -ge "$deadline" ]; then
   offblock "The autopilot deadline has passed and autopilot is now OFF. Finish the current step, update $logref and give the user the summary from section 9 (Stopping) of the autopilot skill, in their language."
 fi
 
+hm() { date -d "@$1" +%H:%M 2>/dev/null || date -r "$1" +%H:%M 2>/dev/null; }
 # Subscription limits, written by the status line (autopilot-statusline.sh) and the autopilot panel. Claude
 # Code hands them only to those, so they can be missing or old (no status line, panel closed): the hook then
 # says so in its reason, because a threshold may already be crossed unnoticed.
-u="$cfgdir/autopilot-usage"; limnote=""; stalemax=900
+u="$cfgdir/autopilot-usage"; limnote=""; burnnote=""; stalemax=900
+# schedule= rules (see sched_pick): the first matching rule replaces the thresholds; no rule = the thresholds above.
+sched_apply() {   # sched_apply <weekly reset epoch or 0>
+  [ -n "$sched" ] || return 0
+  sched_pick "$now" "$1"; [ -n "$SCH_RULE" ] || return 0
+  [ "$1" -gt "$now" ] || set -- ""
+  if [ "$SCH_ONLY" = 1 ]; then lim5=0; limw=0; fi
+  [ -z "$SCH_5" ] || lim5="$SCH_5"
+  [ -z "$SCH_W" ] || limw="$SCH_W"
+  if [ "$SCH_BURN" = 1 ]; then
+    [ -n "$SCH_W" ] || limw=0
+    burnnote=" Burn mode (schedule rule '$SCH_RULE'): the weekly limit resets ${1:+at $(hm "$1") }and whatever is unused by then is lost, so use it now: split the work into independent parts and run them in parallel (several subagents at once, each on the cheapest model that will certainly cope), instead of one step at a time."
+  fi
+}
 if [ -f "$u" ]; then
   fp=""; fr=""; wp=""; wr=""; upd=""
   while IFS= read -r ln || [ -n "$ln" ]; do
@@ -468,9 +554,9 @@ if [ -f "$u" ]; then
       updated=*)    upd="${ln#*=}" ;;
     esac
   done < "$u"
-  hm() { date -d "@$1" +%H:%M 2>/dev/null || date -r "$1" +%H:%M 2>/dev/null; }
   digits "${fp%%.*}"; fp="$R"; digits "${fr%%.*}"; fr="${R:-0}"; digits "${wp%%.*}"; wp="$R"; digits "${wr%%.*}"; wr="${R:-0}"
   digits "${upd%%.*}"; upd="$R"
+  sched_apply "$wr"
   if [ -z "$upd" ] || [ $((now - upd)) -gt "$stalemax" ]; then
     age="an unknown time"; [ -n "$upd" ] && age="$(( (now - upd) / 60 )) min"
     limnote=" Note: the subscription-limit data ($u) was last refreshed $age ago — the autopilot status line or panel refreshes it while it is visible — so the usage may have grown or its window moved and a limit threshold may already be crossed unnoticed; if this persists, mention it under 'Waiting for you'."
@@ -485,6 +571,7 @@ if [ -f "$u" ]; then
     esac
   fi
 else
+  sched_apply 0
   limnote=" Note: there is no subscription-limit data ($u is missing; the autopilot status line or panel writes it), so the limit thresholds are not enforced; if this persists, mention it under 'Waiting for you'."
 fi
 [ "$lim5" -gt 0 ] || [ "$limw" -gt 0 ] || limnote=""   # both rules disabled: nothing to warn about
@@ -549,7 +636,7 @@ if [ "$idlemax" -gt 0 ] && [ "$idle" -ge "$idlemax" ]; then
   offblock "$idle stop attempts in a row without progress (no log entry or no change to the project's files): autopilot is spinning and is now OFF to save limits. Update $logref and briefly explain to the user, in their language, what blocks progress and what you need from them."
 fi
 if [ "$idlemax" -gt 0 ] && [ "$idle" -ge $(((idlemax + 1) / 2)) ]; then
-  block "Autopilot is ON, but you are trying to stop without progress ($idle attempts in a row; progress means real changes to the project plus a log entry). Do not stop: take the most valuable plan item or run a strict review and find new work. If something depends on the user, put it under 'Waiting for you' and do what does not. $flagref$wtnote$wtfix$limnote"
+  block "Autopilot is ON, but you are trying to stop without progress ($idle attempts in a row; progress means real changes to the project plus a log entry). Do not stop: take the most valuable plan item or run a strict review and find new work. If something depends on the user, put it under 'Waiting for you' and do what does not. $flagref$wtnote$wtfix$limnote$burnnote"
 fi
 
-block "AUTOPILOT IS ON: the user has not said stop, so you must not end your turn. If they wrote 'stop' (or 'стоп', 'хватит') — switch autopilot off per section 9 of the autopilot skill. If they asked a question (e.g. how much is left) — answer from the log and continue. Otherwise open $logref, take the most valuable unfinished plan item (empty plan: run a strict review and add items), write its micro-design, build it to professional level, verify it for real against the quality gates, record it in the log with the time spent and commit only the files you changed (never git add -A). Architecture first, vertical slices, no fake verification. Save tokens: subagents get the cheapest model that will certainly cope, never Fable. Forgot the rules? Reopen the autopilot skill and its references/engineering.md. No trivia, no questions, no final reports, never say 'done' — the one exit is the Convergence rule of section 6 (two strict reviews in a row found only nits and you cannot name a new criterion a real user would notice): then switch autopilot off per section 9 and say so honestly. $flagref$wtnote$wtfix$limnote"
+block "AUTOPILOT IS ON: the user has not said stop, so you must not end your turn. If they wrote 'stop' (or 'стоп', 'хватит') — switch autopilot off per section 9 of the autopilot skill. If they asked a question (e.g. how much is left) — answer from the log and continue. Otherwise open $logref, take the most valuable unfinished plan item (empty plan: run a strict review and add items), write its micro-design, build it to professional level, verify it for real against the quality gates, record it in the log with the time spent and commit only the files you changed (never git add -A). Architecture first, vertical slices, no fake verification. Save tokens: subagents get the cheapest model that will certainly cope, never Fable. Forgot the rules? Reopen the autopilot skill and its references/engineering.md. No trivia, no questions, no final reports, never say 'done' — the one exit is the Convergence rule of section 6 (two strict reviews in a row found only nits and you cannot name a new criterion a real user would notice): then switch autopilot off per section 9 and say so honestly. $flagref$wtnote$wtfix$limnote$burnnote"
