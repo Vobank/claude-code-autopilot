@@ -20,11 +20,11 @@ cr=$'\r'; bom=$'\xef\xbb\xbf'
 # appended (once: a file that already has it is left alone; after a newline if the last line lacked one), which the report and the doctor require of a stamped run
 # file once the flag is gone. Otherwise — no flag= line, another stamp, or a stopped= line naming another stamp — the
 # file is an earlier run's leftover (or not one the flows wrote) and is moved aside to run.stale-<epoch> (never over an
-# existing name), so nothing after this trusts it; so is a run file of more than 16 lines (longer than runid reads). No run file, a linked one, no flag, or a flag without a usable nonce
+# existing name), so nothing after this trusts it; so is a run file of 16 lines or more (longer than runid reads). No run file, a linked one, no flag, or a flag without a usable nonce
 # (older runs, the example value): nothing is changed. Builtins only, except one mv (and date on bash < 5) when a file
 # is moved aside. No git.
 settle() {
-  local f="$1/run" fl="$1/on" ln i=0 fn="" rflag="" rstop="" ts dst n=0 nonl=0 big=0
+  local f="$1/run" fl="$1/on" ln i=0 fn="" rflag="" rstop="" ts dst n=0 nonl=0 big=0 rc=0 pk="" lim=1024
   { [ -f "$f" ] && [ ! -L "$f" ] && [ -f "$fl" ] && [ ! -L "$fl" ]; } || return 0
   while [ "$i" -lt 16 ] && { IFS= read -r -n 256 ln || [ -n "$ln" ]; }; do
     i=$((i + 1)); ln="${ln%"$cr"}"; ln="${ln#"$bom"}"
@@ -35,15 +35,21 @@ settle() {
   i=0
   {
     while [ "$i" -lt 16 ]; do
-      if IFS= read -r -n 1024 ln; then :; elif [ -n "$ln" ]; then nonl=1; else break; fi
+      rc=0; IFS= read -r -n "$lim" ln || rc=1
+      ln="$pk$ln"; pk=""; lim=1024
+      if [ "$rc" = 1 ]; then [ -n "$ln" ] && nonl=1 || break
+      elif [ "${#ln}" -ge 1024 ]; then
+        # a full buffer: the line ended here, or goes on, or the file ends without a newline (peek one character)
+        if IFS= read -r -n 1 pk; then [ -z "$pk" ] || lim=1023; else pk=""; nonl=1; fi
+      fi
       i=$((i + 1)); ln="${ln%"$cr"}"; ln="${ln#"$bom"}"
       case "$ln" in
         flag=*)    [ -z "$rflag" ] && rflag="${ln#flag=}" ;;
         stopped=*) [ -z "$rstop" ] && rstop="${ln#stopped=}" ;;
       esac
     done
-    # a 17th line: longer than the window runid reads, so malformed (moved aside below)
-    [ "$i" -ge 16 ] && [ "$nonl" = 0 ] && { IFS= read -r -n 1 ln || [ -n "$ln" ]; } && big=1
+    # 16 lines or more: stopped= would be line 17+, outside the window runid reads, so malformed (moved aside below)
+    [ "$i" -ge 16 ] && big=1
   } < "$f"
   if [ "$big" = 0 ] && [ -n "$rflag" ] && [ "${fn: -6}" = "$rflag" ] && { [ -z "$rstop" ] || [ "$rstop" = "$rflag" ]; }; then
     if [ -z "$rstop" ]; then

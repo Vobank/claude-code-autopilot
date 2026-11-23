@@ -1518,6 +1518,38 @@ stopped=CCCCCC" ] && ok "settle (r18): a run file without a final newline gets o
 stl 'session=s\nnonce=qwer7tyu8iCCCCCC\n' 'tag=autopilot-start-20261123-1010\nmode=branch\nflag=CCCCCC\n1\n2\n3\n4\n5\n6\n7\n8\n9\n10\n11\n12\n13\n14\n'
 ( cd "$C/elsewhere" && "$SH" "$SETTLE" "$P" )
 [ ! -e "$ST/run" ] && [ "$(nstale)" = 1 ] && ok "settle (r18): a run file of more than 16 lines is malformed: moved aside, never appended to" || bad "settle oversize" "$(ls -a "$ST")"
+# (r19) the 16-line cap: stopped= must land inside the 16 lines runid reads, so 16 or more lines is malformed
+runlines() { # <count> <final newline? y|n>: tag, mode, flag=CCCCCC, then filler up to <count> lines
+  { printf 'tag=autopilot-start-20261123-1010\nmode=branch\nflag=CCCCCC'; k=3; while [ "$k" -lt "$1" ]; do printf '\nf%s' "$k"; k=$((k + 1)); done; [ "$2" = y ] && printf '\n'; } > "$ST/run"
+}
+for fin in y n; do
+  for cnt in 15 16 17; do
+    stl 'session=s\nnonce=qwer7tyu8iCCCCCC\n' ''; runlines "$cnt" "$fin"; ( cd "$C/elsewhere" && "$SH" "$SETTLE" "$P" )
+    if [ "$cnt" = 15 ]; then
+      [ "$(sed -n 16p "$ST/run")" = stopped=CCCCCC ] && [ "$(nstale)" = 0 ] && ok "settle (r19): $cnt lines (final newline: $fin): stopped= is line 16, inside runid's window" || bad "settle r19 $cnt $fin" "$(cat -v "$ST/run")"
+    else
+      [ ! -e "$ST/run" ] && [ "$(nstale)" = 1 ] && ok "settle (r19): $cnt lines (final newline: $fin) is malformed: moved aside" || bad "settle r19 $cnt $fin" "$(ls -a "$ST")"
+    fi
+  done
+done
+# (r20) a last line of exactly 1024 bytes without a newline is seen as such; with a newline it is not touched
+stl 'session=s\nnonce=qwer7tyu8iCCCCCC\n' ''
+{ printf 'tag=autopilot-start-20261123-1010\nmode=branch\nflag=CCCCCC\n'; printf 'x%.0s' $(seq 1024); } > "$ST/run"; ( cd "$C/elsewhere" && "$SH" "$SETTLE" "$P" )
+[ "$(grep -c '^stopped=CCCCCC$' "$ST/run")" = 1 ] && [ "$(sed -n 5p "$ST/run")" = stopped=CCCCCC ] && ok "settle (r20): a last line of exactly 1024 bytes without a newline gets one before stopped=" || bad "settle r20 no newline" "$(tail -c 30 "$ST/run" | cat -v)"
+stl 'session=s\nnonce=qwer7tyu8iCCCCCC\n' ''
+{ printf 'tag=autopilot-start-20261123-1010\nmode=branch\nflag=CCCCCC\n'; printf 'x%.0s' $(seq 1024); printf '\n'; } > "$ST/run"; ( cd "$C/elsewhere" && "$SH" "$SETTLE" "$P" )
+[ "$(sed -n 5p "$ST/run")" = stopped=CCCCCC ] && [ "$(wc -l < "$ST/run" | tr -d ' ')" = 5 ] && ok "settle (r20): a 1024-byte last line with its newline: stopped= on its own line, no blank line" || bad "settle r20 newline" "$(tail -c 30 "$ST/run" | cat -v)"
+stl 'session=s\nnonce=qwer7tyu8iCCCCCC\n' ''
+{ printf 'tag=autopilot-start-20261123-1010\nmode=branch\nflag=CCCCCC\n'; printf 'x%.0s' $(seq 1030); } > "$ST/run"; ( cd "$C/elsewhere" && "$SH" "$SETTLE" "$P" )
+[ "$(grep -c '^stopped=CCCCCC$' "$ST/run")" = 1 ] && ok "settle (r20): a 1030-byte last line without a newline: stopped= on its own line" || bad "settle r20 long" "$(tail -c 30 "$ST/run" | cat -v)"
+# (r19) status skill: the stamp command prints three different answers
+stcmd="$(grep -o "cd '<project root>' && b=\$(printf.*echo stamp-differs; fi" "$REPO/skills/status/SKILL.md" | head -n 1)"; stcmd="${stcmd#cd \'<project root>\' && }"
+stat_() { stl "$1" "$2"; ( cd "$P" && eval "$stcmd" ); }
+[ "$(stat_ 'session=s\n' 'tag=t\nmode=branch\n')" = no-stamp ] && [ "$(stat_ 'session=s\nnonce=k3v9q2xw7m4p\n' 'flag=xw7m4p\n')" = no-stamp ] && [ "$(stat_ 'session=s\nnonce=abc\n' 'flag=abc\n')" = no-stamp ] \
+  && [ "$(stat_ 'session=s\nnonce=qwer7tyu8iCCCCCC\n' 'flag=CCCCCC\n')" = stamp-matches ] && [ "$(stat_ '\357\273\277nonce=qwer7tyu8iCCCCCC\r\n' 'flag=CCCCCC\r\n')" = stamp-matches ] \
+  && [ "$(stat_ 'session=s\nnonce=qwer7tyu8iCCCCCC\n' 'flag=DDDDDD\n')" = stamp-differs ] && [ "$(stat_ 'session=s\nnonce=qwer7tyu8iCCCCCC\n' 'tag=t\n')" = stamp-differs ] \
+  && ok "status skill (r19): the stamp command answers no-stamp (no/short/example nonce), stamp-matches (also CRLF + BOM) or stamp-differs" || bad "status stamp cmd" "command: ${stcmd:-not found}"
+grep -q '`no-stamp`' "$REPO/skills/status/SKILL.md" && grep -q '`stamp-matches`' "$REPO/skills/status/SKILL.md" && grep -q '`stamp-differs`' "$REPO/skills/status/SKILL.md" && ok "status skill (r19): the prose says what to do for each answer" || bad "status prose" "missing"
 if [ "$(id -u 2>/dev/null)" != 0 ]; then
   stl 'session=s\nnonce=qwer7tyu8iCCCCCC\n' 'tag=autopilot-start-20261123-1010\nmode=branch\nflag=CCCCCC\n'; chmod a-w "$ST/run"
   ERR="$( cd "$C/elsewhere" && "$SH" "$SETTLE" "$P" 2>&1 )"; CODE=$?; chmod u+w "$ST/run"
