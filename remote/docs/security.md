@@ -28,6 +28,16 @@ Back to the [Autopilot Remote README](../README.md).
   middle cannot push a false clock onto it. Nonces are remembered in memory only, so for
   about 10 s after every (re)start all requests are refused: nothing signed before the start can be replayed. Phones whose clock is
   further ahead correct themselves from the signed 401.
+- **Replies are signed too.** Every `/api/` reply carries `X-AR-Reply-Sig` = HMAC-SHA256(token,
+  `reply
+NONCE
+STATUS
+SHA256hex(BODY)`) over the nonce of the request it answers. The app verifies it
+  before rendering anything and otherwise shows "reply not authentic" (a Wi-Fi man in the middle can no longer plant
+  a fake "Waiting for you" item or rewrite the log). A reply is tied to one request, so it cannot be replayed to another.
+- **Connection limits.** A new connection has 5 s to deliver its headers; at most 6 per address may be unsigned
+  (8 in all) and, when the 32 slots are full, a connection that stays silent for 2 s is dropped for a newcomer. A
+  connection that showed a valid signature is never dropped, so a few addresses holding idle sockets cannot lock the phone out.
 - **Not encrypted — be aware.** Status, log text and your instructions travel as plain HTTP on the LAN and can
   be read by someone sniffing the Wi-Fi. On networks you do not trust, use Tailscale (encrypted).
 - **Use the Android app rather than the browser on networks you do not control.** The Android app carries its

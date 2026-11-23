@@ -15,6 +15,12 @@ const TOKEN_KEY = 'autopilot-remote-token' + (API_BASE ? ':' + API_BASE : '');
 
 const I18N = {
   en: {
+    unauthentic: 'reply not authentic',
+    err_unauthentic: 'The reply is not authentic: your computer did not sign it, so it is not shown. Someone on this network may be tampering with it.',
+    retry: 'Retry',
+    lastOk: 'Last updated {t}',
+    retryIn: 'Retrying in {n}',
+    delivered: '✓ Delivered to Claude',
     title: 'Autopilot', pairTitle: 'Connect to your computer',
     pairStep1: 'On the computer, run the autopilot remote server.',
     pairStep2: 'Open the pairing page it prints and scan the QR code with this phone.',
@@ -41,6 +47,12 @@ const I18N = {
     err_throttled: 'Too many failed attempts: try again later.', err_network: 'The computer cannot be reached.',
   },
   ru: {
+    unauthentic: 'ответ не подлинный',
+    err_unauthentic: 'Ответ не подлинный: твой компьютер его не подписал, поэтому он не показан. Возможно, кто-то в этой сети подменяет данные.',
+    retry: 'Повторить',
+    lastOk: 'Обновлено {t}',
+    retryIn: 'Повтор через {n}',
+    delivered: '✓ Доставлено Claude',
     title: 'Автопилот', pairTitle: 'Подключение к компьютеру',
     pairStep1: 'На компьютере запусти сервер autopilot remote.',
     pairStep2: 'Открой страницу сопряжения, которую он покажет, и отсканируй QR-код этим телефоном.',
@@ -67,6 +79,12 @@ const I18N = {
     err_throttled: 'Слишком много неудачных попыток: попробуй позже.', err_network: 'Компьютер недоступен.',
   },
   'zh-CN': {
+    unauthentic: '回复不可信',
+    err_unauthentic: '回复不可信:它不是由你的电脑签名的,因此不予显示。此网络中可能有人在篡改。',
+    retry: '重试',
+    lastOk: '上次更新 {t}',
+    retryIn: '{n} 后重试',
+    delivered: '✓ 已送达 Claude',
     title: 'Autopilot',
     pairTitle: '连接到你的电脑',
     pairStep1: '在电脑上运行 autopilot remote 服务器。',
@@ -130,6 +148,12 @@ const I18N = {
     err_network: '无法连接到电脑。',
   },
   es: {
+    unauthentic: 'respuesta no auténtica',
+    err_unauthentic: 'La respuesta no es auténtica: tu ordenador no la firmó, así que no se muestra. Alguien en esta red podría estar manipulándola.',
+    retry: 'Reintentar',
+    lastOk: 'Última actualización {t}',
+    retryIn: 'Reintento en {n}',
+    delivered: '✓ Entregado a Claude',
     title: 'Autopilot',
     pairTitle: 'Conecta con tu ordenador',
     pairStep1: 'En el ordenador, ejecuta el servidor de autopilot remote.',
@@ -193,6 +217,12 @@ const I18N = {
     err_network: 'No se puede acceder al ordenador.',
   },
   'pt-BR': {
+    unauthentic: 'resposta não autêntica',
+    err_unauthentic: 'A resposta não é autêntica: seu computador não a assinou, por isso ela não é mostrada. Alguém nesta rede pode estar adulterando.',
+    retry: 'Tentar de novo',
+    lastOk: 'Atualizado {t}',
+    retryIn: 'Nova tentativa em {n}',
+    delivered: '✓ Entregue ao Claude',
     title: 'Autopilot',
     pairTitle: 'Conectar ao seu computador',
     pairStep1: 'No computador, execute o servidor do autopilot remote.',
@@ -256,6 +286,12 @@ const I18N = {
     err_network: 'Não foi possível alcançar o computador.',
   },
   de: {
+    unauthentic: 'Antwort nicht authentisch',
+    err_unauthentic: 'Die Antwort ist nicht authentisch: Dein Computer hat sie nicht signiert, daher wird sie nicht angezeigt. Möglicherweise manipuliert jemand in diesem Netzwerk.',
+    retry: 'Erneut versuchen',
+    lastOk: 'Zuletzt aktualisiert {t}',
+    retryIn: 'Neuer Versuch in {n}',
+    delivered: '✓ An Claude zugestellt',
     title: 'Autopilot',
     pairTitle: 'Mit dem Computer verbinden',
     pairStep1: 'Starte auf dem Computer den Autopilot-Remote-Server.',
@@ -319,6 +355,12 @@ const I18N = {
     err_network: 'Der Computer ist nicht erreichbar.',
   },
   fr: {
+    unauthentic: 'réponse non authentique',
+    err_unauthentic: 'La réponse n’est pas authentique : ton ordinateur ne l’a pas signée, elle n’est donc pas affichée. Quelqu’un sur ce réseau la modifie peut-être.',
+    retry: 'Réessayer',
+    lastOk: 'Dernière mise à jour {t}',
+    retryIn: 'Nouvel essai dans {n}',
+    delivered: '✓ Remis à Claude',
     title: 'Autopilot',
     pairTitle: 'Connexion à votre ordinateur',
     pairStep1: 'Sur l’ordinateur, lancez le serveur autopilot remote.',
@@ -382,6 +424,12 @@ const I18N = {
     err_network: 'L’ordinateur est injoignable.',
   },
   ja: {
+    unauthentic: '応答が正規のものではありません',
+    err_unauthentic: '応答が正規のものではありません。お使いのコンピューターが署名していないため表示しません。このネットワーク上で改ざんされている可能性があります。',
+    retry: '再試行',
+    lastOk: '最終更新 {t}',
+    retryIn: '{n}後に再試行',
+    delivered: '✓ Claude に配信済み',
     title: 'Autopilot',
     pairTitle: 'パソコンに接続',
     pairStep1: 'パソコンで autopilot remote サーバーを起動します。',
@@ -445,6 +493,12 @@ const I18N = {
     err_network: 'パソコンに接続できません。',
   },
   ko: {
+    unauthentic: '응답이 진짜가 아님',
+    err_unauthentic: '응답이 진짜가 아닙니다. 컴퓨터가 서명하지 않아 표시하지 않습니다. 이 네트워크에서 누군가 변조하고 있을 수 있습니다.',
+    retry: '다시 시도',
+    lastOk: '마지막 업데이트 {t}',
+    retryIn: '{n} 후 다시 시도',
+    delivered: '✓ Claude에게 전달됨',
     title: 'Autopilot',
     pairTitle: '컴퓨터에 연결',
     pairStep1: '컴퓨터에서 autopilot remote 서버를 실행하세요.',
@@ -508,6 +562,12 @@ const I18N = {
     err_network: '컴퓨터에 연결할 수 없습니다.',
   },
   tr: {
+    unauthentic: 'yanıt gerçek değil',
+    err_unauthentic: 'Yanıt gerçek değil: bilgisayarın imzalamadı, bu yüzden gösterilmiyor. Bu ağdaki biri müdahale ediyor olabilir.',
+    retry: 'Yeniden dene',
+    lastOk: 'Son güncelleme {t}',
+    retryIn: '{n} sonra yeniden denenecek',
+    delivered: '✓ Claude’a iletildi',
     title: 'Autopilot',
     pairTitle: 'Bilgisayarına bağlan',
     pairStep1: 'Bilgisayarda autopilot remote sunucusunu çalıştır.',
@@ -571,6 +631,12 @@ const I18N = {
     err_network: 'Bilgisayara ulaşılamıyor.',
   },
   pl: {
+    unauthentic: 'odpowiedź nieautentyczna',
+    err_unauthentic: 'Odpowiedź jest nieautentyczna: Twój komputer jej nie podpisał, więc nie jest pokazywana. Ktoś w tej sieci może ją podmieniać.',
+    retry: 'Ponów',
+    lastOk: 'Ostatnia aktualizacja {t}',
+    retryIn: 'Ponowna próba za {n}',
+    delivered: '✓ Dostarczono do Claude',
     title: 'Autopilot',
     pairTitle: 'Połącz z komputerem',
     pairStep1: 'Na komputerze uruchom serwer autopilot remote.',
@@ -634,6 +700,12 @@ const I18N = {
     err_network: 'Nie można połączyć się z komputerem.',
   },
   uk: {
+    unauthentic: 'відповідь не автентична',
+    err_unauthentic: 'Відповідь не автентична: твій комп’ютер її не підписав, тому її не показано. Хтось у цій мережі може її підміняти.',
+    retry: 'Повторити',
+    lastOk: 'Оновлено {t}',
+    retryIn: 'Повтор через {n}',
+    delivered: '✓ Доставлено Claude',
     title: 'Автопілот',
     pairTitle: 'Підключення до комп’ютера',
     pairStep1: 'На комп’ютері запусти сервер autopilot remote.',
@@ -807,14 +879,21 @@ async function api(path, body, retried) {
     opts.headers['Content-Type'] = 'application/json';
     opts.body = payload;
   }
-  let res;
+  let res, buf;
   try {
     res = await fetch(API_BASE + path, opts);
+    buf = new Uint8Array(await res.arrayBuffer());
   } catch (cause) {   // "Failed to fetch" and friends: say it in the app's language
     const e = new Error(cause && cause.message || 'network'); e.code = 'network'; throw e;
   }
+  // Every reply is signed by the computer over our nonce, the status and the body. Without that a listener on
+  // plain-HTTP Wi-Fi could rewrite what is shown (a made-up "Waiting for you" item). A 401 is judged by its
+  // own signed clock below, so a forged one can at worst show "pairing expired".
+  if (res.status !== 401 && !ArSign.verifyReply(token(), headers['X-AR-Nonce'], res.status, buf, res.headers.get('X-AR-Reply-Sig'))) {
+    const e = new Error('reply not authentic'); e.code = 'unauthentic'; throw e;
+  }
   let data = null;
-  try { data = await res.json(); } catch { /* not JSON */ }
+  try { data = JSON.parse(new TextDecoder().decode(buf)); } catch { /* not JSON */ }
   if (res.status === 401) {
     if (!retried) {
       // A wrong phone clock fails the signature: adopt the computer's time only if it is signed with our
@@ -876,6 +955,7 @@ function createCard(id) {
   const form = $('.send', card);
   const area = $('textarea', form);
   const btn = $('button', form);
+  area.setAttribute('aria-label', t('instruction'));
   area.value = loadDraft(id);   // unsent text survives reloads and the app being killed in the background
   area.addEventListener('input', () => saveDraft(id, area.value));
   form.addEventListener('submit', async e => {
@@ -890,6 +970,7 @@ function createCard(id) {
       // Keep whatever was typed while the message was on its way.
       area.value = area.value.startsWith(raw) ? area.value.slice(raw.length).trimStart() : area.value;
       saveDraft(id, area.value);
+      card._awaiting = true;   // queued now; the next status says whether Claude has it yet
       toast(t('sent'));
       refresh();
     } catch (err) {
@@ -950,7 +1031,22 @@ function updateCard(card, p, now) {
     ul.replaceChildren(...items.map(x => { const li = document.createElement('li'); li.textContent = x; return li; }));
   }
   const form = $('.send', card);
-  $('.hint', form).textContent = p.inbox_pending ? t('pending', { n: p.inbox_pending }) : '';
+  // Visible confirmation: queued while the file waits in the inbox, delivered once the Stop hook took it.
+  const hint = $('.hint', form);
+  if (p.inbox_pending) {
+    card._awaiting = true;
+    card._deliveredAt = 0;
+    hint.textContent = '⏳ ' + t('pending', { n: p.inbox_pending });
+    hint.className = 'muted small hint queued';
+  } else if (card._awaiting) {
+    card._awaiting = false;
+    card._deliveredAt = Date.now();
+    hint.textContent = t('delivered');
+    hint.className = 'small hint delivered';
+  } else if (!(card._deliveredAt && Date.now() - card._deliveredAt < 20000)) {
+    hint.textContent = '';
+    hint.className = 'muted small hint';
+  }
   form.hidden = !p.on;                       // instructions reach Claude only through a running autopilot
   $('.offhint', card).hidden = p.on;
   $('.stopBtn', card).hidden = !p.on || p.stop_requested;
@@ -1018,12 +1114,39 @@ function errText(err) {
 }
 
 // ---------------------------------------------------------------- polling
+let lastOkAt = 0;        // when the computer last answered (phone clock)
+let nextTryAt = 0;       // when the next automatic attempt happens
+let bannerTimer = null;
+
+function tickBanner() {
+  const parts = [];
+  if (lastOkAt) parts.push(t('lastOk', { t: new Date(lastOkAt).toLocaleTimeString(lang, { hour: '2-digit', minute: '2-digit', second: '2-digit' }) }));
+  if (nextTryAt > Date.now()) parts.push(t('retryIn', { n: span((nextTryAt - Date.now()) / 1000) }));
+  $('#offlineMeta').textContent = parts.join(' · ');
+}
+function showBanner(text) {
+  const box = $('#offline');
+  if (box.hidden || $('#offlineText').textContent !== text) $('#offlineText').textContent = text;   // a live region speaks changes only
+  box.hidden = false;
+  tickBanner();
+  if (!bannerTimer) bannerTimer = setInterval(tickBanner, 1000);
+}
+function hideBanner() {
+  $('#offline').hidden = true;
+  clearInterval(bannerTimer);
+  bannerTimer = null;
+}
+$('#retryBtn').addEventListener('click', () => { backoff = POLL_MS; startPolling(0); });
+
 function handleError(err, loud) {
+  // A reply that fails its signature is never rendered: say so instead of showing something planted.
+  if (err && err.code === 'unauthentic') { setConn('bad', t('unauthentic')); showBanner(t('err_unauthentic')); if (loud) toast(t('err_unauthentic')); return; }
   // A rejected signature does not unpair: it may be a server restart or a clock being corrected. The user
   // re-pairs when the computer's token really changed (scanning a new code replaces this one).
   if (err && err.status === 401) { setConn('bad', t('unauthorized')); if (loud) toast(t('repairHint')); return; }
-  if (err && err.status === 503) { setConn('bad', t('offline')); if (loud) toast(t('restarting')); return; }
+  if (err && err.status === 503) { setConn('bad', t('offline')); showBanner(t('restarting')); if (loud) toast(t('restarting')); return; }
   setConn('bad', t('offline'));
+  if (!err || !err.status || err.status >= 500) showBanner(t('err_network'));   // unreachable: keep the old data, say so, retry
   if (loud) toast(errText(err));
 }
 
@@ -1031,6 +1154,8 @@ async function refresh() {
   if (!token()) { showPair(); return; }
   try {
     render(await api('/api/status'));
+    lastOkAt = Date.now();
+    hideBanner();
     backoff = POLL_MS;
   } catch (err) {
     handleError(err, false);
@@ -1041,10 +1166,11 @@ async function refresh() {
 
 function schedule() {
   clearTimeout(timer);
+  nextTryAt = Date.now() + backoff;
   if (!document.hidden) timer = setTimeout(refresh, backoff);
 }
-function stopPolling() { clearTimeout(timer); timer = null; }
-function startPolling(delay) { clearTimeout(timer); timer = setTimeout(refresh, delay); }
+function stopPolling() { clearTimeout(timer); timer = null; hideBanner(); }
+function startPolling(delay) { clearTimeout(timer); nextTryAt = Date.now() + delay; timer = setTimeout(refresh, delay); }
 
 document.addEventListener('visibilitychange', () => { if (document.hidden) stopPolling(); else startPolling(0); });
 window.addEventListener('online', () => startPolling(0));

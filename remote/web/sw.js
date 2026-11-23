@@ -1,7 +1,7 @@
 /* Service worker: caches the app shell so the app opens offline; API calls always go to the network. */
 'use strict';
 
-const CACHE = 'autopilot-remote-v2';
+const CACHE = 'autopilot-remote-v3';
 const SHELL = ['/', '/index.html', '/sign.js', '/app.js', '/style.css', '/manifest.webmanifest', '/icon.svg', '/icon-192.png'];
 
 self.addEventListener('install', e => {
