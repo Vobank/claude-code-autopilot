@@ -12,13 +12,17 @@
 #         worktree recorded keeps it: an existing one is reused, a missing one is re-attached to its branch (only
 #         at <parent>/<project>-autopilot-*; also when the folder was deleted before the run's first commit). The
 #         recorded path must be a linked worktree of this repository, not the project's own checkout, with the
-#         recorded branch= (autopilot/*) checked out, else it is refused. A finished run's record — its worktree
-#         folder is gone and its branch is merged (into the from= branch or HEAD, with commits) or gone — is archived
-#         as worktree.done-<YYYYMMDD-HHMMSS>, never deleted, once the new worktree exists (all checks come first). With
-#         no time given, a name taken in the same minute gets a numeric suffix (-2, -3, ...).
+#         recorded branch= (autopilot/*) checked out (or detached from it by a rebase or bisect in progress there),
+#         else it is refused. A finished run's record — its worktree folder is gone and its branch is merged (into
+#         the from= branch or HEAD, with commits) or gone — is archived as worktree.done-<YYYYMMDD-HHMMSS>, never
+#         deleted, once the new worktree exists (all checks come first); git's registration of that run's deleted
+#         folder is removed (`git worktree remove <that path>`, that entry only). With no time given, a name taken in
+#         the same minute gets a numeric suffix (-2, -3, ...). One helper per project at a time (lock folder
+#         .claude/autopilot/.wtlock; a dead helper's lock is taken over).
 # Never:  touches the user's checkout (no checkout, switch, commit, stash, reset: their branch, index and
-#         uncommitted changes stay exactly as they are), deletes or overwrites anything, pushes, merges. Git runs
-#         with core.fsmonitor off, never over a home-directory or filesystem-root repository.
+#         uncommitted changes stay exactly as they are) or their other worktrees (no `git worktree prune`), deletes
+#         or overwrites anything, deletes a tag a record names, pushes, merges. Git runs with core.fsmonitor off,
+#         never over a home-directory or filesystem-root repository.
 # Output: the worktree's absolute path on stdout (exit 0; an archived record is named on stderr). Exit 1 with the
 #         reason on stderr: no git, no repository or no commit yet, the project is not the repository's top level,
 #         foreign (linked or git-tracked) state, the target folder or branch already exists, the recorded worktree
@@ -86,9 +90,13 @@ gitdirof() {   # gitdirof <checkout> -> R: the git directory its .git names ("" 
 }
 # wtvalid <worktree> <branch> <project checkout>: 0 only for the run's own worktree — a linked worktree of the project's
 # repository (its .git points into <git dir>/worktrees/<name>, whose gitdir file points back to that .git), NOT the
-# project checkout itself, with the recorded branch (autopilot/...) checked out. Builtins only.
+# project checkout itself, with the recorded branch (autopilot/...) checked out — or detached from it by a rebase or
+# bisect in progress there (rebase-merge/head-name, rebase-apply/head-name or BISECT_START names that branch).
+# Builtins only. On failure W says why: W=head when it is the run's own worktree (linked as above and named
+# <project>-autopilot-<ts> for branch autopilot/<ts>) but its HEAD is not on the run's branch; W=bad otherwise.
 wtvalid() {
-  local w="$1" b="$2" pr="$3" gd p common back="" h=""
+  local w="$1" b="$2" pr="$3" gd p common back="" h="" f
+  W=bad
   case "$b" in autopilot/*) case "$b" in *[!A-Za-z0-9/_.-]*) return 1 ;; esac ;; *) return 1 ;; esac
   [ -d "$w" ] && [ ! "$w" -ef "$pr" ] || return 1
   gitdirof "$pr" || return 1; common="$R"; [ -f "$pr/.git" ] && common="${common%/worktrees/*}"
@@ -99,9 +107,16 @@ wtvalid() {
   back="${back%"$cr"}"
   case "$back" in /*|[A-Za-z]:/*) ;; *) back="$gd/$back" ;; esac   # worktree.useRelativePaths
   [ "$back" -ef "$w/.git" ] || return 1
+  case "${w##*/}" in *"-autopilot-${b#autopilot/}") W=head ;; esac
   { [ -f "$gd/HEAD" ] && [ ! -L "$gd/HEAD" ]; } || return 1
   IFS= read -r -n 1024 h < "$gd/HEAD" || [ -n "$h" ] || return 1
-  h="${h%"$cr"}"; [ "$h" = "ref: refs/heads/$b" ]
+  h="${h%"$cr"}"; [ "$h" = "ref: refs/heads/$b" ] && { W=""; return 0; }
+  for f in rebase-merge/head-name rebase-apply/head-name BISECT_START; do   # HEAD detached by a rebase or bisect
+    { [ -f "$gd/$f" ] && [ ! -L "$gd/$f" ]; } || continue
+    h=""; IFS= read -r -n 1024 h < "$gd/$f" || [ -n "$h" ] || continue
+    h="${h%"$cr"}"; h="${h#refs/heads/}"; [ "$h" = "$b" ] && { W=""; return 0; }
+  done
+  return 1
 }
 # --- end wtvalid ---
 gitdirof "$top" || die "cannot read $(q "$top/.git")"
@@ -130,10 +145,17 @@ if [ -f "$rec" ]; then
   case "$from" in *[!A-Za-z0-9/_.-]*|-*) from="" ;; esac
   case "$base" in autopilot-start-*) case "$base" in *[!A-Za-z0-9_.-]*) base="" ;; esac ;; *) base="" ;; esac
   case "$wt" in *[[:cntrl:]]*) wt="" ;; /*|[A-Za-z]:/*) ;; *) wt="" ;; esac
-  [ -n "$wt" ] || die "$(q "$rec") has no absolute worktree= line: move it away (it is autopilot's record, not your work) and run again"
+  # The record may be a live run's: never advise archiving it unconditionally (a run without its record would work in
+  # the user's checkout). Archived as worktree.done-*, its base= tag stays known, so nothing suggests a reset to it.
+  fixrec="put the run's worktree path in its worktree= line (git worktree list shows it, on its autopilot/... branch), then run again; only if that run is finished (stopped, its branch merged or discarded), archive the record instead: mv $(q "$rec") $(q "$rec.done-$(date +%Y%m%d-%H%M%S)")"
+  [ -n "$wt" ] || die "$(q "$rec") has no absolute worktree= line, so the run's worktree is unknown: $fixrec"
   if [ -d "$wt" ]; then
-    [ "$wt" -ef "$top" ] && die "$(q "$wt") (recorded in $(q "$rec")) is your own checkout, not a run's worktree: move $(q "$rec") away (it is autopilot's record, not your work), then run again"
-    wtvalid "$wt" "$br" "$top" || die "$(q "$wt") (recorded in $(q "$rec")) is not a git worktree of $(q "$top") with the recorded branch ${br:+$(q "$br") }checked out${br:-, and the record has no branch=autopilot/... line}: move it away or move $(q "$rec") away, then run again"
+    [ "$wt" -ef "$top" ] && die "$(q "$wt") (recorded in $(q "$rec")) is your own checkout, not a run's worktree: $fixrec"
+    if ! wtvalid "$wt" "$br" "$top"; then
+      [ "$W" = head ] && die "$(q "$wt") (recorded in $(q "$rec")) is the run's worktree, but HEAD there is not on the run's branch $(q "$br") (another branch or a detached HEAD is checked out): check the branch out there again (cd $(q "$wt") && git switch $(q "$br")), then run again"
+      if [ -n "$br" ]; then want="the recorded branch $(q "$br")"; else want="an autopilot/... branch (the record has no branch= line)"; fi
+      die "$(q "$wt") (recorded in $(q "$rec")) is not a git worktree of $(q "$top") with $want checked out: $fixrec"
+    fi
     printf '%s\n' "$wt"; exit 0
   fi
   { [ -e "$wt" ] || [ -L "$wt" ]; } && die "$(q "$wt") (recorded in $(q "$rec")) exists but is not a folder"

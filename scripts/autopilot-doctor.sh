@@ -12,9 +12,11 @@
 #         CLAUDE_CODE_STOP_HOOK_BLOCK_CAP for the project; git and the rollback tag of an existing run; foreign
 #         (linked or git-tracked) state in .claude/autopilot; autopilot.conf errors; a flag left by a dead session;
 #         under isolation=worktree, the run's recorded worktree (.claude/autopilot/worktree): still there and really the
-#         run's own (not your checkout, another repository's or another branch's worktree), or a finished run (folder
-#         gone, branch merged or gone) whose record the next start archives; under isolation=branch a leftover record
-#         is ignored (with how to archive it).
+#         run's own (not your checkout, another repository's or another branch's worktree; HEAD on its branch), or a
+#         finished run (folder gone, branch merged or gone) whose record the next start archives; under
+#         isolation=branch a leftover record is ignored (how to archive it only once that run is finished), but a run
+#         that is on and started in its worktree is a FAIL: switching isolation off mid-run sends it into your
+#         checkout. Archiving (moving) a record is never advised while its run is on.
 # Safety: read-only. Never writes, moves or deletes a file, never changes git state (git runs with
 #         --no-optional-locks and core.fsmonitor off, never over a home-directory repository), never prints the
 #         flag's nonce, never executes anything it reads. <config> = $CLAUDE_CONFIG_DIR or ~/.claude.
@@ -360,9 +362,13 @@ gitdirof() {   # gitdirof <checkout> -> R: the git directory its .git names ("" 
 }
 # wtvalid <worktree> <branch> <project checkout>: 0 only for the run's own worktree — a linked worktree of the project's
 # repository (its .git points into <git dir>/worktrees/<name>, whose gitdir file points back to that .git), NOT the
-# project checkout itself, with the recorded branch (autopilot/...) checked out. Builtins only.
+# project checkout itself, with the recorded branch (autopilot/...) checked out — or detached from it by a rebase or
+# bisect in progress there (rebase-merge/head-name, rebase-apply/head-name or BISECT_START names that branch).
+# Builtins only. On failure W says why: W=head when it is the run's own worktree (linked as above and named
+# <project>-autopilot-<ts> for branch autopilot/<ts>) but its HEAD is not on the run's branch; W=bad otherwise.
 wtvalid() {
-  local w="$1" b="$2" pr="$3" gd p common back="" h=""
+  local w="$1" b="$2" pr="$3" gd p common back="" h="" f
+  W=bad
   case "$b" in autopilot/*) case "$b" in *[!A-Za-z0-9/_.-]*) return 1 ;; esac ;; *) return 1 ;; esac
   [ -d "$w" ] && [ ! "$w" -ef "$pr" ] || return 1
   gitdirof "$pr" || return 1; common="$R"; [ -f "$pr/.git" ] && common="${common%/worktrees/*}"
@@ -373,12 +379,21 @@ wtvalid() {
   back="${back%"$cr"}"
   case "$back" in /*|[A-Za-z]:/*) ;; *) back="$gd/$back" ;; esac   # worktree.useRelativePaths
   [ "$back" -ef "$w/.git" ] || return 1
+  case "${w##*/}" in *"-autopilot-${b#autopilot/}") W=head ;; esac
   { [ -f "$gd/HEAD" ] && [ ! -L "$gd/HEAD" ]; } || return 1
   IFS= read -r -n 1024 h < "$gd/HEAD" || [ -n "$h" ] || return 1
-  h="${h%"$cr"}"; [ "$h" = "ref: refs/heads/$b" ]
+  h="${h%"$cr"}"; [ "$h" = "ref: refs/heads/$b" ] && { W=""; return 0; }
+  for f in rebase-merge/head-name rebase-apply/head-name BISECT_START; do   # HEAD detached by a rebase or bisect
+    { [ -f "$gd/$f" ] && [ ! -L "$gd/$f" ]; } || continue
+    h=""; IFS= read -r -n 1024 h < "$gd/$f" || [ -n "$h" ] || continue
+    h="${h%"$cr"}"; h="${h#refs/heads/}"; [ "$h" = "$b" ] && { W=""; return 0; }
+  done
+  return 1
 }
 # --- end wtvalid ---
-wt=""; wbr=""; wfrom=""; rec="$d/worktree"
+# newest: the newest of the autopilot-start-<YYYYMMDD>-<HHMM>[-<n>] tag names on stdin (numeric: -10 comes after -2)
+newest() { LC_ALL=C sort -t- -k3,3n -k4,4n -k5,5n | tail -n 1; }
+wt=""; wbr=""; wfrom=""; wbase=""; rec="$d/worktree"
 if [ "$foreign" = 0 ] && [ -f "$rec" ] && [ ! -L "$rec" ]; then
   i=0
   while [ "$i" -lt 16 ] && { IFS= read -r -n 1024 ln || [ -n "$ln" ]; }; do
@@ -387,25 +402,50 @@ if [ "$foreign" = 0 ] && [ -f "$rec" ] && [ ! -L "$rec" ]; then
       worktree=*) [ -z "$wt" ] && wt="${ln#worktree=}" ;;
       branch=*)   [ -z "$wbr" ] && wbr="${ln#branch=}" ;;
       from=*)     [ -z "$wfrom" ] && wfrom="${ln#from=}" ;;
+      base=*)     [ -z "$wbase" ] && wbase="${ln#base=}" ;;
     esac
   done < "$rec"
   wt="${wt//\\//}"; wt="${wt%/}"   # a hand-written Windows path (C:\Users\...), as the hook reads it
   case "$wt" in *[[:cntrl:]]*) wt="" ;; esac
   case "$wbr" in autopilot/*) case "$wbr" in *[!A-Za-z0-9/_.-]*) wbr="" ;; esac ;; *) wbr="" ;; esac
   case "$wfrom" in *[!A-Za-z0-9/_.-]*|-*) wfrom="" ;; esac
-  hasbr=0; [ -n "$wbr" ] && [ "$hasgit" = 1 ] && [ -n "$top" ] && [ "${top#!}" = "$top" ] && git_ show-ref --verify -q "refs/heads/$wbr" 2>/dev/null && hasbr=1
+  case "$wbase" in autopilot-start-*) case "$wbase" in *[!A-Za-z0-9_.-]*) wbase="" ;; esac ;; *) wbase="" ;; esac
+  gitok=0; [ "$hasgit" = 1 ] && [ -n "$top" ] && [ "${top#!}" = "$top" ] && gitok=1
+  hasbr=0; [ -n "$wbr" ] && [ "$gitok" = 1 ] && git_ show-ref --verify -q "refs/heads/$wbr" 2>/dev/null && hasbr=1
   wmerged=0   # the branch's commits are all in the user's branch (from=) or in HEAD: a finished run
   if [ "$hasbr" = 1 ]; then
     { [ -n "$wfrom" ] && git_ show-ref --verify -q "refs/heads/$wfrom" 2>/dev/null && git_ merge-base --is-ancestor "refs/heads/$wbr" "refs/heads/$wfrom" 2>/dev/null; } \
       || git_ merge-base --is-ancestor "refs/heads/$wbr" HEAD 2>/dev/null && wmerged=1
   fi
+  # finished: the worktree folder is gone and the branch merged or gone — only then is archiving the record advised.
+  wfin=0; [ -n "$wt" ] && [ ! -d "$wt" ] && { [ "$hasbr" = 0 ] || [ "$wmerged" = 1 ]; } && wfin=1
+  # latest: no run has tagged HEAD since this worktree run started (its base= is still the newest start tag there).
+  wlatest=1
+  if [ -n "$wbase" ] && [ "$gitok" = 1 ]; then
+    [ "$(git_ tag -l 'autopilot-start-*' --merged HEAD 2>/dev/null | newest)" = "$wbase" ] || wlatest=0
+  fi
+  arch="mv $(q "$rec") $(q "$rec.done-$(date +%Y%m%d-%H%M%S)")"
   done_fix="the next \"enable autopilot\" with isolation=worktree archives this record as worktree.done-<time> (nothing is deleted) and makes a new worktree"
+  # A record is never to be moved while its run is on: the run would then work in your checkout.
+  if [ -f "$flag" ]; then
+    fixrec="stop the run first (/autopilot:stop; without its record it would work in your checkout), then put the run's worktree path in the worktree= line (git worktree list shows it on its autopilot/... branch); only if that run is finished (its branch merged or discarded), archive the record instead: $arch"
+  else
+    fixrec="put the run's worktree path in the worktree= line (git worktree list shows it on its autopilot/... branch); only if that run is finished (its branch merged or discarded), archive the record instead: $arch"
+  fi
   if [ "$isov" != worktree ]; then
-    # The hook, the report and the skills ignore the record without isolation=worktree: say how to archive it.
-    ok "isolation: branch (an earlier worktree run's record, $rec, is ignored: to archive it, mv $(q "$rec") $(q "$rec.done-$(date +%Y%m%d-%H%M%S)"))"
-    wbr=""   # nor is its branch the run's below
+    # The hook and the skills ignore the record without isolation=worktree.
+    if [ "$wfin" = 1 ]; then
+      ok "isolation: branch (an earlier worktree run's record, $rec, is ignored: to archive it, $arch)"
+      wbr=""   # nor is its branch the run's below
+    elif [ -f "$flag" ] && [ "$wlatest" = 1 ]; then
+      # The live run started in its worktree; isolation was switched off since (autopilot.conf is global).
+      fail "isolation was switched off mid-run: a run is on and its work is in its own worktree $wt${wbr:+ (branch $wbr)}, but autopilot.conf no longer says isolation=worktree, so the Stop hook ignores that worktree and the run goes on in your checkout" "put isolation=worktree back in $conf until this run is stopped (/autopilot:stop); do not move or archive $rec while the run is on"
+    else
+      ok "isolation: branch (an earlier worktree run's record, $rec, is ignored; that run is not finished — ${wbr:-its branch} is not merged yet or its worktree ${wt:-?} is still there: review it, then merge or discard it; once it is finished its record can be archived: $arch)"
+      wbr=""
+    fi
   elif [ -z "$wt" ]; then
-    warn "$rec has no worktree= line: the run's worktree is unknown" "move $(q "$rec") away (autopilot's record, not your work); the next \"enable autopilot\" with isolation=worktree then makes a new worktree"
+    warn "$rec has no worktree= line: the run's worktree is unknown" "$fixrec"
   elif [ ! -d "$wt" ]; then
     if [ "$hasbr" = 1 ] && [ "$wmerged" = 0 ]; then
       warn "the run's worktree $wt (recorded in $rec) is missing; its branch $wbr still holds the run's commits" "the next \"enable autopilot\" re-attaches it (or: git worktree add -f $(q "$wt") $(q "$wbr"))"
@@ -413,9 +453,13 @@ if [ "$foreign" = 0 ] && [ -f "$rec" ] && [ ! -L "$rec" ]; then
       ok "isolation: the previous run is finished (its worktree $wt is gone, its branch ${wbr:-?} $( [ "$hasbr" = 1 ] && echo merged || echo gone)); $done_fix"
     fi
   elif [ "$wt" -ef "$root" ]; then
-    warn "$wt (recorded in $rec) is your own checkout, not the run's worktree" "move $(q "$rec") away; the next \"enable autopilot\" with isolation=worktree then makes a new worktree"
+    warn "$wt (recorded in $rec) is your own checkout, not the run's worktree" "$fixrec"
   elif ! wtvalid "$wt" "$wbr" "$root"; then
-    warn "$wt (recorded in $rec) is not a git worktree of this project with the recorded branch ${wbr:-(none: no autopilot/... branch= line)} checked out (another repository's, or another branch's, worktree?)" "move it away or move $(q "$rec") away; the next \"enable autopilot\" then makes a new worktree"
+    if [ "$W" = head ]; then
+      warn "the run's worktree $wt (recorded in $rec) is there, but HEAD there is not on the run's branch $wbr (another branch or a detached HEAD is checked out)" "check the branch out there again: cd $(q "$wt") && git switch $(q "$wbr") (commit or stash what is in progress there first)"
+    else
+      warn "$wt (recorded in $rec) is not a git worktree of this project with the recorded branch ${wbr:-(none: no autopilot/... branch= line)} checked out (another repository's, or another branch's, worktree?)" "$fixrec"
+    fi
   else
     ok "isolation: the run works in worktree $wt${wbr:+ (branch $wbr)}; your checkout stays yours"
   fi
@@ -437,12 +481,12 @@ else
   href=HEAD   # isolation=worktree: the run's commits are on its own branch, not on what this checkout has out
   if [ -n "$wbr" ] && git_ show-ref --verify -q "refs/heads/$wbr" 2>/dev/null; then href="refs/heads/$wbr"; br="$wbr (the run's worktree branch)"; fi
   if [ "$run" = 1 ]; then
-    tag="$(git_ tag -l 'autopilot-start-*' --merged "$href" 2>/dev/null | sort | tail -n 1)"
+    tag="$(git_ tag -l 'autopilot-start-*' --merged "$href" 2>/dev/null | newest)"
     if [ -n "$tag" ]; then
       nc="$(git_ rev-list --count "$tag..$href" 2>/dev/null)"
       ok "git: branch $br, rollback tag $tag (${nc:-?} commits since)"
     else
-      any="$(git_ tag -l 'autopilot-start-*' 2>/dev/null | sort | tail -n 1)"
+      any="$(git_ tag -l 'autopilot-start-*' 2>/dev/null | newest)"
       if [ -n "$any" ]; then
         warn "git: branch $br does not contain the run's rollback tag ($any is on another branch)" "switch back to the run's autopilot/... branch (git switch) before continuing or rolling back"
       else

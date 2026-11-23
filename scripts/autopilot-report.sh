@@ -7,10 +7,14 @@
 # Reads:  .claude/autopilot/{log.md,archive.md}; <config>/autopilot-usage and <config>/autopilot.conf (lang=);
 #         git: the newest autopilot-start-* tag on HEAD, the commits since it, diff totals, uncommitted tracked changes;
 #         wall time from the latest run's start (the run's record base=, else that newest tag).
-#         With isolation=worktree in autopilot.conf and a record (.claude/autopilot/worktree): the run's branch and
-#         worktree instead of HEAD, plus how to review, merge and clean up (never done here). With such a record
-#         nothing is read from HEAD and no reset is suggested, even when the branch is gone (merged or deleted).
-#         Under isolation=branch (the default) a leftover record is ignored. Printed commands single-quote paths.
+#         With isolation=worktree in autopilot.conf and a record (.claude/autopilot/worktree) — or any isolation and
+#         a record whose base= tag is still the newest autopilot-start-* tag on HEAD (isolation was switched off after
+#         that worktree run started) — the run's branch and worktree instead of HEAD, plus how to review, merge and
+#         clean up (never done here). With such a record nothing is read from HEAD and no reset is suggested, even
+#         when the branch is gone (merged or deleted). Otherwise a leftover record is ignored. A reset
+#         (`git reset --hard <tag>`) is suggested only when HEAD is on an autopilot/* branch and no record
+#         (worktree, worktree.done-*) names the tag as base=: a worktree run's tag sits on the user's own branch.
+#         Printed commands single-quote paths.
 # Writes: only .claude/autopilot/report.md (a fresh temporary file renamed into place: never through a link).
 # Safety: never pushes, commits, tags, checks out or resets. Git is only read (--no-optional-locks, core.fsmonitor
 #         off, no external diff or textconv) and never over a home-directory or filesystem-root repository. The log's
@@ -42,9 +46,12 @@ fi
 now="${EPOCHSECONDS:-}"; [ -n "$now" ] || now="$(date +%s)"
 
 # --- isolation=worktree: the run's commits live in its own worktree, recorded in .claude/autopilot/worktree ----------
-# (worktree=, branch=, base=, from=; written by autopilot-worktree.sh). The record counts ONLY when autopilot.conf says
-# isolation=worktree (the first isolation= line wins, as in the Stop hook): with isolation=branch a record left by an
-# earlier worktree run means nothing — the report is about the run in the project's own checkout, as without a record.
+# (worktree=, branch=, base=, from=; written by autopilot-worktree.sh). The record counts when autopilot.conf says
+# isolation=worktree (the first isolation= line wins, as in the Stop hook), or when its base= tag is still the newest
+# autopilot-start-* tag on HEAD: autopilot.conf is global, so isolation may have been switched off while (or after)
+# this worktree run worked — no later run has started here, so the record is still the latest run's. Otherwise (a
+# later isolation=branch run tagged HEAD since) a record left by an earlier worktree run means nothing — the report
+# is about the run in the project's own checkout, as without a record.
 # Trusted only when the path is a linked worktree of this repository (not the project's own checkout) with the
 # recorded branch checked out (wtvalid below); then the branch, commits, totals and uncommitted changes are read there,
 # and the user's own checkout is left out of the report. Under isolation=worktree any record means the run was
@@ -73,9 +80,13 @@ gitdirof() {   # gitdirof <checkout> -> R: the git directory its .git names ("" 
 }
 # wtvalid <worktree> <branch> <project checkout>: 0 only for the run's own worktree — a linked worktree of the project's
 # repository (its .git points into <git dir>/worktrees/<name>, whose gitdir file points back to that .git), NOT the
-# project checkout itself, with the recorded branch (autopilot/...) checked out. Builtins only.
+# project checkout itself, with the recorded branch (autopilot/...) checked out — or detached from it by a rebase or
+# bisect in progress there (rebase-merge/head-name, rebase-apply/head-name or BISECT_START names that branch).
+# Builtins only. On failure W says why: W=head when it is the run's own worktree (linked as above and named
+# <project>-autopilot-<ts> for branch autopilot/<ts>) but its HEAD is not on the run's branch; W=bad otherwise.
 wtvalid() {
-  local w="$1" b="$2" pr="$3" gd p common back="" h=""
+  local w="$1" b="$2" pr="$3" gd p common back="" h="" f
+  W=bad
   case "$b" in autopilot/*) case "$b" in *[!A-Za-z0-9/_.-]*) return 1 ;; esac ;; *) return 1 ;; esac
   [ -d "$w" ] && [ ! "$w" -ef "$pr" ] || return 1
   gitdirof "$pr" || return 1; common="$R"; [ -f "$pr/.git" ] && common="${common%/worktrees/*}"
@@ -86,14 +97,23 @@ wtvalid() {
   back="${back%"$cr"}"
   case "$back" in /*|[A-Za-z]:/*) ;; *) back="$gd/$back" ;; esac   # worktree.useRelativePaths
   [ "$back" -ef "$w/.git" ] || return 1
+  case "${w##*/}" in *"-autopilot-${b#autopilot/}") W=head ;; esac
   { [ -f "$gd/HEAD" ] && [ ! -L "$gd/HEAD" ]; } || return 1
   IFS= read -r -n 1024 h < "$gd/HEAD" || [ -n "$h" ] || return 1
-  h="${h%"$cr"}"; [ "$h" = "ref: refs/heads/$b" ]
+  h="${h%"$cr"}"; [ "$h" = "ref: refs/heads/$b" ] && { W=""; return 0; }
+  for f in rebase-merge/head-name rebase-apply/head-name BISECT_START; do   # HEAD detached by a rebase or bisect
+    { [ -f "$gd/$f" ] && [ ! -L "$gd/$f" ]; } || continue
+    h=""; IFS= read -r -n 1024 h < "$gd/$f" || [ -n "$h" ] || continue
+    h="${h%"$cr"}"; h="${h#refs/heads/}"; [ "$h" = "$b" ] && { W=""; return 0; }
+  done
+  return 1
 }
 # --- end wtvalid ---
-wt=""; wbr=""; wbase=""; wfrom=""; wtok=0; iso=0; rec="$d/worktree"
-if [ "$isolation" = worktree ] && [ -n "$top" ] && [ -f "$rec" ] && [ ! -L "$rec" ]; then
-  iso=1; i=0
+# newest: the newest of the autopilot-start-<YYYYMMDD>-<HHMM>[-<n>] tag names on stdin (numeric: -10 comes after -2)
+newest() { LC_ALL=C sort -t- -k3,3n -k4,4n -k5,5n | tail -n 1; }
+wt=""; wbr=""; wbase=""; wfrom=""; wtok=0; iso=0; switched=0; W=""; rec="$d/worktree"
+if [ -n "$top" ] && [ -f "$rec" ] && [ ! -L "$rec" ]; then
+  i=0
   while [ "$i" -lt 16 ] && { IFS= read -r -n 1024 ln || [ -n "$ln" ]; }; do
     i=$((i + 1)); ln="${ln%"$cr"}"; ln="${ln#"$bom"}"
     case "$ln" in
@@ -108,8 +128,15 @@ if [ "$isolation" = worktree ] && [ -n "$top" ] && [ -f "$rec" ] && [ ! -L "$rec
   case "$wbr" in autopilot/*) case "$wbr" in *[!A-Za-z0-9/_.-]*) wbr="" ;; esac ;; *) wbr="" ;; esac
   case "$wbase" in autopilot-start-*) case "$wbase" in *[!A-Za-z0-9_.-]*) wbase="" ;; esac ;; *) wbase="" ;; esac
   case "$wfrom" in *[!A-Za-z0-9/_.-]*|-*) wfrom="" ;; esac
-  wtvalid "$wt" "$wbr" "$top" && wtok=1
+  if [ "$isolation" = worktree ]; then iso=1
+  elif [ -n "$wbase" ] && [ "$(git_ tag -l 'autopilot-start-*' --merged HEAD 2>/dev/null | newest)" = "$wbase" ]; then
+    iso=1; switched=1   # isolation switched off after this worktree run started; no run has tagged HEAD since
+  else wt=""; wbr=""; wbase=""; wfrom=""; fi
+  [ "$iso" = 1 ] && wtvalid "$wt" "$wbr" "$top" && wtok=1
 fi
+# recbase <tag>: a worktree run's record (the current one, ignored or not, or an archived worktree.done-*) names the
+# tag as its base=. Such a tag sits on the user's own branch: a reset to it would discard their work.
+recbase() { grep -q -s -x -F -e "base=$1" -e "base=$1$cr" -- "$rec" "$d"/worktree.done-* 2>/dev/null; }
 gr="$root"; [ "$wtok" = 1 ] && gr="$wt"
 gw_() { git -c core.fsmonitor=false --no-optional-locks -C "$gr" "$@"; }   # the checkout the run works in
 sq() {   # sq <s> -> R: s single-quoted for a POSIX shell (' becomes '\''), for the commands the report prints
@@ -194,7 +221,11 @@ if [ "$lang" = ru ]; then
   T_paste="Готово к вставке:"; P_sum="## Кратко"; P_chg="## Изменения"; P_test="## Проверка"; P_notes="## На что посмотреть"
   P_nogates="Команды проверок — в разделе «Проверки качества» лога."; T_readiness="Готовность"
   U_d="д"; U_h="ч"; U_min="мин"
-  T_wt="Рабочая копия прогона"; T_wtgone="не найдена: коммиты взяты из ветки"; T_wtmiss="не найдена"; H_merge="Проверка и слияние"
+  T_wt="Рабочая копия прогона"; T_frombr="коммиты взяты из ветки"; T_wtmiss="не найдена"; H_merge="Проверка и слияние"
+  T_wthead="HEAD там не на ветке прогона"; T_wtbad="не рабочая копия этого прогона (не git worktree этого репозитория с веткой прогона)"
+  T_switched="В autopilot.conf больше нет isolation=worktree, но этот прогон начался в собственном worktree (его стартовый тег %s — по-прежнему самый новый на вашей ветке): отчёт — о нём, из вашей копии ничего не берётся."
+  T_noreset_rec="Сброс не предлагается: %s — точка старта прогона в worktree (его запись называет этот тег в base=), и тег стоит на вашей собственной ветке — сброс к нему удалил бы ваши коммиты и незакоммиченные изменения. Посмотреть, что после него: \`git log %s\`; отменить отдельный коммит: \`git revert <коммит>\`."
+  T_noreset_br="Сброс не предлагается: ваша копия на ветке %s, а не на ветке прогона autopilot/…, поэтому сброс к %s удалил бы там ваши коммиты и незакоммиченные изменения. Посмотреть, что после тега: \`git log %s\`; отменить отдельный коммит: \`git revert <коммит>\`; если прогон шёл на ветке autopilot/…, вернитесь на неё (\`git switch autopilot/…\`) и создайте отчёт заново."
   T_brgone="ветки нет (слита или удалена?)"; T_nobranch="Ветки прогона %s нет (слита или удалена?), поэтому её коммиты не показаны: из вашей копии ничего не берётся."
   T_norollback="Прогон не менял вашу копию, сбрасывать нечего. Ветки прогона нет (слита или удалена?), отказываться тоже не от чего."
   T_untouched="Автопилот работал в своей рабочей копии (git worktree); ваша копия %s не менялась. Ничего не сливается автоматически."
@@ -215,7 +246,11 @@ else
   T_paste="Ready to paste:"; P_sum="## Summary"; P_chg="## Changes"; P_test="## Testing"; P_notes="## Notes for reviewers"
   P_nogates="The gate commands are in the log's Quality gates section."; T_readiness="Readiness"
   U_d="d"; U_h="h"; U_min="min"
-  T_wt="Run worktree"; T_wtgone="missing: commits are read from the branch"; T_wtmiss="missing"; H_merge="Review and merge"
+  T_wt="Run worktree"; T_frombr="commits are read from the branch"; T_wtmiss="missing"; H_merge="Review and merge"
+  T_wthead="HEAD there is not on the run's branch"; T_wtbad="not this run's worktree (not a git worktree of this repository with the run's branch checked out)"
+  T_switched="autopilot.conf no longer says isolation=worktree, but this run started in its own worktree (its start tag %s is still the newest on your branch): it is reported as the worktree run it is, and nothing is read from your checkout."
+  T_noreset_rec="No reset is suggested: %s is where a worktree run started (its record names it as base=), and it sits on your own branch — a reset to it would discard your own commits and uncommitted changes. To see what came after it: \`git log %s\`; to undo a single commit: \`git revert <commit>\`."
+  T_noreset_br="No reset is suggested: your checkout is on %s, not on the run's autopilot/… branch, so a reset to %s would discard your own commits and uncommitted changes there. To see what came after the tag: \`git log %s\`; to undo a single commit: \`git revert <commit>\`; if the run worked on an autopilot/… branch, switch back to it (\`git switch autopilot/…\`) and write this report again."
   T_brgone="branch gone (merged or deleted?)"; T_nobranch="The run's branch %s is gone (merged or deleted?), so its commits are not listed: nothing is read from your own checkout."
   T_norollback="Your checkout was never changed by the run, so there is nothing to reset. The run's branch is gone (merged or deleted?), so there is nothing to discard either."
   T_untouched="Autopilot worked in its own git worktree; your checkout %s was not touched. Nothing is merged automatically."
@@ -273,7 +308,7 @@ if [ -n "$top" ]; then
   # The recorded start tag first (when it is on that branch), else the newest one on it.
   if [ -z "$ref" ]; then tag=""
   elif [ -n "$wbase" ] && gw_ merge-base --is-ancestor "refs/tags/$wbase" "$ref" 2>/dev/null; then tag="$wbase"
-  else tag="$(gw_ tag -l 'autopilot-start-*' --merged "$ref" 2>/dev/null | sort | tail -n 1)"; fi
+  else tag="$(gw_ tag -l 'autopilot-start-*' --merged "$ref" 2>/dev/null | newest)"; fi
   if [ -n "$tag" ]; then
     ncommits="$(gw_ rev-list --count "$tag..$ref" 2>/dev/null)"; ncommits="${ncommits:-0}"
     commits="$(gw_ log --oneline --no-decorate --no-color -n 60 "$tag..$ref" 2>/dev/null)"
@@ -291,8 +326,8 @@ fi
 start=""; ttag="$tag"
 if [ "$iso" = 1 ] && [ -n "$wbase" ]; then ttag="$wbase"
 elif [ -n "$top" ] && [ -n "$ref" ]; then
-  t="$(gw_ tag -l 'autopilot-start-*' --merged "$ref" 2>/dev/null | sort | tail -n 1)"
-  [ -n "$t" ] && { [ -z "$ttag" ] || [[ $t > $ttag ]]; } && ttag="$t"
+  t="$(gw_ tag -l 'autopilot-start-*' --merged "$ref" 2>/dev/null | newest)"
+  [ -n "$t" ] && { [ -z "$ttag" ] || [ "$(printf '%s\n' "$t" "$ttag" | newest)" = "$t" ]; } && ttag="$t"
 fi
 re='^autopilot-start-([0-9]{4})([0-9]{2})([0-9]{2})-([0-9]{2})([0-9]{2})'
 if [[ $ttag =~ $re ]]; then
@@ -339,11 +374,14 @@ tmp="$(mktemp "$d/.report.XXXXXX" 2>/dev/null)" || die "cannot create a file in 
   printf ' · %s: %s\n' "$T_generated" "$(fmt "$now" '%Y-%m-%d %H:%M')"
   if [ -n "$wt" ]; then
     printf '\n%s: `%s`' "$T_wt" "$wt"
-    if [ "$wtok" = 1 ]; then :
-    elif [ -n "$ref" ]; then printf ' — %s `%s`' "$T_wtgone" "$wbr"
-    else printf ' — %s; %s' "$T_wtmiss" "$T_brgone"; fi
+    if [ "$wtok" = 0 ]; then
+      if [ ! -d "$wt" ]; then st="$T_wtmiss"; elif [ "$W" = head ]; then st="$T_wthead"; else st="$T_wtbad"; fi
+      if [ -n "$ref" ]; then printf ' — %s: %s `%s`' "$st" "$T_frombr" "$wbr"; else printf ' — %s; %s' "$st" "$T_brgone"; fi
+    fi
     printf '\n'
   fi
+  # shellcheck disable=SC2059
+  [ "$switched" = 1 ] && printf "\n$T_switched\n" "\`$wbase\`"
 
   printf '\n## %s\n\n' "$H_goal"
   if [ -n "$goal" ]; then printf '%s' "$goal"; else printf '%s\n' "$T_none"; fi
@@ -413,9 +451,14 @@ tmp="$(mktemp "$d/.report.XXXXXX" 2>/dev/null)" || die "cannot create a file in 
     printf '\n## %s\n\n%s\n' "$H_rollback" "$T_norollback"
   elif [ -n "$tag" ]; then
     printf '\n## %s\n\n' "$H_rollback"
-    sq "$tag"
+    sq "$tag"; qtag="$R"; sq "$tag..HEAD"; qrng="$R"
+    # A reset only on the run's own autopilot/* branch, and never to a worktree run's start tag (it was put on the
+    # user's own branch): anywhere else `git reset --hard` would discard the user's commits and uncommitted changes.
+    case "$br" in autopilot/*) onrun=1 ;; *) onrun=0 ;; esac
     # shellcheck disable=SC2059
-    printf "$T_reset\n" "$R"
+    if recbase "$tag"; then printf "$T_noreset_rec\n" "$qtag" "$qrng"; added=""
+    elif [ "$onrun" = 0 ]; then printf "$T_noreset_br\n" "\`$br\`" "$qtag" "$qrng"; added=""
+    else printf "$T_reset\n" "$qtag"; fi
     if [ -n "$added" ]; then
       printf '\n%s\n\n' "$T_added"
       i=0; while IFS= read -r f; do i=$((i + 1)); [ "$i" -le 20 ] && printf -- '- `%s`\n' "$f"; done <<< "$added"

@@ -999,7 +999,7 @@ from=$(git -C "$P" symbolic-ref --short HEAD)" ] && ok "helper: record in the OR
   iso_case; wth "$P" "$TS"; cp -R "$WT" "$C/copy"
   printf 'worktree=%s\nbranch=autopilot/%s\n' "$C/copy" "$TS" > "$A/worktree"; hook
   case "$OUT" in *"is missing or is not a worktree of this project"*) ok "hook: a copy of the worktree (gitdir links back elsewhere) is not trusted" ;; *) bad "hook copied worktree" "$OUT" ;; esac
-  rep; case "$(cat "$A/report.md")" in *"Run worktree: \`$C/copy\` — missing: commits are read from the branch"*) ok "report: the copied worktree is not read as the run's" ;; *) bad "report copied worktree" "$(head -6 "$A/report.md")" ;; esac
+  rep; case "$(cat "$A/report.md")" in *"Run worktree: \`$C/copy\` — not this run's worktree (not a git worktree of this repository with the run's branch checked out): commits are read from the branch"*) ok "report: the copied worktree is not read as the run's (and not called missing)" ;; *) bad "report copied worktree" "$(head -6 "$A/report.md")" ;; esac
   wth "$P"; [ "$CODE" = 1 ] && grep -q "is not a git worktree" "$C/wt-err" && ok "helper: a copied worktree folder is refused" || bad "helper copied worktree" "code $CODE $(cat "$C/wt-err")"
   echo w > "$WT/w.txt"; git -C "$WT" add w.txt; git -C "$WT" -c user.name=t -c user.email=t@t -c commit.gpgsign=false commit -qm w >/dev/null 2>&1
   git -C "$P" worktree remove --force "$WT" >/dev/null 2>&1; rm -rf "$C/copy"
@@ -1045,7 +1045,9 @@ from=$(git -C "$P" symbolic-ref --short HEAD)" ] && ok "helper: record in the OR
     case "$rpt" in *"Run worktree"*|*"git worktree remove"*|*"branch -D 'autopilot/$TS'"*|*"autopilot/$TS"*|*"Old worktree run commit"*) bad "report branch+$st record" "the old run leaks into the report: $rpt" ;; *) ok "report (isolation=branch, $st leftover record): no worktree remove / branch -D / old branch of the earlier run" ;; esac
     case "$rpt" in *"git reset --hard 'autopilot-start-20261125-0900'"*) ok "report (isolation=branch, $st leftover record): normal rollback to the current run's tag" ;; *) bad "report branch+$st rollback" "$rpt" ;; esac
     doc_iso
-    case "$OUT" in *"isolation=worktree to keep"*|*"set isolation=worktree"*) bad "doctor branch+$st record" "advises switching to worktree: $OUT" ;; *"ok    isolation: branch (an earlier worktree run's record, $A/worktree, is ignored: to archive it, mv '$A/worktree' '$A/worktree.done-"*) ok "doctor (isolation=branch, $st leftover record): ignored, how to archive it" ;; *) bad "doctor branch+$st record" "$OUT" ;; esac
+    if [ "$st" = merged ]; then want="ok    isolation: branch (an earlier worktree run's record, $A/worktree, is ignored: to archive it, mv '$A/worktree' '$A/worktree.done-"
+    else want="ok    isolation: branch (an earlier worktree run's record, $A/worktree, is ignored; that run is not finished"; fi
+    case "$OUT" in *"isolation=worktree to keep"*|*"set isolation=worktree"*|*"switched off mid-run"*) bad "doctor branch+$st record" "advises switching to worktree: $OUT" ;; *"$want"*) ok "doctor (isolation=branch, $st leftover record): ignored$( [ "$st" = merged ] && echo ', how to archive it' || echo ', archived only once finished')" ;; *) bad "doctor branch+$st record" "$OUT" ;; esac
     case "$OUT" in *"branch autopilot/20261125-0900"*) case "$OUT" in *"branch autopilot/$TS"*) bad "doctor branch+$st record" "git line names the old branch: $OUT" ;; *) ok "doctor (isolation=branch, $st leftover record): the git line names the current branch" ;; esac ;; *) bad "doctor branch+$st git line" "$OUT" ;; esac
     git -C "$P" worktree remove --force "$OLDWT" >/dev/null 2>&1
   done
@@ -1091,6 +1093,9 @@ from=$(git -C "$P" symbolic-ref --short HEAD)" ] && ok "helper: record in the OR
   iso_case; wth "$P" "$TS"; rm -f "$H/.claude/autopilot.conf"; hook; withrec="$OUT"; mv "$A/worktree" "$A/worktree.hold"; hook; norec="$OUT"
   [ -n "$norec" ] && [ "$withrec" = "$norec" ] && case "$norec" in *"$ON"*) true ;; *) false ;; esac \
     && ok "hook: isolation off: the output is the same with a valid worktree record and without one" || bad "hook isolation off" "with: $withrec / without: $norec"
+  mv "$A/worktree.hold" "$A/worktree.done-20261123-1200"; hook; withdone="$OUT"; rm -f "$A/.idle"; printf 'isolation=branch\n' > "$H/.claude/autopilot.conf"; hook; explicit="$OUT"
+  [ "$withdone" = "$norec" ] && [ "$explicit" = "$norec" ] \
+    && ok "hook: isolation off (no conf, or isolation=branch), no record: the same output; an archived record changes nothing" || bad "hook isolation off (archived)" "archived: $withdone / branch: $explicit / none: $norec"
   git -C "$P" worktree remove --force "$WT" >/dev/null 2>&1
 
   # A deleted worktree folder (no commit yet): re-attached, not archived as "merged".
@@ -1133,6 +1138,66 @@ from=$(git -C "$P" symbolic-ref --short HEAD)" ] && ok "helper: record in the OR
   [ "$CODE" = 1 ] && [ ! -e "$WT" ] && ok "helper: git-tracked state refused, no worktree" || bad "helper tracked state" "code $CODE"
   # --- Strict review: regressions (r1-r4) ---
   gcw() { git -C "$1" -c user.name=t -c user.email=t@t -c commit.gpgsign=false "${@:2}" >/dev/null 2>&1; }
+  # r1: autopilot.conf is global, so isolation can be switched off while a worktree run is live. The run's start tag sits
+  # on the user's own branch: the report must not advise `git reset --hard` to it (that wipes the user's commits and
+  # uncommitted files), must list the run's commits, not the user's; the doctor must FAIL, never advise archiving.
+  iso_case; wth "$P" "$TS"; ABASE="autopilot-start-$TS"
+  echo run > "$WT/run.txt"; gcw "$WT" add run.txt; gcw "$WT" commit -m "RUN WORK commit"
+  echo mine > "$P/mine.txt"; gitq add mine.txt; gitq commit -m "USER OWN commit"
+  printf '# log\n## Done\n- [x] thing\n' > "$A/log.md"
+  printf 'isolation=branch\n' > "$H/.claude/autopilot.conf"; before="$(usercheckout)"
+  rep; rpt="$(cat "$A/report.md")"
+  case "$rpt" in *"git reset --hard"*) bad "report r1 (isolation switched off mid-run)" "advises a reset of the user's checkout: $rpt" ;; *) ok "report (isolation switched off mid-run): no git reset --hard" ;; esac
+  case "$rpt" in *"USER OWN commit"*) bad "report r1 commits" "lists the user's own commit as the run's: $rpt" ;; *"RUN WORK commit"*) ok "report (isolation switched off mid-run): lists the run's commit, not the user's" ;; *) bad "report r1 commits" "omits the run's commit: $rpt" ;; esac
+  case "$rpt" in *"no longer says isolation=worktree"*"\`$ABASE\`"*) ok "report (isolation switched off mid-run): says the run is still the worktree run" ;; *) bad "report r1 note" "$rpt" ;; esac
+  doc_iso
+  case "$OUT" in *"FAIL  isolation was switched off mid-run"*"fix: put isolation=worktree back"*) ok "doctor (isolation switched off mid-run, run on): FAIL with the fix" ;; *) bad "doctor r1" "$OUT" ;; esac
+  case "$OUT" in *"to archive it, mv"*|*"can be archived"*|*"archive the record instead"*) bad "doctor r1" "advises archiving a live run's record: $OUT" ;; *) ok "doctor (isolation switched off mid-run): never advises archiving the live run's record" ;; esac
+  [ "$(usercheckout)" = "$before" ] && ok "report and doctor (r1) left the user's checkout as it was" || bad "r1 user checkout" "changed"
+  # The record moved away, as older doctor/helper messages advised: still no reset to the worktree run's start tag.
+  printf 'isolation=worktree\n' > "$H/.claude/autopilot.conf"
+  mv "$A/worktree" "$A/worktree.done-20261123-120000"; rep; rpt="$(cat "$A/report.md")"
+  case "$rpt" in *"git reset --hard"*) bad "report record archived (live run)" "$rpt" ;; *"No reset is suggested: '$ABASE' is where a worktree run started"*) ok "report: record moved to worktree.done-*: no reset to its base= tag (it is on the user's branch)" ;; *) bad "report record archived" "$rpt" ;; esac
+  mv "$A/worktree.done-20261123-120000" "$C/record.bak"; rep; rpt="$(cat "$A/report.md")"
+  case "$rpt" in *"git reset --hard"*) bad "report record moved away" "$rpt" ;; *"No reset is suggested: your checkout is on \`"*"git log '$ABASE..HEAD'"*"git revert"*) ok "report: record moved away entirely: no reset (checkout not on an autopilot/* branch), safe commands instead" ;; *) bad "report record moved away" "$rpt" ;; esac
+  # Even on the run's own branch: a tag that a record names as base= is never a reset target.
+  mv "$C/record.bak" "$A/worktree.done-20261123-120000"; git -C "$P" worktree remove --force "$WT" >/dev/null 2>&1; gitq checkout "autopilot/$TS"
+  rep; rpt="$(cat "$A/report.md")"
+  case "$rpt" in *"git reset --hard"*) bad "report base= tag on the run's branch" "$rpt" ;; *"No reset is suggested: '$ABASE' is where a worktree run started"*) ok "report: on the run's branch too, no reset to a tag a record names as base=" ;; *) bad "report base= tag on the run's branch" "$rpt" ;; esac
+  # Isolation off, no record, the checkout on the user's branch with an old start tag: no reset either.
+  iso_case; rm -f "$H/.claude/autopilot.conf"; gitq tag autopilot-start-20261126-0800; echo u > "$P/u.txt"; gitq add u.txt; gitq commit -m "USER commit"
+  rep; rpt="$(cat "$A/report.md")"
+  case "$rpt" in *"git reset --hard"*) bad "report branch mode, user's branch" "$rpt" ;; *"No reset is suggested: your checkout is on \`"*) ok "report (no record, checkout not on an autopilot/* branch): no reset, safe commands instead" ;; *) bad "report branch mode, user's branch" "$rpt" ;; esac
+  # Tag order is numeric: -10 is newer than -2.
+  gitq checkout -b autopilot/x; gitq tag autopilot-start-20261126-0800-2; gitq tag autopilot-start-20261126-0800-10
+  rep; case "$(cat "$A/report.md")" in *"## Commits since \`autopilot-start-20261126-0800-10\`"*"git reset --hard 'autopilot-start-20261126-0800-10'"*) ok "report: the newest start tag is picked numerically (-10 after -2); a reset on an autopilot/* branch" ;; *) bad "report tag order" "$(cat "$A/report.md")" ;; esac
+
+  # r2: a rebase or bisect in progress in the run's worktree detaches HEAD: it is still the run's worktree.
+  iso_case; wth "$P" "$TS"
+  gcw "$WT" commit --allow-empty -m c0; echo r1 > "$WT/a.txt"; gcw "$WT" commit -am r1; gcw "$WT" checkout -b side HEAD~1
+  echo s > "$WT/a.txt"; gcw "$WT" commit -am s; gcw "$WT" checkout "autopilot/$TS"; gcw "$WT" rebase side
+  wgd="$(git -C "$WT" rev-parse --absolute-git-dir 2>/dev/null)"
+  if [ -d "$wgd/rebase-merge" ] || [ -d "$wgd/rebase-apply" ]; then
+    wth "$P"; [ "$CODE" = 0 ] && [ "$OUT" = "$WT" ] && ok "helper: the run's worktree mid-rebase (detached HEAD) is still the run's" || bad "helper mid-rebase" "code $CODE out=$OUT err=$(cat "$C/wt-err")"
+    hook; case "$OUT" in *"Isolation: this run works in its own git worktree '$WT'"*) ok "hook: the run's worktree mid-rebase is still followed" ;; *) bad "hook mid-rebase" "$OUT" ;; esac
+    rep; case "$(cat "$A/report.md")" in *"Run worktree: \`$WT\` — "*) bad "report mid-rebase" "$(head -6 "$A/report.md")" ;; *"Run worktree: \`$WT\`"*) ok "report: the run's worktree mid-rebase is read as the run's" ;; *) bad "report mid-rebase" "$(head -6 "$A/report.md")" ;; esac
+    doc_iso; case "$OUT" in *"ok    isolation: the run works in worktree $WT"*) ok "doctor: the run's worktree mid-rebase is ok" ;; *) bad "doctor mid-rebase" "$OUT" ;; esac
+  else bad "rebase setup" "no rebase in progress in $WT"; fi
+  gcw "$WT" rebase --abort
+  gcw "$WT" commit --allow-empty -m c2; gcw "$WT" commit --allow-empty -m c3; gcw "$WT" bisect start HEAD HEAD~3
+  if [ -f "$wgd/BISECT_START" ] && ! git -C "$WT" symbolic-ref -q HEAD >/dev/null; then
+    wth "$P"; [ "$CODE" = 0 ] && [ "$OUT" = "$WT" ] && ok "helper: the run's worktree mid-bisect (detached HEAD) is still the run's" || bad "helper mid-bisect" "code $CODE err=$(cat "$C/wt-err")"
+  else bad "bisect setup" "no bisect in progress in $WT"; fi
+  gcw "$WT" bisect reset
+  # HEAD on another branch in the run's worktree: say so, never "missing", never advise moving anything.
+  gcw "$WT" checkout -b other-in-wt
+  wth "$P"; [ "$CODE" = 1 ] && grep -q "HEAD there is not on the run's branch 'autopilot/$TS'" "$C/wt-err" && ! grep -qi -e "move" -e "missing" -e "archive" "$C/wt-err" \
+    && ok "helper: HEAD on another branch in the run's worktree: says so, no move/archive advice" || bad "helper HEAD elsewhere" "code $CODE err=$(cat "$C/wt-err")"
+  hook; case "$OUT" in *"is missing or is not a worktree"*) bad "hook HEAD elsewhere" "$OUT" ;; *"HEAD there is not on the run's branch 'autopilot/$TS'"*"git switch 'autopilot/$TS'"*) ok "hook: HEAD on another branch in the run's worktree: says so and how to switch back" ;; *) bad "hook HEAD elsewhere" "$OUT" ;; esac
+  rep; case "$(cat "$A/report.md")" in *"Run worktree: \`$WT\` — HEAD there is not on the run's branch: commits are read from the branch \`autopilot/$TS\`"*) ok "report: labels a worktree whose HEAD moved accurately (not \"missing\")" ;; *) bad "report HEAD elsewhere" "$(head -6 "$A/report.md")" ;; esac
+  doc_iso; case "$OUT" in *"warn  the run's worktree $WT (recorded in $A/worktree) is there, but HEAD there is not on the run's branch autopilot/$TS"*) ok "doctor: HEAD on another branch in the run's worktree is a warning saying so" ;; *) bad "doctor HEAD elsewhere" "$OUT" ;; esac
+  gcw "$WT" checkout "autopilot/$TS"; git -C "$P" worktree remove --force "$WT" >/dev/null 2>&1
+
   # r3: archiving a finished run never prunes the user's other worktrees whose folders are briefly away (an unplugged
   # drive): their registration, index and detached commits survive; only the run's own stale registration goes.
   iso_case; gitq worktree add -b feature "$C/usb"
@@ -1149,6 +1214,15 @@ from=$(git -C "$P" symbolic-ref --short HEAD)" ] && ok "helper: record in the OR
   [ "$(git -C "$C/usb" rev-parse HEAD 2>/dev/null)" = "$dsha" ] && git -C "$C/usb" diff --cached --name-only 2>/dev/null | grep -qx staged.txt \
     && ok "the user's worktree, plugged back in, still has its detached commit and staged change" || bad "user's worktree after archive" "$(git -C "$C/usb" status 2>&1 | head -3)"
   git -C "$P" worktree remove --force "${PTOP%/*}/proj-autopilot-20261124-0900" >/dev/null 2>&1
+
+  # r4: a non-ASCII project path with a space: the helper twice returns the same worktree; the report reads it; a
+  # backslashed record still works.
+  iso_case "мой проект"; wth "$P" "$TS"; first="$OUT"; wth "$P"
+  [ "$CODE" = 0 ] && [ -n "$first" ] && [ "$OUT" = "$first" ] && ok "helper: non-ASCII path with a space: a second call returns the same worktree" || bad "helper non-ASCII" "code $CODE first=$first out=$OUT err=$(cat "$C/wt-err")"
+  rep; case "$(cat "$A/report.md")" in *"Run worktree: \`$first\` — "*) bad "report non-ASCII" "$(head -6 "$A/report.md")" ;; *"Run worktree: \`$first\`"*) ok "report: non-ASCII worktree path read as the run's" ;; *) bad "report non-ASCII" "$(head -6 "$A/report.md")" ;; esac
+  { printf 'worktree=%s\n' "$first" | tr '/' '\\'; grep -v '^worktree=' "$A/worktree"; } > "$A/worktree.new"; mv "$A/worktree.new" "$A/worktree"; wth "$P"
+  [ "$CODE" = 0 ] && [ "$OUT" = "$first" ] && ok "helper: non-ASCII backslashed record is read" || bad "helper non-ASCII backslash" "code $CODE out=$OUT err=$(cat "$C/wt-err")"
+  git -C "$P" worktree remove --force "$first" >/dev/null 2>&1
 
   # Lock: two helpers at once never make two runs or overwrite each other's record.
   iso_case
