@@ -1131,6 +1131,25 @@ from=$(git -C "$P" symbolic-ref --short HEAD)" ] && ok "helper: record in the OR
   [ "$CODE" = 1 ] && grep -q "no commit yet" "$C/wt-err" && ok "helper: a repository without a commit is refused" || bad "helper no commit" "code $CODE $(cat "$C/wt-err")"
   iso_case; gitq add -f .claude/autopilot/log.md; gitq commit -m planted; wth "$P" "$TS"
   [ "$CODE" = 1 ] && [ ! -e "$WT" ] && ok "helper: git-tracked state refused, no worktree" || bad "helper tracked state" "code $CODE"
+  # --- Strict review: regressions (r1-r4) ---
+  gcw() { git -C "$1" -c user.name=t -c user.email=t@t -c commit.gpgsign=false "${@:2}" >/dev/null 2>&1; }
+  # r3: archiving a finished run never prunes the user's other worktrees whose folders are briefly away (an unplugged
+  # drive): their registration, index and detached commits survive; only the run's own stale registration goes.
+  iso_case; gitq worktree add -b feature "$C/usb"
+  echo wip > "$C/usb/wip.txt"; gcw "$C/usb" add wip.txt; gcw "$C/usb" checkout --detach; echo d > "$C/usb/d.txt"; gcw "$C/usb" add d.txt
+  gcw "$C/usb" commit -m "detached work only here"; dsha="$(git -C "$C/usb" rev-parse HEAD)"; echo st > "$C/usb/staged.txt"; gcw "$C/usb" add staged.txt
+  mv "$C/usb" "$C/usb.unplugged"
+  wth "$P" "$TS"; echo r > "$WT/r.txt"; gcw "$WT" add r.txt; gcw "$WT" commit -m run; gitq merge -q --no-edit "autopilot/$TS"; rm -rf "$WT"
+  rep; rpt="$(cat "$A/report.md")"
+  case "$rpt" in *"git worktree prune"*) bad "report cleanup" "prints a global git worktree prune: $rpt" ;; *"git worktree remove '$WT'\` · \`git branch -d 'autopilot/$TS'\`"*) ok "report: a missing worktree's cleanup is the scoped git worktree remove, never prune" ;; *) bad "report cleanup" "$rpt" ;; esac
+  wth "$P" 20261124-0900
+  [ "$CODE" = 0 ] && [ -d "$P/.git/worktrees/usb" ] && [ -n "$(ls "$A" | grep '^worktree\.done-')" ] && ok "helper: archiving a finished run keeps the registration of the user's unplugged worktree" || bad "helper prune scope" "code $CODE $(git -C "$P" worktree list)"
+  gitq branch -d "autopilot/$TS"; [ -z "$(git -C "$P" branch --list "autopilot/$TS")" ] && ok "helper: the run's own stale registration is removed (git branch -d works)" || bad "helper scoped remove" "$(git -C "$P" worktree list)"
+  mv "$C/usb.unplugged" "$C/usb"
+  [ "$(git -C "$C/usb" rev-parse HEAD 2>/dev/null)" = "$dsha" ] && git -C "$C/usb" diff --cached --name-only 2>/dev/null | grep -qx staged.txt \
+    && ok "the user's worktree, plugged back in, still has its detached commit and staged change" || bad "user's worktree after archive" "$(git -C "$C/usb" status 2>&1 | head -3)"
+  git -C "$P" worktree remove --force "${PTOP%/*}/proj-autopilot-20261124-0900" >/dev/null 2>&1
+
 else ok "isolation tests skipped (no git)"; fi
 grep -q 'isolation=worktree' "$SKILL" && grep -q 'autopilot-worktree.sh' "$SKILL" && grep -q 'absolute paths' "$SKILL" && grep -q 'Never merge' "$SKILL" \
   && ok "skill: isolation=worktree runs the helper, works by absolute path, never merges" || bad "skill isolation" "missing isolation text in SKILL.md"

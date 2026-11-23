@@ -120,12 +120,12 @@ if [ -f "$rec" ]; then
   hasbr=0; [ -n "$br" ] && git_ show-ref --verify -q "refs/heads/$br" && hasbr=1
   # Is the branch still checked out at a folder that is gone (stale git registration: the folder was deleted, not
   # removed with `git worktree remove`), or in another folder that exists?
-  elsewhere=""; cur=""
+  elsewhere=""; cur=""; stalewt=""
   if [ "$hasbr" = 1 ]; then
     while IFS= read -r ln; do
       case "$ln" in
         "worktree "*) cur="${ln#worktree }" ;;
-        "branch refs/heads/$br") if [ -d "$cur" ]; then elsewhere="$cur"; else stale=1; fi ;;
+        "branch refs/heads/$br") if [ -d "$cur" ]; then elsewhere="$cur"; else stale=1; stalewt="$cur"; fi ;;
       esac
     done < <(git_ worktree list --porcelain 2>/dev/null)
   fi
@@ -188,7 +188,10 @@ if [ "$fin" = 1 ]; then
   mv "$rec" "$done_" 2>/dev/null || { rm -f "$tmp"; die "cannot archive $(q "$rec") as $(q "$done_") (the new worktree $(q "$wt") was created, the old record is unchanged)"; }
   printf 'autopilot-worktree: the finished run'"'"'s record (worktree %s gone, branch %s merged or gone) was archived as %s\n' \
     "$(q "$owt")" "$(q "${obr:-?}")" "$(q "$done_")" >&2
-  [ "$stale" = 1 ] && git_ worktree prune >/dev/null 2>&1   # the deleted folder's registration would block `git branch -d`
+  # The deleted folder's registration would block `git branch -d`: git forgets that one entry, and only it — never a
+  # global `git worktree prune`, which also drops your other worktrees whose folders are briefly away (an unplugged
+  # drive), with their index and detached commits. No -f: git refuses if the folder has come back.
+  [ "$stale" = 1 ] && [ -n "$stalewt" ] && [ ! -e "$stalewt" ] && git_ worktree remove "$stalewt" >/dev/null 2>&1
 fi
 mv -f "$tmp" "$rec" || { rm -f "$tmp"; die "cannot write $(q "$rec") (the worktree $(q "$wt") was created)"; }
 printf '%s\n' "$wt"
