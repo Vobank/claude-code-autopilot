@@ -17,6 +17,8 @@ const I18N = {
   en: {
     unauthentic: 'reply not authentic',
     err_unauthentic: 'The reply is not authentic: your computer did not sign it, so it is not shown. Someone on this network may be tampering with it.',
+    outdated: 'server out of date',
+    err_outdated: 'The PC server is out of date: update autopilot-remote on the computer. Its reply is not shown.',
     retry: 'Retry',
     lastOk: 'Last updated {t}',
     retryIn: 'Retrying in {n}',
@@ -49,6 +51,8 @@ const I18N = {
   ru: {
     unauthentic: 'ответ не подлинный',
     err_unauthentic: 'Ответ не подлинный: твой компьютер его не подписал, поэтому он не показан. Возможно, кто-то в этой сети подменяет данные.',
+    outdated: 'сервер устарел',
+    err_outdated: 'Сервер на компьютере устарел: обнови autopilot-remote на компьютере. Его ответ не показан.',
     retry: 'Повторить',
     lastOk: 'Обновлено {t}',
     retryIn: 'Повтор через {n}',
@@ -81,6 +85,8 @@ const I18N = {
   'zh-CN': {
     unauthentic: '回复不可信',
     err_unauthentic: '回复不可信:它不是由你的电脑签名的,因此不予显示。此网络中可能有人在篡改。',
+    outdated: '服务器版本过旧',
+    err_outdated: '电脑上的服务器版本过旧:请在电脑上更新 autopilot-remote。其回复不予显示。',
     retry: '重试',
     lastOk: '上次更新 {t}',
     retryIn: '{n} 后重试',
@@ -150,6 +156,8 @@ const I18N = {
   es: {
     unauthentic: 'respuesta no auténtica',
     err_unauthentic: 'La respuesta no es auténtica: tu ordenador no la firmó, así que no se muestra. Alguien en esta red podría estar manipulándola.',
+    outdated: 'servidor desactualizado',
+    err_outdated: 'El servidor del PC está desactualizado: actualiza autopilot-remote en el ordenador. Su respuesta no se muestra.',
     retry: 'Reintentar',
     lastOk: 'Última actualización {t}',
     retryIn: 'Reintento en {n}',
@@ -219,6 +227,8 @@ const I18N = {
   'pt-BR': {
     unauthentic: 'resposta não autêntica',
     err_unauthentic: 'A resposta não é autêntica: seu computador não a assinou, por isso ela não é mostrada. Alguém nesta rede pode estar adulterando.',
+    outdated: 'servidor desatualizado',
+    err_outdated: 'O servidor do PC está desatualizado: atualize o autopilot-remote no computador. A resposta dele não é mostrada.',
     retry: 'Tentar de novo',
     lastOk: 'Atualizado {t}',
     retryIn: 'Nova tentativa em {n}',
@@ -288,6 +298,8 @@ const I18N = {
   de: {
     unauthentic: 'Antwort nicht authentisch',
     err_unauthentic: 'Die Antwort ist nicht authentisch: Dein Computer hat sie nicht signiert, daher wird sie nicht angezeigt. Möglicherweise manipuliert jemand in diesem Netzwerk.',
+    outdated: 'Server veraltet',
+    err_outdated: 'Der Server auf dem PC ist veraltet: Aktualisiere autopilot-remote auf dem Computer. Seine Antwort wird nicht angezeigt.',
     retry: 'Erneut versuchen',
     lastOk: 'Zuletzt aktualisiert {t}',
     retryIn: 'Neuer Versuch in {n}',
@@ -357,6 +369,8 @@ const I18N = {
   fr: {
     unauthentic: 'réponse non authentique',
     err_unauthentic: 'La réponse n’est pas authentique : ton ordinateur ne l’a pas signée, elle n’est donc pas affichée. Quelqu’un sur ce réseau la modifie peut-être.',
+    outdated: 'serveur obsolète',
+    err_outdated: 'Le serveur du PC est obsolète : mets à jour autopilot-remote sur l’ordinateur. Sa réponse n’est pas affichée.',
     retry: 'Réessayer',
     lastOk: 'Dernière mise à jour {t}',
     retryIn: 'Nouvel essai dans {n}',
@@ -426,6 +440,8 @@ const I18N = {
   ja: {
     unauthentic: '応答が正規のものではありません',
     err_unauthentic: '応答が正規のものではありません。お使いのコンピューターが署名していないため表示しません。このネットワーク上で改ざんされている可能性があります。',
+    outdated: 'サーバーが古い',
+    err_outdated: 'PC のサーバーが古いです。パソコンの autopilot-remote を更新してください。その応答は表示されません。',
     retry: '再試行',
     lastOk: '最終更新 {t}',
     retryIn: '{n}後に再試行',
@@ -495,6 +511,8 @@ const I18N = {
   ko: {
     unauthentic: '응답이 진짜가 아님',
     err_unauthentic: '응답이 진짜가 아닙니다. 컴퓨터가 서명하지 않아 표시하지 않습니다. 이 네트워크에서 누군가 변조하고 있을 수 있습니다.',
+    outdated: '서버가 오래됨',
+    err_outdated: 'PC의 서버가 오래되었습니다. 컴퓨터에서 autopilot-remote를 업데이트하세요. 그 응답은 표시되지 않습니다.',
     retry: '다시 시도',
     lastOk: '마지막 업데이트 {t}',
     retryIn: '{n} 후 다시 시도',
@@ -564,6 +582,8 @@ const I18N = {
   tr: {
     unauthentic: 'yanıt gerçek değil',
     err_unauthentic: 'Yanıt gerçek değil: bilgisayarın imzalamadı, bu yüzden gösterilmiyor. Bu ağdaki biri müdahale ediyor olabilir.',
+    outdated: 'sunucu eski',
+    err_outdated: 'Bilgisayardaki sunucu eski: bilgisayarda autopilot-remote’u güncelle. Yanıtı gösterilmiyor.',
     retry: 'Yeniden dene',
     lastOk: 'Son güncelleme {t}',
     retryIn: '{n} sonra yeniden denenecek',
@@ -633,6 +653,8 @@ const I18N = {
   pl: {
     unauthentic: 'odpowiedź nieautentyczna',
     err_unauthentic: 'Odpowiedź jest nieautentyczna: Twój komputer jej nie podpisał, więc nie jest pokazywana. Ktoś w tej sieci może ją podmieniać.',
+    outdated: 'serwer jest nieaktualny',
+    err_outdated: 'Serwer na komputerze jest nieaktualny: zaktualizuj autopilot-remote na komputerze. Jego odpowiedź nie jest pokazywana.',
     retry: 'Ponów',
     lastOk: 'Ostatnia aktualizacja {t}',
     retryIn: 'Ponowna próba za {n}',
@@ -702,6 +724,8 @@ const I18N = {
   uk: {
     unauthentic: 'відповідь не автентична',
     err_unauthentic: 'Відповідь не автентична: твій комп’ютер її не підписав, тому її не показано. Хтось у цій мережі може її підміняти.',
+    outdated: 'сервер застарів',
+    err_outdated: 'Сервер на комп’ютері застарів: онови autopilot-remote на комп’ютері. Його відповідь не показано.',
     retry: 'Повторити',
     lastOk: 'Оновлено {t}',
     retryIn: 'Повтор через {n}',
@@ -890,7 +914,12 @@ async function api(path, body, retried) {
   // plain-HTTP Wi-Fi could rewrite what is shown (a made-up "Waiting for you" item). A 401 is judged by its
   // own signed clock below, so a forged one can at worst show "pairing expired".
   if (res.status !== 401 && !ArSign.verifyReply(token(), headers['X-AR-Nonce'], res.status, buf, res.headers.get('X-AR-Reply-Sig'))) {
-    const e = new Error('reply not authentic'); e.code = 'unauthentic'; throw e;
+    // No signature header at all, from a server that names no version or an older one: it predates signed
+    // replies, so say "update the server" instead of "tampering". A signature that is present but wrong
+    // (or a header stripped from a current server's reply) stays the tampering message. Either way nothing is shown.
+    const e = new Error('reply not authentic');
+    e.code = !res.headers.get('X-AR-Reply-Sig') && ArSign.serverPredatesReplySigs(buf) ? 'outdated' : 'unauthentic';
+    throw e;
   }
   let data = null;
   try { data = JSON.parse(new TextDecoder().decode(buf)); } catch { /* not JSON */ }
@@ -900,7 +929,7 @@ async function api(path, body, retried) {
       // token over our nonce (a man in the middle cannot fake it), then try once more before unpairing.
       const n = data && data.now;
       if (typeof n === 'number' && typeof data.now_sig === 'string'
-          && data.now_sig === ArSign.hmacHex(token(), `clock\n${headers['X-AR-Nonce']}\n${n}`)) {
+          && ArSign.equal(data.now_sig, ArSign.hmacHex(token(), `clock\n${headers['X-AR-Nonce']}\n${n}`))) {
         clockOffsetMs = n * 1000 - Date.now();
       }
       return api(path, body, true);
@@ -1140,6 +1169,7 @@ $('#retryBtn').addEventListener('click', () => { backoff = POLL_MS; startPolling
 
 function handleError(err, loud) {
   // A reply that fails its signature is never rendered: say so instead of showing something planted.
+  if (err && err.code === 'outdated') { setConn('bad', t('outdated')); showBanner(t('err_outdated')); if (loud) toast(t('err_outdated')); return; }
   if (err && err.code === 'unauthentic') { setConn('bad', t('unauthentic')); showBanner(t('err_unauthentic')); if (loud) toast(t('err_unauthentic')); return; }
   // A rejected signature does not unpair: it may be a server restart or a clock being corrected. The user
   // re-pairs when the computer's token really changed (scanning a new code replaces this one).
