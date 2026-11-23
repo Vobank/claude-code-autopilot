@@ -59,7 +59,8 @@ Stop hook is registered automatically and only the status-line script needs copy
 #
 # Input:  Stop-hook JSON on stdin (session_id, transcript_path, cwd, ...). Missing or invalid stdin is tolerated.
 # Output: nothing (let Claude stop) or {"decision":"block","reason":"..."} (keep working). Always exits 0.
-# State:  <project>/.claude/autopilot/{on,log.md,.stamp,.idle,.progress,unlocked}; limits from
+# State:  <project>/.claude/autopilot/{on,log.md,.stamp,.idle,.progress,unlocked}; the flight recorder appends one
+#         JSON line per stop of a held run to flight.jsonl (counter in .flight; rotated to flight.1.jsonl); limits from
 #         <config>/autopilot-usage; settings from <config>/autopilot.conf (<config> = $CLAUDE_CONFIG_DIR or ~/.claude).
 #         Reads only these files: <project>/.claude/autopilot/{stop,.offnote,run,worktree} and its other state files above
 #         (worktree: when the run's identity file run says mode=worktree and the record's base= is the run's tag — or,
@@ -262,6 +263,12 @@ offblock() {   # switch autopilot off, remember the reason until it is known to 
   # Phone messages still waiting would be deleted at the next stop (autopilot is off): hand over all that fit
   # a generous budget now, and say plainly how many were not delivered.
   if [ "$left" -gt 0 ]; then takemsgs 48000; mkphone off; fi
+  local why=other
+  case "$1" in
+    "The user pressed Stop"*) why=stop ;; "The autopilot deadline"*) why=deadline ;;
+    "The 5-hour limit"*) why=limit5 ;; "The weekly limit"*) why=limitw ;; *"without progress"*) why=idle ;;
+  esac
+  flight off "$why"
   off
   local tmp r="$1${wtnote:-}"   # never wtfix: "restore it, else switch off" makes no sense once autopilot is OFF
   if [ -n "$sid" ] && tmp="$(mktemp "$d/.offnote.XXXXXX" 2>/dev/null)"; then   # fresh file: never through a link
@@ -318,6 +325,61 @@ fi
 
 # The run is this session's: a reason kept from an earlier switch-off belongs to a finished run.
 { [ -f "$offnote" ] || [ -L "$offnote" ]; } && rm -f "$offnote"
+
+# Flight recorder: one JSON line per stop of this held run in $d/flight.jsonl, for tools/replay.py — the time, the
+# stop's number in this run, the event (round, or off and why), progress, the HEAD the progress check measured, the
+# log's readiness and first open plan item, the limit figures, the seconds since the previous line. Builtins only
+# (read, printf); best effort: a write that fails is skipped silently and never changes the decision. Bounded: after
+# $flmax lines the file moves to flight.1.jsonl (one mv, the only fork, once per $flmax stops), so the two files stay
+# around 2 MB at most. A linked or folder flight file is left alone (nothing is written through a link). Nothing
+# from the flag (session, nonce) and no path is written. flight_recorder=0 in autopilot.conf switches it off.
+flf="$d/flight.jsonl"; fls="$d/.flight"; flmax=4000; fhead=""; fprog=null; fidle=null; fp=""; wp=""; upd=""; newrun=0
+{ [ -f "$stamp" ] && [ ! -L "$stamp" ]; } || newrun=1   # no .stamp: the run's first stop (claim and switch-off delete it)
+jsonesc() { R="${1//\\/\\\\}"; R="${R//\"/\\\"}"; R="${R//[[:cntrl:]]/ }"; }
+flight() {   # flight <event> [why]
+  [ "${frec:-1}" = 0 ] && return 0
+  { [ -L "$flf" ] || [ -L "$fls" ] || [ -d "$flf" ] || [ -d "$fls" ]; } && return 0
+  local fn=0 ft=0 fr=0 fk="" key dt=null ln t i=0 sec="" ry=null it="" f5=null fw=null age=null re fwt
+  [ -f "$fls" ] && { IFS=' ' read -r -n 128 fn ft fr fk < "$fls"; } 2>/dev/null
+  digits "$fn"; fn="${R:-0}"; digits "$ft"; ft="${R:-0}"; digits "$fr"; fr="${R:-0}"
+  # The run's key: the flag's nonce changes with every "enable autopilot" (its last 6 characters, as the run file's
+  # flag= stamp); a flag without one is keyed by its owner. Another key, or no .stamp, starts the count again.
+  key="${nonce: -6}"; key="${key:-$owner}"; key="${key:--}"
+  if [ "$newrun" = 1 ] || [ "$fk" != "$key" ]; then fr=0; ft=0; fi
+  [ "$ft" -gt 0 ] && [ "$ft" -le "$now" ] && dt=$((now - ft))
+  fr=$((fr + 1))
+  # The log: "Readiness: NN%" and the first open item ("- [ ] …") under the Plan heading (English or Russian),
+  # read bounded (400 lines of at most 1024 characters), never through a link.
+  if [ -f "$log" ] && [ ! -L "$log" ]; then
+    re='^[[:space:]]*([Rr]eadiness|Готовность|готовность)[[:space:]]*:[[:space:]]*([0-9]+)'
+    while [ "$i" -lt 400 ] && { IFS= read -r -n 1024 ln || [ -n "$ln" ]; }; do
+      i=$((i + 1)); ln="${ln%"$cr"}"; ln="${ln#"$bom"}"
+      case "$ln" in
+        '#'*) [ -n "$it" ] && [ "$ry" != null ] && break
+              t="${ln#"${ln%%[!#]*}"}"; t="${t#"${t%%[![:space:]]*}"}"; sec=""
+              case "$t" in [Pp]lan|[Pp]lan[[:space:]:\(]*|План*|план*) sec=plan ;; esac ;;
+        *) if [ "$ry" = null ] && [[ $ln =~ $re ]]; then digits "${BASH_REMATCH[2]}"; ry="${R:-null}"
+           elif [ "$sec" = plan ] && [ -z "$it" ]; then
+             t="${ln#"${ln%%[![:space:]]*}"}"
+             case "$t" in '- [ ] '*|'* [ ] '*) it="${t#??????}" ;; esac
+           fi ;;
+      esac
+    done < "$log"
+  fi
+  jsonesc "${it:0:160}"; it="$R"
+  fwt=false; [ "$wtok" = 1 ] && fwt=true
+  digits "$fp"; [ -n "$R" ] && f5="$R"; digits "$wp"; [ -n "$R" ] && fw="$R"
+  digits "$upd"; [ -n "$R" ] && [ "$R" -le "$now" ] && age=$((now - R))
+  if [ "$fn" -ge "$flmax" ]; then
+    if [ -d "$d/flight.1.jsonl" ]; then : > "$flf"; else mv -f "$flf" "$d/flight.1.jsonl"; fi
+    fn=0
+  fi 2>/dev/null
+  { printf '{"v":1,"t":%s,"round":%s,"ev":"%s","why":"%s","progress":%s,"idle":%s,"head":"%s","ready":%s,"item":"%s","five":%s,"week":%s,"lim_age":%s,"dt":%s,"run":"%s","wt":%s}\n' \
+      "$now" "$fr" "$1" "${2:-}" "$fprog" "$fidle" "$fhead" "$ry" "$it" "$f5" "$fw" "$age" "$dt" "$rtag" "$fwt" >> "$flf" \
+    && printf '%s %s %s %s\n' $((fn + 1)) "$now" "$fr" "$key" > "$fls"; } 2>/dev/null
+  newrun=0
+  return 0
+}
 
 # Instructions sent from the phone app (autopilot-remote) wait outside the project, one file per message, in
 # <config>/autopilot-remote/inbox/<this session id>/: hand them to this (owner) session in front of whatever
@@ -381,7 +443,7 @@ flagref="Autopilot flag: $flag."
 logref="the autopilot log ($log)"
 
 # Settings: <config>/autopilot.conf, key=value lines; '#' starts a comment; the first occurrence of a key wins.
-five_hour_limit=70; weekly_limit=70; weekly_free_days=7; idle_limit=6; isolation=branch; seen=" "
+five_hour_limit=70; weekly_limit=70; weekly_free_days=7; idle_limit=6; isolation=branch; flight_recorder=1; seen=" "
 conf="$cfgdir/autopilot.conf"
 if [ -f "$conf" ]; then
   while IFS= read -r ln || [ -n "$ln" ]; do
@@ -396,6 +458,7 @@ if [ -f "$conf" ]; then
       weekly_limit)     [ -n "$n" ] && weekly_limit="$n" ;;
       weekly_free_days) case "$v" in *[!0-9\ ]*) ;; *) weekly_free_days="$v" ;; esac ;;   # empty = no free days
       idle_limit)       [ -n "$n" ] && idle_limit="$n" ;;
+      flight_recorder)  [ -n "$n" ] && flight_recorder="$n" ;;
       isolation)        case "${raw//[[:space:]]/}" in [Ww][Oo][Rr][Kk][Tt][Rr][Ee][Ee]) isolation=worktree ;; esac ;;   # else branch
       *) continue ;;
     esac
@@ -406,6 +469,7 @@ digits "$five_hour_limit"; lim5="${R:-0}"      # 5-hour limit threshold, %; 0 di
 digits "$weekly_limit";    limw="${R:-0}"      # weekly limit threshold, %; 0 disables the rule
 free=" $weekly_free_days "                     # weekdays without the weekly rule: 1 = Mon ... 7 = Sun
 digits "$idle_limit";      idlemax="${R:-0}"   # stop attempts without progress; 0 disables the check
+digits "$flight_recorder"; frec="${R:-1}"      # 0: no flight.jsonl lines
 
 # Isolation: a run started with isolation=worktree works in a git worktree of this project, recorded by the skill
 # (scripts/autopilot-worktree.sh) as worktree=<absolute path> in $d/worktree, while the state folder stays here. Which
@@ -638,6 +702,10 @@ if [ -n "$top" ] && st="$(mktemp "$d/.status.XXXXXX" 2>/dev/null)"; then
   git_ --no-optional-locks -C "$groot" status --porcelain=v2 --branch -z --untracked-files=all \
     -- . ':(exclude).claude/autopilot' > "$st" 2>/dev/null
   gitst="git $(cksum < "$st")"; skip=0; n=0
+  { IFS= read -r -d '' fhead || :; } < "$st"   # the flight recorder's HEAD: "# branch.oid <sha>", builtins only
+  case "$fhead" in "# branch.oid "*) fhead="${fhead#"# branch.oid "}" ;; *) fhead="" ;; esac
+  case "$fhead" in *[!0-9a-f]*) fhead="" ;; esac
+  [ "${#fhead}" -le 64 ] || fhead=""
   prev=""; [ -f "$progf" ] && read -r prev < "$progf"
   if [ "$logmoved" = 0 ] || [ ! -f "$stamp" ] || [ "$prev" != "$gitst" ]; then n=$scanmax; fi   # nothing to decide
   while [ "$n" -lt "$scanmax" ] && IFS= read -r -d '' rec; do
@@ -663,10 +731,12 @@ digits "$idle"; idle="${R:-0}"
 if [ "$logmoved" = 1 ] && [ "$gitmoved" = 1 ]; then idle=0; else idle=$((idle + 1)); fi
 [ -n "$gitst" ] && printf '%s' "$gitst" > "$progf"
 echo "$idle" > "$idlef"; : > "$stamp"
+fidle="$idle"; fprog=false; [ "$idle" = 0 ] && fprog=true
 
 if [ "$idlemax" -gt 0 ] && [ "$idle" -ge "$idlemax" ]; then
   offblock "$idle stop attempts in a row without progress (no log entry or no change to the project's files): autopilot is spinning and is now OFF to save limits. Update $logref and briefly explain to the user, in their language, what blocks progress and what you need from them."
 fi
+flight round
 if [ "$idlemax" -gt 0 ] && [ "$idle" -ge $(((idlemax + 1) / 2)) ]; then
   block "Autopilot is ON, but you are trying to stop without progress ($idle attempts in a row; progress means real changes to the project plus a log entry). Do not stop: take the most valuable plan item or run a strict review and find new work. If something depends on the user, put it under 'Waiting for you' and do what does not. $flagref$wtnote$wtfix$limnote"
 fi

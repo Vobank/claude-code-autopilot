@@ -184,6 +184,14 @@ plugin draws its panel there too, and you get a notification when autopilot stop
 Everything is recorded in `.claude/autopilot/log.md` — goal, bar, gates, plan, estimates, decisions
 to review, what waits for you. The log survives context compaction; the next run continues from it. [See an illustrative log](examples/log-example.md).
 
+**Flight recorder and replay.** At every stop of a run the Stop hook appends one JSON line to
+`.claude/autopilot/flight.jsonl` (time, round, progress, HEAD, readiness and current plan item from the log, limit
+use; builtins only, rotated at 4000 lines, `flight_recorder=0` switches it off). `python tools/replay.py <project>`
+turns it and the git history into one offline `replay.html`: the run played back in 90 seconds on a scrubbable
+timeline, the readiness curve, commits per slice with diff stats, the limit burn; light and dark. The page leaves out
+absolute paths, your user name, e-mail addresses and commit authors unless you pass `--include-paths`; commit
+subjects, relative file names and the project folder name stay, so read the page before you share it.
+
 The full method lives in [`skills/autopilot/references/`](skills/autopilot/references/):
 [engineering playbook](skills/autopilot/references/engineering.md) ·
 [quality gates](skills/autopilot/references/quality-gates.md) ·
@@ -220,6 +228,8 @@ lang=en
 # where autopilot works: branch = here, on an autopilot/... branch; worktree = in its own git worktree
 # next to the project (<project>-autopilot-<time>), so you can keep coding here meanwhile
 isolation=branch
+# record one line per stop in .claude/autopilot/flight.jsonl (for tools/replay.py); 0 disables
+flight_recorder=1
 ```
 
 `#` starts a comment anywhere on a line, so inline comments after a value are fine too.
@@ -317,6 +327,7 @@ scripts/                           hook, status-line, doctor and review-packet s
 tests/run.sh                       test suite (Linux, macOS, Git Bash)
 evals/                             behavioural evals for `claude plugin eval`
 tools/build.sh, tools/package.sh   embed scripts into the skill; build autopilot.zip
+tools/replay.py                    flight.jsonl + git log -> one self-contained replay.html
 ```
 
 ```bash
