@@ -7,7 +7,8 @@
 # State:  <project>/.claude/autopilot/{on,log.md,.stamp,.idle,.progress,unlocked}; limits from
 #         <config>/autopilot-usage; settings from <config>/autopilot.conf (<config> = $CLAUDE_CONFIG_DIR or ~/.claude).
 #         Reads only these files: <project>/.claude/autopilot/{stop,.offnote,worktree} and its other state files above
-#         (worktree: the run's own git worktree under isolation=worktree, whose .git file and status it reads too),
+#         (worktree: only under isolation=worktree — the run's own git worktree, whose .git file, the gitdir file
+#         that links it back, and its status it reads too),
 #         <config>/autopilot-remote/inbox/<session id>/*.msg|*.sent, the "autopilot@..." plugin entry in
 #         settings.json (<config>, project and project-local), git metadata and — only while the flag has no owner — this session's own
 #         transcript (a search for the flag's nonce inside this session's own tool calls).
@@ -142,7 +143,7 @@ offblock() {   # switch autopilot off, remember the reason until it is known to 
   # a generous budget now, and say plainly how many were not delivered.
   if [ "$left" -gt 0 ]; then takemsgs 48000; mkphone off; fi
   off
-  local tmp r="$1${wtnote:-}"
+  local tmp r="$1${wtnote:-}"   # never wtfix: "restore it, else switch off" makes no sense once autopilot is OFF
   if [ -n "$sid" ] && tmp="$(mktemp "$d/.offnote.XXXXXX" 2>/dev/null)"; then   # fresh file: never through a link
     printf 'session=%s\nat=%s\n%s\n' "$sid" "$now" "$phone$r" > "$tmp" && mv -f "$tmp" "$offnote"
     [ -f "$tmp" ] && rm -f "$tmp"   # the write or the rename failed
@@ -258,46 +259,8 @@ fi
 flagref="Autopilot flag: $flag."
 logref="the autopilot log ($log)"
 
-# Isolation (isolation=worktree in autopilot.conf): the run works in a git worktree of this project, recorded by
-# the skill (scripts/autopilot-worktree.sh) as worktree=<absolute path> in $d/worktree, while the state folder
-# stays here. The record is read like the flag (bounded, never through a link) and trusted only when that path
-# really is a linked worktree of this project's own repository: its .git file points into <git dir>/worktrees/.
-# Builtins only (no fork). The session's shell starts in $root, so every reason says where the work goes.
-wt=""; wtok=0; wtnote=""; wtf="$d/worktree"
-if [ -f "$wtf" ] && [ ! -L "$wtf" ]; then
-  i=0
-  while [ "$i" -lt 16 ] && { IFS= read -r -n 1024 ln || [ -n "$ln" ]; }; do
-    i=$((i + 1)); ln="${ln%"$cr"}"; ln="${ln#"$bom"}"
-    case "$ln" in worktree=*) wt="${ln#worktree=}"; break ;; esac
-  done < "$wtf"
-  case "$wt" in *[[:cntrl:]]*) wt="" ;; /*|[A-Za-z]:/*) ;; *) wt="" ;; esac   # an absolute path or nothing
-fi
-gitdirof() {   # gitdirof <checkout> -> R: the git directory its .git names ("" when there is none we trust)
-  R=""; local g="$1/.git" ln=""
-  if [ -d "$g" ] && [ ! -L "$g" ]; then R="$g"; return 0; fi
-  { [ -f "$g" ] && [ ! -L "$g" ]; } || return 1
-  IFS= read -r -n 1024 ln < "$g" || [ -n "$ln" ] || return 1
-  ln="${ln%"$cr"}"
-  case "$ln" in "gitdir: "*) R="${ln#gitdir: }" ;; *) return 1 ;; esac
-  case "$R" in /*|[A-Za-z]:/*) ;; *) R="$1/$R" ;; esac
-  R="${R%/}"
-}
-if [ -n "$wt" ]; then
-  if [ -d "$wt" ] && gitdirof "$root"; then
-    common="$R"; [ -f "$root/.git" ] && common="${common%/worktrees/*}"   # the project is a linked worktree itself
-    if [ -f "$wt/.git" ] && gitdirof "$wt"; then
-      w="${R%/*}"; [ "${w##*/}" = worktrees ] && [ "${w%/worktrees}" -ef "$common" ] && wtok=1
-    fi
-  fi
-  if [ "$wtok" = 1 ]; then
-    wtnote=" Isolation: this run works in its own git worktree $wt, not in $root — that is the user's own checkout, which they keep editing while you work: never edit, commit, check out, stash or reset anything there. Your shell starts in $root on every call, so cd into $wt within each command or use absolute paths under it; commit there. The autopilot state (flag, log) stays in $d."
-  else
-    wtnote=" Isolation: the run's git worktree $wt (recorded in $wtf) is missing or is not a worktree of this project, so there is nowhere to work: never fall back to the user's own checkout $root. Restore it with the start step of the autopilot skill (autopilot-worktree.sh); if that fails, switch autopilot off per section 9 and tell the user why."
-  fi
-fi
-
 # Settings: <config>/autopilot.conf, key=value lines; '#' starts a comment; the first occurrence of a key wins.
-five_hour_limit=70; weekly_limit=70; weekly_free_days=7; idle_limit=6; seen=" "
+five_hour_limit=70; weekly_limit=70; weekly_free_days=7; idle_limit=6; isolation=branch; seen=" "
 conf="$cfgdir/autopilot.conf"
 if [ -f "$conf" ]; then
   while IFS= read -r ln || [ -n "$ln" ]; do
@@ -312,6 +275,7 @@ if [ -f "$conf" ]; then
       weekly_limit)     [ -n "$n" ] && weekly_limit="$n" ;;
       weekly_free_days) case "$v" in *[!0-9\ ]*) ;; *) weekly_free_days="$v" ;; esac ;;   # empty = no free days
       idle_limit)       [ -n "$n" ] && idle_limit="$n" ;;
+      isolation)        case "${raw//[[:space:]]/}" in [Ww][Oo][Rr][Kk][Tt][Rr][Ee][Ee]) isolation=worktree ;; esac ;;   # else branch
       *) continue ;;
     esac
     seen="$seen$k "
@@ -321,6 +285,60 @@ digits "$five_hour_limit"; lim5="${R:-0}"      # 5-hour limit threshold, %; 0 di
 digits "$weekly_limit";    limw="${R:-0}"      # weekly limit threshold, %; 0 disables the rule
 free=" $weekly_free_days "                     # weekdays without the weekly rule: 1 = Mon ... 7 = Sun
 digits "$idle_limit";      idlemax="${R:-0}"   # stop attempts without progress; 0 disables the check
+
+# Isolation (isolation=worktree in autopilot.conf): the run works in a git worktree of this project, recorded by
+# the skill (scripts/autopilot-worktree.sh) as worktree=<absolute path> in $d/worktree, while the state folder
+# stays here. Only under isolation=worktree: with isolation=branch a record left by an earlier worktree run means
+# nothing (the helper archives a finished run's record at the next worktree start). The record is read like the
+# flag (bounded, never through a link) and trusted only when that path really is a linked worktree of this
+# project's own repository: its .git file points into <git dir>/worktrees/<name>, whose gitdir file points back
+# to that .git. Builtins only (no fork). The session's shell starts in $root, so every reason says where the
+# work goes; paths are single-quoted there, ready to paste into a command.
+sq() {   # sq <s> -> R: s single-quoted for a POSIX shell (' becomes '\'')
+  local s="$1" q="'"; R=""
+  while :; do
+    case "$s" in *"$q"*) R="$R${s%%"$q"*}$q\\$q$q"; s="${s#*"$q"}" ;; *) R="$q$R$s$q"; break ;; esac
+  done
+}
+gitdirof() {   # gitdirof <checkout> -> R: the git directory its .git names ("" when there is none we trust)
+  R=""; local g="$1/.git" ln=""
+  if [ -d "$g" ] && [ ! -L "$g" ]; then R="$g"; return 0; fi
+  { [ -f "$g" ] && [ ! -L "$g" ]; } || return 1
+  IFS= read -r -n 1024 ln < "$g" || [ -n "$ln" ] || return 1
+  ln="${ln%"$cr"}"
+  case "$ln" in "gitdir: "*) R="${ln#gitdir: }" ;; *) return 1 ;; esac
+  case "$R" in /*|[A-Za-z]:/*) ;; *) R="$1/$R" ;; esac
+  R="${R%/}"
+}
+wt=""; wtok=0; wtnote=""; wtfix=""; wtf="$d/worktree"
+if [ "$isolation" = worktree ] && [ -f "$wtf" ] && [ ! -L "$wtf" ]; then
+  i=0
+  while [ "$i" -lt 16 ] && { IFS= read -r -n 1024 ln || [ -n "$ln" ]; }; do
+    i=$((i + 1)); ln="${ln%"$cr"}"; ln="${ln#"$bom"}"
+    case "$ln" in worktree=*) wt="${ln#worktree=}"; break ;; esac
+  done < "$wtf"
+  wt="${wt//\\//}"; wt="${wt%/}"   # a hand-written Windows path (C:\Users\...) works too
+  case "$wt" in *[[:cntrl:]]*) wt="" ;; /*|[A-Za-z]:/*) ;; *) wt="" ;; esac   # an absolute path or nothing
+  if [ -n "$wt" ] && [ -d "$wt" ] && gitdirof "$root"; then
+    common="$R"; [ -f "$root/.git" ] && common="${common%/worktrees/*}"   # the project is a linked worktree itself
+    if [ -f "$wt/.git" ] && gitdirof "$wt"; then
+      w="${R%/*}"; back=""
+      if [ "${w##*/}" = worktrees ] && [ "${w%/worktrees}" -ef "$common" ] && [ -f "$R/gitdir" ] && [ ! -L "$R/gitdir" ]; then
+        IFS= read -r -n 1024 back < "$R/gitdir" || :
+        back="${back%"$cr"}"
+        case "$back" in '') ;; /*|[A-Za-z]:/*) ;; *) back="$R/$back" ;; esac   # worktree.useRelativePaths
+        [ -n "$back" ] && [ "$back" -ef "$wt/.git" ] && wtok=1
+      fi
+    fi
+  fi
+  sq "$root"; qroot="$R"; sq "$d"; qd="$R"; sq "$wtf"; qwtf="$R"; sq "${wt:-?}"; qwt="$R"
+  if [ "$wtok" = 1 ]; then
+    wtnote=" Isolation: this run works in its own git worktree $qwt, not in $qroot — that is the user's own checkout, which they keep editing while you work: never edit, commit, check out, stash or reset anything there. Your shell starts in $qroot on every call, so begin each command with cd $qwt && … or use absolute paths under it; commit there. The autopilot state (flag, log) stays in $qd."
+  else
+    wtnote=" Isolation: the run's git worktree $qwt (recorded in $qwtf) is missing or is not a worktree of this project, so there is nowhere to work: never fall back to the user's own checkout $qroot."
+    wtfix=" Restore it with the start step of the autopilot skill (autopilot-worktree.sh re-attaches it to its branch, or archives the record of a run whose branch is merged or gone and makes a new worktree); if that fails, switch autopilot off per section 9 and tell the user why."
+  fi
+fi
 
 # Stop requested from the autopilot panel: a regular `stop` file (older panels appended stop=1 to the flag).
 # Only the owner session gets here.
@@ -428,7 +446,7 @@ if [ "$idlemax" -gt 0 ] && [ "$idle" -ge "$idlemax" ]; then
   offblock "$idle stop attempts in a row without progress (no log entry or no change to the project's files): autopilot is spinning and is now OFF to save limits. Update $logref and briefly explain to the user, in their language, what blocks progress and what you need from them."
 fi
 if [ "$idlemax" -gt 0 ] && [ "$idle" -ge $(((idlemax + 1) / 2)) ]; then
-  block "Autopilot is ON, but you are trying to stop without progress ($idle attempts in a row; progress means real changes to the project plus a log entry). Do not stop: take the most valuable plan item or run a strict review and find new work. If something depends on the user, put it under 'Waiting for you' and do what does not. $flagref$wtnote$limnote"
+  block "Autopilot is ON, but you are trying to stop without progress ($idle attempts in a row; progress means real changes to the project plus a log entry). Do not stop: take the most valuable plan item or run a strict review and find new work. If something depends on the user, put it under 'Waiting for you' and do what does not. $flagref$wtnote$wtfix$limnote"
 fi
 
-block "AUTOPILOT IS ON: the user has not said stop, so you must not end your turn. If they wrote 'stop' (or 'стоп', 'хватит') — switch autopilot off per section 9 of the autopilot skill. If they asked a question (e.g. how much is left) — answer from the log and continue. Otherwise open $logref, take the most valuable unfinished plan item (empty plan: run a strict review and add items), write its micro-design, build it to professional level, verify it for real against the quality gates, record it in the log with the time spent and commit only the files you changed (never git add -A). Architecture first, vertical slices, no fake verification. Save tokens: subagents get the cheapest model that will certainly cope, never Fable. Forgot the rules? Reopen the autopilot skill and its references/engineering.md. No trivia, no questions, no final reports, never say 'done' — the one exit is the Convergence rule of section 6 (two strict reviews in a row found only nits and you cannot name a new criterion a real user would notice): then switch autopilot off per section 9 and say so honestly. $flagref$wtnote$limnote"
+block "AUTOPILOT IS ON: the user has not said stop, so you must not end your turn. If they wrote 'stop' (or 'стоп', 'хватит') — switch autopilot off per section 9 of the autopilot skill. If they asked a question (e.g. how much is left) — answer from the log and continue. Otherwise open $logref, take the most valuable unfinished plan item (empty plan: run a strict review and add items), write its micro-design, build it to professional level, verify it for real against the quality gates, record it in the log with the time spent and commit only the files you changed (never git add -A). Architecture first, vertical slices, no fake verification. Save tokens: subagents get the cheapest model that will certainly cope, never Fable. Forgot the rules? Reopen the autopilot skill and its references/engineering.md. No trivia, no questions, no final reports, never say 'done' — the one exit is the Convergence rule of section 6 (two strict reviews in a row found only nits and you cannot name a new criterion a real user would notice): then switch autopilot off per section 9 and say so honestly. $flagref$wtnote$wtfix$limnote"

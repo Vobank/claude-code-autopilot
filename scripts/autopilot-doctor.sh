@@ -11,7 +11,8 @@
 #         settings); the status line and the limit data it writes (<config>/autopilot-usage, fresh = under 15 min);
 #         CLAUDE_CODE_STOP_HOOK_BLOCK_CAP for the project; git and the rollback tag of an existing run; foreign
 #         (linked or git-tracked) state in .claude/autopilot; autopilot.conf errors; a flag left by a dead session;
-#         under isolation=worktree, the run's recorded worktree (.claude/autopilot/worktree) still being there.
+#         under isolation=worktree, the run's recorded worktree (.claude/autopilot/worktree): still there, or a finished
+#         run (folder gone, branch merged or gone) whose record the next start archives.
 # Safety: read-only. Never writes, moves or deletes a file, never changes git state (git runs with
 #         --no-optional-locks and core.fsmonitor off, never over a home-directory repository), never prints the
 #         flag's nonce, never executes anything it reads. <config> = $CLAUDE_CONFIG_DIR or ~/.claude.
@@ -253,7 +254,7 @@ fi
 [ -e "$root/.claude/autopilot.on" ] && warn "a v1 flag .claude/autopilot.on is left over" "the next \"enable autopilot\" migrates it; or delete it"
 
 # --- autopilot.conf -------------------------------------------------------------------------------------------------
-stale=30
+stale=30; isov=branch   # isov: the isolation the hook applies
 conf="$cfgdir/autopilot.conf"
 if [ -f "$conf" ]; then
   i=0; seen=" "; bad0=$fails; warn0=$warns; redigits='^[0-9]+$'; refrac='^[0-9]*$'
@@ -292,7 +293,7 @@ if [ -f "$conf" ]; then
         esac ;;
       isolation)
         lc="$(printf '%s' "$v" | tr 'A-Z' 'a-z')"
-        case "$lc" in worktree|branch|'') ;;
+        case "$lc" in worktree) isov=worktree ;; branch|'') ;;
           *) warn "autopilot.conf line $i: isolation=$v is neither worktree nor branch, so branch is used" "isolation=worktree runs autopilot in its own git worktree next to the project; isolation=branch (the default) works in the project folder" ;;
         esac ;;
       block_cap_set_by_autopilot) ;;
@@ -338,7 +339,13 @@ if [ "$foreign" = 0 ] && [ -f "$flag" ] && [ ! -L "$flag" ]; then
 fi
 
 # --- isolation=worktree: the run's own worktree, recorded in .claude/autopilot/worktree --------------------------------
-wt=""; wbr=""; rec="$d/worktree"
+q() {   # q <s> -> stdout: s single-quoted for a POSIX shell (' becomes '\''), for the commands a fix prints
+  local s="$1" a="'" r=""
+  while :; do
+    case "$s" in *"$a"*) r="$r${s%%"$a"*}$a\\$a$a"; s="${s#*"$a"}" ;; *) printf '%s' "$a$r$s$a"; return ;; esac
+  done
+}
+wt=""; wbr=""; wfrom=""; rec="$d/worktree"
 if [ "$foreign" = 0 ] && [ -f "$rec" ] && [ ! -L "$rec" ]; then
   i=0
   while [ "$i" -lt 16 ] && { IFS= read -r -n 1024 ln || [ -n "$ln" ]; }; do
@@ -346,21 +353,37 @@ if [ "$foreign" = 0 ] && [ -f "$rec" ] && [ ! -L "$rec" ]; then
     case "$ln" in
       worktree=*) [ -z "$wt" ] && wt="${ln#worktree=}" ;;
       branch=*)   [ -z "$wbr" ] && wbr="${ln#branch=}" ;;
+      from=*)     [ -z "$wfrom" ] && wfrom="${ln#from=}" ;;
     esac
   done < "$rec"
+  wt="${wt//\\//}"; wt="${wt%/}"   # a hand-written Windows path (C:\Users\...), as the hook reads it
   case "$wt" in *[[:cntrl:]]*) wt="" ;; esac
   case "$wbr" in autopilot/*) case "$wbr" in *[!A-Za-z0-9/_.-]*) wbr="" ;; esac ;; *) wbr="" ;; esac
-  if [ -z "$wt" ]; then
-    warn "$rec has no worktree= line: the run's worktree is unknown" "delete $rec (autopilot's record, not your work); the next \"enable autopilot\" with isolation=worktree makes a new worktree"
-  elif [ ! -d "$wt" ]; then
-    hasbr=0; [ -n "$wbr" ] && [ "$hasgit" = 1 ] && git_ show-ref --verify -q "refs/heads/$wbr" 2>/dev/null && hasbr=1
-    if [ "$hasbr" = 1 ]; then
-      warn "the run's worktree $wt (recorded in $rec) is missing; its branch $wbr still holds the run's commits" "the next \"enable autopilot\" re-attaches it (or: git worktree add -f \"$wt\" $wbr); if you already merged it, delete $rec"
+  case "$wfrom" in *[!A-Za-z0-9/_.-]*|-*) wfrom="" ;; esac
+  hasbr=0; [ -n "$wbr" ] && [ "$hasgit" = 1 ] && [ -n "$top" ] && [ "${top#!}" = "$top" ] && git_ show-ref --verify -q "refs/heads/$wbr" 2>/dev/null && hasbr=1
+  wmerged=0   # the branch's commits are all in the user's branch (from=) or in HEAD: a finished run
+  if [ "$hasbr" = 1 ]; then
+    { [ -n "$wfrom" ] && git_ show-ref --verify -q "refs/heads/$wfrom" 2>/dev/null && git_ merge-base --is-ancestor "refs/heads/$wbr" "refs/heads/$wfrom" 2>/dev/null; } \
+      || git_ merge-base --is-ancestor "refs/heads/$wbr" HEAD 2>/dev/null && wmerged=1
+  fi
+  done_fix="the next \"enable autopilot\" with isolation=worktree archives this record as worktree.done-<time> (nothing is deleted) and makes a new worktree"
+  if [ "$isov" != worktree ]; then
+    if [ -n "$wt" ] && [ -d "$wt" ] && [ -f "$flag" ]; then
+      warn "a worktree run is recorded ($wt) but autopilot.conf does not say isolation=worktree, so the hook ignores the record: the run would work in your checkout" "set isolation=worktree in $conf to keep the run in its worktree"
     else
-      warn "the run's worktree $wt (recorded in $rec) is missing${wbr:+, and so is its branch $wbr}" "if you merged and removed it, delete $rec; the next \"enable autopilot\" with isolation=worktree then makes a new one"
+      ok "isolation: branch (an earlier worktree run's record, $rec, is ignored)"
+      wbr=""   # nor is its branch the run's below
+    fi
+  elif [ -z "$wt" ]; then
+    warn "$rec has no worktree= line: the run's worktree is unknown" "move $rec away (autopilot's record, not your work); the next \"enable autopilot\" with isolation=worktree then makes a new worktree"
+  elif [ ! -d "$wt" ]; then
+    if [ "$hasbr" = 1 ] && [ "$wmerged" = 0 ]; then
+      warn "the run's worktree $wt (recorded in $rec) is missing; its branch $wbr still holds the run's commits" "the next \"enable autopilot\" re-attaches it (or: git worktree add -f $(q "$wt") $(q "$wbr"))"
+    else
+      ok "isolation: the previous run is finished (its worktree $wt is gone, its branch ${wbr:-?} $( [ "$hasbr" = 1 ] && echo merged || echo gone)); $done_fix"
     fi
   elif [ ! -f "$wt/.git" ]; then
-    warn "$wt (recorded in $rec) is not a git worktree" "move it away or delete $rec; the next \"enable autopilot\" makes a new worktree"
+    warn "$wt (recorded in $rec) is not a git worktree" "move it away or move $rec away; the next \"enable autopilot\" then makes a new worktree"
   else
     ok "isolation: the run works in worktree $wt${wbr:+ (branch $wbr)}; your checkout stays yours"
   fi
