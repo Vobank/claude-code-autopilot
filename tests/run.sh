@@ -1466,6 +1466,64 @@ for s in skills/stop/SKILL.md "$SKILL"; do
 done
 grep -q '^isolation=branch$' README.md && grep -q '^isolation=branch$' README.ru.md && ok "README config blocks document isolation=" || bad "README isolation" "no isolation= line"
 
+echo "Oscillation detector (scripts/autopilot-churn.sh)"
+CHURN="$REPO/scripts/autopilot-churn.sh"; tab=$'	'
+if git --version >/dev/null 2>&1; then
+  # cgit <cmd…>: git in the scripted repo $CR; ccommit <msg>: commit everything
+  cgit() { git -C "$CR" -c user.name=t -c user.email=t@t -c commit.gpgsign=false -c core.autocrlf=false "$@" >/dev/null 2>&1; }
+  ccommit() { cgit add -A; cgit commit -m "$1"; }
+  cnew() { n=$((n + 1)); CR="$ROOT/churn$n"; mkdir -p "$CR"; cgit init; seq 1 60 | sed 's/^/line /' > "$CR/f.txt"; seq 1 30 | sed 's/^/other /' > "$CR/g.txt"; ccommit base; cgit tag autopilot-start-20260101-0000; }
+  setline() { sed "$2s/.*/$3/" "$CR/$1" > "$CR/$1.t" && mv "$CR/$1.t" "$CR/$1"; }
+  # 1. the same line flipped A->B->A->B->A: oscillation
+  cnew; for v in B A B A; do setline f.txt 20 "mode $v"; ccommit "flip $v"; done
+  co="$(bash "$CHURN" --repo "$CR" 2>&1)"; code=$?
+  case "$co" in 4"$tab"2"$tab"f.txt"$tab"20"$tab"20) [ "$code" = 0 ] && ok "churn: a line flipped A-B-A-B-A is found (4 rewrites, 2 flips, f.txt:20-20)" || bad "churn exit" "$code" ;; *) bad "churn flip" "$co" ;; esac
+  # 2. the same region rewritten with different text each time, lines inserted above it in between
+  cnew; for v in 1 2 3; do setline f.txt 40 "attempt $v"; ccommit "try $v"; printf 'new top line\n' | cat - "$CR/f.txt" > "$CR/f.t" && mv "$CR/f.t" "$CR/f.txt"; ccommit "add header $v"; done
+  co="$(bash "$CHURN" --repo "$CR" 2>&1)"
+  case "$co" in 3"$tab"0"$tab"f.txt"$tab"*) ok "churn: a region rewritten again and again is tracked across line shifts" ;; *) bad "churn shifted region" "$co" ;; esac
+  # 3. one single large refactor: no false positive
+  cnew; seq 1 60 | sed 's/^/rewritten /' > "$CR/f.txt"; seq 1 30 | sed 's/^/moved /' > "$CR/g.txt"; ccommit "big refactor"
+  [ -z "$(bash "$CHURN" --repo "$CR" 2>&1)" ] && ok "churn: one large refactor is not churn" || bad "churn refactor" "$(bash "$CHURN" --repo "$CR" 2>&1)"
+  # 4. a normal run: appends, edits in different places, a refactor in two steps
+  cnew; for i in 1 2 3 4 5; do echo "added $i" >> "$CR/f.txt"; ccommit "append $i"; done
+  setline f.txt 5 "edit five"; ccommit "e5"; setline f.txt 25 "edit 25"; ccommit "e25"; setline f.txt 45 "edit 45"; ccommit "e45"; setline g.txt 3 "g three"; ccommit "g3"; setline g.txt 3 "g three again"; ccommit "g3b"
+  [ -z "$(bash "$CHURN" --repo "$CR" 2>&1)" ] && ok "churn: appends and edits in different places are not churn" || bad "churn normal" "$(bash "$CHURN" --repo "$CR" 2>&1)"
+  # 5. ranking and the --min / --top options; two regions, the worse first
+  cnew; for v in 1 2 3 4; do setline f.txt 10 "x$v"; setline g.txt 5 "y$v"; [ "$v" -lt 4 ] || setline g.txt 5 "y1"; ccommit "round $v"; done
+  setline f.txt 10 "x5"; ccommit "again"
+  co="$(bash "$CHURN" --repo "$CR" 2>&1)"; first="${co%%$'\n'*}"
+  case "$first" in 5"$tab"*"$tab"f.txt"$tab"10"$tab"10) ok "churn: worst region first" ;; *) bad "churn ranking" "$co" ;; esac
+  [ "$(bash "$CHURN" --repo "$CR" --top 1 | wc -l | tr -d ' ')" = 1 ] && [ -z "$(bash "$CHURN" --repo "$CR" --min 9)" ] && ok "churn: --top and --min respected" || bad "churn options" "$(bash "$CHURN" --repo "$CR" --top 1)"
+  # 6. never fails: no tag, no repository, junk arguments, tiny budget
+  cnew; cgit tag -d autopilot-start-20260101-0000
+  bash "$CHURN" --repo "$CR" >"$C/o" 2>&1; c1=$?
+  bash "$CHURN" --repo "$ROOT" --tag nope >>"$C/o" 2>&1; c2=$?
+  bash "$CHURN" --min x --max-bytes >>"$C/o" 2>&1; c3=$?
+  [ "$c1$c2$c3" = 000 ] && [ ! -s "$C/o" ] && ok "churn: no tag, no repository or bad options: silent, exit 0" || bad "churn failure modes" "$c1$c2$c3 $(head -2 "$C/o")"
+  cnew; for v in B A B A; do setline f.txt 20 "mode $v"; ccommit "flip $v"; done
+  [ -z "$(bash "$CHURN" --repo "$CR" --max-bytes 50 2>&1)" ] && ok "churn: --max-bytes bounds the parsing (truncated input cannot crash it)" || bad "churn max-bytes" "$(bash "$CHURN" --repo "$CR" --max-bytes 50 2>&1)"
+
+  # The hook: runs the detector rarely and adds one line of advice.
+  chook_case() {   # chook_case: a project with the run's tag, autopilot on; the flipped history in $P
+    new_case; gitq init; seq 1 60 | sed 's/^/line /' > "$P/f.txt"; gitq add f.txt; gitq commit -m base; gitq tag autopilot-start-20260101-0000
+    CR="$P"
+  }
+  chook_case; for v in B A B A; do sleep 0; setline f.txt 20 "mode $v"; gitq commit -qam "flip $v"; done
+  gitq commit --allow-empty -m "review round"; sleep 1.1; echo "step" >> "$A/log.md"; hook
+  case "$OUT" in *"the same code keeps flipping (f.txt:20-20) — stop patching: write adversarial tests first, replace general rules with explicit lists, or redesign"*) ok "hook: a commit mentioning review triggers the check and the churn advice is in the reason" ;; *) bad "hook churn advice" "$OUT" ;; esac
+  json_ok "$OUT" && ok "hook: reason with churn advice is valid JSON" || bad "hook churn json" "$OUT"
+  sleep 1.1; echo "step2" >> "$A/log.md"; echo x >> "$P/f.txt"; hook
+  case "$OUT" in *keeps\ flipping*) bad "hook churn rerun" "analysed twice for the same HEAD / before the Nth stop" ;; *) ok "hook: not re-run on every stop" ;; esac
+  chook_case; for v in B A B A; do setline f.txt 20 "mode $v"; gitq commit -qam "flip $v"; done
+  printf '4 %s\n' "$(git -C "$P" rev-parse HEAD~1)" > "$A/.churn"; sleep 1.1; echo "step" >> "$A/log.md"; hook
+  case "$OUT" in *keeps\ flipping*) ok "hook: every 5th progress stop runs the check" ;; *) bad "hook churn Nth" "$OUT" ;; esac
+  chook_case; for i in 1 2 3; do echo "a $i" >> "$P/f.txt"; gitq commit -qam "append $i"; done
+  gitq commit --allow-empty -m "review round"; sleep 1.1; echo "step" >> "$A/log.md"; hook
+  case "$OUT" in *keeps\ flipping*) bad "hook churn false positive" "$OUT" ;; *"$ON"*) ok "hook: a normal history gets no churn advice" ;; *) bad "hook churn normal" "$OUT" ;; esac
+  [ ! -s "$ERR" ] && ok "hook: churn check writes nothing to stderr" || bad "hook churn stderr" "$(head -3 "$ERR")"
+else ok "oscillation detector (skipped: no git)"; fi
+
 echo "Skill"
 if bash tools/build.sh --check >/dev/null 2>&1; then ok "embedded scripts match scripts/"; else bad "embedded scripts stale" "run: bash tools/build.sh"; fi
 desc="$(sed -n 's/^description:[[:space:]]*//p' "$SKILL" | head -1)"
