@@ -392,6 +392,29 @@ wtvalid() {
 }
 # --- end wtvalid ---
 # newest: the newest of the autopilot-start-<YYYYMMDD>-<HHMM>[-<n>] tag names on stdin (numeric: -10 comes after -2)
+# --- begin wtrestore (identical in autopilot-worktree.sh and autopilot-doctor.sh; tests/run.sh compares them) ---
+# wtrestore <branch> <from> <base>: the helper's decision about a run whose worktree folder is gone. Needs git_ (git in the
+# project). Sets hasbr (the branch exists), merged_ (its commits are all in the user's branch <from> or in HEAD), stale
+# (git still has the branch checked out at a folder that is gone), stalewt, elsewhere (another existing folder has it
+# out) and restore: 1 = re-attach the worktree to the branch (unmerged work, or the folder was lost before the run's
+# first commit — the branch is "merged" only because its tip is still the <base> tag); 0 = the run is finished.
+wtrestore() {
+  local b="$1" f="$2" t="$3" ln cur=""
+  hasbr=0; merged_=0; stale=0; stalewt=""; elsewhere=""; restore=0
+  [ -n "$b" ] && git_ show-ref --verify -q "refs/heads/$b" 2>/dev/null && hasbr=1
+  [ "$hasbr" = 1 ] || return 0
+  while IFS= read -r ln; do
+    case "$ln" in
+      "worktree "*) cur="${ln#worktree }" ;;
+      "branch refs/heads/$b") if [ -d "$cur" ]; then elsewhere="$cur"; else stale=1; stalewt="$cur"; fi ;;
+    esac
+  done < <(git_ worktree list --porcelain 2>/dev/null)
+  if [ -n "$f" ] && git_ show-ref --verify -q "refs/heads/$f" 2>/dev/null && git_ merge-base --is-ancestor "refs/heads/$b" "refs/heads/$f" 2>/dev/null; then merged_=1
+  elif git_ merge-base --is-ancestor "refs/heads/$b" HEAD 2>/dev/null; then merged_=1; fi
+  if [ "$merged_" = 0 ]; then restore=1
+  elif [ "$stale" = 1 ] && [ -n "$t" ] && [ "$(git_ rev-parse -q --verify "refs/heads/$b" 2>/dev/null)" = "$(git_ rev-parse -q --verify "refs/tags/$t^{commit}" 2>/dev/null)" ]; then restore=1; fi
+}
+# --- end wtrestore ---
 newest() { LC_ALL=C sort -t- -k3,3n -k4,4n -k5,5n | tail -n 1; }
 wt=""; wbr=""; wfrom=""; wbase=""; rec="$d/worktree"
 if [ "$foreign" = 0 ] && [ -f "$rec" ] && [ ! -L "$rec" ]; then
@@ -411,18 +434,16 @@ if [ "$foreign" = 0 ] && [ -f "$rec" ] && [ ! -L "$rec" ]; then
   case "$wfrom" in *[!A-Za-z0-9/_.-]*|-*) wfrom="" ;; esac
   case "$wbase" in autopilot-start-*) case "$wbase" in *[!A-Za-z0-9_.-]*) wbase="" ;; esac ;; *) wbase="" ;; esac
   gitok=0; [ "$hasgit" = 1 ] && [ -n "$top" ] && [ "${top#!}" = "$top" ] && gitok=1
-  hasbr=0; [ -n "$wbr" ] && [ "$gitok" = 1 ] && git_ show-ref --verify -q "refs/heads/$wbr" 2>/dev/null && hasbr=1
-  wmerged=0   # the branch's commits are all in the user's branch (from=) or in HEAD: a finished run
-  if [ "$hasbr" = 1 ]; then
-    { [ -n "$wfrom" ] && git_ show-ref --verify -q "refs/heads/$wfrom" 2>/dev/null && git_ merge-base --is-ancestor "refs/heads/$wbr" "refs/heads/$wfrom" 2>/dev/null; } \
-      || git_ merge-base --is-ancestor "refs/heads/$wbr" HEAD 2>/dev/null && wmerged=1
-  fi
-  # finished: the worktree folder is gone and the branch merged or gone — only then is archiving the record advised.
-  wfin=0; [ -n "$wt" ] && [ ! -d "$wt" ] && { [ "$hasbr" = 0 ] || [ "$wmerged" = 1 ]; } && wfin=1
+  # The helper's own decision (shared wtrestore, compared by a test): finished = the folder is gone and the helper would
+  # not restore it — its branch is merged with commits, or gone. A run whose folder was lost before its first commit is
+  # not finished (the helper re-attaches it).
+  hasbr=0; merged_=0; restore=0
+  [ -n "$wbr" ] && [ "$gitok" = 1 ] && wtrestore "$wbr" "$wfrom" "$wbase"
+  wfin=0; [ -n "$wt" ] && [ ! -d "$wt" ] && [ "$restore" = 0 ] && wfin=1
   # latest: no run has tagged HEAD since this worktree run started (its base= is still the newest start tag there).
-  wlatest=1
+  wlatest=0   # unknown (no base= line, or no usable git) counts as not the live run's, as in the report
   if [ -n "$wbase" ] && [ "$gitok" = 1 ]; then
-    [ "$(git_ tag -l 'autopilot-start-*' --merged HEAD 2>/dev/null | newest)" = "$wbase" ] || wlatest=0
+    [ "$(git_ tag -l 'autopilot-start-*' --merged HEAD 2>/dev/null | newest)" = "$wbase" ] && wlatest=1
   fi
   arch="mv $(q "$rec") $(q "$rec.done-$(date +%Y%m%d-%H%M%S)")"
   done_fix="the next \"enable autopilot\" with isolation=worktree archives this record as worktree.done-<time> (nothing is deleted) and makes a new worktree"
@@ -433,13 +454,15 @@ if [ "$foreign" = 0 ] && [ -f "$rec" ] && [ ! -L "$rec" ]; then
     fixrec="put the run's worktree path in the worktree= line (git worktree list shows it on its autopilot/... branch); only if that run is finished (its branch merged or discarded), archive the record instead: $arch"
   fi
   if [ "$isov" != worktree ]; then
-    # The hook and the skills ignore the record without isolation=worktree.
-    if [ "$wfin" = 1 ]; then
-      ok "isolation: branch (an earlier worktree run's record, $rec, is ignored: to archive it, $arch)"
-      wbr=""   # nor is its branch the run's below
-    elif [ -f "$flag" ] && [ "$wlatest" = 1 ]; then
+    # The live run is checked first (a run whose worktree folder was lost before its first commit is "merged" too, and
+    # is not finished). The hook, report and skills follow a record whose base= is still the newest start tag.
+    if [ -f "$flag" ] && [ "$wlatest" = 1 ] && [ "$wfin" = 0 ]; then
       # The live run started in its worktree; isolation was switched off since (autopilot.conf is global).
-      fail "isolation was switched off mid-run: a run is on and its work is in its own worktree $wt${wbr:+ (branch $wbr)}, but autopilot.conf no longer says isolation=worktree, so the Stop hook ignores that worktree and the run goes on in your checkout" "put isolation=worktree back in $conf until this run is stopped (/autopilot:stop); do not move or archive $rec while the run is on"
+      fail "isolation was switched off mid-run: a run is on and its work is in its own worktree $wt${wbr:+ (branch $wbr)}; the Stop hook keeps following that worktree, but autopilot.conf no longer says isolation=worktree" "put isolation=worktree back in $conf until this run is stopped (/autopilot:stop); do not move or archive $rec while the run is on"
+    elif [ "$wfin" = 1 ]; then
+      if [ -f "$flag" ]; then ok "isolation: branch (an earlier worktree run's record, $rec, is ignored: its worktree is gone and its branch merged or gone)"
+      else ok "isolation: branch (an earlier worktree run's record, $rec, is ignored: to archive it, $arch)"; fi
+      wbr=""   # nor is its branch the run's below
     else
       ok "isolation: branch (an earlier worktree run's record, $rec, is ignored; that run is not finished — ${wbr:-its branch} is not merged yet or its worktree ${wt:-?} is still there: review it, then merge or discard it; once it is finished its record can be archived: $arch)"
       wbr=""
@@ -447,7 +470,7 @@ if [ "$foreign" = 0 ] && [ -f "$rec" ] && [ ! -L "$rec" ]; then
   elif [ -z "$wt" ]; then
     warn "$rec has no worktree= line: the run's worktree is unknown" "$fixrec"
   elif [ ! -d "$wt" ]; then
-    if [ "$hasbr" = 1 ] && [ "$wmerged" = 0 ]; then
+    if [ "$restore" = 1 ]; then
       warn "the run's worktree $wt (recorded in $rec) is missing; its branch $wbr still holds the run's commits" "the next \"enable autopilot\" re-attaches it (or: git worktree add -f $(q "$wt") $(q "$wbr"))"
     else
       ok "isolation: the previous run is finished (its worktree $wt is gone, its branch ${wbr:-?} $( [ "$hasbr" = 1 ] && echo merged || echo gone)); $done_fix"
