@@ -105,8 +105,14 @@ Status: accepted · Date: <YYYY-MM-DD>
 (what the user wants, in your own words; who the product is for)
 
 # Bar (definition of a finished professional product)
-(10–30 verifiable criteria — what a strong professional team would ship)
-- [ ] ...
+(10–30 verifiable criteria — what a strong professional team would ship; under each, `check: <command>`
+when a command can prove it — exit 0 = met, read-only, minutes at most — else `judged by: review #N`)
+- [ ] Every CLI error names the bad input and exits non-zero
+  check: bash tests/cli-errors.sh
+- [ ] The README quick start works on a clean checkout
+  check: npm run build && node dist/cli.js --help
+- [ ] The UI reads clearly on a phone-width screen
+  judged by: review #2
 
 # Quality gates
 (exact commands: format, lint, types, tests, build; baseline warning count)
@@ -115,7 +121,7 @@ Status: accepted · Date: <YYYY-MM-DD>
 (phase status; links to docs/architecture.md and ADRs; top risks)
 
 # Estimate to finished product
-Readiness: NN% (N of M bar criteria met)
+Readiness: NN% (N of M bar criteria met; verified X/M by checks)
 Remaining: about X–Y h of autopilot work
 Pace: actual time runs ×K of estimates
 Updated: DD.MM HH:MM
