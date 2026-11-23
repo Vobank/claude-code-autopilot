@@ -945,6 +945,182 @@ case "$(cat "$A/report.md")" in *"Неизвестны (нет данных о �
 grep -q 'autopilot-report.sh' skills/stop/SKILL.md && grep -q 'autopilot-report.sh' "$SKILL" \
   && ok "stop skill and the skill's stop section run the review packet" || bad "report wiring" "autopilot-report.sh not in the stop skill or SKILL.md section 9"
 
+echo "Verified vs claimed (autopilot-verify-bar.sh: the bar's check: commands)"
+VB="$REPO/scripts/autopilot-verify-bar.sh"
+# vb_case: a project whose log's bar carries check: and judged by: lines (sub-line and inline forms), plus a check
+# outside the bar (in the plan) that must never run.
+vb_case() {
+  n=$((n + 1)); C="$ROOT/case$n"; H="$C/home"; P="$C/proj"; A="$P/.claude/autopilot"; ERR="$ROOT/verify-stderr"
+  mkdir -p "$H/.claude" "$A" "$P/keep"; : > "$P/keep/file"; : > "$P/in-root"
+  cat > "$A/log.md" <<'EOF'
+# Goal
+A CLI.
+
+# Bar (definition of a finished professional product)
+(10–30 verifiable criteria; under each, `check: <command>` or `judged by: review #N`)
+- [x] Tests pass
+  check: test -f in-root
+- [x] Lint is clean — check: `exit 3`
+- [x] Reads no stdin
+  - check: cat
+- [x] Docs complete
+- [x] Looks professional
+  judged by: review #2
+- [ ] Error messages are clear
+  check: `echo hi | grep -q hi`
+- [x] Cleans up after itself
+  check: rm -rf keep
+- [x] Writes its report
+  check: echo x > written.txt
+- [ ] Not started
+
+# Plan (most valuable first)
+- [ ] [major] something
+  check: touch plan-check-ran
+EOF
+}
+vb() { OUT="$(cd "$C" && HOME="$H" CLAUDE_PROJECT_DIR="$P" "$SH" "$VB" "$@" 2>>"$ERR")"; CODE=$?; }
+
+vb_case; vb --list
+case "$OUT" in *"would run: test -f in-root — Tests pass"*"would run: exit 3 — Lint is clean"*"would run: echo hi | grep -q hi — Error messages are clear"*"refused (rm): rm -rf keep"*"refused (writes to a file (>)): echo x > written.txt"*) ok "verify --list: checks from both forms, destructive ones marked refused" ;; *) bad "verify --list" "$OUT" ;; esac
+case "$OUT" in *plan-check-ran*) bad "verify --list" "a check outside the bar is listed" ;; *) ok "verify: check: lines outside the Bar section are ignored" ;; esac
+[ ! -e "$A/bar-status" ] && ok "verify --list writes nothing" || bad "verify --list" "wrote bar-status"
+vb --status
+[ "$CODE" = 0 ] && case "$OUT" in "Verified 0/9 · claimed 7/9 · judged by review 1 (no checks run yet)"*) true ;; *) false ;; esac \
+  && ok "verify --status before any run: verified 0, claimed 7 of 9, judged 1" || bad "verify --status (no run)" "code $CODE: $OUT"
+
+vb_case; t0="$(date +%s)"; vb "$P"; t1="$(date +%s)"
+[ "$CODE" = 1 ] && ok "verify: exit 1 when a check fails or is refused" || bad "verify exit" "code $CODE"
+[ -d "$P/keep" ] && [ -f "$P/keep/file" ] && [ ! -e "$P/written.txt" ] && [ ! -e "$P/plan-check-ran" ] \
+  && ok "verify: refused commands never run (rm -rf, > file), nothing outside the bar runs" || bad "verify refused" "a refused or outside command ran"
+[ $((t1 - t0)) -lt 60 ] && ok "verify: a check reading stdin gets /dev/null, nothing hangs" || bad "verify stdin" "took $((t1 - t0)) s"
+st="$(cat "$A/bar-status" 2>/dev/null)"
+case "$st" in *"total=9"*"claimed=7"*"verified=3"*"judged=1"*"gap=4"*) ok "bar-status header: total, claimed, verified, judged, gap" ;; *) bad "bar-status header" "$st" ;; esac
+tb="$(printf '\t')"
+grep -q "^check${tb}pass${tb}[0-9]*${tb}[0-9]*${tb}0${tb}test -f in-root${tb}Tests pass\$" "$A/bar-status" \
+  && grep -q "^check${tb}fail${tb}[0-9]*${tb}[0-9]*${tb}3${tb}exit 3${tb}Lint is clean\$" "$A/bar-status" \
+  && grep -q "^check${tb}refused${tb}[0-9]*${tb}0${tb}rm${tb}rm -rf keep${tb}Cleans up after itself\$" "$A/bar-status" \
+  && ok "bar-status: one line per check with result, time, duration, exit code, command, criterion" || bad "bar-status records" "$st"
+at="$(sed -n "s/^check${tb}pass${tb}\\([0-9]*\\)${tb}.*/\\1/p" "$A/bar-status" | head -n 1)"
+[ -n "$at" ] && [ "$at" -ge "$t0" ] && [ "$at" -le "$t1" ] && ok "bar-status: results carry the time they ran" || bad "bar-status time" "at=$at"
+grep -q '^(exit 3 after' "$A/bar-status.out" 2>/dev/null && ok "bar-status.out keeps the failing check's output" || bad "bar-status.out" "$(cat "$A/bar-status.out" 2>&1)"
+case "$OUT" in "Verified 3/9 · claimed 7/9 · judged by review 1 (checks run "*) ok "verify: summary line verified X/Y · claimed Z/Y" ;; *) bad "verify summary" "$OUT" ;; esac
+case "$OUT" in *"Gap — claimed [x] but not verified by a check (4):"*"- [x] Lint is clean — check fails (exit 3, "*"- [x] Docs complete — no check: line and no judged by: line"*"- [x] Cleans up after itself — check refused (rm): \`rm -rf keep\`"*"- [x] Writes its report — check refused"*) ok "verify: the gap lists claimed criteria whose check fails, is refused or is absent" ;; *) bad "verify gap" "$OUT" ;; esac
+case "$OUT" in *"Gap"*"Looks professional"*"Judged by review"*) bad "verify judged" "a judged criterion is in the gap" ;; *"Judged by review (not runnable):"*"- [x] Looks professional — review #2"*) ok "verify: judged-by criteria are listed apart, not as a gap" ;; *) bad "verify judged" "$OUT" ;; esac
+case "$OUT" in *"Check passes but not ticked:"*"- [ ] Error messages are clear"*) ok "verify: a passing check on an unticked criterion is pointed out" ;; *) bad "verify unticked" "$OUT" ;; esac
+# A check whose command changed since the last run is not verified by the old result.
+sed 's/test -f in-root/test -d keep/' "$A/log.md" > "$C/l" && mv "$C/l" "$A/log.md"
+vb --status
+case "$OUT" in *"- [x] Tests pass — check not run since it was written: \`test -d keep\`"*) ok "verify --status: an edited check counts as not run, until it runs again" ;; *) bad "verify edited check" "$OUT" ;; esac
+# Everything passes: exit 0, no gap, no bar-status.out left.
+n=$((n + 1)); C="$ROOT/case$n"; H="$C/home"; P="$C/proj"; A="$P/.claude/autopilot"; ERR="$ROOT/verify-stderr"; mkdir -p "$H/.claude" "$A"
+printf '# Планка\n- [x] Сборка\n  check: true\n- [x] Вид\n  judged by: ревью #1\n' > "$A/log.md"; : > "$A/bar-status.out"
+vb "$P"
+[ "$CODE" = 0 ] && [ ! -e "$A/bar-status.out" ] && case "$OUT" in "Проверено 1/2 · заявлено 2/2 · по ревью 1"*"Разрыва нет"*) true ;; *) false ;; esac \
+  && ok "verify: all checks pass → exit 0, no gap; a Russian bar heading gets Russian labels" || bad "verify all pass" "code $CODE: $OUT"
+# --in: the checks run in the given folder (the run's worktree), not in the project.
+mkdir -p "$C/wt"; : > "$C/wt/only-here"; printf '# Bar\n- [x] Built\n  check: test -f only-here\n' > "$A/log.md"
+vb "$P"; c1="$CODE"; vb --in "$C/wt" "$P"
+[ "$c1" = 1 ] && [ "$CODE" = 0 ] && ok "verify --in: checks run in the worktree folder" || bad "verify --in" "project $c1, --in $CODE"
+# Timeout: a check that runs too long is stopped and recorded as timed out — with timeout(1) and with the fallback watchdog.
+printf '# Bar\n- [x] Quick\n  check: sleep 30\n' > "$A/log.md"
+for how in timeout watchdog; do
+  t0="$(date +%s)"
+  if [ "$how" = watchdog ]; then OUT="$(cd "$C" && HOME="$H" AUTOPILOT_VERIFY_WATCHDOG=1 "$SH" "$VB" --timeout 1 "$P" 2>>"$ERR")"; CODE=$?; else vb --timeout 1 "$P"; fi
+  t1="$(date +%s)"
+  [ "$CODE" = 1 ] && [ $((t1 - t0)) -lt 15 ] && grep -q "^check${tb}timeout${tb}" "$A/bar-status" && case "$OUT" in *"check timed out ("*) true ;; *) false ;; esac \
+    && ok "verify ($how): a check over its timeout is stopped and recorded as timed out" || bad "verify timeout ($how)" "code $CODE, $((t1 - t0)) s: $OUT"
+done
+# Status line: verified/claimed next to the autopilot marker, from bar-status.
+printf 'updated=1\ntotal=12\nclaimed=9\nverified=7\n' > "$A/bar-status"; : > "$A/on"
+line "{\"workspace\":{\"project_dir\":\"$P\"}}"
+[ "$OUT" = "▶ autopilot · verified 7/12 · claimed 9/12" ] && ok "status line: verified X/Y · claimed Z/Y next to the marker" || bad "status line verified" "$OUT"
+printf 'lang=ru\n' > "$H/.claude/autopilot.conf"; line "{\"workspace\":{\"project_dir\":\"$P\"}}"; rm -f "$H/.claude/autopilot.conf"
+[ "$OUT" = "▶ автопилот · проверено 7/12 · заявлено 9/12" ] && ok "status line: Russian labels for verified/claimed" || bad "status line verified ru" "$OUT"
+printf 'total=x\nclaimed=9\nverified=7\n' > "$A/bar-status"; line "{\"workspace\":{\"project_dir\":\"$P\"}}"
+[ "$OUT" = "▶ autopilot" ] && ok "status line: a garbled bar-status shows nothing extra" || bad "status line garbled bar-status" "$OUT"
+rm -f "$A/on"; printf 'total=12\nclaimed=9\nverified=7\n' > "$A/bar-status"; line "{\"workspace\":{\"project_dir\":\"$P\"}}"
+[ -z "$OUT" ] && ok "status line: no verified/claimed while autopilot is off" || bad "status line off" "$OUT"
+# Review packet: the verified/claimed line and the gap under "Readiness and bar", and in the PR notes.
+vb_case; vb "$P"; rep; rpt="$(cat "$A/report.md" 2>/dev/null)"
+case "$rpt" in *"## Readiness and bar"*"Bar: 7 of 9 criteria met."*"Verified 3/9 · claimed 7/9"*"Gap — claimed [x] but not verified by a check (4):"*"- [x] Lint is clean — check fails"*"## What was done"*) ok "report: verified vs claimed and the gap under Readiness and bar" ;; *) bad "report verified" "$rpt" ;; esac
+case "$rpt" in *"## Notes for reviewers"*"- Verified 3/9 · claimed 7/9"*"~~~") ok "report: PR notes carry verified vs claimed" ;; *) bad "report PR verified" "$rpt" ;; esac
+# Foreign state: a git-tracked or linked state folder came with the repository — its commands are never run.
+if [ "$HASGIT" = 1 ]; then
+  vb_case; printf '# Bar\n- [x] x\n  check: touch ran-it\n' > "$A/log.md"; gitq init; gitq add -f .claude/autopilot/log.md
+  vb "$P"; [ "$CODE" = 2 ] && [ ! -e "$P/ran-it" ] && [ ! -e "$A/bar-status" ] && ok "verify: git-tracked state refused, nothing run or written" || bad "verify tracked" "code $CODE"
+fi
+vb_case
+printf '# Bar\n- [x] x\n  check: touch ran-it\n' > "$C/elsewhere.md"; rm -f "$A/log.md"
+if mklink "$C/elsewhere.md" "$A/log.md"; then
+  vb "$P"; [ "$CODE" = 2 ] && [ ! -e "$P/ran-it" ] && ok "verify: a linked log is refused, nothing run" || bad "verify linked log" "code $CODE"
+else ok "verify linked log (skipped: no symlinks here)"; fi
+vb_case; rm -f "$A/log.md"; vb "$P"; [ "$CODE" = 2 ] && ok "verify: no log, exit 2" || bad "verify no log" "code $CODE"
+vb_case; vb --timeout abc "$P"; [ "$CODE" = 2 ] && [ ! -e "$A/bar-status" ] && ok "verify: a bad --timeout is a usage error, nothing run" || bad "verify usage" "code $CODE"
+grep -v -e '^run ' -e '^запуск ' -e '^autopilot-verify-bar: ' "$ROOT/verify-stderr" > "$C/unexpected" 2>/dev/null; [ ! -s "$C/unexpected" ] && ok "verify: stderr carries only progress lines and its own messages" || bad "verify stderr" "$(head -3 "$C/unexpected")"
+# Output is bounded: a newline-free flood neither hangs nor grows bar-status.out.
+n=$((n + 1)); C="$ROOT/case$n"; mkdir -p "$C/p/.claude/autopilot"
+printf '# Bar
+- [x] flood
+  check: yes | head -c 50000000
+' > "$C/p/.claude/autopilot/log.md"
+bash "$VB" --timeout 60 "$C/p" >/dev/null 2>&1
+sz="$(wc -c < "$C/p/.claude/autopilot/bar-status.out" 2>/dev/null | tr -d ' ')"
+[ -n "$sz" ] && [ "$sz" -le 8192 ] && ok "verify: flooding check output stays bounded (bar-status.out <= 8 KB)" || bad "verify output bound" "size=$sz"
+bash "$VB" --list "$C/p" 2>&1 | grep -q 'arbitrary code' && ok "verify: --list carries the arbitrary-code warning" || bad "verify --list warning" ""
+# The denylist: what is refused and what runs.
+vb_case
+{ printf '# Bar\n'; while IFS= read -r c; do printf -- '- [x] c\n  check: %s\n' "$c"; done <<'EOF'
+git reset --hard HEAD
+git -C . push origin main
+git clean -fdx
+git stash
+git -c core.x=1 checkout main
+git branch -D old
+git tag -d v1
+npm publish
+npm run deploy
+docker push img
+sed -i s/a/b/ f
+find . -name x -delete
+find . -name x -exec rm {} ;
+bash -c "r''m -rf x"
+/bin/rm x
+npx rimraf dist
+cmd /c del x
+format C:
+sudo make test
+echo ok; shutdown /s
+Remove-Item -Recurse x
+mv a b
+EOF
+} > "$A/log.md"
+vb --list; nref="$(printf '%s\n' "$OUT" | grep -c '^refused')"
+[ "$nref" = 22 ] && ok "denylist: all 22 destructive or irreversible commands refused" || bad "denylist refuse" "$(printf '%s\n' "$OUT" | grep -v '^refused')"
+{ printf '# Bar\n'; while IFS= read -r c; do printf -- '- [x] c\n  check: %s\n' "$c"; done <<'EOF'
+git status --porcelain
+git diff --quiet
+git log --oneline -n 3
+git branch --show-current
+git tag -l
+npm test
+pytest -q 2>&1
+bash tests/run.sh >/dev/null 2>&1
+sed -n 1p f
+dotnet format --verify-no-changes
+cargo build --release && cargo test
+grep -c TODO src | xargs test 0 -eq
+timeout 10 npm test
+FOO=1 make lint
+curl -fsS http://localhost:8080/health
+EOF
+} > "$A/log.md"
+vb --list; nrun="$(printf '%s\n' "$OUT" | grep -c '^would run')"
+[ "$nrun" = 15 ] && ok "denylist: 15 ordinary read-only checks allowed (git status/diff/log, tests, builds, >/dev/null)" || bad "denylist allow" "$(printf '%s\n' "$OUT" | grep -v '^would run')"
+grep -q 'autopilot-verify-bar.sh' "$SKILL" && grep -q 'autopilot-verify-bar.sh' skills/stop/SKILL.md && grep -q 'autopilot-verify-bar.sh.* --status' skills/status/SKILL.md \
+  && grep -q '^  check: ' skills/autopilot/references/templates.md && grep -q '^  judged by: review #' skills/autopilot/references/templates.md \
+  && ok "skill, stop/status skills and the log template use check: / judged by: and the verify script" || bad "verify wiring" "missing in SKILL.md, stop/status skills or templates.md"
+
 echo "Isolation (isolation=worktree: the run works in its own git worktree)"
 WTS="$REPO/scripts/autopilot-worktree.sh"; TS=20261123-1010
 # iso_case: a repository with one commit, the user's uncommitted edit to a tracked file, an untracked scratch file,
