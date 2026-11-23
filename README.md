@@ -267,15 +267,22 @@ taint=off
 ### Taint guard (opt-in)
 
 A web page or a window on screen can carry instructions meant for Claude (prompt injection). With `taint=on` in
-`autopilot.conf`, reading web content (WebFetch, WebSearch, [fresh-web](https://github.com/Vobank/fresh-web)) or
-screen text ([claude-arms](https://github.com/Vobank/claude-arms) `screenshot`, `list_elements`, `list_windows`)
-marks the session *tainted*. Until you send your next message, Claude Code then asks you to confirm each sensitive
-step, with the reason: writes to `.claude/`, `CLAUDE.md`, `.mcp.json`, `settings*.json`, hooks, CI files
-(`.github/workflows/` and friends), git config, `~/.ssh` or shell profiles, and commands that run `git config`,
-`git push`, `ssh`/`scp`, or upload data with curl, wget or `Invoke-WebRequest`. Everything else runs as before. Off by
-default: a long unattended run usually reads the web early (benchmarks) and creates CI files later, so with it on such
-a run waits for you at that step. It is a tripwire (pattern matching on paths and commands), not a sandbox; it needs
-the plugin install.
+`autopilot.conf`, reading web content (WebFetch, WebSearch, [fresh-web](https://github.com/Vobank/fresh-web),
+claude-in-chrome, the built-in browser, or a Bash/PowerShell `curl`, `wget`, `Invoke-WebRequest`, `gh issue view`,
+`gh pr view`) or screen content ([claude-arms](https://github.com/Vobank/claude-arms) `screenshot`,
+`list_elements`, `list_windows`, computer-use) marks the session *tainted*. Until you send your next message,
+Claude Code asks you to confirm sensitive steps, with the reason: anything that mentions `.claude`, `settings`,
+`CLAUDE.md`, `.mcp.json`, hooks, `.github`, `.ssh` or shell profiles, writes through variables/globs/`cd`, redirects or
+downloads into files (`curl -o`, `wget`, `-OutFile`), creates links, pushes or publishes (`git push`, `npm publish`,
+`gh gist`), uploads, or sends variables or secret files over the network, and web requests whose URL carries a long
+base64-like string. It over-asks on purpose; you approve. Plan items added to `.claude/autopilot/log.md` while tainted
+are flagged for re-verification at your next message. Off by default: a long unattended run usually reads the web
+early and writes CI files later, so with it on such a run waits for you at that step. In headless `claude -p` runs
+nobody can answer the question (it is likely denied), so keep `taint=off` there.
+
+**It is a tripwire against accidental or naive injection, not a sandbox.** It matches command text and paths, so
+encoded or assembled commands, scripts written first and run later, files it does not list, and tools it does not
+watch get past it. See [SECURITY.md](SECURITY.md) for the exact threat model. It needs the plugin install.
 
 ## Limitations
 
