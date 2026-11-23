@@ -10,9 +10,12 @@
 #         and records the result in <project>/.claude/autopilot/worktree (worktree=, branch=, base=, from=) — the
 #         state folder stays in the original project, where the Stop hook looks for it. A run that already has a
 #         worktree recorded keeps it: an existing one is reused, a missing one is re-attached to its branch (only
-#         at <parent>/<project>-autopilot-*). A finished run's record — its worktree folder is gone and its branch
-#         is merged (into the from= branch or HEAD) or gone — is archived as worktree.done-<YYYYMMDD-HHMMSS>, never
-#         deleted, and a new worktree is made.
+#         at <parent>/<project>-autopilot-*; also when the folder was deleted before the run's first commit). The
+#         recorded path must be a linked worktree of this repository, not the project's own checkout, with the
+#         recorded branch= (autopilot/*) checked out, else it is refused. A finished run's record — its worktree
+#         folder is gone and its branch is merged (into the from= branch or HEAD, with commits) or gone — is archived
+#         as worktree.done-<YYYYMMDD-HHMMSS>, never deleted, once the new worktree exists (all checks come first). With
+#         no time given, a name taken in the same minute gets a numeric suffix (-2, -3, ...).
 # Never:  touches the user's checkout (no checkout, switch, commit, stash, reset: their branch, index and
 #         uncommitted changes stay exactly as they are), deletes or overwrites anything, pushes, merges. Git runs
 #         with core.fsmonitor off, never over a home-directory or filesystem-root repository.
@@ -50,98 +53,142 @@ git_ rev-parse -q --verify HEAD >/dev/null 2>&1 || die "the repository has no co
 [ -L "$rec" ] && die "$(q "$rec") is a symbolic link: foreign state"
 [ -n "$(git_ ls-files -- .claude/autopilot 2>/dev/null | head -n 1)" ] && die "git tracks files in $(q "$d"): they came with the repository"
 
-# gitdirof <checkout> -> R: the git directory its .git names ("" when it has none we trust).
-gitdirof() {
+# --- begin wtvalid (identical in autopilot-stop.sh, autopilot-report.sh, autopilot-doctor.sh, autopilot-worktree.sh; tests/run.sh compares them) ---
+gitdirof() {   # gitdirof <checkout> -> R: the git directory its .git names ("" when there is none we trust)
   R=""; local g="$1/.git" ln=""
   if [ -d "$g" ] && [ ! -L "$g" ]; then R="$g"; return 0; fi
   { [ -f "$g" ] && [ ! -L "$g" ]; } || return 1
-  IFS= read -r ln < "$g" || [ -n "$ln" ] || return 1
+  IFS= read -r -n 1024 ln < "$g" || [ -n "$ln" ] || return 1
   ln="${ln%"$cr"}"
   case "$ln" in "gitdir: "*) R="${ln#gitdir: }" ;; *) return 1 ;; esac
   case "$R" in /*|[A-Za-z]:/*) ;; *) R="$1/$R" ;; esac
   R="${R%/}"
 }
-gitdirof "$top" || die "cannot read $(q "$top/.git")"; common="$R"
-[ -f "$top/.git" ] && common="${common%/worktrees/*}"   # the project is itself a linked worktree
-isours() {   # isours <dir>: a real linked worktree of this repository — its .git points into <common>/worktrees/<name>,
-  local w p back=""   # and that folder's gitdir file points back to <dir>/.git
-  gitdirof "$1" && [ -f "$1/.git" ] || return 1
-  w="$R"; p="${w%/*}"
-  [ "${p##*/}" = worktrees ] && [ "${p%/worktrees}" -ef "$common" ] && [ -f "$w/gitdir" ] && [ ! -L "$w/gitdir" ] || return 1
-  IFS= read -r back < "$w/gitdir" || [ -n "$back" ] || return 1
+# wtvalid <worktree> <branch> <project checkout>: 0 only for the run's own worktree — a linked worktree of the project's
+# repository (its .git points into <git dir>/worktrees/<name>, whose gitdir file points back to that .git), NOT the
+# project checkout itself, with the recorded branch (autopilot/...) checked out. Builtins only.
+wtvalid() {
+  local w="$1" b="$2" pr="$3" gd p common back="" h=""
+  case "$b" in autopilot/*) case "$b" in *[!A-Za-z0-9/_.-]*) return 1 ;; esac ;; *) return 1 ;; esac
+  [ -d "$w" ] && [ ! "$w" -ef "$pr" ] || return 1
+  gitdirof "$pr" || return 1; common="$R"; [ -f "$pr/.git" ] && common="${common%/worktrees/*}"
+  [ -f "$w/.git" ] && gitdirof "$w" || return 1
+  gd="$R"; p="${gd%/*}"
+  [ "${p##*/}" = worktrees ] && [ "${p%/worktrees}" -ef "$common" ] && [ -f "$gd/gitdir" ] && [ ! -L "$gd/gitdir" ] || return 1
+  IFS= read -r -n 1024 back < "$gd/gitdir" || [ -n "$back" ] || return 1
   back="${back%"$cr"}"
-  case "$back" in /*|[A-Za-z]:/*) ;; *) back="$w/$back" ;; esac   # worktree.useRelativePaths
-  [ "$back" -ef "$1/.git" ]
+  case "$back" in /*|[A-Za-z]:/*) ;; *) back="$gd/$back" ;; esac   # worktree.useRelativePaths
+  [ "$back" -ef "$w/.git" ] || return 1
+  { [ -f "$gd/HEAD" ] && [ ! -L "$gd/HEAD" ]; } || return 1
+  IFS= read -r -n 1024 h < "$gd/HEAD" || [ -n "$h" ] || return 1
+  h="${h%"$cr"}"; [ "$h" = "ref: refs/heads/$b" ]
 }
+# --- end wtvalid ---
+gitdirof "$top" || die "cannot read $(q "$top/.git")"
 # merged <branch>: the branch's commits are all in the user's branch (from=) or in what their checkout has out.
 merged() {
   { [ -n "$from" ] && git_ show-ref --verify -q "refs/heads/$from" && git_ merge-base --is-ancestor "refs/heads/$1" "refs/heads/$from" 2>/dev/null; } \
     || git_ merge-base --is-ancestor "refs/heads/$1" HEAD 2>/dev/null
 }
 
-# A run that already has a worktree keeps it; a finished run's record is archived.
+# A run that already has a worktree keeps it; a finished run's record is archived — but only once the new worktree
+# exists (every check comes first, so a failure never leaves the record archived and nothing in its place).
+fin=0; stale=0
 if [ -f "$rec" ]; then
-  wt=""; br=""; from=""; i=0
+  wt=""; br=""; from=""; base=""; i=0
   while [ "$i" -lt 16 ] && { IFS= read -r -n 1024 ln || [ -n "$ln" ]; }; do
     i=$((i + 1)); ln="${ln%"$cr"}"; ln="${ln#"$bom"}"
     case "$ln" in
       worktree=*) [ -z "$wt" ] && wt="${ln#worktree=}" ;;
       branch=*)   [ -z "$br" ] && br="${ln#branch=}" ;;
       from=*)     [ -z "$from" ] && from="${ln#from=}" ;;
+      base=*)     [ -z "$base" ] && base="${ln#base=}" ;;
     esac
   done < "$rec"
   wt="${wt//\\//}"; wt="${wt%/}"   # a hand-written Windows path (C:\Users\...) works too
   case "$br" in autopilot/*) case "$br" in *[!A-Za-z0-9/_.-]*) br="" ;; esac ;; *) br="" ;; esac
   case "$from" in *[!A-Za-z0-9/_.-]*|-*) from="" ;; esac
+  case "$base" in autopilot-start-*) case "$base" in *[!A-Za-z0-9_.-]*) base="" ;; esac ;; *) base="" ;; esac
   case "$wt" in *[[:cntrl:]]*) wt="" ;; /*|[A-Za-z]:/*) ;; *) wt="" ;; esac
   [ -n "$wt" ] || die "$(q "$rec") has no absolute worktree= line: move it away (it is autopilot's record, not your work) and run again"
   if [ -d "$wt" ]; then
-    isours "$wt" || die "$(q "$wt") (recorded in $(q "$rec")) is not a git worktree of $(q "$top"): move it away or move $(q "$rec") away, then run again"
+    [ "$wt" -ef "$top" ] && die "$(q "$wt") (recorded in $(q "$rec")) is your own checkout, not a run's worktree: move $(q "$rec") away (it is autopilot's record, not your work), then run again"
+    wtvalid "$wt" "$br" "$top" || die "$(q "$wt") (recorded in $(q "$rec")) is not a git worktree of $(q "$top") with the recorded branch ${br:+$(q "$br") }checked out${br:-, and the record has no branch=autopilot/... line}: move it away or move $(q "$rec") away, then run again"
     printf '%s\n' "$wt"; exit 0
   fi
   { [ -e "$wt" ] || [ -L "$wt" ]; } && die "$(q "$wt") (recorded in $(q "$rec")) exists but is not a folder"
-  if [ -z "$br" ] || ! git_ show-ref --verify -q "refs/heads/$br" || merged "$br"; then
-    # The run is over: its worktree is gone and its branch merged or gone (the documented clean-up). Its record is
-    # archived — never deleted — and a new worktree is made below.
-    done_="$d/worktree.done-$(date +%Y%m%d-%H%M%S)"; k=1; base_="$done_"
-    while [ -e "$done_" ] || [ -L "$done_" ]; do k=$((k + 1)); done_="$base_-$k"; done
-    mv "$rec" "$done_" 2>/dev/null || die "cannot archive $(q "$rec") as $(q "$done_")"
-    printf 'autopilot-worktree: the finished run'"'"'s record (worktree %s gone, branch %s merged or gone) was archived as %s\n' \
-      "$(q "$wt")" "$(q "${br:-?}")" "$(q "$done_")" >&2
-  else
+  hasbr=0; [ -n "$br" ] && git_ show-ref --verify -q "refs/heads/$br" && hasbr=1
+  # Is the branch still checked out at a folder that is gone (stale git registration: the folder was deleted, not
+  # removed with `git worktree remove`), or in another folder that exists?
+  elsewhere=""; cur=""
+  if [ "$hasbr" = 1 ]; then
+    while IFS= read -r ln; do
+      case "$ln" in
+        "worktree "*) cur="${ln#worktree }" ;;
+        "branch refs/heads/$br") if [ -d "$cur" ]; then elsewhere="$cur"; else stale=1; fi ;;
+      esac
+    done < <(git_ worktree list --porcelain 2>/dev/null)
+  fi
+  restore=0
+  if [ "$hasbr" = 1 ]; then
+    if ! merged "$br"; then restore=1
+    elif [ "$stale" = 1 ] && [ -n "$base" ] && [ "$(git_ rev-parse -q --verify "refs/heads/$br" 2>/dev/null)" = "$(git_ rev-parse -q --verify "refs/tags/$base^{commit}" 2>/dev/null)" ]; then
+      restore=1   # the folder was lost before the run's first commit: the branch is "merged" only because it has none
+    fi
+  fi
+  if [ "$restore" = 1 ]; then
     # Restore only where this helper puts worktrees: <parent>/<project>-autopilot-*.
     case "${wt##*/}" in "${top##*/}-autopilot-"*) ;; *) wt_bad=1 ;; esac
     { [ -z "${wt_bad:-}" ] && [ -d "${wt%/*}" ] && [ "${wt%/*}" -ef "${top%/*}" ]; } \
       || die "the recorded worktree $(q "$wt") is missing and is not at $(q "${top%/*}/${top##*/}-autopilot-")…: not restored there; its branch $(q "$br") still holds the run's commits"
     # The branch must not be checked out in another existing folder (e.g. your checkout, for a review).
-    cur=""
-    while IFS= read -r ln; do
-      case "$ln" in
-        "worktree "*) cur="${ln#worktree }" ;;
-        "branch refs/heads/$br") if [ -d "$cur" ] && ! [ "$cur" -ef "$wt" ]; then die "branch $(q "$br") is checked out in $(q "$cur"): switch that checkout to another branch, then run again"; fi ;;
-      esac
-    done < <(git_ worktree list --porcelain 2>/dev/null)
+    [ -z "$elsewhere" ] || [ "$elsewhere" -ef "$wt" ] || die "branch $(q "$br") is checked out in $(q "$elsewhere"): switch that checkout to another branch, then run again"
     # -f: git still has the missing folder registered; it re-creates the folder from the branch, nothing else.
     git_ worktree add -f "$wt" "$br" >/dev/null 2>&1 || die "git worktree add -f $(q "$wt") $(q "$br") failed"
     printf '%s\n' "$wt"; exit 0
   fi
+  fin=1; owt="$wt"; obr="$br"   # the run is over: its worktree is gone and its branch merged (with commits) or gone
 fi
 
-# A new worktree.
-if [ -z "$ts" ]; then ts="$(date +%Y%m%d-%H%M)"; fi
+# A new worktree. Every check comes before anything is changed.
+auto=0; if [ -z "$ts" ]; then ts="$(date +%Y%m%d-%H%M)"; auto=1; fi
 re='^[0-9]{8}-[0-9]{4}$'
 [[ $ts =~ $re ]] || die "the time must look like YYYYMMDD-HHMM, got \"$ts\""
-tag="autopilot-start-$ts"; br="autopilot/$ts"; wt="${top%/*}/${top##*/}-autopilot-$ts"
 from="$(git_ symbolic-ref --short -q HEAD 2>/dev/null)"; [ -n "$from" ] || from="$(git_ rev-parse --short HEAD 2>/dev/null)"
-{ [ -e "$wt" ] || [ -L "$wt" ]; } && die "$(q "$wt") already exists: nothing was changed"
-git_ show-ref --verify -q "refs/heads/$br" && die "branch $(q "$br") already exists: nothing was changed"
-if ! git_ show-ref --verify -q "refs/tags/$tag"; then
-  git_ tag "$tag" HEAD >/dev/null 2>&1 || die "git tag $(q "$tag") failed"
-fi
-git_ worktree add -b "$br" "$wt" "$tag" >/dev/null 2>&1 || die "git worktree add -b $(q "$br") $(q "$wt") $(q "$tag") failed"
-
+ts0="$ts"; k=1
+while :; do
+  tag="autopilot-start-$ts"; nbr="autopilot/$ts"; nwt="${top%/*}/${top##*/}-autopilot-$ts"
+  if [ "$auto" = 0 ]; then   # a time given by the caller is used as it is
+    { [ -e "$nwt" ] || [ -L "$nwt" ]; } && die "$(q "$nwt") already exists: nothing was changed"
+    git_ show-ref --verify -q "refs/heads/$nbr" && die "branch $(q "$nbr") already exists: nothing was changed"
+    break
+  fi
+  # No time given: never collide with an earlier run of the same minute — add a number.
+  if ! { [ -e "$nwt" ] || [ -L "$nwt" ] || git_ show-ref --verify -q "refs/heads/$nbr" || git_ show-ref --verify -q "refs/tags/$tag"; }; then break; fi
+  k=$((k + 1)); [ "$k" -le 99 ] || die "no free name for a new worktree near autopilot-$ts0 (99 tried)"
+  ts="$ts0-$k"
+done
+br="$nbr"; wt="$nwt"
 mkdir -p "$d" 2>/dev/null || die "cannot create $(q "$d")"
 tmp="$(mktemp "$d/.worktree.XXXXXX" 2>/dev/null)" || die "cannot create a file in $(q "$d")"
-printf 'worktree=%s\nbranch=%s\nbase=%s\nfrom=%s\n' "$wt" "$br" "$tag" "$from" > "$tmp" \
-  && mv -f "$tmp" "$rec" || { rm -f "$tmp"; die "cannot write $(q "$rec") (the worktree $(q "$wt") was created)"; }
+printf 'worktree=%s\nbranch=%s\nbase=%s\nfrom=%s\n' "$wt" "$br" "$tag" "$from" > "$tmp" || { rm -f "$tmp"; die "cannot write in $(q "$d")"; }
+newtag=0
+if ! git_ show-ref --verify -q "refs/tags/$tag"; then
+  git_ tag "$tag" HEAD >/dev/null 2>&1 || { rm -f "$tmp"; die "git tag $(q "$tag") failed"; }
+  newtag=1
+fi
+git_ worktree add -b "$br" "$wt" "$tag" >/dev/null 2>&1 || {
+  rm -f "$tmp"; [ "$newtag" = 1 ] && git_ tag -d "$tag" >/dev/null 2>&1
+  die "git worktree add -b $(q "$br") $(q "$wt") $(q "$tag") failed"
+}
+if [ "$fin" = 1 ]; then
+  # Archive the finished run's record — never delete it.
+  done_="$d/worktree.done-$(date +%Y%m%d-%H%M%S)"; k=1; base_="$done_"
+  while [ -e "$done_" ] || [ -L "$done_" ]; do k=$((k + 1)); done_="$base_-$k"; done
+  mv "$rec" "$done_" 2>/dev/null || { rm -f "$tmp"; die "cannot archive $(q "$rec") as $(q "$done_") (the new worktree $(q "$wt") was created, the old record is unchanged)"; }
+  printf 'autopilot-worktree: the finished run'"'"'s record (worktree %s gone, branch %s merged or gone) was archived as %s\n' \
+    "$(q "$owt")" "$(q "${obr:-?}")" "$(q "$done_")" >&2
+  [ "$stale" = 1 ] && git_ worktree prune >/dev/null 2>&1   # the deleted folder's registration would block `git branch -d`
+fi
+mv -f "$tmp" "$rec" || { rm -f "$tmp"; die "cannot write $(q "$rec") (the worktree $(q "$wt") was created)"; }
 printf '%s\n' "$wt"

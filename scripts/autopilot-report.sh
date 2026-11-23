@@ -7,9 +7,10 @@
 # Reads:  .claude/autopilot/{log.md,archive.md}; <config>/autopilot-usage and <config>/autopilot.conf (lang=);
 #         git: the newest autopilot-start-* tag on HEAD, the commits since it, diff totals, uncommitted tracked changes;
 #         wall time from the latest run's start (the run's record base=, else that newest tag).
-#         With isolation=worktree (.claude/autopilot/worktree): the run's branch and worktree instead of HEAD, plus
-#         how to review, merge and clean up (never done here). With such a record nothing is read from HEAD and no
-#         reset is suggested, even when the branch is gone (merged or deleted). Printed commands single-quote paths.
+#         With isolation=worktree in autopilot.conf and a record (.claude/autopilot/worktree): the run's branch and
+#         worktree instead of HEAD, plus how to review, merge and clean up (never done here). With such a record
+#         nothing is read from HEAD and no reset is suggested, even when the branch is gone (merged or deleted).
+#         Under isolation=branch (the default) a leftover record is ignored. Printed commands single-quote paths.
 # Writes: only .claude/autopilot/report.md (a fresh temporary file renamed into place: never through a link).
 # Safety: never pushes, commits, tags, checks out or resets. Git is only read (--no-optional-locks, core.fsmonitor
 #         off, no external diff or textconv) and never over a home-directory or filesystem-root repository. The log's
@@ -41,13 +42,57 @@ fi
 now="${EPOCHSECONDS:-}"; [ -n "$now" ] || now="$(date +%s)"
 
 # --- isolation=worktree: the run's commits live in its own worktree, recorded in .claude/autopilot/worktree ----------
-# (worktree=, branch=, base=, from=; written by autopilot-worktree.sh). Trusted only when the path is a linked worktree
-# of this repository (its .git file points into <git dir>/worktrees/); then the branch, commits, totals and
-# uncommitted changes are read there, and the user's own checkout is left out of the report.
-# Any record means the run was isolated: its work is never read from, and no reset is ever suggested for, the user's
-# own checkout — also when the record is stale (branch merged or deleted, worktree removed).
+# (worktree=, branch=, base=, from=; written by autopilot-worktree.sh). The record counts ONLY when autopilot.conf says
+# isolation=worktree (the first isolation= line wins, as in the Stop hook): with isolation=branch a record left by an
+# earlier worktree run means nothing — the report is about the run in the project's own checkout, as without a record.
+# Trusted only when the path is a linked worktree of this repository (not the project's own checkout) with the
+# recorded branch checked out (wtvalid below); then the branch, commits, totals and uncommitted changes are read there,
+# and the user's own checkout is left out of the report. Under isolation=worktree any record means the run was
+# isolated: its work is never read from, and no reset is ever suggested for, the user's own checkout — also when the
+# record is stale (branch merged or deleted, worktree removed).
+isolation=branch
+if [ -f "$cfgdir/autopilot.conf" ]; then
+  while IFS= read -r ln || [ -n "$ln" ]; do
+    ln="${ln#"$bom"}"; ln="${ln%%#*}"
+    case "$ln" in *=*) ;; *) continue ;; esac
+    k="${ln%%=*}"; k="${k//[[:space:]]/}"; [ "$k" = isolation ] || continue
+    raw="${ln#*=}"; case "${raw//[[:space:]]/}" in [Ww][Oo][Rr][Kk][Tt][Rr][Ee][Ee]) isolation=worktree ;; esac
+    break
+  done < "$cfgdir/autopilot.conf"
+fi
+# --- begin wtvalid (identical in autopilot-stop.sh, autopilot-report.sh, autopilot-doctor.sh, autopilot-worktree.sh; tests/run.sh compares them) ---
+gitdirof() {   # gitdirof <checkout> -> R: the git directory its .git names ("" when there is none we trust)
+  R=""; local g="$1/.git" ln=""
+  if [ -d "$g" ] && [ ! -L "$g" ]; then R="$g"; return 0; fi
+  { [ -f "$g" ] && [ ! -L "$g" ]; } || return 1
+  IFS= read -r -n 1024 ln < "$g" || [ -n "$ln" ] || return 1
+  ln="${ln%"$cr"}"
+  case "$ln" in "gitdir: "*) R="${ln#gitdir: }" ;; *) return 1 ;; esac
+  case "$R" in /*|[A-Za-z]:/*) ;; *) R="$1/$R" ;; esac
+  R="${R%/}"
+}
+# wtvalid <worktree> <branch> <project checkout>: 0 only for the run's own worktree — a linked worktree of the project's
+# repository (its .git points into <git dir>/worktrees/<name>, whose gitdir file points back to that .git), NOT the
+# project checkout itself, with the recorded branch (autopilot/...) checked out. Builtins only.
+wtvalid() {
+  local w="$1" b="$2" pr="$3" gd p common back="" h=""
+  case "$b" in autopilot/*) case "$b" in *[!A-Za-z0-9/_.-]*) return 1 ;; esac ;; *) return 1 ;; esac
+  [ -d "$w" ] && [ ! "$w" -ef "$pr" ] || return 1
+  gitdirof "$pr" || return 1; common="$R"; [ -f "$pr/.git" ] && common="${common%/worktrees/*}"
+  [ -f "$w/.git" ] && gitdirof "$w" || return 1
+  gd="$R"; p="${gd%/*}"
+  [ "${p##*/}" = worktrees ] && [ "${p%/worktrees}" -ef "$common" ] && [ -f "$gd/gitdir" ] && [ ! -L "$gd/gitdir" ] || return 1
+  IFS= read -r -n 1024 back < "$gd/gitdir" || [ -n "$back" ] || return 1
+  back="${back%"$cr"}"
+  case "$back" in /*|[A-Za-z]:/*) ;; *) back="$gd/$back" ;; esac   # worktree.useRelativePaths
+  [ "$back" -ef "$w/.git" ] || return 1
+  { [ -f "$gd/HEAD" ] && [ ! -L "$gd/HEAD" ]; } || return 1
+  IFS= read -r -n 1024 h < "$gd/HEAD" || [ -n "$h" ] || return 1
+  h="${h%"$cr"}"; [ "$h" = "ref: refs/heads/$b" ]
+}
+# --- end wtvalid ---
 wt=""; wbr=""; wbase=""; wfrom=""; wtok=0; iso=0; rec="$d/worktree"
-if [ -n "$top" ] && [ -f "$rec" ] && [ ! -L "$rec" ]; then
+if [ "$isolation" = worktree ] && [ -n "$top" ] && [ -f "$rec" ] && [ ! -L "$rec" ]; then
   iso=1; i=0
   while [ "$i" -lt 16 ] && { IFS= read -r -n 1024 ln || [ -n "$ln" ]; }; do
     i=$((i + 1)); ln="${ln%"$cr"}"; ln="${ln#"$bom"}"
@@ -63,29 +108,7 @@ if [ -n "$top" ] && [ -f "$rec" ] && [ ! -L "$rec" ]; then
   case "$wbr" in autopilot/*) case "$wbr" in *[!A-Za-z0-9/_.-]*) wbr="" ;; esac ;; *) wbr="" ;; esac
   case "$wbase" in autopilot-start-*) case "$wbase" in *[!A-Za-z0-9_.-]*) wbase="" ;; esac ;; *) wbase="" ;; esac
   case "$wfrom" in *[!A-Za-z0-9/_.-]*|-*) wfrom="" ;; esac
-  gitdirof() {
-    R=""; local g="$1/.git" l=""
-    if [ -d "$g" ] && [ ! -L "$g" ]; then R="$g"; return 0; fi
-    { [ -f "$g" ] && [ ! -L "$g" ]; } || return 1
-    IFS= read -r -n 1024 l < "$g" || [ -n "$l" ] || return 1
-    l="${l%"$cr"}"; case "$l" in "gitdir: "*) R="${l#gitdir: }" ;; *) return 1 ;; esac
-    case "$R" in /*|[A-Za-z]:/*) ;; *) R="$1/$R" ;; esac
-    R="${R%/}"
-  }
-  # A real linked worktree of this repository: its .git points into <git dir>/worktrees/<name>, whose gitdir file
-  # points back to that .git.
-  if [ -n "$wt" ] && [ -d "$wt" ] && gitdirof "$top"; then
-    common="$R"; [ -f "$top/.git" ] && common="${common%/worktrees/*}"
-    if [ -f "$wt/.git" ] && gitdirof "$wt"; then
-      w="${R%/*}"; back=""
-      if [ "${w##*/}" = worktrees ] && [ "${w%/worktrees}" -ef "$common" ] && [ -f "$R/gitdir" ] && [ ! -L "$R/gitdir" ]; then
-        IFS= read -r -n 1024 back < "$R/gitdir" || :
-        back="${back%"$cr"}"
-        case "$back" in '') ;; /*|[A-Za-z]:/*) ;; *) back="$R/$back" ;; esac
-        [ -n "$back" ] && [ "$back" -ef "$wt/.git" ] && wtok=1
-      fi
-    fi
-  fi
+  wtvalid "$wt" "$wbr" "$top" && wtok=1
 fi
 gr="$root"; [ "$wtok" = 1 ] && gr="$wt"
 gw_() { git -c core.fsmonitor=false --no-optional-locks -C "$gr" "$@"; }   # the checkout the run works in
