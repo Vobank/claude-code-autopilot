@@ -61,6 +61,23 @@ In the Android app there is one token per computer, and a "Pair with another com
 | Send an instruction | Writes one file, `<config>/autopilot-remote/inbox/<owner session id>/<time>-<rand>.msg` (outside the project, written atomically; at most 20 undelivered, 2000 characters each). At its next stop the owning session's Stop hook hands all of them, in order and whole, to Claude as a message from you, renames them to `.sent` and deletes them at the next stop of the turn they started (if Claude Code dropped that reason, a fresh turn gets them again, marked "sent again", within a day of delivery). Accepted only once the run has a session owner (otherwise "autopilot is just starting"). |
 | Stop | Writes `.claude/autopilot/stop` (the same file the autopilot panel's Stop uses). Claude finishes the current step, commits and summarises; the hook's reason says "pressed Stop (autopilot panel or phone app)". |
 | Open the log | Shows `log.md` (up to the last 64 KB) |
+| Review decisions | See [Decisions inbox](#decisions-inbox) below |
+
+### Decisions inbox
+
+Autopilot asks no questions; it records each choice it made without you under "Decisions to review" in its
+log, numbered `D-1`, `D-2`… The card's **Decisions to review** list shows them (open ones first, with any
+`- Why:` lines under them) and offers three buttons:
+
+- **Approve** — Claude marks it `[approved]`.
+- **Veto** (asks for an optional "what to do instead") — Claude undoes that choice: it reverts or reworks the
+  slice it shaped as a normal commit, keeps the tests green and marks it `[vetoed]` with what it did.
+- **Explain** (optional question) — Claude writes the reasoning under the decision; the phone shows it.
+
+Each tap becomes one ordinary phone instruction (`veto D-7: keep the flag (…)`), with the same limits and
+delivery as a typed one. Only the id and your note go into it, never text from the log. The server reads the
+log's decisions section (`GET /api/decisions?id=<project>`, signed like every call; at most 50 items, 400
+characters each, control characters removed); the app shows that text as plain text.
 
 To talk to a session that is **not** on autopilot, use Remote Control in the official Claude app — that is what
 it is for. Autopilot Remote complements it with an at-a-glance dashboard and works without a Claude account
