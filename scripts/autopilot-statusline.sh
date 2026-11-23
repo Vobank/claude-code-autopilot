@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # claude-code-autopilot v2.1.0 — status line: saves subscription-limit percentages for the autopilot hook
-# and shows the user's previous status line (if any) or the percentages, plus an "autopilot" marker while it runs.
+# and shows the user's previous status line (if any) or the percentages, plus an "autopilot" marker while it runs
+# (with "verified X/Y · claimed Z/Y" from .claude/autopilot/bar-status once the bar's checks have been run).
 # https://github.com/Vobank/claude-code-autopilot
 # Pure bash parsing (no sed/grep forks) — status lines refresh often and forks are slow on Windows.
 input="$(cat)"
@@ -63,6 +64,20 @@ if [ -n "$proj" ] && [ -f "$proj/.claude/autopilot/on" ] && [ ! -L "$proj/.claud
   case "$owner" in *[!A-Za-z0-9_-]*) owner="" ;; esac
   # Mirror the hook: owned runs show only in the owner; an unowned flag only where no session id is known.
   if { [ -n "$owner" ] && [ "$owner" = "$me" ]; } || { [ -z "$owner" ] && [ -z "$me" ]; }; then mark="▶ $lap"; fi
+  # Verified vs claimed bar criteria, from the last autopilot-verify-bar.sh run (header lines only, bounded).
+  bs="$proj/.claude/autopilot/bar-status"
+  if [ -n "$mark" ] && [ -f "$bs" ] && [ ! -L "$bs" ]; then
+    bt=""; bc=""; bv=""; i=0
+    while [ "$i" -lt 8 ] && { IFS= read -r -n 256 ln || [ -n "$ln" ]; }; do
+      i=$((i + 1)); ln="${ln%"$cr"}"
+      case "$ln" in total=*) bt="${ln#total=}" ;; claimed=*) bc="${ln#claimed=}" ;; verified=*) bv="${ln#verified=}" ;; esac
+    done < "$bs"
+    case "$bt$bc$bv" in *[!0-9]*|'') ;; *)
+      if [ -n "$bt" ] && [ -n "$bc" ] && [ -n "$bv" ] && [ "${#bt}" -le 4 ] && [ "$bt" -gt 0 ]; then
+        if [ "$lang" = ru ]; then mark="$mark · проверено $bv/$bt · заявлено $bc/$bt"; else mark="$mark · verified $bv/$bt · claimed $bc/$bt"; fi
+      fi ;;
+    esac
+  fi
 fi
 
 orig="$cfgdir/hooks/autopilot-statusline-orig.sh"
