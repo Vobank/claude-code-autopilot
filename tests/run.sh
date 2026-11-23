@@ -1510,6 +1510,19 @@ stl 'session=s\nnonce=qwer7tyu8iCCCCCC\n' 'tag=autopilot-start-20261123-1010\nmo
 [ ! -e "$ST/run" ] && [ "$(nstale)" = 1 ] && ok "settle: a run file without flag= under a nonce flag is moved aside" || bad "settle no flag=" "$(ls -a "$ST")"
 stl 'session=s\nnonce=qwer7tyu8iCCCCCC\n' 'tag=autopilot-start-20261123-1010\nmode=worktree\nflag=CCCCCC\nstopped=AAAAAA\n'
 [ ! -e "$ST/run" ] && [ "$(nstale)" = 1 ] && ok "settle: a stopped= line naming another stamp is not this flag's file: moved aside" || bad "settle other stopped" "$(ls -a "$ST")"
+stl 'session=s\nnonce=qwer7tyu8iCCCCCC\n' 'tag=autopilot-start-20261123-1010\nmode=branch\nflag=CCCCCC'
+[ "$(cat "$ST/run")" = "tag=autopilot-start-20261123-1010
+mode=branch
+flag=CCCCCC
+stopped=CCCCCC" ] && ok "settle (r18): a run file without a final newline gets one before stopped=" || bad "settle no final newline" "$(cat -v "$ST/run")"
+stl 'session=s\nnonce=qwer7tyu8iCCCCCC\n' 'tag=autopilot-start-20261123-1010\nmode=branch\nflag=CCCCCC\n1\n2\n3\n4\n5\n6\n7\n8\n9\n10\n11\n12\n13\n14\n'
+( cd "$C/elsewhere" && "$SH" "$SETTLE" "$P" )
+[ ! -e "$ST/run" ] && [ "$(nstale)" = 1 ] && ok "settle (r18): a run file of more than 16 lines is malformed: moved aside, never appended to" || bad "settle oversize" "$(ls -a "$ST")"
+if [ "$(id -u 2>/dev/null)" != 0 ]; then
+  stl 'session=s\nnonce=qwer7tyu8iCCCCCC\n' 'tag=autopilot-start-20261123-1010\nmode=branch\nflag=CCCCCC\n'; chmod a-w "$ST/run"
+  ERR="$( cd "$C/elsewhere" && "$SH" "$SETTLE" "$P" 2>&1 )"; CODE=$?; chmod u+w "$ST/run"
+  [ "$CODE" = 0 ] && [ -z "$ERR" ] && ok "settle (r18): a read-only run file: exit 0, no stderr noise" || bad "settle read-only" "code $CODE [$ERR]"
+fi
 # moving aside never lands on (or inside) an existing name
 stl '' ''; t0="$(date +%s)"; for k in 0 1 2 3; do mkdir "$ST/run.stale-$((t0 + k))"; done
 printf 'session=s\nnonce=qwer7tyu8iAAAAAA\n' > "$ST/on"; printf 'tag=autopilot-start-20261123-1010\nmode=branch\nflag=CCCCCC\n' > "$ST/run"

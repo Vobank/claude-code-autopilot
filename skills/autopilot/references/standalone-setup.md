@@ -201,14 +201,14 @@ readflag
 # file are read the way runid reads them (bounded, never through a link, CR and BOM stripped; the flag's LAST nonce=
 # line, letters, digits, _ and - only, at least 8 characters, not the skill's example value; the run file's first
 # flag= and stopped= lines). When the run file's flag= is the last 6 characters of that nonce, stopped=<that stamp> is
-# appended (once: a file that already has it is left alone), which the report and the doctor require of a stamped run
+# appended (once: a file that already has it is left alone; after a newline if the last line lacked one), which the report and the doctor require of a stamped run
 # file once the flag is gone. Otherwise — no flag= line, another stamp, or a stopped= line naming another stamp — the
 # file is an earlier run's leftover (or not one the flows wrote) and is moved aside to run.stale-<epoch> (never over an
-# existing name), so nothing after this trusts it. No run file, a linked one, no flag, or a flag without a usable nonce
+# existing name), so nothing after this trusts it; so is a run file of more than 16 lines (longer than runid reads). No run file, a linked one, no flag, or a flag without a usable nonce
 # (older runs, the example value): nothing is changed. Builtins only, except one mv (and date on bash < 5) when a file
 # is moved aside. No git.
 settle() {
-  local f="$1/run" fl="$1/on" ln i=0 fn="" rflag="" rstop="" ts dst n=0
+  local f="$1/run" fl="$1/on" ln i=0 fn="" rflag="" rstop="" ts dst n=0 nonl=0 big=0
   { [ -f "$f" ] && [ ! -L "$f" ] && [ -f "$fl" ] && [ ! -L "$fl" ]; } || return 0
   while [ "$i" -lt 16 ] && { IFS= read -r -n 256 ln || [ -n "$ln" ]; }; do
     i=$((i + 1)); ln="${ln%"$cr"}"; ln="${ln#"$bom"}"
@@ -217,15 +217,24 @@ settle() {
   case "$fn" in *[!A-Za-z0-9_-]*) fn="" ;; esac
   { [ "${#fn}" -ge 8 ] && [ "$fn" != k3v9q2xw7m4p ]; } || return 0
   i=0
-  while [ "$i" -lt 16 ] && { IFS= read -r -n 1024 ln || [ -n "$ln" ]; }; do
-    i=$((i + 1)); ln="${ln%"$cr"}"; ln="${ln#"$bom"}"
-    case "$ln" in
-      flag=*)    [ -z "$rflag" ] && rflag="${ln#flag=}" ;;
-      stopped=*) [ -z "$rstop" ] && rstop="${ln#stopped=}" ;;
-    esac
-  done < "$f"
-  if [ -n "$rflag" ] && [ "${fn: -6}" = "$rflag" ] && { [ -z "$rstop" ] || [ "$rstop" = "$rflag" ]; }; then
-    [ -z "$rstop" ] && printf 'stopped=%s\n' "$rflag" >> "$f"
+  {
+    while [ "$i" -lt 16 ]; do
+      if IFS= read -r -n 1024 ln; then :; elif [ -n "$ln" ]; then nonl=1; else break; fi
+      i=$((i + 1)); ln="${ln%"$cr"}"; ln="${ln#"$bom"}"
+      case "$ln" in
+        flag=*)    [ -z "$rflag" ] && rflag="${ln#flag=}" ;;
+        stopped=*) [ -z "$rstop" ] && rstop="${ln#stopped=}" ;;
+      esac
+    done
+    # a 17th line: longer than the window runid reads, so malformed (moved aside below)
+    [ "$i" -ge 16 ] && [ "$nonl" = 0 ] && { IFS= read -r -n 1 ln || [ -n "$ln" ]; } && big=1
+  } < "$f"
+  if [ "$big" = 0 ] && [ -n "$rflag" ] && [ "${fn: -6}" = "$rflag" ] && { [ -z "$rstop" ] || [ "$rstop" = "$rflag" ]; }; then
+    if [ -z "$rstop" ]; then
+      # a last line without its newline gets one first, so stopped= is a line of its own
+      if [ "$nonl" = 1 ]; then { printf '\nstopped=%s\n' "$rflag" >> "$f"; } 2>/dev/null
+      else { printf 'stopped=%s\n' "$rflag" >> "$f"; } 2>/dev/null; fi
+    fi
     return 0
   fi
   ts="${EPOCHSECONDS:-}"; [ -n "$ts" ] || ts="$(date +%s)"
@@ -767,14 +776,14 @@ cr=$'\r'; bom=$'\xef\xbb\xbf'
 # file are read the way runid reads them (bounded, never through a link, CR and BOM stripped; the flag's LAST nonce=
 # line, letters, digits, _ and - only, at least 8 characters, not the skill's example value; the run file's first
 # flag= and stopped= lines). When the run file's flag= is the last 6 characters of that nonce, stopped=<that stamp> is
-# appended (once: a file that already has it is left alone), which the report and the doctor require of a stamped run
+# appended (once: a file that already has it is left alone; after a newline if the last line lacked one), which the report and the doctor require of a stamped run
 # file once the flag is gone. Otherwise — no flag= line, another stamp, or a stopped= line naming another stamp — the
 # file is an earlier run's leftover (or not one the flows wrote) and is moved aside to run.stale-<epoch> (never over an
-# existing name), so nothing after this trusts it. No run file, a linked one, no flag, or a flag without a usable nonce
+# existing name), so nothing after this trusts it; so is a run file of more than 16 lines (longer than runid reads). No run file, a linked one, no flag, or a flag without a usable nonce
 # (older runs, the example value): nothing is changed. Builtins only, except one mv (and date on bash < 5) when a file
 # is moved aside. No git.
 settle() {
-  local f="$1/run" fl="$1/on" ln i=0 fn="" rflag="" rstop="" ts dst n=0
+  local f="$1/run" fl="$1/on" ln i=0 fn="" rflag="" rstop="" ts dst n=0 nonl=0 big=0
   { [ -f "$f" ] && [ ! -L "$f" ] && [ -f "$fl" ] && [ ! -L "$fl" ]; } || return 0
   while [ "$i" -lt 16 ] && { IFS= read -r -n 256 ln || [ -n "$ln" ]; }; do
     i=$((i + 1)); ln="${ln%"$cr"}"; ln="${ln#"$bom"}"
@@ -783,15 +792,24 @@ settle() {
   case "$fn" in *[!A-Za-z0-9_-]*) fn="" ;; esac
   { [ "${#fn}" -ge 8 ] && [ "$fn" != k3v9q2xw7m4p ]; } || return 0
   i=0
-  while [ "$i" -lt 16 ] && { IFS= read -r -n 1024 ln || [ -n "$ln" ]; }; do
-    i=$((i + 1)); ln="${ln%"$cr"}"; ln="${ln#"$bom"}"
-    case "$ln" in
-      flag=*)    [ -z "$rflag" ] && rflag="${ln#flag=}" ;;
-      stopped=*) [ -z "$rstop" ] && rstop="${ln#stopped=}" ;;
-    esac
-  done < "$f"
-  if [ -n "$rflag" ] && [ "${fn: -6}" = "$rflag" ] && { [ -z "$rstop" ] || [ "$rstop" = "$rflag" ]; }; then
-    [ -z "$rstop" ] && printf 'stopped=%s\n' "$rflag" >> "$f"
+  {
+    while [ "$i" -lt 16 ]; do
+      if IFS= read -r -n 1024 ln; then :; elif [ -n "$ln" ]; then nonl=1; else break; fi
+      i=$((i + 1)); ln="${ln%"$cr"}"; ln="${ln#"$bom"}"
+      case "$ln" in
+        flag=*)    [ -z "$rflag" ] && rflag="${ln#flag=}" ;;
+        stopped=*) [ -z "$rstop" ] && rstop="${ln#stopped=}" ;;
+      esac
+    done
+    # a 17th line: longer than the window runid reads, so malformed (moved aside below)
+    [ "$i" -ge 16 ] && [ "$nonl" = 0 ] && { IFS= read -r -n 1 ln || [ -n "$ln" ]; } && big=1
+  } < "$f"
+  if [ "$big" = 0 ] && [ -n "$rflag" ] && [ "${fn: -6}" = "$rflag" ] && { [ -z "$rstop" ] || [ "$rstop" = "$rflag" ]; }; then
+    if [ -z "$rstop" ]; then
+      # a last line without its newline gets one first, so stopped= is a line of its own
+      if [ "$nonl" = 1 ]; then { printf '\nstopped=%s\n' "$rflag" >> "$f"; } 2>/dev/null
+      else { printf 'stopped=%s\n' "$rflag" >> "$f"; } 2>/dev/null; fi
+    fi
     return 0
   fi
   ts="${EPOCHSECONDS:-}"; [ -n "$ts" ] || ts="$(date +%s)"
