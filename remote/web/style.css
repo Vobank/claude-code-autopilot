@@ -1,6 +1,6 @@
 :root {
   --bg: #f6f7f9; --card: #ffffff; --text: #14161a; --muted: #5d6573; --line: #e3e6eb;
-  --accent: #3b6cf6; --accent-text: #ffffff; --ok: #1f9d55; --warn: #c27c0e; --danger: #d0342c;
+  --accent: #3b6cf6; --accent-text: #ffffff; --ok: #167a41; --warn: #8f5a00; --danger: #d0342c;
   --bar: #e8ebf0; --shadow: 0 1px 2px rgba(16, 24, 40, .06), 0 1px 3px rgba(16, 24, 40, .08);
   color-scheme: light dark;
 }
@@ -19,12 +19,12 @@ body {
   -webkit-text-size-adjust: 100%;
 }
 .top {
-  position: sticky; top: 0; z-index: 2; display: flex; align-items: center; justify-content: space-between;
+  gap: 12px; position: sticky; top: 0; z-index: 2; display: flex; align-items: center; justify-content: space-between;
   padding: 12px 16px; background: color-mix(in srgb, var(--bg) 88%, transparent); backdrop-filter: blur(8px);
   border-bottom: 1px solid var(--line);
 }
 .brand { display: flex; align-items: center; gap: 10px; font-weight: 650; font-size: 17px; }
-.conn { display: flex; align-items: center; gap: 6px; font-size: 13px; color: var(--muted); }
+.conn { display: flex; align-items: center; gap: 6px; font-size: 13px; color: var(--muted); min-width: 0; text-align: right; overflow-wrap: anywhere; }
 .dot { width: 8px; height: 8px; border-radius: 50%; background: var(--muted); }
 .conn.ok .dot { background: var(--ok); }
 .conn.bad .dot { background: var(--danger); }
@@ -46,14 +46,21 @@ input, textarea {
 input:focus, textarea:focus, button:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
 button {
   font: inherit; font-weight: 600; border-radius: 10px; padding: 10px 14px; border: 1px solid transparent;
-  cursor: pointer; min-height: 44px; white-space: nowrap;
+  cursor: pointer; min-height: 44px; min-width: 44px; line-height: 1.25;   /* long de/pl labels wrap instead of overflowing */
 }
+summary, #pairOther { min-height: 44px; display: flex; align-items: center; }
+summary:focus-visible, a:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: 4px; }
+.banner { border-color: var(--danger); }
+.banner p { margin: 0 0 6px; overflow-wrap: anywhere; }
+.hint { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.hint.delivered { color: var(--ok); font-weight: 600; }
+.hint.queued { color: var(--warn); }
 button:disabled { opacity: .5; cursor: default; }
 .primary { background: var(--accent); color: var(--accent-text); }
 .danger { background: transparent; color: var(--danger); border-color: color-mix(in srgb, var(--danger) 55%, transparent); }
 .ghost { background: transparent; color: var(--text); border-color: var(--line); }
 .limits { display: grid; gap: 14px; }
-.lrow { display: flex; justify-content: space-between; font-weight: 600; }
+.lrow { display: flex; justify-content: space-between; gap: 8px; font-weight: 600; }
 .bar { height: 8px; border-radius: 4px; background: var(--bar); overflow: hidden; margin: 6px 0 4px; }
 .bar i { display: block; height: 100%; width: 0; background: var(--ok); border-radius: 4px; transition: width .4s; }
 .bar i.warn { background: var(--warn); }
@@ -66,7 +73,7 @@ button:disabled { opacity: .5; cursor: default; }
 .offhint { margin: 12px 0 0; }
 [hidden] { display: none !important; }
 .facts { margin: 0; display: grid; gap: 8px; }
-.fact dt { font-size: 12px; text-transform: uppercase; letter-spacing: .04em; color: var(--muted); }
+.fact dt { overflow-wrap: anywhere; font-size: 12px; text-transform: uppercase; letter-spacing: .04em; color: var(--muted); }
 .fact dd { margin: 2px 0 0; overflow-wrap: anywhere; }
 .waiting { margin: 12px 0 0; border-top: 1px solid var(--line); padding-top: 10px; }
 .waiting summary { cursor: pointer; font-weight: 600; color: var(--warn); }
@@ -87,3 +94,6 @@ dialog::backdrop { background: rgba(0, 0, 0, .45); }
 .qrs { display: grid; gap: 16px; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); }
 .qrs h2 { text-align: center; margin-bottom: 4px; }
 code.link { display: block; overflow-wrap: anywhere; font-size: 12px; background: var(--bg); padding: 8px; border-radius: 8px; border: 1px solid var(--line); }
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { transition: none !important; animation: none !important; scroll-behavior: auto !important; }
+}

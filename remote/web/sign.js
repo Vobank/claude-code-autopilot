@@ -5,6 +5,8 @@
  * carries a timestamp, a random nonce and an HMAC of them plus the method, path and body hash.
  * A listener on the Wi-Fi sees signatures, which cannot be reused (the server rejects old or repeated
  * nonces) and do not reveal the token.
+ * Replies are signed the same way (X-AR-Reply-Sig over the request's nonce, the status and the body hash),
+ * so a listener cannot rewrite what the app shows either: verifyReply() checks it before anything is rendered.
  */
 'use strict';
 
@@ -87,7 +89,16 @@ const ArSign = (() => {
     return { 'X-AR-Time': time, 'X-AR-Nonce': n, 'X-AR-Sig': hex(hmac(utf8(token), utf8(canonical))) };
   }
 
-  return { sha256Hex: s => hex(sha256(utf8(s))), hmacHex: (k, m) => hex(hmac(utf8(k), utf8(m))), headers };
+  /** Is `given` (the X-AR-Reply-Sig header) the computer's signature over this reply to the request with `nonce`? */
+  function verifyReply(token, nonce, status, bodyBytes, given) {
+    const want = hex(hmac(utf8(token), utf8(`reply\n${nonce}\n${status}\n${hex(sha256(bodyBytes))}`)));
+    if (typeof given !== 'string' || given.length !== want.length) return false;
+    let diff = 0;
+    for (let i = 0; i < want.length; i++) diff |= want.charCodeAt(i) ^ given.charCodeAt(i);
+    return diff === 0;
+  }
+
+  return { sha256Hex: s => hex(sha256(utf8(s))), hmacHex: (k, m) => hex(hmac(utf8(k), utf8(m))), headers, verifyReply };
 })();
 
 if (typeof module !== 'undefined') module.exports = ArSign;

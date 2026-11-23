@@ -30,6 +30,9 @@ Summary below, details in [docs/security.md](docs/security.md).
   **any phone browser** (can be added to the home screen; on iPhone the home-screen icon has its own storage, so paste the pairing link into it once).
 - **No cloud, no account:** a small server on your computer (Python 3.9+, standard library only) serves the app
   and answers only paired phones.
+- **Offline-aware:** when the computer cannot be reached the app keeps the last data, says when it was last updated,
+  retries with growing pauses (a Retry button tries at once), and a message you sent shows "queued" until Claude has it, then "delivered".
+- Every reply from the computer is signed too; a reply that fails the check is not shown ("reply not authentic").
 - Interface in **12 languages** (English, Russian, Chinese, Spanish, Portuguese, German, French, Japanese, Korean,
   Turkish, Polish, Ukrainian; picked from the phone's language), light and dark theme.
 
