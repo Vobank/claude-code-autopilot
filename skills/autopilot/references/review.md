@@ -66,41 +66,60 @@ scratch directory, follow the README from zero as a new user, and work through t
 
 ## Canary round
 
-"Only nits" means something only if the reviewer would have caught a real bug. A canary round measures
-that: 1–2 known bugs are planted into a scratch copy of the run's HEAD, the reviewer reviews that copy
+"Only nits" means something only if the reviewer would have caught a real bug. A canary round measures that: 1–2 known bugs are planted into a scratch copy of the run's HEAD, the reviewer reviews that copy
 without being told, and the round is scored by whether it reported them.
+
+**What it hides, and what it does not.** The canary is hidden from the reviewer's brief and from the copy's git
+history (one fresh commit, nothing to diff against your branch). It is **not a sandbox**: the sealed canary file sits
+on the same filesystem (read-only, outside the project, under `~/.claude/autopilot-canary/<ID>/`), so a reviewer that
+goes looking can find it; the saboteur's confinement is enforced by its prompt only. Never put a path to either in
+the reviewer's brief.
+
+**When to run one (bounded cost).** Only on the round that would *confirm* convergence: after one nits-only round,
+the next confirming review is a canary round — never earlier. At most **2 canary rounds per convergence attempt**:
+if the first misses a canary, one stronger retry (fresh agent, `effort: high`, narrower scope) is the maximum; if that
+misses too, fall back to the normal rule (two nits-only reviews in a row) and note in the log and summary
+"canary not caught — convergence measured without canary". Ask first: `bash "${CLAUDE_PLUGIN_ROOT}/scripts/autopilot-canary.sh" gate --rounds <N>`
+(N = canary rounds already run in this attempt) prints `canary=no` when N is 2, when the 5-hour usage in
+`~/.claude/autopilot-usage` is above 50%, or when the weekly budget is nearly spent (within 10 points of
+`weekly_limit`, not on a free day) — then skip the canary round and use the normal rule, noting that convergence was
+measured without canary. No usage file: the usage rules cannot apply, the round limit still does.
 
 1. **Commit**, then create the scratch copy:
    `bash "${CLAUDE_PLUGIN_ROOT}/scripts/autopilot-canary.sh" create --project "<project root>"`
    (with isolation add `--from "<the run's worktree>"`). It adds a throwaway worktree
    `<project>-canary-<ID>` on the branch `autopilot-canary/<ID>` — never your checkout or the run's
-   branch — and prints `id=`, `scratch=` and `canaries=` (the sealed canary file, in the state folder).
+   branch — and prints `id=`, `scratch=` and `canaries=` (the sealed canary file, outside the project in `~/.claude/autopilot-canary/<ID>/`).
 2. **Plant**: the `autopilot:saboteur` agent (sonnet), given `scratch=`, `canaries=` and one line on
    what the product does. It edits only the scratch copy, writes the canary file and replies only with a
    count. **Do not read the canary file** before step 5: you must not leak it into the brief.
 3. **Seal**: `bash "${CLAUDE_PLUGIN_ROOT}/scripts/autopilot-canary.sh" seal --project "<project root>" <ID>`.
    It checks the canary file (1–2 canaries, every changed file recorded, every canary file changed),
    commits the plant on the scratch branch and exports the tree as a fresh repository with one commit and
-   no history, `<project>-canary-<ID>-review` (printed as `review=`): the reviewer can neither see the
-   canary file nor diff against your branch.
+   no history, `<project>-canary-<ID>-review` (printed as `review=`): the copy holds no canary file and no
+   history to diff against your branch (hidden, not sandboxed — see above). It also refuses to seal if the run's
+   branch or main moved since `create` (the saboteur is confined by its prompt only).
 4. **Review** `review=` exactly like an ordinary strict review — same agent, same brief, the goal and the
    bar — with the review path as `<project path>`. Never mention canaries, planted bugs or a test.
    Save its reply to a file in the state folder (e.g. `.claude/autopilot/canary/<ID>/findings.md`).
 5. **Score**: `bash "${CLAUDE_PLUGIN_ROOT}/scripts/autopilot-canary.sh" score --project "<project root>" <ID> <findings file>`.
-   A canary is reported when a finding rated minor or worse names its file and one of its keywords or a
-   line within 3 of it. It prints the recall and `counts toward convergence: yes` only when every canary
+   A canary is reported when a finding rated minor or worse names its file and either a specific
+   identifier from its keywords (not a generic word like "error" or "bug") or a line within 3 of it. A finding with
+   no severity word still matches and counts as minor; an unrated list item that matches nothing counts as minor too,
+   so it blocks "nits-only". It prints the recall and `counts toward convergence: yes` only when every canary
    was reported **and** the findings that match no canary are nits only; it appends the round to
    `.claude/autopilot/canary.tsv`, which the review packet (`report.md`) summarises as canary recall.
 6. **Use the findings**: drop those that match a canary; the rest are about your real code (the copy is
    your HEAD plus the canaries) — verify them in your checkout and plan them as usual.
 7. **Clean up**: `bash "${CLAUDE_PLUGIN_ROOT}/scripts/autopilot-canary.sh" clean --project "<project root>" <ID>`
-   removes that round's scratch worktree, its `autopilot-canary/<ID>` branch and its review copy — nothing
+   removes that round's scratch worktree, its `autopilot-canary/<ID>` branch, its review copy and its sealed canary file — nothing
    else (`clean --all` for every round not cleaned yet, e.g. after an interrupted run).
 
 **Verdicts.** `counts: yes` → this review counts toward "two nits-only reviews in a row". Canaries
-missed → the review is not trusted, the count restarts: record the miss in "Decisions to review", run the
-next review as another canary round, and if the same reviewer setup misses twice, strengthen it (a fresh
-agent, `effort: high`, a narrower scope per agent) rather than lowering the bar. Canaries found but other
+missed → the review is not trusted, the count restarts: record the miss in "Decisions to review" and run **one**
+stronger retry as a second canary round (a fresh agent, `effort: high`, a narrower scope per agent — not a lower
+bar). A second miss ends the canary rounds of this attempt: fall back to the normal rule and note "canary not caught —
+convergence measured without canary". Canaries found but other
 majors left → an ordinary review with work to do.
 
 Without the plugin's script, do the same by hand: `git worktree add -b autopilot-canary/<ID>

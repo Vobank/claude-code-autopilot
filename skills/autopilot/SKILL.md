@@ -412,8 +412,11 @@ that this one does not yet, and that a real user of *this* product would notice)
 find only nits and you cannot name a new criterion a real user would notice, the product is
 finished for its scope: switch autopilot off per section 9 and say so honestly in the summary.
 Do not invent work to stay busy. A nits-only review counts here only from a **canary round** in which
-the reviewer also reported every planted bug (`references/review.md`, "Canary round"): from the first
-nits-only review on, run each strict review as a canary round, and say the canary recall in the summary.
+the reviewer also reported every planted bug (`references/review.md`, "Canary round"): only the review that
+would confirm convergence (the one after a nits-only round) is a canary round, at most 2 per attempt (one stronger
+retry after a miss, then the normal rule with the note "canary not caught — convergence measured without canary");
+skip canary rounds when `autopilot-canary.sh gate` says no (5-hour usage above 50%, weekly budget nearly spent).
+The canary is hidden from the reviewer, not sandboxed. Say the canary recall in the summary.
 
 ## 7. If the user writes during work
 

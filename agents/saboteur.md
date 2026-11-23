@@ -40,8 +40,11 @@ C1|src/parse.py|42|off-by-one,last record,range(len(rows) - 1)|parse_rows drops 
 
 `ID|path relative to the project (as in the scratch copy)|line number of the bug in the changed file|keywords|what
 goes wrong for a user`. Keywords: 2–4 distinctive comma-separated words a finding about this bug would contain
-(the function name, the symptom, the faulty expression) — the scorer counts a finding that names the file and a
-keyword, or the file and a line within 3 of yours.
+(the function name, the variable, the faulty expression — at least one specific identifier of 4+ characters that occurs
+in the file; generic words like error, bug, value or return do not count and the seal refuses them) — the scorer counts a
+finding that names the file and one of those, or the file and a line within 3 of yours. The canary file path you are given
+is outside the project; write only that file and the scratch copy. This confinement rests on these instructions: the seal
+refuses if the run's branch or main moved while you ran.
 
 ## Reply
 Only: how many canaries you planted and that the canary file is written. **Do not describe the bugs** — the caller
