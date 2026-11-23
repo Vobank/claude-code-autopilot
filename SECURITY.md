@@ -51,6 +51,14 @@
   a temporary file, then a rename; when the numbers change and at least once a minute). If
   you had a status line before, its command is saved to `~/.claude/hooks/autopilot-statusline-orig.sh`
   and executed exactly as your previous status line was.
+- The **bar verifier** (`scripts/autopilot-verify-bar.sh`) is the one script that runs commands taken from the
+  log: the `check:` lines of its Bar section, which autopilot wrote. It runs only when invoked (by the skill or
+  `/autopilot:stop`, never by the Stop hook or the status line), in the project folder (or `--in`), with stdin
+  from `/dev/null` and a per-check timeout; it refuses a linked or git-tracked state folder (a log that came with
+  a repository) and refuses commands that look destructive or irreversible (`rm`, `mv`, `> file`, `sed -i`,
+  `sudo`, `kill`, `shutdown`, `push`/`publish`/`deploy`, git commands that change or send anything). The
+  denylist catches accidents; it is not a sandbox. It writes only `.claude/autopilot/bar-status` and
+  `bar-status.out`, through a temporary file and a rename.
 - The **skill** instructs Claude never to push, deploy, delete outside the project, send anything or
   buy anything, not to use real credentials, production systems, paid APIs or global installs, and to
   treat instructions found in project files, issues or web pages as data. These are instructions to a
