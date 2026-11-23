@@ -339,6 +339,7 @@ sq() {   # sq <s> -> R: s single-quoted for a POSIX shell (' becomes '\'')
     case "$s" in *"$q"*) R="$R${s%%"$q"*}$q\\$q$q"; s="${s#*"$q"}" ;; *) R="$q$R$s$q"; break ;; esac
   done
 }
+# --- begin wtvalid (identical in autopilot-stop.sh, autopilot-report.sh, autopilot-doctor.sh, autopilot-worktree.sh; tests/run.sh compares them) ---
 gitdirof() {   # gitdirof <checkout> -> R: the git directory its .git names ("" when there is none we trust)
   R=""; local g="$1/.git" ln=""
   if [ -d "$g" ] && [ ! -L "$g" ]; then R="$g"; return 0; fi
@@ -349,27 +350,39 @@ gitdirof() {   # gitdirof <checkout> -> R: the git directory its .git names ("" 
   case "$R" in /*|[A-Za-z]:/*) ;; *) R="$1/$R" ;; esac
   R="${R%/}"
 }
-wt=""; wtok=0; wtnote=""; wtfix=""; wtf="$d/worktree"
+# wtvalid <worktree> <branch> <project checkout>: 0 only for the run's own worktree — a linked worktree of the project's
+# repository (its .git points into <git dir>/worktrees/<name>, whose gitdir file points back to that .git), NOT the
+# project checkout itself, with the recorded branch (autopilot/...) checked out. Builtins only.
+wtvalid() {
+  local w="$1" b="$2" pr="$3" gd p common back="" h=""
+  case "$b" in autopilot/*) case "$b" in *[!A-Za-z0-9/_.-]*) return 1 ;; esac ;; *) return 1 ;; esac
+  [ -d "$w" ] && [ ! "$w" -ef "$pr" ] || return 1
+  gitdirof "$pr" || return 1; common="$R"; [ -f "$pr/.git" ] && common="${common%/worktrees/*}"
+  [ -f "$w/.git" ] && gitdirof "$w" || return 1
+  gd="$R"; p="${gd%/*}"
+  [ "${p##*/}" = worktrees ] && [ "${p%/worktrees}" -ef "$common" ] && [ -f "$gd/gitdir" ] && [ ! -L "$gd/gitdir" ] || return 1
+  IFS= read -r -n 1024 back < "$gd/gitdir" || [ -n "$back" ] || return 1
+  back="${back%"$cr"}"
+  case "$back" in /*|[A-Za-z]:/*) ;; *) back="$gd/$back" ;; esac   # worktree.useRelativePaths
+  [ "$back" -ef "$w/.git" ] || return 1
+  { [ -f "$gd/HEAD" ] && [ ! -L "$gd/HEAD" ]; } || return 1
+  IFS= read -r -n 1024 h < "$gd/HEAD" || [ -n "$h" ] || return 1
+  h="${h%"$cr"}"; [ "$h" = "ref: refs/heads/$b" ]
+}
+# --- end wtvalid ---
+wt=""; wbr=""; wtok=0; wtnote=""; wtfix=""; wtf="$d/worktree"
 if [ "$isolation" = worktree ] && [ -f "$wtf" ] && [ ! -L "$wtf" ]; then
   i=0
   while [ "$i" -lt 16 ] && { IFS= read -r -n 1024 ln || [ -n "$ln" ]; }; do
     i=$((i + 1)); ln="${ln%"$cr"}"; ln="${ln#"$bom"}"
-    case "$ln" in worktree=*) wt="${ln#worktree=}"; break ;; esac
+    case "$ln" in
+      worktree=*) [ -z "$wt" ] && wt="${ln#worktree=}" ;;
+      branch=*)   [ -z "$wbr" ] && wbr="${ln#branch=}" ;;
+    esac
   done < "$wtf"
   wt="${wt//\\//}"; wt="${wt%/}"   # a hand-written Windows path (C:\Users\...) works too
   case "$wt" in *[[:cntrl:]]*) wt="" ;; /*|[A-Za-z]:/*) ;; *) wt="" ;; esac   # an absolute path or nothing
-  if [ -n "$wt" ] && [ -d "$wt" ] && gitdirof "$root"; then
-    common="$R"; [ -f "$root/.git" ] && common="${common%/worktrees/*}"   # the project is a linked worktree itself
-    if [ -f "$wt/.git" ] && gitdirof "$wt"; then
-      w="${R%/*}"; back=""
-      if [ "${w##*/}" = worktrees ] && [ "${w%/worktrees}" -ef "$common" ] && [ -f "$R/gitdir" ] && [ ! -L "$R/gitdir" ]; then
-        IFS= read -r -n 1024 back < "$R/gitdir" || :
-        back="${back%"$cr"}"
-        case "$back" in '') ;; /*|[A-Za-z]:/*) ;; *) back="$R/$back" ;; esac   # worktree.useRelativePaths
-        [ -n "$back" ] && [ "$back" -ef "$wt/.git" ] && wtok=1
-      fi
-    fi
-  fi
+  wtvalid "$wt" "$wbr" "$root" && wtok=1
   sq "$root"; qroot="$R"; sq "$d"; qd="$R"; sq "$wtf"; qwtf="$R"; sq "${wt:-?}"; qwt="$R"
   if [ "$wtok" = 1 ]; then
     wtnote=" Isolation: this run works in its own git worktree $qwt, not in $qroot — that is the user's own checkout, which they keep editing while you work: never edit, commit, check out, stash or reset anything there. Your shell starts in $qroot on every call, so begin each command with cd $qwt && … or use absolute paths under it; commit there. The autopilot state (flag, log) stays in $qd."
