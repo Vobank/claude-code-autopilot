@@ -468,7 +468,7 @@ When the user asks to stop:
    nothing (never the nonce): when the flag has a nonce and the run file's `flag=` is the last 6 characters
    of it, it appends `stopped=<that stamp>` once (the report and the doctor trust a stamped run file
    without a flag only with that line); when the stamp is missing or different, it moves the file aside to
-   `run.stale-<epoch>`; no run file or a flag without a nonce: nothing changes. Then delete the flag:
+   `run.stale-<epoch>` (so does a `stopped=` naming another stamp, and a run file of more than 16 lines); no run file, a linked run file or a flag without a nonce: nothing changes (a linked run file is left alone). Then delete the flag:
    `rm -f '<project root>/.claude/autopilot/on'`. This switches the hook off (it cleans up its service
    files and the unlock itself).
 2. Update the log; if there is git — a final commit (with isolation: in the worktree).
