@@ -1,0 +1,8 @@
+{
+  "id": "md2html",
+  "title": "Markdown-to-HTML converter subset",
+  "difficulty": "medium",
+  "est_minutes": 45,
+  "test_timeout_s": 60,
+  "hidden_tests": 10
+}
