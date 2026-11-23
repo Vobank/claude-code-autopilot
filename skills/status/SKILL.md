@@ -44,6 +44,9 @@ session's own run does.
      `isolation=worktree` (the first `isolation=` line counts) and a regular file
      `.claude/autopilot/worktree` exists.
    - **Readiness:** NN% = bar criteria met / total (count the ticked boxes — never estimate by eye).
+     Then how many of them are proven: `bash "${CLAUDE_PLUGIN_ROOT}/scripts/autopilot-verify-bar.sh" --status "<project root>"`
+     prints "verified X/Y · claimed Z/Y" from the last check run and the gap (claimed but failing or
+     unchecked); it runs nothing. Name the gap in one line.
    - **Left:** hours as a range, from plan estimates corrected by real pace (estimate vs. actual in
      "Done" and the archive).
    - **Main remaining blocks:** 3–5 items from the plan.

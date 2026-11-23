@@ -62,6 +62,10 @@ your shell may have changed directory — with isolation it is often inside the 
    - No run file (a run started before it existed): the isolation case only when `autopilot.conf` says
      `isolation=worktree` (`grep -i '^[[:space:]]*isolation' "${CLAUDE_CONFIG_DIR:-$HOME/.claude}/autopilot.conf"`;
      the first `isolation=` line counts) and `.claude/autopilot/worktree` exists; otherwise ignore the record.
+   Then run the bar's checks once more:
+   `bash "${CLAUDE_PLUGIN_ROOT}/scripts/autopilot-verify-bar.sh" "<project root>"` (with isolation add
+   `--in '<worktree>'`): it runs each `check:` line of the bar (timeout, destructive commands refused) and
+   records pass/fail in `.claude/autopilot/bar-status`; a failing check is a result, not an error.
    Then write the review packet:
    `bash "${CLAUDE_PLUGIN_ROOT}/scripts/autopilot-report.sh" "<project root>"` (absolute path). It writes
    `.claude/autopilot/report.md` from the log and git — goal, readiness and bar, what was done, the commits
@@ -70,7 +74,8 @@ your shell may have changed directory — with isolation it is often inside the 
    in git. If it fails, say why in one line and go on.
 3. Give a short summary, with the path of the review packet first:
    - what was done (the essentials, not everything);
-   - readiness in percent (bar criteria met / total) and roughly how many hours are left to a
+   - readiness in percent (bar criteria met / total), how many are verified by a passing check vs. only
+     claimed, with the gap if any, and roughly how many hours are left to a
      finished product;
    - decisions worth reviewing;
    - what waits for the user;
