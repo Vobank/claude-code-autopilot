@@ -10,7 +10,8 @@
 # Checks: bash; the Stop hook registered exactly once (plugin and/or hooks.Stop in the user, project and local
 #         settings); the status line and the limit data it writes (<config>/autopilot-usage, fresh = under 15 min);
 #         CLAUDE_CODE_STOP_HOOK_BLOCK_CAP for the project; git and the rollback tag of an existing run; foreign
-#         (linked or git-tracked) state in .claude/autopilot; autopilot.conf errors; a flag left by a dead session.
+#         (linked or git-tracked) state in .claude/autopilot; autopilot.conf errors; a flag left by a dead session;
+#         under isolation=worktree, the run's recorded worktree (.claude/autopilot/worktree) still being there.
 # Safety: read-only. Never writes, moves or deletes a file, never changes git state (git runs with
 #         --no-optional-locks and core.fsmonitor off, never over a home-directory repository), never prints the
 #         flag's nonce, never executes anything it reads. <config> = $CLAUDE_CONFIG_DIR or ~/.claude.
@@ -289,8 +290,13 @@ if [ -f "$conf" ]; then
         case "$lc" in en|ru|zh-cn|zh|es|pt-br|pt|de|fr|ja|ko|tr|pl|uk|'') ;;
           *) warn "autopilot.conf line $i: lang=$v is not a known label language, so English is used" "one of: en ru zh-CN es pt-BR de fr ja ko tr pl uk" ;;
         esac ;;
+      isolation)
+        lc="$(printf '%s' "$v" | tr 'A-Z' 'a-z')"
+        case "$lc" in worktree|branch|'') ;;
+          *) warn "autopilot.conf line $i: isolation=$v is neither worktree nor branch, so branch is used" "isolation=worktree runs autopilot in its own git worktree next to the project; isolation=branch (the default) works in the project folder" ;;
+        esac ;;
       block_cap_set_by_autopilot) ;;
-      *) warn "autopilot.conf line $i: unknown key \"$k\" is ignored (a typo?)" "known keys: five_hour_limit weekly_limit weekly_free_days idle_limit stale_minutes lang" ;;
+      *) warn "autopilot.conf line $i: unknown key \"$k\" is ignored (a typo?)" "known keys: five_hour_limit weekly_limit weekly_free_days idle_limit stale_minutes lang isolation" ;;
     esac
   done < "$conf"
   [ "$fails" = "$bad0" ] && [ "$warns" = "$warn0" ] && ok "autopilot.conf parses cleanly"
@@ -331,6 +337,35 @@ if [ "$foreign" = 0 ] && [ -f "$flag" ] && [ ! -L "$flag" ]; then
   fi
 fi
 
+# --- isolation=worktree: the run's own worktree, recorded in .claude/autopilot/worktree --------------------------------
+wt=""; wbr=""; rec="$d/worktree"
+if [ "$foreign" = 0 ] && [ -f "$rec" ] && [ ! -L "$rec" ]; then
+  i=0
+  while [ "$i" -lt 16 ] && { IFS= read -r -n 1024 ln || [ -n "$ln" ]; }; do
+    i=$((i + 1)); ln="${ln%"$cr"}"; ln="${ln#"$bom"}"
+    case "$ln" in
+      worktree=*) [ -z "$wt" ] && wt="${ln#worktree=}" ;;
+      branch=*)   [ -z "$wbr" ] && wbr="${ln#branch=}" ;;
+    esac
+  done < "$rec"
+  case "$wt" in *[[:cntrl:]]*) wt="" ;; esac
+  case "$wbr" in autopilot/*) case "$wbr" in *[!A-Za-z0-9/_.-]*) wbr="" ;; esac ;; *) wbr="" ;; esac
+  if [ -z "$wt" ]; then
+    warn "$rec has no worktree= line: the run's worktree is unknown" "delete $rec (autopilot's record, not your work); the next \"enable autopilot\" with isolation=worktree makes a new worktree"
+  elif [ ! -d "$wt" ]; then
+    hasbr=0; [ -n "$wbr" ] && [ "$hasgit" = 1 ] && git_ show-ref --verify -q "refs/heads/$wbr" 2>/dev/null && hasbr=1
+    if [ "$hasbr" = 1 ]; then
+      warn "the run's worktree $wt (recorded in $rec) is missing; its branch $wbr still holds the run's commits" "the next \"enable autopilot\" re-attaches it (or: git worktree add -f \"$wt\" $wbr); if you already merged it, delete $rec"
+    else
+      warn "the run's worktree $wt (recorded in $rec) is missing${wbr:+, and so is its branch $wbr}" "if you merged and removed it, delete $rec; the next \"enable autopilot\" with isolation=worktree then makes a new one"
+    fi
+  elif [ ! -f "$wt/.git" ]; then
+    warn "$wt (recorded in $rec) is not a git worktree" "move it away or delete $rec; the next \"enable autopilot\" makes a new worktree"
+  else
+    ok "isolation: the run works in worktree $wt${wbr:+ (branch $wbr)}; your checkout stays yours"
+  fi
+fi
+
 # --- git ------------------------------------------------------------------------------------------------------------
 if [ "$hasgit" = 0 ]; then
   warn "git is not installed: no branch, no commits, no rollback point" "install git; autopilot then works on an autopilot/... branch and tags autopilot-start-... for one-step rollback"
@@ -344,10 +379,12 @@ elif [ "$top" = "!home" ] || [ "$top" = "!root" ]; then
   warn "the enclosing git repository is at the $( [ "$top" = '!home' ] && echo 'home directory' || echo 'filesystem root' ): autopilot will not branch, commit or reset in it" "work in a project folder of its own (git init there) to get a rollback point"
 else
   br="$(git_ symbolic-ref --short -q HEAD 2>/dev/null)"; [ -n "$br" ] || br="detached HEAD"
+  href=HEAD   # isolation=worktree: the run's commits are on its own branch, not on what this checkout has out
+  if [ -n "$wbr" ] && git_ show-ref --verify -q "refs/heads/$wbr" 2>/dev/null; then href="refs/heads/$wbr"; br="$wbr (the run's worktree branch)"; fi
   if [ "$run" = 1 ]; then
-    tag="$(git_ tag -l 'autopilot-start-*' --merged HEAD 2>/dev/null | sort | tail -n 1)"
+    tag="$(git_ tag -l 'autopilot-start-*' --merged "$href" 2>/dev/null | sort | tail -n 1)"
     if [ -n "$tag" ]; then
-      nc="$(git_ rev-list --count "$tag..HEAD" 2>/dev/null)"
+      nc="$(git_ rev-list --count "$tag..$href" 2>/dev/null)"
       ok "git: branch $br, rollback tag $tag (${nc:-?} commits since)"
     else
       any="$(git_ tag -l 'autopilot-start-*' 2>/dev/null | sort | tail -n 1)"

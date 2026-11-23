@@ -217,6 +217,9 @@ idle_limit=6
 stale_minutes=30
 # label language: the panel takes en ru zh-CN es pt-BR de fr ja ko tr pl uk (aliases zh, pt); the status line only en or ru
 lang=en
+# where autopilot works: branch = here, on an autopilot/... branch; worktree = in its own git worktree
+# next to the project (<project>-autopilot-<time>), so you can keep coding here meanwhile
+isolation=branch
 ```
 
 `#` starts a comment anywhere on a line, so inline comments after a value are fine too.
@@ -231,6 +234,12 @@ lang=en
   original branch is untouched; your uncommitted work is preserved as the first commit of the autopilot
   branch. Each step afterwards is its own local commit of only the files autopilot changed (never
   `git add -A`). Autopilot never runs `git init` in your home directory or a filesystem root.
+- **Isolation (opt-in).** With `isolation=worktree` autopilot leaves your checkout alone — no branch
+  switch, no commit of your changes — and works in a git worktree of its own next to the project,
+  `<project>-autopilot-YYYYMMDD-HHMM` on the branch `autopilot/YYYYMMDD-HHMM` (started from your last commit),
+  so you can keep coding meanwhile. Its state stays in your project's `.claude/autopilot/`. At the end the
+  worktree and branch stay for your review: `git diff main...autopilot/…`, `git merge autopilot/…`,
+  `git worktree remove …` (the review packet lists the exact commands). Nothing is merged or removed for you.
 - **No real credentials.** It does not use your real accounts, API keys, paid APIs or production
   systems, and installs nothing globally — local fakes, fixtures and project-local dependencies only.
   For long unattended runs a container or VM is the safest place.

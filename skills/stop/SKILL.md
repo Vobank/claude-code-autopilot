@@ -31,6 +31,10 @@ your shell may have changed directory). `<config>` is `${CLAUDE_CONFIG_DIR:-$HOM
      command, so clear the run left behind — delete the flag and go on with step 2.
 2. Bring the current change to a working state or revert it. Update `.claude/autopilot/log.md`
    (Done, Estimate, Decisions to review, Waiting for you). If there is git — a final commit (no push).
+   **Isolation:** if `.claude/autopilot/worktree` exists (a regular file; `isolation=worktree`), the run
+   works in the git worktree its `worktree=` line names: commit there (`cd '<worktree>' && …` or
+   absolute paths), never in the user's own checkout, and leave the worktree and its branch in place —
+   never merge or remove them yourself.
    Then write the review packet:
    `bash "${CLAUDE_PLUGIN_ROOT}/scripts/autopilot-report.sh" "<project root>"` (absolute path). It writes
    `.claude/autopilot/report.md` from the log and git — goal, readiness and bar, what was done, the commits
@@ -47,5 +51,11 @@ your shell may have changed directory). `<config>` is `${CLAUDE_CONFIG_DIR:-$HOM
    - how to roll everything back at once if needed: `git reset --hard autopilot-start-…` (show the
      actual tag name from `git tag -l 'autopilot-start-*'`) — only after the user confirms, and with
      the warning that files added to git after the tag (`git diff --name-only --diff-filter=A
-     <tag> HEAD`) disappear from disk; name them.
+     <tag> HEAD`) disappear from disk; name them;
+   - with isolation instead: the user's checkout was never touched. Give the worktree path and its
+     branch and how to review and merge: `git diff <their branch>...autopilot/<ts>` (the `from=` line of
+     the record names their branch), then in their checkout `git merge autopilot/<ts>` (their own
+     uncommitted changes committed or stashed first), and after merging `git worktree remove <worktree>`
+     and `git branch -d autopilot/<ts>`. To discard the run instead: `git worktree remove <worktree>` and
+     `git branch -D autopilot/<ts>` — only if the user asks, since it deletes the run's work.
 4. Mention that "enable autopilot" continues from the log next time.

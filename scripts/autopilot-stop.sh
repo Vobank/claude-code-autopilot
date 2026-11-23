@@ -6,7 +6,8 @@
 # Output: nothing (let Claude stop) or {"decision":"block","reason":"..."} (keep working). Always exits 0.
 # State:  <project>/.claude/autopilot/{on,log.md,.stamp,.idle,.progress,unlocked}; limits from
 #         <config>/autopilot-usage; settings from <config>/autopilot.conf (<config> = $CLAUDE_CONFIG_DIR or ~/.claude).
-#         Reads only these files: <project>/.claude/autopilot/{stop,.offnote} and its other state files above,
+#         Reads only these files: <project>/.claude/autopilot/{stop,.offnote,worktree} and its other state files above
+#         (worktree: the run's own git worktree under isolation=worktree, whose .git file and status it reads too),
 #         <config>/autopilot-remote/inbox/<session id>/*.msg|*.sent, the "autopilot@..." plugin entry in
 #         settings.json (<config>, project and project-local), git metadata and — only while the flag has no owner — this session's own
 #         transcript (a search for the flag's nonce inside this session's own tool calls).
@@ -141,12 +142,12 @@ offblock() {   # switch autopilot off, remember the reason until it is known to 
   # a generous budget now, and say plainly how many were not delivered.
   if [ "$left" -gt 0 ]; then takemsgs 48000; mkphone off; fi
   off
-  local tmp
+  local tmp r="$1${wtnote:-}"
   if [ -n "$sid" ] && tmp="$(mktemp "$d/.offnote.XXXXXX" 2>/dev/null)"; then   # fresh file: never through a link
-    printf 'session=%s\nat=%s\n%s\n' "$sid" "$now" "$phone$1" > "$tmp" && mv -f "$tmp" "$offnote"
+    printf 'session=%s\nat=%s\n%s\n' "$sid" "$now" "$phone$r" > "$tmp" && mv -f "$tmp" "$offnote"
     [ -f "$tmp" ] && rm -f "$tmp"   # the write or the rename failed
   fi
-  block "$1"
+  block "$r"
 }
 
 # Session ownership.
@@ -239,9 +240,9 @@ if [ -n "$sid" ] && [ -d "$ibox" ] && [ ! -L "$ibox" ]; then
     b="${f##*/}"; b="${b%.sent}"
     case "$b" in
       *.[0-9][0-9][0-9][0-9][0-9][0-9][0-9][0-9][0-9][0-9])
-        d=$((10#${b##*.}))
-        if [ "$d" -le "$now" ]; then
-          [ $((now - d)) -le 86400 ] || { rm -f "$f"; continue; }
+        de=$((10#${b##*.}))   # not $d: that is the state folder
+        if [ "$de" -le "$now" ]; then
+          [ $((now - de)) -le 86400 ] || { rm -f "$f"; continue; }
         elif [ -n "$(find "$f" -maxdepth 0 -mmin +1440 2>/dev/null)" ]; then rm -f "$f"; continue
         fi ;;
       *) if [ "$aged" = 0 ]; then
@@ -256,6 +257,44 @@ fi
 
 flagref="Autopilot flag: $flag."
 logref="the autopilot log ($log)"
+
+# Isolation (isolation=worktree in autopilot.conf): the run works in a git worktree of this project, recorded by
+# the skill (scripts/autopilot-worktree.sh) as worktree=<absolute path> in $d/worktree, while the state folder
+# stays here. The record is read like the flag (bounded, never through a link) and trusted only when that path
+# really is a linked worktree of this project's own repository: its .git file points into <git dir>/worktrees/.
+# Builtins only (no fork). The session's shell starts in $root, so every reason says where the work goes.
+wt=""; wtok=0; wtnote=""; wtf="$d/worktree"
+if [ -f "$wtf" ] && [ ! -L "$wtf" ]; then
+  i=0
+  while [ "$i" -lt 16 ] && { IFS= read -r -n 1024 ln || [ -n "$ln" ]; }; do
+    i=$((i + 1)); ln="${ln%"$cr"}"; ln="${ln#"$bom"}"
+    case "$ln" in worktree=*) wt="${ln#worktree=}"; break ;; esac
+  done < "$wtf"
+  case "$wt" in *[[:cntrl:]]*) wt="" ;; /*|[A-Za-z]:/*) ;; *) wt="" ;; esac   # an absolute path or nothing
+fi
+gitdirof() {   # gitdirof <checkout> -> R: the git directory its .git names ("" when there is none we trust)
+  R=""; local g="$1/.git" ln=""
+  if [ -d "$g" ] && [ ! -L "$g" ]; then R="$g"; return 0; fi
+  { [ -f "$g" ] && [ ! -L "$g" ]; } || return 1
+  IFS= read -r -n 1024 ln < "$g" || [ -n "$ln" ] || return 1
+  ln="${ln%"$cr"}"
+  case "$ln" in "gitdir: "*) R="${ln#gitdir: }" ;; *) return 1 ;; esac
+  case "$R" in /*|[A-Za-z]:/*) ;; *) R="$1/$R" ;; esac
+  R="${R%/}"
+}
+if [ -n "$wt" ]; then
+  if [ -d "$wt" ] && gitdirof "$root"; then
+    common="$R"; [ -f "$root/.git" ] && common="${common%/worktrees/*}"   # the project is a linked worktree itself
+    if [ -f "$wt/.git" ] && gitdirof "$wt"; then
+      w="${R%/*}"; [ "${w##*/}" = worktrees ] && [ "${w%/worktrees}" -ef "$common" ] && wtok=1
+    fi
+  fi
+  if [ "$wtok" = 1 ]; then
+    wtnote=" Isolation: this run works in its own git worktree $wt, not in $root — that is the user's own checkout, which they keep editing while you work: never edit, commit, check out, stash or reset anything there. Your shell starts in $root on every call, so cd into $wt within each command or use absolute paths under it; commit there. The autopilot state (flag, log) stays in $d."
+  else
+    wtnote=" Isolation: the run's git worktree $wt (recorded in $wtf) is missing or is not a worktree of this project, so there is nowhere to work: never fall back to the user's own checkout $root. Restore it with the start step of the autopilot skill (autopilot-worktree.sh); if that fails, switch autopilot off per section 9 and tell the user why."
+  fi
+fi
 
 # Settings: <config>/autopilot.conf, key=value lines; '#' starts a comment; the first occurrence of a key wins.
 five_hour_limit=70; weekly_limit=70; weekly_free_days=7; idle_limit=6; seen=" "
@@ -347,13 +386,16 @@ logmoved=0
 if [ -f "$log" ] && [ ! -L "$log" ] && { [ ! -f "$stamp" ] || [ "$log" -nt "$stamp" ]; }; then logmoved=1; fi
 gitst=""; prev=""; touched=0; scanmax=1000
 git_() { git -c core.fsmonitor=false "$@"; }
-if top="$(git_ -C "$root" rev-parse --show-toplevel 2>/dev/null)" && [ -n "$top" ]; then
+# With isolation the work happens in the run's worktree: progress is measured there, so the user's own edits
+# in their checkout never count as autopilot's progress.
+groot="$root"; [ "$wtok" = 1 ] && groot="$wt"
+if top="$(git_ -C "$groot" rev-parse --show-toplevel 2>/dev/null)" && [ -n "$top" ]; then
   case "$top" in /|/[A-Za-z]|/[A-Za-z]/|[A-Za-z]:|[A-Za-z]:/) top="" ;; esac   # a filesystem or drive root
   # -ef compares the directories themselves, so C:/Users/x, /c/Users/x and a /tmp mount all match.
   if [ -n "$top" ] && [ -n "${HOME:-}" ] && [ "$top" -ef "$HOME" ]; then top=""; fi
 fi
 if [ -n "$top" ] && st="$(mktemp "$d/.status.XXXXXX" 2>/dev/null)"; then
-  git_ --no-optional-locks -C "$root" status --porcelain=v2 --branch -z --untracked-files=all \
+  git_ --no-optional-locks -C "$groot" status --porcelain=v2 --branch -z --untracked-files=all \
     -- . ':(exclude).claude/autopilot' > "$st" 2>/dev/null
   gitst="git $(cksum < "$st")"; skip=0; n=0
   prev=""; [ -f "$progf" ] && read -r prev < "$progf"
@@ -386,7 +428,7 @@ if [ "$idlemax" -gt 0 ] && [ "$idle" -ge "$idlemax" ]; then
   offblock "$idle stop attempts in a row without progress (no log entry or no change to the project's files): autopilot is spinning and is now OFF to save limits. Update $logref and briefly explain to the user, in their language, what blocks progress and what you need from them."
 fi
 if [ "$idlemax" -gt 0 ] && [ "$idle" -ge $(((idlemax + 1) / 2)) ]; then
-  block "Autopilot is ON, but you are trying to stop without progress ($idle attempts in a row; progress means real changes to the project plus a log entry). Do not stop: take the most valuable plan item or run a strict review and find new work. If something depends on the user, put it under 'Waiting for you' and do what does not. $flagref$limnote"
+  block "Autopilot is ON, but you are trying to stop without progress ($idle attempts in a row; progress means real changes to the project plus a log entry). Do not stop: take the most valuable plan item or run a strict review and find new work. If something depends on the user, put it under 'Waiting for you' and do what does not. $flagref$wtnote$limnote"
 fi
 
-block "AUTOPILOT IS ON: the user has not said stop, so you must not end your turn. If they wrote 'stop' (or 'стоп', 'хватит') — switch autopilot off per section 9 of the autopilot skill. If they asked a question (e.g. how much is left) — answer from the log and continue. Otherwise open $logref, take the most valuable unfinished plan item (empty plan: run a strict review and add items), write its micro-design, build it to professional level, verify it for real against the quality gates, record it in the log with the time spent and commit only the files you changed (never git add -A). Architecture first, vertical slices, no fake verification. Save tokens: subagents get the cheapest model that will certainly cope, never Fable. Forgot the rules? Reopen the autopilot skill and its references/engineering.md. No trivia, no questions, no final reports, never say 'done' — the one exit is the Convergence rule of section 6 (two strict reviews in a row found only nits and you cannot name a new criterion a real user would notice): then switch autopilot off per section 9 and say so honestly. $flagref$limnote"
+block "AUTOPILOT IS ON: the user has not said stop, so you must not end your turn. If they wrote 'stop' (or 'стоп', 'хватит') — switch autopilot off per section 9 of the autopilot skill. If they asked a question (e.g. how much is left) — answer from the log and continue. Otherwise open $logref, take the most valuable unfinished plan item (empty plan: run a strict review and add items), write its micro-design, build it to professional level, verify it for real against the quality gates, record it in the log with the time spent and commit only the files you changed (never git add -A). Architecture first, vertical slices, no fake verification. Save tokens: subagents get the cheapest model that will certainly cope, never Fable. Forgot the rules? Reopen the autopilot skill and its references/engineering.md. No trivia, no questions, no final reports, never say 'done' — the one exit is the Convergence rule of section 6 (two strict reviews in a row found only nits and you cannot name a new criterion a real user would notice): then switch autopilot off per section 9 and say so honestly. $flagref$wtnote$limnote"

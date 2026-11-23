@@ -31,7 +31,8 @@ How it works:
   (and the autopilot panel, if installed) write them to `~/.claude/autopilot-usage` and the hook reads
   them from there; it says so in its reason when that data is missing or stale.
 - Project state lives in `.claude/autopilot/`: `on` (flag), `log.md` (log), `archive.md` (done-items
-  archive), `unlocked` (weekly-limit unlock), `stop` (Stop pressed in the panel or the phone app), service files `.stamp`, `.idle`, `.progress`.
+  archive), `unlocked` (weekly-limit unlock), `stop` (Stop pressed in the panel or the phone app), `worktree`
+  (the run's own git worktree with `isolation=worktree`), service files `.stamp`, `.idle`, `.progress`.
 - Thresholds are configurable in `~/.claude/autopilot.conf` (section 2).
 - The hook is a safety net, not a substitute: never end the work on your own initiative.
 
@@ -112,6 +113,33 @@ set, otherwise `~/.claude`.
      original content first, on its own ("Original <path> before autopilot"), unless it is secret —
      then copy it to `.claude/autopilot/originals/` instead. Otherwise the user's version exists
      nowhere, and a rollback would delete the file.
+   - **Isolation: `isolation=worktree`** in `~/.claude/autopilot.conf` (default `branch`: the steps
+     above) means the user keeps coding in their own checkout while you work next to it. Then replace
+     the three-step branch order above (the `git init`, first commit and exclude steps stay): do not
+     switch their branch and do not commit their changes — their branch, index and uncommitted work stay
+     exactly as they are. Plugin install: run
+     `bash "${CLAUDE_PLUGIN_ROOT}/scripts/autopilot-worktree.sh" "<project root>"`. It tags HEAD
+     `autopilot-start-YYYYMMDD-HHMM`, runs
+     `git worktree add <parent>/<project>-autopilot-YYYYMMDD-HHMM -b autopilot/YYYYMMDD-HHMM` from it,
+     records `worktree=<path>` (plus `branch=`, `base=`, `from=`) in `.claude/autopilot/worktree` and
+     prints the path; continuing a run, it returns the recorded worktree and re-attaches it to its branch
+     if the folder is gone. Standalone install (that line shows the literal placeholder): do the same by
+     hand — `git tag`, `git worktree add`, then write the record file with those four lines. If it fails
+     (the project is a subfolder of its repository, a home-directory repository, no git), tell the user
+     why in one line and do not start: working in their checkout is what they chose to avoid; they can
+     set `isolation=branch`.
+   - **With isolation, all work happens in the worktree**, for the whole run. The state folder
+     `.claude/autopilot/` (flag, log, report) stays in the original project: that is where the Stop hook
+     looks for it (`$CLAUDE_PROJECT_DIR`), and its reasons name the worktree. Your shell starts in the
+     original project on every call, so `cd '<worktree>' && …` within each command or use
+     **absolute paths** under the worktree for every read, edit, test, run and commit; never edit, commit, check
+     out, stash or reset anything in the user's checkout. The worktree is a fresh checkout of the last
+     commit: the user's uncommitted and untracked files (dependencies, build output, `.env`) are not in
+     it — install dependencies there, never copy secrets (use fakes), and the untracked-original rule
+     above does not apply. If Claude Code asks permission for files outside the project, add the worktree
+     to `permissions.additionalDirectories` in the project's `.claude/settings.local.json` (the user can
+     also run `/add-dir <worktree>`). Never merge the branch into theirs and never remove the worktree:
+     both are the user's decision after review (section 9).
 
 5. **Hook and status line.** Find out how you were installed. Plugin root: `${CLAUDE_PLUGIN_ROOT}`.
    - **Plugin install** (the line above shows a real path): the plugin already registers the Stop
@@ -172,7 +200,8 @@ set, otherwise `~/.claude`.
    and who it is for.
 
 8. **Tell the user briefly, in their language, and start immediately:** "Autopilot is on. To stop:
-   Esc, then 'stop'. To ask how much is left: Esc and ask." If Claude Code asks permission for
+   Esc, then 'stop'. To ask how much is left: Esc and ask." With isolation add the worktree path and
+   branch: "I work in <worktree> on autopilot/…; your checkout stays yours." If Claude Code asks permission for
    commands, add: "So I don't sit waiting for permissions, allow the routine commands for this project
    or switch the mode with Shift+Tab — for long unattended runs a container or VM is the safest
    place." If there is no limit data (`~/.claude/autopilot-usage` is missing), add: "No limit data
@@ -190,7 +219,8 @@ Defaults: 70% for both limits, free day — Sunday. The user can change them in
 1 = Mon … 7 = Sun; empty — no free days), `idle_limit` (stop attempts in a row without progress —
 a log entry plus a real change to the project — before autopilot switches off; 0 disables),
 `stale_minutes` (when another session's run counts as abandoned, start step 2; 0 — never take over),
-`lang` (the language of the panel labels, one of 12 codes, `en` by default; the status line supports `en` and `ru`).
+`lang` (the language of the panel labels, one of 12 codes, `en` by default; the status line supports `en` and `ru`),
+`isolation` (`branch` by default; `worktree` — work in a git worktree of its own, start step 4).
 
 See everything at once (the expression honours `CLAUDE_CONFIG_DIR`):
 `cfg="${CLAUDE_CONFIG_DIR:-$HOME/.claude}"; cat "$cfg/autopilot-usage" "$cfg/autopilot.conf" 2>/dev/null; date +%s; date +%u`.
@@ -344,7 +374,10 @@ Do not invent work to stay busy.
   to and what will be lost. `git reset --hard` only after their confirmation. Files added to git
   after the tag (`git diff --name-only --diff-filter=A <tag> HEAD`) are deleted from disk by the
   reset: list them, and for any that existed before the run (see the "Original … before autopilot"
-  commits and `.claude/autopilot/originals/`) restore the user's version after the reset.
+  commits and `.claude/autopilot/originals/`) restore the user's version after the reset. With
+  isolation the user's checkout was never touched: rolling back means discarding the run —
+  `git worktree remove <worktree>` and `git branch -D autopilot/…` — only after their confirmation, and
+  say that this deletes all of the run's work.
 
 ## 8. Rules
 
@@ -377,7 +410,7 @@ When the user asks to stop:
 1. Delete the flag `.claude/autopilot/on` in the project root — the hook's messages show its absolute path; use
    that path, since your shell may have changed directory. This switches the hook off (it cleans up its
    service files and the unlock itself).
-2. Update the log; if there is git — a final commit.
+2. Update the log; if there is git — a final commit (with isolation: in the worktree).
 3. Write the review packet `.claude/autopilot/report.md` (goal, readiness and bar, what was done, commits
    since the start tag with diff totals, tests and gates, decisions to review, what waits for the user,
    limits, wall time, a ready-to-paste PR description). Plugin install:
@@ -391,7 +424,11 @@ When the user asks to stop:
    - decisions worth reviewing;
    - what waits for the user;
    - what would come next;
-   - how to roll everything back at once if needed: the `autopilot-start-…` tag.
+   - how to roll everything back at once if needed: the `autopilot-start-…` tag;
+   - with isolation: the worktree path and its branch, which stay in place — never merge them and
+     never remove them yourself — and how the user reviews and merges: `git diff <their branch>...autopilot/<ts>`,
+     then in their checkout `git merge autopilot/<ts>`, and afterwards `git worktree remove <worktree>` and
+     `git branch -d autopilot/<ts>` (the review packet lists these with the real names).
 
 If autopilot switched itself off (deadline, limits or spinning), give the same summary and say why.
 
