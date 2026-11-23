@@ -14,6 +14,8 @@
 #         settings.json (<config>, project and project-local), git metadata and — only while the flag has no owner — this session's own
 #         transcript (a search for the flag's nonce inside this session's own tool calls).
 #         Never executes their content, never touches the network.
+# Writes: when it switches autopilot off itself it settles <project>/.claude/autopilot/run first (settle below:
+#         appends stopped=<stamp>, or moves an earlier run's leftover to run.stale-<epoch>), then deletes the flag.
 # Safety: the hook never pulls a session into autopilot: it holds only the session that owns the flag.
 #         A stale flag is taken over only by the skill, on an explicit "enable autopilot".
 # Speed:  runs on every stop, so the hot path uses bash builtins (no fork at all without a flag); external
@@ -138,7 +140,51 @@ readflag() {
 }
 readflag
 
-off() { rm -f "$flag" "$stamp" "$idlef" "$progf" "$unl" "$stopf" "$offnote"; }
+# --- begin settle (identical in autopilot-stop.sh and autopilot-settle.sh; tests/run.sh compares them) ---
+# settle <state folder>: settles the run file <state folder>/run while the flag <state folder>/on still exists — once the
+# flag is gone, an earlier run's leftover run file could no longer be told from this run's (runid). The flag and the run
+# file are read the way runid reads them (bounded, never through a link, CR and BOM stripped; the flag's LAST nonce=
+# line, letters, digits, _ and - only, at least 8 characters, not the skill's example value; the run file's first
+# flag= and stopped= lines). When the run file's flag= is the last 6 characters of that nonce, stopped=<that stamp> is
+# appended (once: a file that already has it is left alone), which the report and the doctor require of a stamped run
+# file once the flag is gone. Otherwise — no flag= line, another stamp, or a stopped= line naming another stamp — the
+# file is an earlier run's leftover (or not one the flows wrote) and is moved aside to run.stale-<epoch> (never over an
+# existing name), so nothing after this trusts it. No run file, a linked one, no flag, or a flag without a usable nonce
+# (older runs, the example value): nothing is changed. Builtins only, except one mv (and date on bash < 5) when a file
+# is moved aside. No git.
+settle() {
+  local f="$1/run" fl="$1/on" ln i=0 fn="" rflag="" rstop="" ts dst n=0
+  { [ -f "$f" ] && [ ! -L "$f" ] && [ -f "$fl" ] && [ ! -L "$fl" ]; } || return 0
+  while [ "$i" -lt 16 ] && { IFS= read -r -n 256 ln || [ -n "$ln" ]; }; do
+    i=$((i + 1)); ln="${ln%"$cr"}"; ln="${ln#"$bom"}"
+    case "$ln" in nonce=*) fn="${ln#nonce=}" ;; esac
+  done < "$fl"
+  case "$fn" in *[!A-Za-z0-9_-]*) fn="" ;; esac
+  { [ "${#fn}" -ge 8 ] && [ "$fn" != k3v9q2xw7m4p ]; } || return 0
+  i=0
+  while [ "$i" -lt 16 ] && { IFS= read -r -n 1024 ln || [ -n "$ln" ]; }; do
+    i=$((i + 1)); ln="${ln%"$cr"}"; ln="${ln#"$bom"}"
+    case "$ln" in
+      flag=*)    [ -z "$rflag" ] && rflag="${ln#flag=}" ;;
+      stopped=*) [ -z "$rstop" ] && rstop="${ln#stopped=}" ;;
+    esac
+  done < "$f"
+  if [ -n "$rflag" ] && [ "${fn: -6}" = "$rflag" ] && { [ -z "$rstop" ] || [ "$rstop" = "$rflag" ]; }; then
+    [ -z "$rstop" ] && printf 'stopped=%s\n' "$rflag" >> "$f"
+    return 0
+  fi
+  ts="${EPOCHSECONDS:-}"; [ -n "$ts" ] || ts="$(date +%s)"
+  dst="$1/run.stale-$ts"
+  while [ -e "$dst" ] || [ -L "$dst" ]; do
+    n=$((n + 1)); [ "$n" -le 99 ] || return 0
+    dst="$1/run.stale-$ts-$n"
+  done
+  mv -f "$f" "$dst" 2>/dev/null
+  return 0
+}
+# --- end settle ---
+# Every switch-off by the hook settles the run file first (as the stop flow does), while the flag still exists.
+off() { settle "$d"; rm -f "$flag" "$stamp" "$idlef" "$progf" "$unl" "$stopf" "$offnote"; }
 offblock() {   # switch autopilot off, remember the reason until it is known to have arrived, block with it
   # Phone messages still waiting would be deleted at the next stop (autopilot is off): hand over all that fit
   # a generous budget now, and say plainly how many were not delivered.

@@ -8,20 +8,25 @@ disable-model-invocation: true
 
 Answer in the user's language. The flag is `.claude/autopilot/on` in the project root (the directory
 Claude Code was started in — the autopilot hook's messages show its absolute path; use that path, since
-your shell may have changed directory). `<config>` is `${CLAUDE_CONFIG_DIR:-$HOME/.claude}`.
+your shell may have changed directory — with isolation it is often inside the run's worktree, where
+`.claude/autopilot` does not exist). So begin every command below that names `.claude/autopilot/…` with
+`cd '<project root>' && …`. `<config>` is `${CLAUDE_CONFIG_DIR:-$HOME/.claude}`.
 
 1. **Whose run is it?** If there is no flag, say autopilot is not running here and stop. Otherwise read
-   only its `session=` line (`grep '^session=' .claude/autopilot/on` — never print the whole flag) and
+   only its `session=` line (`cd '<project root>' && grep '^session=' .claude/autopilot/on` — never print the whole flag) and
    compare it with this session's id (`$CLAUDE_CODE_SESSION_ID` in the Bash tool, `${CLAUDE_SESSION_ID}`
    where substituted). If `.claude`, `.claude/autopilot` or the flag is a symbolic link (`test -L` on
    each), tell the user and touch nothing.
    - **This session's run** (or the flag has no `session=` owner): first settle the run file while the
      flag still exists — once the flag is gone, a leftover run file of an earlier run could no longer be
-     told from this run's. In one command (it prints no nonce):
-     `n=$(sed -n 's/^nonce=//p' .claude/autopilot/on | head -n 1); r=$(sed -n 's/^flag=//p' .claude/autopilot/run | head -n 1); if [ "${#n}" -ge 8 ] && [ "$n" != k3v9q2xw7m4p ] && [ -f .claude/autopilot/run ] && [ ! -L .claude/autopilot/run ]; then if [ "${n: -6}" = "$r" ]; then printf 'stopped=%s\n' "$r" >> .claude/autopilot/run; else mv -f .claude/autopilot/run ".claude/autopilot/run.stale-$(date +%s)"; fi; fi`
-     (stamp matches: the run file gets `stopped=<its stamp>`, which is what the report and the doctor
-     require once the flag is gone; stamp missing or different: it is an earlier run's leftover and is
-     moved aside, so nothing after this trusts it). Then delete the flag. This switches the
+     told from this run's. Run (the absolute project root, whatever directory your shell is in; it
+     prints nothing, never the nonce):
+     `bash "${CLAUDE_PLUGIN_ROOT}/scripts/autopilot-settle.sh" '<project root>'`
+     (the same code the Stop hook runs when it switches autopilot off itself — stamp matches: the run
+     file gets `stopped=<its stamp>`, once, which is what the report and the doctor require once the
+     flag is gone; stamp missing or different: it is an earlier run's leftover and is moved aside to
+     `run.stale-<epoch>`, so nothing after this trusts it; no run file or a flag without a nonce:
+     nothing changes). Then delete the flag (`rm -f '<project root>/.claude/autopilot/on'`). This switches the
      Stop hook off; it cleans up its service files and the weekly unlock by itself. Go on with step 2.
    - **Another session's run, still alive** — its transcript was modified recently
      (`find "${CLAUDE_CONFIG_DIR:-$HOME/.claude}/projects" -name '<that id>.jsonl' -mmin -30`, using
@@ -34,7 +39,7 @@ your shell may have changed directory). `<config>` is `${CLAUDE_CONFIG_DIR:-$HOM
      and summarise. Tell the user so, that the summary will appear in that session, and end your turn:
      skip steps 2–4 (the other session owns the log and the work tree).
    - **Another session's run, gone** (no recent transcript: crashed or closed): the user typed this
-     command, so clear the run left behind — settle the run file with the same command as above, delete the flag and go on with step 2.
+     command, so clear the run left behind — settle the run file with the same settle command as above, delete the flag and go on with step 2.
 2. Bring the current change to a working state or revert it. Update `.claude/autopilot/log.md`
    (Done, Estimate, Decisions to review, Waiting for you). If there is git — a final commit (no push).
    **Isolation — which run is this?** The run's identity is `.claude/autopilot/run` (a regular file;
