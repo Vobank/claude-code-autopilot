@@ -6,8 +6,10 @@
 #                                              approved lessons the run applied, retire the ones that do not help
 #   autopilot-lessons.sh select <project> [k]  print the top-k (default 5) APPROVED lessons for the project's stack
 #   autopilot-lessons.sh pending               list the lessons that wait for the user's approval
-#   autopilot-lessons.sh approve <id>          the USER approves a pending lesson (the model never does)
-#   autopilot-lessons.sh reject <id>           the user rejects it for good (kept as a tombstone: never re-added)
+#   autopilot-lessons.sh approve <id>          the USER approves a pending lesson: needs a terminal on stdin and the id
+#                                              typed back; a model running it from a tool call has no terminal and is refused
+#   autopilot-lessons.sh reject <id>           reject a pending lesson or revoke an approved one for good (a tombstone:
+#                                              never re-added)
 #   autopilot-lessons.sh stack  <project>      print the detected stack tokens
 #   autopilot-lessons.sh list                  print every lesson with its state and counters
 #
@@ -16,7 +18,9 @@
 # Which lines count (the cross-project injection defence): a log that a cloned repository ships can say anything,
 # so only lines AFTER this run's own marker count. At start the skill appends "Run-start: <tag> <flag>" to the log
 # (tag= and flag= of .claude/autopilot/run; flag= is the last 6 characters of the run's random nonce, unknown to
-# any file that existed before the run). No run file, no flag=, no marker line = nothing is recorded. Lessons,
+# any file that existed before the run). No run file, no flag=, no marker line = nothing is recorded. The flag= must
+# also match the live flag .claude/autopilot/on (its nonce ends with it), or, once the flag is deleted at stop, the
+# run file must carry the stopped=<flag> stamp the settle step wrote only after that same check. Lessons,
 # Applied-lesson: and Review-found: lines are read only from after the LAST such marker. Each run id is recorded
 # once (remembered in .claude/autopilot/.lessons-recorded), so a continued run never re-counts old lines.
 # Log conventions (all optional, current run only):
@@ -29,7 +33,8 @@
 # >= AUTOPILOT_LESSON_RETIRE_N (default 3) runs with helped < 1/2 of them is retired, at any time, whatever its past.
 # Poisoning defence: new lessons are pending and never shown to another project until the user approves them; text
 # with commands, shell syntax, URLs or instructions to the model is dropped (a blacklist, a weak second layer);
-# paths, URLs, secrets and e-mails are redacted; text <= 200 bytes (cut on a character boundary), >= 12 characters,
+# paths, URLs, secrets and e-mails are redacted; a lesson with any character outside printable ASCII, Latin and
+# Cyrillic letters (zero-width, bidi, tag characters, BOM, soft hyphen ...) is dropped; text <= 200 bytes (cut on a character boundary), >= 12 characters,
 # <= 5 new per run, <= 200 stored, one line each, no quotes or backslashes. What is shown is quoted and labelled
 # untrusted.
 # Compat: bash 3.2+, GNU/BSD userlands, Git Bash. Exits 0 on bad input (never breaks a stop).
@@ -127,6 +132,23 @@ suspicious() {   # suspicious <text>: exit 0 when the text looks like a command 
   return 1
 }
 
+# plain_text <text>: exit 0 when the text is printable ASCII plus Latin (U+00C0-U+027F) and Cyrillic (U+0400-U+04FF)
+# letters only. Byte logic in the C locale: drop printable ASCII, then the allowed lead bytes (C3-C9, D0-D3) and all
+# continuation bytes; anything left (a C2/E2/EF/F3 lead: soft hyphen, U+0085, zero-width, bidi, BOM, tag characters,
+# a control byte, an invalid lead) means reject.
+plain_text() {
+  local rest
+  rest="$(printf '%s' "$1" | tr -d ' -~' | tr -d '\200-\277\303-\311\320-\323')"
+  [ -z "$rest" ]
+}
+
+mkid() {   # mkid <text> -> R: 16 hex characters (two differently seeded cksums of the lower-cased text)
+  local lo c1 c2
+  lo="$(printf '%s' "$1" | tr 'A-Z' 'a-z')"
+  c1="$(printf '%s' "$lo" | cksum | cut -d' ' -f1)"; c2="$(printf 'x2|%s' "$lo" | cksum | cut -d' ' -f1)"
+  R="$(printf '%08x%08x' "$c1" "$c2")"
+}
+
 jget() {   # jget <line> <key> -> R
   local re
   R=""
@@ -184,15 +206,28 @@ lock() {   # mkdir lock around load-modify-save; 10 s of retries, a lock older t
 unlock() { [ -n "$LOCK" ] && rmdir "$store.lock" 2>/dev/null; LOCK=""; }
 
 cmd_record() {
-  local proj="${1:-.}" sdir log run marker tag="" flag="" ln n rid seg
-  sdir="$proj/.claude/autopilot"; log="$sdir/log.md"; run="$sdir/run"; marker="$sdir/.lessons-recorded"
+  local proj="${1:-.}" sdir log run marker tag="" flag="" stopped="" ln n rid seg on nonce=""
+  sdir="$proj/.claude/autopilot"; log="$sdir/log.md"; run="$sdir/run"; marker="$sdir/.lessons-recorded"; on="$sdir/on"
+  [ -L "$marker" ] && { echo "lessons: .lessons-recorded is a link, nothing recorded"; return 0; }
   { [ -f "$log" ] && [ ! -L "$log" ] && [ ! -L "$proj/.claude" ] && [ ! -L "$sdir" ]; } || { echo "lessons: no log, nothing recorded"; return 0; }
   { [ -f "$run" ] && [ ! -L "$run" ]; } || { echo "lessons: no run file, nothing recorded"; return 0; }
   n=0
   while [ "$n" -lt 16 ] && { IFS= read -r ln || [ -n "$ln" ]; }; do
     n=$((n + 1)); ln="${ln//$'\r'/}"
-    case "$ln" in tag=*) [ -z "$tag" ] && tag="${ln#tag=}" ;; flag=*) [ -z "$flag" ] && flag="${ln#flag=}" ;; esac
+    case "$ln" in tag=*) [ -z "$tag" ] && tag="${ln#tag=}" ;; flag=*) [ -z "$flag" ] && flag="${ln#flag=}" ;; stopped=*) [ -z "$stopped" ] && stopped="${ln#stopped=}" ;; esac
   done < "$run"
+  if [ -e "$on" ] || [ -L "$on" ]; then
+    [ -f "$on" ] && [ ! -L "$on" ] || { echo "lessons: the flag is a link, nothing recorded"; return 0; }
+    n=0
+    while [ "$n" -lt 16 ] && { IFS= read -r ln || [ -n "$ln" ]; }; do
+      n=$((n + 1)); ln="${ln//$'\r'/}"; case "$ln" in nonce=*) nonce="${ln#nonce=}" ;; esac
+    done < "$on"
+    case "$nonce" in *[!A-Za-z0-9_-]*) nonce="" ;; esac
+    { [ "${#nonce}" -ge 8 ] && [ "$nonce" != k3v9q2xw7m4p ] && [ "${#flag}" -ge 6 ] && [ "${nonce: -${#flag}}" = "$flag" ]; } \
+      || { echo "lessons: the run file is not this flag's run, nothing recorded"; return 0; }
+  else
+    [ -n "$stopped" ] && [ "$stopped" = "$flag" ] || { echo "lessons: the run file is not confirmed by the flag (no stopped= stamp), nothing recorded"; return 0; }
+  fi
   case "$tag" in autopilot-start-[0-9]*) ;; *) tag="" ;; esac
   case "$tag$flag" in *[!A-Za-z0-9_-]*) tag="" ;; esac
   [ "${#flag}" -ge 6 ] || flag=""
@@ -249,7 +284,8 @@ cmd_record() {
     suspicious "$txt" && { dropped=$((dropped + 1)); continue; }
     txt="$(printf '%s' "$txt" | redact)"; cut_bytes "$txt" "$MAXTEXT"; txt="$R"
     [ "$(nchars "$txt")" -ge "$MINCHARS" ] || { dropped=$((dropped + 1)); continue; }
-    id="$(printf '%s' "$txt" | tr 'A-Z' 'a-z' | cksum | cut -d' ' -f1)"; id="$(printf '%08x' "$id")"
+    plain_text "$txt" || { dropped=$((dropped + 1)); continue; }
+    mkid "$txt"; id="$R"
     local dup=0; for l in "${LINES[@]+"${LINES[@]}"}"; do jget "$l" id; [ "$R" = "$id" ] && { dup=1; break; }; done
     [ "$dup" = 1 ] && continue
     [ "$new" -ge "$MAXNEW" ] && { dropped=$((dropped + 1)); continue; }
@@ -310,13 +346,13 @@ cmd_list() {   # list [state]
 
 cmd_set() {   # cmd_set <id> <from state> <to state>
   local id="${1:-}" from="$2" to="$3" i l found=0 st
-  case "$id" in ''|*[!0-9a-f]*) echo "lessons: give the 8-character id" >&2; return 0 ;; esac
+  case "$id" in ''|*[!0-9a-f]*) echo "lessons: give the lesson id" >&2; return 0 ;; esac
   lock || { echo "lessons: store is locked"; return 0; }
   load
   for ((i = 0; i < ${#LINES[@]}; i++)); do
     l="${LINES[$i]}"; jget "$l" id; [ "$R" = "$id" ] || continue
     jget "$l" state; st="$R"
-    if [ "$st" != "$from" ]; then echo "lessons: $id is $st, not $from"; unlock; return 0; fi
+    if [[ " $from " != *" $st "* ]]; then echo "lessons: $id is $st, not $from"; unlock; return 0; fi
     jget "$l" stack; local a="$R"; jget "$l" class; local b="$R"; jget "$l" text; local t="$R"
     jget "$l" created; local cr="$R"; jget "$l" last; local la="$R"; jget "$l" applied; local ap="$R"
     jget "$l" judged; local j="$R"; jget "$l" helped; local h="$R"; jget "$l" failed; local f="$R"
@@ -326,12 +362,25 @@ cmd_set() {   # cmd_set <id> <from state> <to state>
   unlock
 }
 
+cmd_approve() {   # only a person at a terminal: stdin must be a tty and the id is typed back
+  local id="${1:-}" typed=""
+  case "$id" in ''|*[!0-9a-f]*) echo "lessons: give the lesson id" >&2; return 0 ;; esac
+  if [ ! -t 0 ] || [ ! -t 2 ]; then
+    echo "lessons: approve needs a terminal; run it yourself in your own terminal, not through a tool or the model" >&2; return 0
+  fi
+  cmd_list pending | grep "^$id" >&2
+  printf 'Type the id (%s) to approve this lesson for ALL your projects on its stack: ' "$id" >&2
+  IFS= read -r typed
+  [ "$typed" = "$id" ] || { echo "lessons: not confirmed, nothing approved" >&2; return 0; }
+  cmd_set "$id" pending approved
+}
+
 case "${1:-}" in
   record)  cmd_record "${2:-.}" ;;
   select)  cmd_select "${2:-.}" "${3:-5}" ;;
   pending) cmd_list pending ;;
-  approve) cmd_set "${2:-}" pending approved ;;
-  reject)  cmd_set "${2:-}" pending rejected ;;
+  approve) cmd_approve "${2:-}" ;;
+  reject)  cmd_set "${2:-}" "pending approved" rejected ;;
   stack)   stack_of "${2:-.}"; echo ;;
   list)    cmd_list ;;
   *) echo "usage: autopilot-lessons.sh record|select|stack <project> [k] | pending | approve|reject <id> | list" >&2 ;;

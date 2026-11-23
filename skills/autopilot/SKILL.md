@@ -509,7 +509,9 @@ When the user asks to stop:
    lines after this run's own `Run-start:` line, stores new lessons as **pending** in
    `<config>/autopilot/lessons.jsonl` and updates the weak helped/failed counters of the approved ones. Then
    run `... autopilot-lessons.sh pending` and show the user any pending lessons in the report; **never run
-   `approve` or `reject` yourself** — only the user decides which lessons reach other projects. If there is git — a final commit (with isolation: in the worktree).
+   `approve` or `reject` yourself**, and if the user says "approve" in chat, tell them to run the command
+   themselves in their own terminal (`/autopilot:lessons` shows it) — only the user decides which lessons reach
+   other projects. If there is git — a final commit (with isolation: in the worktree).
 3. Run the bar's checks once more (plugin install: `autopilot-verify-bar.sh`, as in section 6 step 4), then
    write the review packet `.claude/autopilot/report.md` (goal, readiness and bar with verified vs. claimed, what was done, commits
    since the start tag with diff totals, tests and gates, decisions to review, what waits for the user,
