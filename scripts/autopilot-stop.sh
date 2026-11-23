@@ -313,9 +313,13 @@ gitdirof() {   # gitdirof <checkout> -> R: the git directory its .git names ("" 
 }
 # wtvalid <worktree> <branch> <project checkout>: 0 only for the run's own worktree — a linked worktree of the project's
 # repository (its .git points into <git dir>/worktrees/<name>, whose gitdir file points back to that .git), NOT the
-# project checkout itself, with the recorded branch (autopilot/...) checked out. Builtins only.
+# project checkout itself, with the recorded branch (autopilot/...) checked out — or detached from it by a rebase or
+# bisect in progress there (rebase-merge/head-name, rebase-apply/head-name or BISECT_START names that branch).
+# Builtins only. On failure W says why: W=head when it is the run's own worktree (linked as above and named
+# <project>-autopilot-<ts> for branch autopilot/<ts>) but its HEAD is not on the run's branch; W=bad otherwise.
 wtvalid() {
-  local w="$1" b="$2" pr="$3" gd p common back="" h=""
+  local w="$1" b="$2" pr="$3" gd p common back="" h="" f
+  W=bad
   case "$b" in autopilot/*) case "$b" in *[!A-Za-z0-9/_.-]*) return 1 ;; esac ;; *) return 1 ;; esac
   [ -d "$w" ] && [ ! "$w" -ef "$pr" ] || return 1
   gitdirof "$pr" || return 1; common="$R"; [ -f "$pr/.git" ] && common="${common%/worktrees/*}"
@@ -326,9 +330,16 @@ wtvalid() {
   back="${back%"$cr"}"
   case "$back" in /*|[A-Za-z]:/*) ;; *) back="$gd/$back" ;; esac   # worktree.useRelativePaths
   [ "$back" -ef "$w/.git" ] || return 1
+  case "${w##*/}" in *"-autopilot-${b#autopilot/}") W=head ;; esac
   { [ -f "$gd/HEAD" ] && [ ! -L "$gd/HEAD" ]; } || return 1
   IFS= read -r -n 1024 h < "$gd/HEAD" || [ -n "$h" ] || return 1
-  h="${h%"$cr"}"; [ "$h" = "ref: refs/heads/$b" ]
+  h="${h%"$cr"}"; [ "$h" = "ref: refs/heads/$b" ] && { W=""; return 0; }
+  for f in rebase-merge/head-name rebase-apply/head-name BISECT_START; do   # HEAD detached by a rebase or bisect
+    { [ -f "$gd/$f" ] && [ ! -L "$gd/$f" ]; } || continue
+    h=""; IFS= read -r -n 1024 h < "$gd/$f" || [ -n "$h" ] || continue
+    h="${h%"$cr"}"; h="${h#refs/heads/}"; [ "$h" = "$b" ] && { W=""; return 0; }
+  done
+  return 1
 }
 # --- end wtvalid ---
 wt=""; wbr=""; wtok=0; wtnote=""; wtfix=""; wtf="$d/worktree"
@@ -347,6 +358,10 @@ if [ "$isolation" = worktree ] && [ -f "$wtf" ] && [ ! -L "$wtf" ]; then
   sq "$root"; qroot="$R"; sq "$d"; qd="$R"; sq "$wtf"; qwtf="$R"; sq "${wt:-?}"; qwt="$R"
   if [ "$wtok" = 1 ]; then
     wtnote=" Isolation: this run works in its own git worktree $qwt, not in $qroot — that is the user's own checkout, which they keep editing while you work: never edit, commit, check out, stash or reset anything there. Your shell starts in $qroot on every call, so begin each command with cd $qwt && … or use absolute paths under it; commit there. The autopilot state (flag, log) stays in $qd."
+  elif [ "$W" = head ]; then
+    sq "$wbr"; qbr="$R"
+    wtnote=" Isolation: the run's git worktree $qwt (recorded in $qwtf) is there, but HEAD there is not on the run's branch $qbr (another branch or a detached HEAD is checked out): never fall back to the user's own checkout $qroot."
+    wtfix=" Check the run's branch out there again (cd $qwt && git switch $qbr, after committing or stashing what is in progress there) and go on in the worktree; if that is not possible, switch autopilot off per section 9 and tell the user why."
   else
     wtnote=" Isolation: the run's git worktree $qwt (recorded in $qwtf) is missing or is not a worktree of this project, so there is nowhere to work: never fall back to the user's own checkout $qroot."
     wtfix=" Restore it with the start step of the autopilot skill (autopilot-worktree.sh re-attaches it to its branch, or archives the record of a run whose branch is merged or gone and makes a new worktree); if that fails, switch autopilot off per section 9 and tell the user why."
