@@ -302,8 +302,12 @@ if [ -f "$conf" ]; then
         case "$lc" in worktree) isov=worktree ;; branch|'') ;;
           *) warn "autopilot.conf line $i: isolation=$v is neither worktree nor branch, so branch is used" "isolation=worktree runs autopilot in its own git worktree next to the project; isolation=branch (the default) works in the project folder" ;;
         esac ;;
+      flight_recorder)
+        case "$v" in 0|1) ;;
+          *) warn "autopilot.conf line $i: flight_recorder=$v is neither 0 nor 1" "flight_recorder=1 (the default) records one line per stop in .claude/autopilot/flight.jsonl for tools/replay.py; 0 switches it off" ;;
+        esac ;;
       block_cap_set_by_autopilot) ;;
-      *) warn "autopilot.conf line $i: unknown key \"$k\" is ignored (a typo?)" "known keys: five_hour_limit weekly_limit weekly_free_days idle_limit stale_minutes lang isolation" ;;
+      *) warn "autopilot.conf line $i: unknown key \"$k\" is ignored (a typo?)" "known keys: five_hour_limit weekly_limit weekly_free_days idle_limit stale_minutes lang isolation flight_recorder" ;;
     esac
   done < "$conf"
   [ "$fails" = "$bad0" ] && [ "$warns" = "$warn0" ] && ok "autopilot.conf parses cleanly"
@@ -497,7 +501,7 @@ if [ -n "$rmode" ]; then [ "$wlive" = 1 ] && wmine=1
 elif [ "$hasrec" = 1 ] && [ "$isov" = worktree ]; then wmine=1; fi
 mode="${rmode:-$isov}"
 if [ "$rstale" = 2 ]; then
-  warn "$runf (tag=${stag:-?}, mode=$smode) is stamped for a flag, but no stopped= line confirms that the stop flow ended that run: the report and the skills ignore it (this warning is only advice, nothing is wrong with a branch-only run)" "if that run is finished, append stopped=<its flag= stamp> to $runf (the stop flow does it); otherwise ignore it"
+  warn "$runf (tag=${stag:-?}, mode=$smode) is stamped for a flag, but no stopped= line confirms that the stop flow ended that run: the report and the skills ignore it (this warning is only advice, nothing is wrong with a branch-only run)" "if that run is finished, append stopped=<its flag= stamp> to $runf (the stop flow and the hook's own switch-off do it while the flag exists); otherwise ignore it"
 fi
 if [ "$rstale" = 1 ]; then
   warn "$runf (tag=${stag:-?}, mode=$smode) was written for an earlier flag, not for the run that is on: the hook, the report and the skills ignore it" "the run's start step 4 was skipped or not finished: write $runf for this run — tag=autopilot-start-<the start tag of this run's branch>, mode=branch (or worktree), flag=<the last 6 characters of the nonce= in $flag>"

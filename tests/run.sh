@@ -591,6 +591,74 @@ new_case; printf 'five_hour_limit=$(touch %s/pwned)\nidle_limit=`touch %s/pwned2
 new_case; printf 'idle_limit=0\n' > "$H/.claude/autopilot.conf"; for _ in 1 2 3 4 5 6 7 8; do hook; done
 expect "idle_limit=0: spin check disabled" continue "$ON"
 
+echo "Stop hook: flight recorder (.claude/autopilot/flight.jsonl)"
+FL() { printf '%s' "$A/flight.jsonl"; }
+flines() { if [ -f "$(FL)" ]; then grep -c . "$(FL)"; else echo 0; fi; }
+# fj <key>: that key of the last flight line, as JSON (needs Python); fvalid: every line is a JSON object
+fj() { tail -n 1 "$(FL)" | utf8 "import json; sys.stdout.buffer.write(json.dumps(json.loads(s).get('$1'), ensure_ascii=False).encode())"; }   # UTF-8 bytes, also on Windows
+fvalid() { utf8 'import json
+for l in s.splitlines(): assert isinstance(json.loads(l), dict)' < "$(FL)" 2>/dev/null; }
+flcase() { new_case; printf 'session=fr-1\nnonce=frnonce12345\n' > "$A/on"; SID=fr-1; }
+if [ -n "$PY" ] && git --version >/dev/null 2>&1; then
+  flcase; gitq init; echo a > "$P/f"; gitq add f; gitq commit -m one; printf '.claude/autopilot/\n' >> "$P/.git/info/exclude"
+  cat > "$A/log.md" <<'EOF'
+# Estimate to finished product
+Readiness: 42% (5 of 12 bar criteria met)
+
+# Plan (most valuable first)
+- [x] finished item
+- [ ] [major] Parse "quoted" \ input	with a tab — ~2 h
+- [ ] the next one
+EOF
+  usage 45 3600 30 432000; hook
+  expect "flight recorder: the stop's decision is unchanged" continue "$ON"
+  [ "$(flines)" = 1 ] && fvalid && ok "one valid JSON line per stop" || bad "flight line" "$(cat "$(FL)" 2>&1)"
+  [ "$(fj round)" = 1 ] && [ "$(fj ev)" = '"round"' ] && [ "$(fj progress)" = true ] && [ "$(fj dt)" = null ] \
+    && ok "first line: round 1, progress, no previous line" || bad "first flight line" "$(cat "$(FL)")"
+  [ "$(fj head)" = "\"$(git -C "$P" rev-parse HEAD)\"" ] && ok "HEAD of the measured checkout recorded (no git fork for it)" || bad "flight head" "$(fj head)"
+  [ "$(fj ready)" = 42 ] && [ "$(fj item)" = '"[major] Parse \"quoted\" \\ input with a tab — ~2 h"' ] \
+    && ok "readiness and the first open plan item from the log (quotes, backslash, tab escaped)" || bad "flight log fields" "ready=$(fj ready) item=$(fj item)"
+  [ "$(fj five)" = 45 ] && [ "$(fj week)" = 30 ] && [ "$(fj lim_age)" != null ] && ok "limit figures recorded" || bad "flight limits" "$(cat "$(FL)")"
+  sleep 1.1; hook
+  [ "$(flines)" = 2 ] && [ "$(fj round)" = 2 ] && [ "$(fj progress)" = false ] && [ "$(fj idle)" = 1 ] && [ "$(fj dt)" -ge 1 ] 2>/dev/null \
+    && ok "second stop: round 2, no progress, wall time since the previous line" || bad "second flight line" "$(cat "$(FL)")"
+  if grep -qF -e "$P" -e "$C" -e fr-1 -e frnonce "$(FL)" "$A/.flight"; then bad "flight privacy" "$(cat "$(FL)" "$A/.flight")"
+  else ok "no path, session id or nonce in flight.jsonl (nor the nonce in .flight)"; fi
+  SID=someone-else; hook; SID=fr-1
+  [ "$(flines)" = 2 ] && ok "another session's stop writes nothing" || bad "flight foreign session" "$(flines) lines"
+  printf 'session=fr-1\nnonce=othernonce999\n' > "$A/on"; hook
+  [ "$(fj round)" = 1 ] && [ "$(fj dt)" = null ] && ok "a new run (new flag nonce) counts from round 1 again" || bad "flight new run" "$(fj round)"
+  touch "$A/stop"; hook
+  [ "$(fj ev)" = '"off"' ] && [ "$(fj why)" = '"stop"' ] && fvalid && ok "switch-off recorded: Stop button" || bad "flight off stop" "$(tail -n 1 "$(FL)")"
+  flcase; printf 'until=%s\n' $((NOW - 5)) >> "$A/on"; hook
+  [ "$(fj why)" = '"deadline"' ] && ok "switch-off recorded: deadline" || bad "flight off deadline" "$(cat "$(FL)" 2>&1)"
+  flcase; usage 80 3600 30 432000; hook
+  [ "$(fj why)" = '"limit5"' ] && [ "$(fj five)" = 80 ] && ok "switch-off recorded: 5-hour limit, with its figure" || bad "flight off limit5" "$(cat "$(FL)" 2>&1)"
+  flcase; printf 'idle_limit=2\n' > "$H/.claude/autopilot.conf"; hook; sleep 0.05; hook; sleep 0.05; hook
+  [ "$(fj why)" = '"idle"' ] && [ "$(fj progress)" = false ] && [ "$(flines)" = 3 ] && ok "switch-off recorded: spinning (one line per stop)" || bad "flight off idle" "$(cat "$(FL)" 2>&1)"
+  flcase; printf 'flight_recorder=0\n' > "$H/.claude/autopilot.conf"; hook
+  [ ! -e "$(FL)" ] && ok "flight_recorder=0: nothing recorded" || bad "flight off switch" "file written"
+  flcase; rm "$A/on"; hook
+  [ ! -e "$(FL)" ] && ok "no flag: nothing recorded" || bad "flight no flag" "file written"
+  flcase; mkdir "$(FL)"; : > "$ERR"; hook
+  expect "flight.jsonl is a folder: the hook still decides" continue "$ON"
+  [ ! -s "$ERR" ] && ok "an unwritable flight file never reaches stderr" || bad "flight stderr" "$(cat "$ERR")"
+  flcase; echo keep > "$C/target"
+  if mklink "$C/target" "$(FL)"; then hook; [ "$(cat "$C/target")" = keep ] && ok "a linked flight.jsonl is never written through" || bad "flight link" "target changed"
+  else ok "flight link test skipped (no symlinks here)"; fi
+  flcase; echo '{"old":1}' > "$(FL)"; printf '4000 %s 7 xx\n' "$NOW" > "$A/.flight"; hook
+  [ "$(cat "$A/flight.1.jsonl" 2>/dev/null)" = '{"old":1}' ] && [ "$(flines)" = 1 ] && [ "$(fj round)" = 1 ] \
+    && ok "rotation: after 4000 lines the file moves to flight.1.jsonl" || bad "flight rotation" "$(ls -A "$A")"
+  grep -q '^flight_recorder=1$' README.md && grep -q '^flight_recorder=1$' README.ru.md \
+    && ok "README documents flight_recorder" || bad "README flight_recorder" "missing"
+else
+  ok "flight recorder tests skipped (need Python and git)"
+fi
+if [ -n "$PY" ]; then
+  rout="$("$PY" -I tests/test_replay.py 2>&1)" && ok "tools/replay.py fixture tests ($(printf '%s\n' "$rout" | sed -n 's/^Ran \([0-9]*\) tests.*/\1/p' | tr -d '\r') tests)" \
+    || bad "tools/replay.py fixture tests" "$rout"
+else ok "replay tests skipped (no Python)"; fi
+
 echo "Status line"
 new_case
 line() { OUT="$(printf '%s' "$1" | HOME="$H" "$SH" "$LINE")"; }
@@ -1569,10 +1637,12 @@ mode=worktree" ] && ok "helper: writes the run's identity .claude/autopilot/run 
   [ "$(ridblk "$HOOK")" = "$(ridblk "$REP")" ] && [ "$(ridblk "$HOOK")" = "$(ridblk "$DOC")" ] && [ "$(sed -n '/^# --- begin runid/,/^# --- end runid ---/p' "$HOOK" | wc -l | tr -d ' ')" -gt 30 ] \
     && ok "hook, report and doctor carry the same runid code" || bad "runid copies" "the three scripts' runid blocks differ"
   # (r14) the stop order: stamp check -> rm on -> report. A stale run file (W1's, stamped for an earlier flag) must not be
-  # trusted again once the flag is gone; the stop skill's command (taken from skills/stop/SKILL.md) settles it first.
-  stopcmd="$(grep -m1 '^     `n=$(sed' "$REPO/skills/stop/SKILL.md")"; stopcmd="${stopcmd#*\`}"; stopcmd="${stopcmd%\`*}"
-  [ -n "$stopcmd" ] && ok "stop skill: carries the one-command stamp check" || bad "stop skill stamp command" "not found"
-  stopflow() { ( cd "$P" && bash -c "$stopcmd" ) ; rm -f "$A/on"; }
+  # trusted again once the flag is gone; the stop skill's command (taken from skills/stop/SKILL.md) settles it first. It
+  # runs from another directory (the shell is often inside the run's worktree): the project root is passed absolute.
+  stopcmd="$(grep -m1 '^     `bash .*/scripts/autopilot-settle\.sh' "$REPO/skills/stop/SKILL.md")"; stopcmd="${stopcmd#*\`}"; stopcmd="${stopcmd%\`*}"
+  case "$stopcmd" in 'bash "${CLAUDE_PLUGIN_ROOT}/scripts/autopilot-settle.sh" '"'<project root>'") ok "stop skill: settles through the settle script with the absolute project root" ;; *) bad "stop skill settle command" "${stopcmd:-not found}" ;; esac
+  stopcmd="${stopcmd//<project root>/$P}"; mkdir -p "$C/elsewhere"
+  stopflow() { ( cd "$C/elsewhere" && CLAUDE_PLUGIN_ROOT="$REPO" "$SH" -c "$stopcmd" ); rm -f "$A/on"; }
   gitq switch autopilot/20261123-1200; printf 'tag=autopilot-start-%s\nmode=worktree\nflag=AAAAAA\n' "$TS" > "$A/run"
   printf 'session=\nnonce=zz9q8w7e6rBBBBBB\n' > "$A/on"
   rep; case "$(cat "$A/report.md")" in *"Run worktree"*) bad "report r14 (flag on)" "W1 named while the flag is on" ;; *) ok "report (r14): flag on, a stale run file does not name W1" ;; esac
@@ -1587,13 +1657,23 @@ mode=worktree" ] && ok "helper: writes the run's identity .claude/autopilot/run 
   # a matching stamp: the stop flow appends stopped=<stamp> and the run file is trusted without a flag
   printf 'tag=autopilot-start-%s\nmode=worktree\nflag=CCCCCC\n' "$TS" > "$A/run"; printf 'session=\nnonce=qwer7tyu8iCCCCCC\n' > "$A/on"
   stopflow; grep -qx 'stopped=CCCCCC' "$A/run" && [ ! -e "$A/on" ] && ! ls "$A" | grep -q '^run\.stale-' && ok "stop flow (r14): a matching stamp gets stopped=<stamp>, the run file stays" || bad "stop flow match" "$(cat "$A/run")"
-  rep; case "$(cat "$A/report.md")" in *"Run worktree"*|*"worktree"*) ok "report (r14): a stopped run's file (stopped= = flag=) is trusted without a flag" ;; *) bad "report r14 stopped" "$(cat "$A/report.md")" ;; esac
+  rep; rpt="$(cat "$A/report.md")"
+  case "$rpt" in *"git reset --hard"*|*"Your checkout was never changed"*"git branch -D 'autopilot/20261123-1200'"*) bad "report r14 stopped" "$rpt" ;;
+    *"Branch: \`autopilot/$TS\`"*"## Review and merge"*"\`git branch -d 'autopilot/$TS'\`"*"## Rollback"*"Your checkout was never changed"*"\`git branch -D 'autopilot/$TS'\`"*) ok "report (r14): a stopped run's file (stopped= = flag=) is trusted without a flag: its own branch autopilot/$TS, review and merge, no reset" ;;
+    *) bad "report r14 stopped" "$rpt" ;; esac
+  # settling again (a second stop of the same flag) adds no second stopped= line
+  for _ in 1 2; do printf 'session=\nnonce=qwer7tyu8iCCCCCC\n' > "$A/on"; stopflow; done
+  [ "$(grep -c '^stopped=' "$A/run")" = 1 ] && ok "settle: idempotent, one stopped= line however often it runs" || bad "settle idempotent" "$(cat "$A/run")"
   # a flag without a nonce / a run file without flag=: unchanged (no stamp rule)
   setrunf "autopilot-start-$TS" worktree; : > "$A/on"; rm -f "$A/on"; rep
   case "$(cat "$A/report.md")" in *"worktree"*) ok "report (r14): an unstamped run file without a flag is trusted as before" ;; *) bad "report r14 unstamped" "$(cat "$A/report.md")" ;; esac
   setrunf "autopilot-start-20261123-1200" branch; : > "$A/on"
   grep -q 'compares\|stamp-matches' "$REPO/skills/status/SKILL.md" && grep -q 'stamp-matches' "$REPO/skills/status/SKILL.md" && ok "status skill: compares the stamp without printing the nonce" || bad "status skill stamp command" "missing"
   grep -q 'stopped=' "$SKILL" && grep -q 'run.stale-' "$SKILL" && ok "skill section 9: the run file is settled before the flag is deleted" || bad "skill sec 9" "missing"
+  grep -qF 'bash "${CLAUDE_PLUGIN_ROOT}/scripts/autopilot-settle.sh" '"'<project root>'" "$SKILL" \
+    && grep -qF 'bash "${CLAUDE_CONFIG_DIR:-$HOME/.claude}/hooks/autopilot-settle.sh" '"'<project root>'" "$SKILL" \
+    && ! grep -q "printf 'stopped=" "$SKILL" skills/stop/SKILL.md \
+    && ok "skill section 9 and the stop skill: one settle implementation (the script, plugin and standalone path, absolute project root), no inline copy" || bad "settle by hand" "an inline settle command is left, or the settle script is not named"
   grep -q "run exists and could not be removed" "$REPO/skills/autopilot/references/standalone-setup.md" && ok "standalone setup: refuses with a message when the run file cannot be replaced" || bad "standalone refuse msg" "missing"
   # a lock folder without a pid: a fresh one (its helper may be writing the pid right now) is waited for, never taken
   # over; one older than a minute is taken over
@@ -1631,6 +1711,184 @@ for s in skills/stop/SKILL.md "$SKILL"; do
   grep -q "run's own \`autopilot/…\` branch" "$s" && grep -q 'git revert <commit>' "$s" && grep -q 'names.*as `base=`' "$s"     && ok "$(basename "$(dirname "$s")") skill: a reset only on the run's own branch, never to a recorded base= tag; safe commands otherwise" || bad "$s rollback rules" "missing the reset conditions"
 done
 grep -q '^isolation=branch$' README.md && grep -q '^isolation=branch$' README.ru.md && ok "README config blocks document isolation=" || bad "README isolation" "no isolation= line"
+
+echo "Run file settling (the stop flow and every switch-off by the hook)"
+SETTLE="$REPO/scripts/autopilot-settle.sh"
+sblk() { sed -n '/^# --- begin settle/,/^# --- end settle ---/p' "$1" | cksum; }
+[ "$(sblk "$HOOK")" = "$(sblk "$SETTLE")" ] && [ "$(sed -n '/^# --- begin settle/,/^# --- end settle ---/p' "$SETTLE" | wc -l | tr -d ' ')" -gt 25 ] \
+  && ok "hook and settle script carry the same settle code" || bad "settle copies" "the hook's and the script's settle blocks differ"
+grep -q '^off() { settle "\$d"; rm -f "\$flag"' "$HOOK" && ok "hook: off() settles the run file before it deletes the flag" || bad "hook off settle" "off() does not settle first"
+# stl <flag text> <run text>: a fresh state folder, settled from another directory; ST = the state folder
+stl() {
+  n=$((n + 1)); C="$ROOT/case$n"; P="$C/proj"; ST="$P/.claude/autopilot"; mkdir -p "$ST" "$C/elsewhere"
+  [ -n "$1" ] && printf '%b' "$1" > "$ST/on"    # %b: \n, \r and octal escapes in the test data
+  [ -n "$2" ] && printf '%b' "$2" > "$ST/run"
+  ( cd "$C/elsewhere" && "$SH" "$SETTLE" "$P" ); CODE=$?
+}
+nstale() { ls -a "$ST" | grep -c '^run\.stale-'; }
+stl 'session=s\nnonce=qwer7tyu8iCCCCCC\n' 'tag=autopilot-start-20261123-1010\nmode=worktree\nflag=CCCCCC\n'
+[ "$CODE" = 0 ] && [ "$(cat "$ST/run")" = "tag=autopilot-start-20261123-1010
+mode=worktree
+flag=CCCCCC
+stopped=CCCCCC" ] && [ -f "$ST/on" ] && ok "settle: a matching stamp gets stopped=<stamp>; the flag is left to the caller" || bad "settle match" "code $CODE $(cat "$ST/run")"
+( cd "$C/elsewhere" && "$SH" "$SETTLE" "$P" ); [ "$(grep -c '^stopped=' "$ST/run")" = 1 ] && ok "settle: run again, still one stopped= line" || bad "settle twice" "$(cat "$ST/run")"
+stl 'session=s\r\nnonce=qwer7tyu8iCCCCCC\r\n' '\357\273\277tag=autopilot-start-20261123-1010\r\nmode=worktree\r\nflag=CCCCCC\r\n'
+grep -q '^stopped=CCCCCC$' "$ST/run" && [ "$(nstale)" = 0 ] && ok "settle: CRLF flag and run file (BOM) are read like runid reads them" || bad "settle CRLF" "$(cat -v "$ST/run")"
+stl 'session=s\nnonce=aaaaaaaaAAAAAA\nnonce=qwer7tyu8iCCCCCC\n' 'tag=autopilot-start-20261123-1010\nmode=branch\nflag=CCCCCC\n'
+grep -q '^stopped=CCCCCC$' "$ST/run" && ok "settle: the flag's last nonce= line counts (as in runid)" || bad "settle last nonce" "$(cat "$ST/run") $(ls "$ST")"
+stl 'session=s\nnonce=qwer7tyu8iCCCCCC\nnonce=aaaaaaaaAAAAAA\n' 'tag=autopilot-start-20261123-1010\nmode=branch\nflag=CCCCCC\n'
+[ ! -e "$ST/run" ] && [ "$(nstale)" = 1 ] && ok "settle: an earlier nonce= line's stamp is not the flag's" || bad "settle earlier nonce" "$(ls -a "$ST")"
+stl 'session=s\nnonce=qwer7tyu8iAAAAAA\n' 'tag=autopilot-start-20261123-1010\nmode=worktree\nflag=CCCCCC\n'
+[ ! -e "$ST/run" ] && [ "$(nstale)" = 1 ] && grep -q '^flag=CCCCCC$' "$ST"/run.stale-* && ok "settle: another stamp is an earlier run's leftover, moved aside to run.stale-<epoch>" || bad "settle mismatch" "$(ls -a "$ST")"
+stl 'session=s\nnonce=qwer7tyu8iCCCCCC\n' 'tag=autopilot-start-20261123-1010\nmode=worktree\n'
+[ ! -e "$ST/run" ] && [ "$(nstale)" = 1 ] && ok "settle: a run file without flag= under a nonce flag is moved aside" || bad "settle no flag=" "$(ls -a "$ST")"
+stl 'session=s\nnonce=qwer7tyu8iCCCCCC\n' 'tag=autopilot-start-20261123-1010\nmode=worktree\nflag=CCCCCC\nstopped=AAAAAA\n'
+[ ! -e "$ST/run" ] && [ "$(nstale)" = 1 ] && ok "settle: a stopped= line naming another stamp is not this flag's file: moved aside" || bad "settle other stopped" "$(ls -a "$ST")"
+stl 'session=s\nnonce=qwer7tyu8iCCCCCC\n' 'tag=autopilot-start-20261123-1010\nmode=branch\nflag=CCCCCC'
+[ "$(cat "$ST/run")" = "tag=autopilot-start-20261123-1010
+mode=branch
+flag=CCCCCC
+stopped=CCCCCC" ] && ok "settle (r18): a run file without a final newline gets one before stopped=" || bad "settle no final newline" "$(cat -v "$ST/run")"
+stl 'session=s\nnonce=qwer7tyu8iCCCCCC\n' 'tag=autopilot-start-20261123-1010\nmode=branch\nflag=CCCCCC\n1\n2\n3\n4\n5\n6\n7\n8\n9\n10\n11\n12\n13\n14\n'
+( cd "$C/elsewhere" && "$SH" "$SETTLE" "$P" )
+[ ! -e "$ST/run" ] && [ "$(nstale)" = 1 ] && ok "settle (r18): a run file of more than 16 lines is malformed: moved aside, never appended to" || bad "settle oversize" "$(ls -a "$ST")"
+# (r19) the 16-line cap: stopped= must land inside the 16 lines runid reads, so 16 or more lines is malformed
+runlines() { # <count> <final newline? y|n>: tag, mode, flag=CCCCCC, then filler up to <count> lines
+  { printf 'tag=autopilot-start-20261123-1010\nmode=branch\nflag=CCCCCC'; k=3; while [ "$k" -lt "$1" ]; do printf '\nf%s' "$k"; k=$((k + 1)); done; [ "$2" = y ] && printf '\n'; } > "$ST/run"
+}
+for fin in y n; do
+  for cnt in 15 16 17; do
+    stl 'session=s\nnonce=qwer7tyu8iCCCCCC\n' ''; runlines "$cnt" "$fin"; ( cd "$C/elsewhere" && "$SH" "$SETTLE" "$P" )
+    if [ "$cnt" = 15 ]; then
+      [ "$(sed -n 16p "$ST/run")" = stopped=CCCCCC ] && [ "$(nstale)" = 0 ] && ok "settle (r19): $cnt lines (final newline: $fin): stopped= is line 16, inside runid's window" || bad "settle r19 $cnt $fin" "$(cat -v "$ST/run")"
+    else
+      [ ! -e "$ST/run" ] && [ "$(nstale)" = 1 ] && ok "settle (r19): $cnt lines (final newline: $fin) is malformed: moved aside" || bad "settle r19 $cnt $fin" "$(ls -a "$ST")"
+    fi
+  done
+done
+# (r20) a last line of exactly 1024 bytes without a newline is seen as such; with a newline it is not touched
+stl 'session=s\nnonce=qwer7tyu8iCCCCCC\n' ''
+{ printf 'tag=autopilot-start-20261123-1010\nmode=branch\nflag=CCCCCC\n'; printf 'x%.0s' $(seq 1024); } > "$ST/run"; ( cd "$C/elsewhere" && "$SH" "$SETTLE" "$P" )
+[ "$(grep -c '^stopped=CCCCCC$' "$ST/run")" = 1 ] && [ "$(sed -n 5p "$ST/run")" = stopped=CCCCCC ] && ok "settle (r20): a last line of exactly 1024 bytes without a newline gets one before stopped=" || bad "settle r20 no newline" "$(tail -c 30 "$ST/run" | cat -v)"
+stl 'session=s\nnonce=qwer7tyu8iCCCCCC\n' ''
+{ printf 'tag=autopilot-start-20261123-1010\nmode=branch\nflag=CCCCCC\n'; printf 'x%.0s' $(seq 1024); printf '\n'; } > "$ST/run"; ( cd "$C/elsewhere" && "$SH" "$SETTLE" "$P" )
+[ "$(sed -n 5p "$ST/run")" = stopped=CCCCCC ] && [ "$(wc -l < "$ST/run" | tr -d ' ')" = 5 ] && ok "settle (r20): a 1024-byte last line with its newline: stopped= on its own line, no blank line" || bad "settle r20 newline" "$(tail -c 30 "$ST/run" | cat -v)"
+stl 'session=s\nnonce=qwer7tyu8iCCCCCC\n' ''
+{ printf 'tag=autopilot-start-20261123-1010\nmode=branch\nflag=CCCCCC\n'; printf 'x%.0s' $(seq 1030); } > "$ST/run"; ( cd "$C/elsewhere" && "$SH" "$SETTLE" "$P" )
+[ "$(grep -c '^stopped=CCCCCC$' "$ST/run")" = 1 ] && ok "settle (r20): a 1030-byte last line without a newline: stopped= on its own line" || bad "settle r20 long" "$(tail -c 30 "$ST/run" | cat -v)"
+# (r21) idempotent at the 16-line boundary: a 15-line file stamped to 16 lines is left alone by a second settle
+stl 'session=s\nnonce=qwer7tyu8iCCCCCC\n' ''; runlines 15 y; ( cd "$C/elsewhere" && "$SH" "$SETTLE" "$P" ); ( cd "$C/elsewhere" && "$SH" "$SETTLE" "$P" )
+[ "$(sed -n 16p "$ST/run")" = stopped=CCCCCC ] && [ "$(grep -c '^stopped=' "$ST/run")" = 1 ] && [ "$(nstale)" = 0 ] && ok "settle (r21): a second settle of a 15-line file (now 16 with stopped=) changes nothing" || bad "settle r21 idempotent" "$(ls -a "$ST")"
+# (r21) one way of counting lines: a 1024-character line counts twice (runid reads it in two 1024-character reads), in settle too
+stl 'session=s\nnonce=qwer7tyu8iCCCCCC\n' ''
+{ printf 'tag=autopilot-start-20261123-1010\nmode=branch\nflag=CCCCCC\n'; printf 'x%.0s' $(seq 1024); printf '\n'; k=5; while [ "$k" -le 15 ]; do printf 'f%s\n' "$k"; k=$((k + 1)); done; } > "$ST/run"
+( cd "$C/elsewhere" && "$SH" "$SETTLE" "$P" )
+r21i=0; r21s=""; while [ "$r21i" -lt 16 ] && { IFS= read -r -n 1024 r21l || [ -n "$r21l" ]; }; do r21i=$((r21i + 1)); done < <(cat "$ST"/run.stale-* 2>/dev/null)
+[ ! -e "$ST/run" ] && [ "$(nstale)" = 1 ] && [ "$r21i" = 16 ] && ok "settle (r21): 1024-character line counted like runid (16 reads, malformed): moved aside" || bad "settle r21 count" "$(ls -a "$ST") reads=$r21i"
+# (r19) status skill: the stamp command prints three different answers
+stcmd="$(grep -o "cd '<project root>' && b=\$(printf.*echo stamp-differs; fi" "$REPO/skills/status/SKILL.md" | head -n 1)"; stcmd="${stcmd#cd \'<project root>\' && }"
+stat_() { stl "$1" "$2"; ( cd "$P" && eval "$stcmd" ); }
+[ "$(stat_ 'session=s\n' 'tag=t\nmode=branch\n')" = no-stamp ] && [ "$(stat_ 'session=s\nnonce=k3v9q2xw7m4p\n' 'flag=xw7m4p\n')" = no-stamp ] && [ "$(stat_ 'session=s\nnonce=abc\n' 'flag=abc\n')" = no-stamp ] \
+  && [ "$(stat_ 'session=s\nnonce=qwer7tyu8iCCCCCC\n' 'flag=CCCCCC\n')" = stamp-matches ] && [ "$(stat_ '\357\273\277nonce=qwer7tyu8iCCCCCC\r\n' 'flag=CCCCCC\r\n')" = stamp-matches ] \
+  && [ "$(stat_ 'session=s\nnonce=qwer7tyu8iCCCCCC\n' 'flag=DDDDDD\n')" = stamp-differs ] && [ "$(stat_ 'session=s\nnonce=qwer7tyu8iCCCCCC\n' 'tag=t\n')" = stamp-differs ] \
+  && ok "status skill (r19): the stamp command answers no-stamp (no/short/example nonce), stamp-matches (also CRLF + BOM) or stamp-differs" || bad "status stamp cmd" "command: ${stcmd:-not found}"
+grep -q '`no-stamp`' "$REPO/skills/status/SKILL.md" && grep -q '`stamp-matches`' "$REPO/skills/status/SKILL.md" && grep -q '`stamp-differs`' "$REPO/skills/status/SKILL.md" && ok "status skill (r19): the prose says what to do for each answer" || bad "status prose" "missing"
+if [ "$(id -u 2>/dev/null)" != 0 ]; then
+  stl 'session=s\nnonce=qwer7tyu8iCCCCCC\n' 'tag=autopilot-start-20261123-1010\nmode=branch\nflag=CCCCCC\n'; chmod a-w "$ST/run"
+  ERR="$( cd "$C/elsewhere" && "$SH" "$SETTLE" "$P" 2>&1 )"; CODE=$?; chmod u+w "$ST/run"
+  [ "$CODE" = 0 ] && [ -z "$ERR" ] && ok "settle (r18): a read-only run file: exit 0, no stderr noise" || bad "settle read-only" "code $CODE [$ERR]"
+fi
+# moving aside never lands on (or inside) an existing name
+stl '' ''; t0="$(date +%s)"; for k in 0 1 2 3; do mkdir "$ST/run.stale-$((t0 + k))"; done
+printf 'session=s\nnonce=qwer7tyu8iAAAAAA\n' > "$ST/on"; printf 'tag=autopilot-start-20261123-1010\nmode=branch\nflag=CCCCCC\n' > "$ST/run"
+( cd "$C/elsewhere" && "$SH" "$SETTLE" "$P" )
+[ ! -e "$ST/run" ] && [ -z "$(find "$ST" -mindepth 2 -name run)" ] && [ "$(find "$ST" -maxdepth 1 -type f -name 'run.stale-*' | wc -l | tr -d ' ')" = 1 ] \
+  && ok "settle: an existing run.stale-<epoch> (a folder too) is never written over or into" || bad "settle collision" "$(find "$ST")"
+# no-ops: legacy flags and runs stay byte-identical
+for fl in 'session=s\n' '' 'session=s\nnonce=k3v9q2xw7m4p\n' 'session=s\nnonce=short\n' 'session=s\nnonce=qwer7tyu$iCCCCCC\n' 'NOFLAG'; do
+  case "$fl" in NOFLAG) stl '' 'tag=autopilot-start-20261123-1010\nmode=worktree\nflag=CCCCCC\n' ;;
+    '') stl '' 'tag=autopilot-start-20261123-1010\nmode=worktree\nflag=CCCCCC\n'; : > "$ST/on"; ( cd "$C/elsewhere" && "$SH" "$SETTLE" "$P" ) ;;
+    *) stl "$fl" 'tag=autopilot-start-20261123-1010\nmode=worktree\nflag=CCCCCC\n' ;; esac
+  [ "$CODE" = 0 ] && [ "$(cat "$ST/run")" = "tag=autopilot-start-20261123-1010
+mode=worktree
+flag=CCCCCC" ] && [ "$(nstale)" = 0 ] && ok "settle: no change without a usable nonce (flag: ${fl:-empty})" || bad "settle no-op $fl" "$(ls -a "$ST") $(cat "$ST/run")"
+done
+stl 'session=s\nnonce=qwer7tyu8iCCCCCC\n' ''
+[ "$CODE" = 0 ] && [ "$(ls -A "$ST")" = on ] && ok "settle: no run file, nothing written" || bad "settle no run file" "$(ls -A "$ST")"
+stl '' ''; ( cd "$C/elsewhere" && "$SH" "$SETTLE" ) 2>/dev/null; c1=$?; ( cd "$C/elsewhere" && "$SH" "$SETTLE" "$C/none" ) 2>/dev/null; c2=$?
+[ "$c1" = 1 ] && [ "$c2" = 1 ] && ok "settle: a missing argument or folder is an error (exit 1)" || bad "settle args" "$c1 $c2"
+stl 'session=s\nnonce=qwer7tyu8iAAAAAA\n' ''
+printf 'tag=autopilot-start-20261123-1010\nmode=worktree\nflag=CCCCCC\n' > "$C/planted-run"
+if mklink "$C/planted-run" "$ST/run"; then
+  ( cd "$C/elsewhere" && "$SH" "$SETTLE" "$P" )
+  [ -L "$ST/run" ] && [ "$(nstale)" = 0 ] && [ "$(cat "$C/planted-run")" = "tag=autopilot-start-20261123-1010
+mode=worktree
+flag=CCCCCC" ] && ok "settle: a linked run file is left alone" || bad "settle linked run" "$(ls -la "$ST")"
+else ok "settle linked run file test skipped (no symbolic links here)"; fi
+
+# Every switch-off by the hook settles the run file first (r16): panel Stop (stop file, stop=1 in the flag), deadline,
+# 5-hour limit, weekly limit, spinning. A matching stamp gets stopped=, another is moved aside, a nonce-less flag
+# leaves the run file byte-identical.
+RUNTXT='tag=autopilot-start-20261123-1010
+mode=worktree
+flag=CCCCCC'
+offcase() {   # offcase <name> <flag extra lines> <nonce> <setup>
+  new_case; SID=so-1; printf 'session=so-1\n%s%s' "${3:+nonce=$3$nl}" "$2" > "$A/on"; printf '%s\n' "$RUNTXT" > "$A/run"
+  case "$4" in
+    stopfile) printf 'stop=1\n' > "$A/stop"; hook ;;
+    stopflag|deadline) hook ;;
+    five)   usage 80 3600 10 432000; hook ;;
+    week)   usage 10 3600 80 259200; hook ;;
+    spin)   printf 'idle_limit=1\n' > "$H/.claude/autopilot.conf"; hook; sleep 0.05; hook ;;
+  esac
+}
+nl='
+'
+for w in "stopfile|pressed Stop|" "stopflag|pressed Stop|stop=1$nl" "deadline|deadline has passed|until=$((NOW - 5))$nl" "five|5-hour limit is 80% used|" "week|weekly limit is 80% used|" "spin|spinning|"; do
+  k="${w%%|*}"; r="${w#*|}"; fx="${r#*|}"; r="${r%%|*}"
+  offcase "$k" "$fx" qwer7tyu8iCCCCCC "$k"
+  expect "hook switch-off ($k): off" off "$r"
+  [ "$(cat "$A/run")" = "$RUNTXT
+stopped=CCCCCC" ] && ok "hook switch-off ($k): the run file gets stopped=<its stamp> before the flag is deleted" || bad "hook $k settle" "$(cat "$A/run" 2>&1) | $(ls -a "$A" | tr '\n' ' ')"
+  offcase "$k" "$fx" qwer7tyu8iAAAAAA "$k"
+  [ ! -e "$A/run" ] && [ "$(ls -a "$A" | grep -c '^run\.stale-')" = 1 ] && ! flag_on && ok "hook switch-off ($k): an earlier run's run file is moved aside" || bad "hook $k stale" "$(ls -a "$A" | tr '\n' ' ')"
+  offcase "$k" "$fx" "" "$k"
+  [ "$(cat "$A/run")" = "$RUNTXT" ] && [ "$(ls -a "$A" | grep -c '^run\.stale-')" = 0 ] && ! flag_on && ok "hook switch-off ($k): a nonce-less flag leaves the run file as it was" || bad "hook $k legacy" "$(cat "$A/run" 2>&1)"
+done
+SID=""
+
+if [ "$HASGIT" = 1 ]; then
+  # r16: a worktree run switched off by the hook (deadline) keeps its review packet ("Review and merge") and the doctor
+  # names its worktree; r17: a branch run switched off by the hook, with an earlier unfinished worktree run W1's record
+  # and isolation=worktree switched on mid-run, gets no "worktree remove"/"branch -D" for W1, only its own reset.
+  iso_case; wth "$P" "$TS"; echo w > "$WT/w"; gcw "$WT" add w; gcw "$WT" commit -m "W1 work"
+  printf 'session=r16-1\nnonce=qwer7tyu8iCCCCCC\nuntil=%s\n' $((NOW - 5)) > "$A/on"; printf 'flag=CCCCCC\n' >> "$A/run"
+  SID=r16-1; hook; SID=""
+  expect "r16: the hook's deadline switch-off" off "deadline has passed"
+  grep -qx 'stopped=CCCCCC' "$A/run" && ok "r16: the worktree run's file gets stopped= from the hook" || bad "r16 run file" "$(cat "$A/run")"
+  for cf in worktree branch; do
+    printf 'isolation=%s\n' "$cf" > "$H/.claude/autopilot.conf"; rep; rpt="$(cat "$A/report.md")"
+    case "$rpt" in *"git reset --hard"*) bad "r16 report ($cf)" "$rpt" ;; *"Run worktree: \`$WT\`"*"## Review and merge"*"\`git branch -D 'autopilot/$TS'\`"*) ok "r16: after the hook's switch-off the review packet still has the run's worktree and Review and merge (conf $cf)" ;; *) bad "r16 report ($cf)" "$rpt" ;; esac
+  done
+  doc_iso; case "$OUT" in *"no stopped= line"*|*"is ignored"*) bad "r16 doctor" "$OUT" ;; *"isolation: the run works in worktree $WT"*) ok "r16: the doctor names the run's worktree, no 'no stopped= line' warning" ;; *) bad "r16 doctor" "$OUT" ;; esac
+  # the stop skill's settle command from inside the run's worktree (the project root passed absolute)
+  printf 'tag=autopilot-start-%s\nmode=worktree\nflag=DDDDDD\n' "$TS" > "$A/run"; printf 'session=\nnonce=qwer7tyu8iDDDDDD\n' > "$A/on"
+  sc="$(grep -m1 '^     `bash .*/scripts/autopilot-settle\.sh' "$REPO/skills/stop/SKILL.md")"; sc="${sc#*\`}"; sc="${sc%\`*}"; sc="${sc//<project root>/$P}"
+  ( cd "$WT" && CLAUDE_PLUGIN_ROOT="$REPO" "$SH" -c "$sc" ); rm -f "$A/on"
+  grep -qx 'stopped=DDDDDD' "$A/run" && [ ! -e "$WT/.claude" ] && ok "stop skill: settled from inside the run's worktree (absolute project root), nothing written there" || bad "settle from worktree" "$(cat "$A/run") $(ls -a "$WT")"
+  W1="$WT"
+  # r17
+  printf 'isolation=branch\n' > "$H/.claude/autopilot.conf"
+  gitq tag autopilot-start-20261123-1200; gitq switch -c autopilot/20261123-1200; echo b > "$P/b"; gitq add b; gitq commit -m R2work
+  printf 'tag=autopilot-start-20261123-1200\nmode=branch\nflag=CCCCCC\n' > "$A/run"
+  printf 'session=r17-1\nnonce=qwer7tyu8iCCCCCC\nuntil=%s\n' $((NOW - 5)) > "$A/on"
+  printf 'isolation=worktree\n' > "$H/.claude/autopilot.conf"
+  SID=r17-1; hook; SID=""
+  expect "r17: the hook's deadline switch-off of a branch run" off "deadline has passed"
+  rep; rpt="$(cat "$A/report.md")"
+  case "$rpt" in *"worktree remove"*|*"branch -D"*|*"never changed"*) bad "r17 report" "$rpt" ;; *"git reset --hard 'autopilot-start-20261123-1200'"*) ok "r17: after the hook's switch-off the branch run's packet offers only its own reset, never W1's worktree remove / branch -D" ;; *) bad "r17 report" "$rpt" ;; esac
+  git -C "$P" worktree remove --force "$W1" >/dev/null 2>&1
+fi
 
 echo "Skill"
 if bash tools/build.sh --check >/dev/null 2>&1; then ok "embedded scripts match scripts/"; else bad "embedded scripts stale" "run: bash tools/build.sh"; fi
