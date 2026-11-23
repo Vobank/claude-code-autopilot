@@ -20,6 +20,23 @@
   Git runs with `core.fsmonitor=false` (a repository's own config could otherwise run a command on every
   status) and never over a repository at the home directory or a filesystem root. It never executes file
   contents, never sources configuration and never accesses the network.
+- The **taint guard** (`scripts/autopilot-taint.sh`, plugin installs only) is off unless `~/.claude/autopilot.conf`
+  says `taint=on`. Threat: a web page or a window on screen carries instructions for Claude (prompt injection) that
+  steer it into persistence or exfiltration. On PostToolUse of WebFetch, WebSearch, any fresh-web tool and claude-arms
+  `screenshot`/`list_elements`/`list_windows` it writes `<config>/autopilot-taint/<session id>` (`session=`, `at=`,
+  `when=`, `kind=`, `source=` the tool plus its URL or query; temporary file + rename; records older than a week are
+  dropped). On PreToolUse of Bash, PowerShell, Write, Edit, MultiEdit and NotebookEdit, while that file exists, it
+  answers `permissionDecision: "ask"` with the source and the reason for: writes to `.claude/**` (autopilot's own
+  notes and state and plan files excepted, but not the start flag `on` or the weekly unlock `unlocked`), `CLAUDE.md`,
+  `.mcp.json`, `settings*.json`, git/plugin hooks, CI files, git config files, `~/.ssh`, shell profiles and the taint
+  record itself; commands that write to those, `git config` (reads excepted), `git push`, curl/wget/
+  `Invoke-WebRequest`/`Invoke-RestMethod`/WebClient uploads, `ssh`/`scp`/`sftp`. UserPromptSubmit deletes this
+  session's record (a human has looked), even with the guard off. It never denies, never prints on UserPromptSubmit
+  (that would reach the prompt), never executes input and never accesses the network. The record lives in the config
+  folder, not the project, so a cloned repository can neither plant nor pre-clear it and nothing shows in `git status`.
+  Limits: it matches paths and command text, so an obfuscated command, a script written first and run later, or a tool
+  it does not watch gets past it; it reduces risk, it does not sandbox. Off by default because an unattended run
+  typically reads the web early and writes CI files later, and would then wait for a confirmation.
 - The **panel** (`autopilot-panel`, optional second plugin) reads the project's
   `.claude/autopilot/{on,log.md,unlocked,stop}`, `~/.claude/autopilot-usage` and `~/.claude/autopilot.conf`.
   It writes `~/.claude/autopilot.conf` (threshold buttons; comments and other lines are kept) and
