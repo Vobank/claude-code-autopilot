@@ -123,10 +123,13 @@ set, otherwise `~/.claude`.
      `git worktree add <parent>/<project>-autopilot-YYYYMMDD-HHMM -b autopilot/YYYYMMDD-HHMM` from it,
      records `worktree=<path>` (plus `branch=`, `base=`, `from=`) in `.claude/autopilot/worktree` and
      prints the path; continuing a run, it returns the recorded worktree and re-attaches it to its branch
-     if the folder is gone. A finished run's record — its worktree folder is gone and its branch is merged
+     if the folder is gone (also when it was deleted before the run's first commit). It refuses a record
+     that names the user's own checkout or another worktree of the repository: the recorded path must be a
+     worktree of this repository with the recorded `autopilot/…` branch checked out. A finished run's record — its worktree folder is gone and its branch is merged
      into the user's branch or gone (the clean-up of section 9) — is moved to
      `.claude/autopilot/worktree.done-<YYYYMMDD-HHMMSS>` (archived, never deleted) and a new worktree is
-     made. Standalone install (that line shows the literal placeholder): do the same by hand — archive a
+     made (only after the new worktree exists, so a failure never leaves the record archived; the name gets
+     a number when the same minute was already used). Standalone install (that line shows the literal placeholder): do the same by hand — archive a
      finished run's record that way, then `git tag`, `git worktree add`, then write the record file with
      those four lines (absolute paths with forward slashes, `C:/Users/…` on Windows). If it fails
      (the project is a subfolder of its repository, a home-directory repository, no git), tell the user

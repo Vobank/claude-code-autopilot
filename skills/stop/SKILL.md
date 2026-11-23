@@ -31,13 +31,16 @@ your shell may have changed directory). `<config>` is `${CLAUDE_CONFIG_DIR:-$HOM
      command, so clear the run left behind — delete the flag and go on with step 2.
 2. Bring the current change to a working state or revert it. Update `.claude/autopilot/log.md`
    (Done, Estimate, Decisions to review, Waiting for you). If there is git — a final commit (no push).
-   **Isolation:** if `.claude/autopilot/worktree` exists (a regular file; `isolation=worktree`), the run
+   **Isolation:** if `autopilot.conf` says `isolation=worktree` (`grep -i '^[[:space:]]*isolation' "${CLAUDE_CONFIG_DIR:-$HOME/.claude}/autopilot.conf"`;
+   the first `isolation=` line counts) and `.claude/autopilot/worktree` exists (a regular file), the run
    works in the git worktree its `worktree=` line names: commit there (`cd '<worktree>' && …` or
    absolute paths), never in the user's own checkout, and leave the worktree and its branch in place —
    never merge or remove them yourself. If the record is already finished — its worktree folder is gone
    and its branch is merged into the user's branch or gone — move it to
    `.claude/autopilot/worktree.done-<YYYYMMDD-HHMMSS>` (archived, never deleted) after writing the review
-   packet; the next start with isolation does the same by itself.
+   packet; the next start with isolation does the same by itself. Without `isolation=worktree` such a
+   record is a leftover of an earlier run: ignore it (the run is in the user's checkout, on its own
+   `autopilot/…` branch) and do not archive, merge or remove anything for it.
    Then write the review packet:
    `bash "${CLAUDE_PLUGIN_ROOT}/scripts/autopilot-report.sh" "<project root>"` (absolute path). It writes
    `.claude/autopilot/report.md` from the log and git — goal, readiness and bar, what was done, the commits
@@ -55,7 +58,9 @@ your shell may have changed directory). `<config>` is `${CLAUDE_CONFIG_DIR:-$HOM
      actual tag name from `git tag -l 'autopilot-start-*'`) — only after the user confirms, and with
      the warning that files added to git after the tag (`git diff --name-only --diff-filter=A
      <tag> HEAD`) disappear from disk; name them;
-   - with isolation instead (a record exists, even a finished one): never suggest a reset — the user's
+   - with isolation instead (`autopilot.conf` says `isolation=worktree` and a record exists, even a
+     finished one; without `isolation=worktree` the record is ignored and this is the normal case
+     above): never suggest a reset — the user's
      checkout was never touched and holds their own commits. Give the worktree path and its
      branch and how to review and merge: `git diff <their branch>...autopilot/<ts>` (the `from=` line of
      the record names their branch), then in their checkout `git merge autopilot/<ts>` (their own

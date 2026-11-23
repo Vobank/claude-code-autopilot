@@ -241,7 +241,10 @@ isolation=branch
   worktree and branch stay for your review: `git diff main...autopilot/…`, `git merge autopilot/…`,
   `git worktree remove …` (the review packet lists the exact commands, paths single-quoted). Nothing is merged or
   removed for you. Once you have merged and removed it, the next run archives the old record
-  (`.claude/autopilot/worktree.done-…`) and starts a new worktree; with `isolation=branch` the record is ignored.
+  (`.claude/autopilot/worktree.done-…`) and starts a new worktree; with `isolation=branch` the record is ignored
+  everywhere — hook, review packet, doctor and the stop/status skills. A record is followed only if it names a real
+  worktree of this repository with its `autopilot/…` branch checked out: never your own checkout or another of your
+  worktrees.
 - **No real credentials.** It does not use your real accounts, API keys, paid APIs or production
   systems, and installs nothing globally — local fakes, fixtures and project-local dependencies only.
   For long unattended runs a container or VM is the safest place.
