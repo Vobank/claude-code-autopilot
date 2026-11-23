@@ -153,6 +153,14 @@ someone else at your keyboard cannot trigger an endless run by accident.
 
 Switch the permission mode with Shift+Tab so autopilot does not sit waiting for approvals.
 
+**Oscillation detector.** Now and then (every 5th stop that made progress, or after a commit whose message says
+"review") the hook runs `scripts/autopilot-churn.sh`, which scans the run's commits since its start tag for code that
+keeps flipping: the same lines or region rewritten back and forth in 3+ different commits. If it finds some, the next
+reason carries one line of advice — "the same code keeps flipping (file:lines) — stop patching: write adversarial tests
+first, replace general rules with explicit lists, or redesign". A single big refactor or plain appends never count. You
+can run it by hand: `bash scripts/autopilot-churn.sh [--repo DIR] [--tag TAG] [--min 3] [--top 3]`; it is read-only,
+bounded and always exits 0.
+
 **From your phone.** The main way is the [autopilot-remote](remote/README.md) plugin: install it with
 `/plugin install autopilot-remote@vobank`, say "start the autopilot phone app", scan the QR code on the pairing
 page that opens on the computer with the Android app (APK from Releases) or the phone browser (installable as a PWA).
