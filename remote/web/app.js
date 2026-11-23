@@ -39,6 +39,21 @@ const I18N = {
     err_too_many: 'Too many messages are waiting: wait for the next step.', err_link: 'The computer refused to write through a link.',
     err_unknown_project: 'The computer no longer watches this project.', err_write_failed: 'The computer could not save it (disk or permissions).',
     err_throttled: 'Too many failed attempts: try again later.', err_network: 'The computer cannot be reached.',
+    decisions: 'Decisions to review ({n} open)',
+    approve: 'Approve',
+    veto: 'Veto',
+    explain: 'Explain',
+    decApproved: 'approved',
+    decVetoed: 'vetoed',
+    decSent_approve: 'approval sent',
+    decSent_veto: 'veto sent',
+    decSent_explain: 'question sent',
+    decDelivered: 'Claude has it',
+    vetoAsk: 'Veto {d}? Claude undoes that choice: it reverts or redoes the part of the work it shaped.',
+    vetoPh: 'What to do instead (optional)…',
+    explainAsk: 'Ask Claude why it chose {d}. The answer appears under the decision.',
+    explainPh: 'Your question (optional)…',
+    err_decision_unknown: 'This decision is no longer in the log.',
   },
   ru: {
     title: 'Автопилот', pairTitle: 'Подключение к компьютеру',
@@ -65,6 +80,21 @@ const I18N = {
     err_too_many: 'Слишком много сообщений ждут доставки: дождись следующего шага.', err_link: 'Компьютер отказался писать через ссылку.',
     err_unknown_project: 'Компьютер больше не следит за этим проектом.', err_write_failed: 'Компьютер не смог сохранить (диск или права).',
     err_throttled: 'Слишком много неудачных попыток: попробуй позже.', err_network: 'Компьютер недоступен.',
+    decisions: 'Решения на проверку (открыто: {n})',
+    approve: 'Одобрить',
+    veto: 'Вето',
+    explain: 'Объяснить',
+    decApproved: 'одобрено',
+    decVetoed: 'вето',
+    decSent_approve: 'одобрение отправлено',
+    decSent_veto: 'вето отправлено',
+    decSent_explain: 'вопрос отправлен',
+    decDelivered: 'Claude получил',
+    vetoAsk: 'Наложить вето на {d}? Claude отменит это решение: откатит или переделает часть работы, которую оно определило.',
+    vetoPh: 'Как сделать вместо этого (необязательно)…',
+    explainAsk: 'Спросить Claude, почему он выбрал {d}. Ответ появится под решением.',
+    explainPh: 'Твой вопрос (необязательно)…',
+    err_decision_unknown: 'Этого решения больше нет в журнале.',
   },
   'zh-CN': {
     title: 'Autopilot',
@@ -128,6 +158,21 @@ const I18N = {
     err_write_failed: '电脑无法保存(磁盘或权限问题)。',
     err_throttled: '失败次数过多:请稍后再试。',
     err_network: '无法连接到电脑。',
+    decisions: '待审查的决定(未处理 {n} 个)',
+    approve: '批准',
+    veto: '否决',
+    explain: '解释',
+    decApproved: '已批准',
+    decVetoed: '已否决',
+    decSent_approve: '批准已发送',
+    decSent_veto: '否决已发送',
+    decSent_explain: '问题已发送',
+    decDelivered: 'Claude 已收到',
+    vetoAsk: '否决 {d}?Claude 会撤销这个决定:回滚或重做受它影响的那部分工作。',
+    vetoPh: '改为怎么做(可选)…',
+    explainAsk: '询问 Claude 为什么选择 {d}。答案会显示在该决定下方。',
+    explainPh: '你的问题(可选)…',
+    err_decision_unknown: '日志中已没有这个决定。',
   },
   es: {
     title: 'Autopilot',
@@ -191,6 +236,21 @@ const I18N = {
     err_write_failed: 'El ordenador no pudo guardarlo (disco o permisos).',
     err_throttled: 'Demasiados intentos fallidos: inténtalo más tarde.',
     err_network: 'No se puede acceder al ordenador.',
+    decisions: 'Decisiones por revisar ({n} abiertas)',
+    approve: 'Aprobar',
+    veto: 'Vetar',
+    explain: 'Explicar',
+    decApproved: 'aprobada',
+    decVetoed: 'vetada',
+    decSent_approve: 'aprobación enviada',
+    decSent_veto: 'veto enviado',
+    decSent_explain: 'pregunta enviada',
+    decDelivered: 'Claude la recibió',
+    vetoAsk: '¿Vetar {d}? Claude deshace esa decisión: revierte o rehace la parte del trabajo que dependía de ella.',
+    vetoPh: 'Qué hacer en su lugar (opcional)…',
+    explainAsk: 'Pregunta a Claude por qué eligió {d}. La respuesta aparecerá bajo la decisión.',
+    explainPh: 'Tu pregunta (opcional)…',
+    err_decision_unknown: 'Esta decisión ya no está en el registro.',
   },
   'pt-BR': {
     title: 'Autopilot',
@@ -254,6 +314,21 @@ const I18N = {
     err_write_failed: 'O computador não conseguiu salvar (disco ou permissões).',
     err_throttled: 'Muitas tentativas malsucedidas: tente novamente mais tarde.',
     err_network: 'Não foi possível alcançar o computador.',
+    decisions: 'Decisões para revisar ({n} em aberto)',
+    approve: 'Aprovar',
+    veto: 'Vetar',
+    explain: 'Explicar',
+    decApproved: 'aprovada',
+    decVetoed: 'vetada',
+    decSent_approve: 'aprovação enviada',
+    decSent_veto: 'veto enviado',
+    decSent_explain: 'pergunta enviada',
+    decDelivered: 'o Claude recebeu',
+    vetoAsk: 'Vetar {d}? O Claude desfaz essa decisão: reverte ou refaz a parte do trabalho que dependia dela.',
+    vetoPh: 'O que fazer no lugar (opcional)…',
+    explainAsk: 'Pergunte ao Claude por que ele escolheu {d}. A resposta aparece abaixo da decisão.',
+    explainPh: 'Sua pergunta (opcional)…',
+    err_decision_unknown: 'Esta decisão não está mais no log.',
   },
   de: {
     title: 'Autopilot',
@@ -317,6 +392,21 @@ const I18N = {
     err_write_failed: 'Der Computer konnte es nicht speichern (Datenträger oder Berechtigungen).',
     err_throttled: 'Zu viele fehlgeschlagene Versuche: Versuche es später erneut.',
     err_network: 'Der Computer ist nicht erreichbar.',
+    decisions: 'Entscheidungen zur Prüfung ({n} offen)',
+    approve: 'Annehmen',
+    veto: 'Veto',
+    explain: 'Erklären',
+    decApproved: 'angenommen',
+    decVetoed: 'abgelehnt',
+    decSent_approve: 'Zustimmung gesendet',
+    decSent_veto: 'Veto gesendet',
+    decSent_explain: 'Frage gesendet',
+    decDelivered: 'Claude hat es erhalten',
+    vetoAsk: 'Veto gegen {d} einlegen? Claude macht diese Entscheidung rückgängig und setzt den betroffenen Teil der Arbeit zurück oder baut ihn neu.',
+    vetoPh: 'Was stattdessen tun (optional)…',
+    explainAsk: 'Frag Claude nach den Gründen für {d}. Die Antwort erscheint unter der Entscheidung.',
+    explainPh: 'Deine Frage (optional)…',
+    err_decision_unknown: 'Diese Entscheidung steht nicht mehr im Log.',
   },
   fr: {
     title: 'Autopilot',
@@ -380,6 +470,21 @@ const I18N = {
     err_write_failed: 'L’ordinateur n’a pas pu enregistrer (disque ou autorisations).',
     err_throttled: 'Trop de tentatives échouées : réessayez plus tard.',
     err_network: 'L’ordinateur est injoignable.',
+    decisions: 'Décisions à revoir ({n} ouvertes)',
+    approve: 'Approuver',
+    veto: 'Veto',
+    explain: 'Expliquer',
+    decApproved: 'approuvée',
+    decVetoed: 'rejetée',
+    decSent_approve: 'approbation envoyée',
+    decSent_veto: 'veto envoyé',
+    decSent_explain: 'question envoyée',
+    decDelivered: 'Claude l’a reçu',
+    vetoAsk: 'Opposer un veto à {d} ? Claude annule ce choix : il revient sur la partie du travail concernée ou la refait.',
+    vetoPh: 'Que faire à la place (facultatif)…',
+    explainAsk: 'Demandez à Claude pourquoi il a choisi {d}. La réponse apparaîtra sous la décision.',
+    explainPh: 'Votre question (facultatif)…',
+    err_decision_unknown: 'Cette décision n’est plus dans le journal.',
   },
   ja: {
     title: 'Autopilot',
@@ -443,6 +548,21 @@ const I18N = {
     err_write_failed: 'パソコンが保存できませんでした(ディスクまたは権限)。',
     err_throttled: '失敗が多すぎます。しばらくしてからお試しください。',
     err_network: 'パソコンに接続できません。',
+    decisions: '確認待ちの判断(未対応 {n} 件)',
+    approve: '承認',
+    veto: '却下',
+    explain: '説明を求める',
+    decApproved: '承認済み',
+    decVetoed: '却下済み',
+    decSent_approve: '承認を送信済み',
+    decSent_veto: '却下を送信済み',
+    decSent_explain: '質問を送信済み',
+    decDelivered: 'Claude が受信済み',
+    vetoAsk: '{d} を却下しますか?Claude はこの判断を取り消し、影響を受けた作業部分を元に戻すか作り直します。',
+    vetoPh: '代わりにどうするか(任意)…',
+    explainAsk: '{d} を選んだ理由を Claude に尋ねます。回答はこの判断の下に表示されます。',
+    explainPh: '質問(任意)…',
+    err_decision_unknown: 'この判断はもうログにありません。',
   },
   ko: {
     title: 'Autopilot',
@@ -506,6 +626,21 @@ const I18N = {
     err_write_failed: '컴퓨터가 저장하지 못했습니다(디스크 또는 권한).',
     err_throttled: '실패한 시도가 너무 많습니다. 나중에 다시 시도하세요.',
     err_network: '컴퓨터에 연결할 수 없습니다.',
+    decisions: '검토할 결정 (미처리 {n}개)',
+    approve: '승인',
+    veto: '거부',
+    explain: '설명 요청',
+    decApproved: '승인됨',
+    decVetoed: '거부됨',
+    decSent_approve: '승인 전송됨',
+    decSent_veto: '거부 전송됨',
+    decSent_explain: '질문 전송됨',
+    decDelivered: 'Claude가 받음',
+    vetoAsk: '{d}을(를) 거부할까요? Claude가 이 결정을 취소하고, 영향을 받은 작업 부분을 되돌리거나 다시 만듭니다.',
+    vetoPh: '대신 어떻게 할지 (선택)…',
+    explainAsk: 'Claude에게 {d}을(를) 선택한 이유를 묻습니다. 답변은 결정 아래에 표시됩니다.',
+    explainPh: '질문 (선택)…',
+    err_decision_unknown: '이 결정은 더 이상 로그에 없습니다.',
   },
   tr: {
     title: 'Autopilot',
@@ -569,6 +704,21 @@ const I18N = {
     err_write_failed: 'Bilgisayar kaydedemedi (disk veya izinler).',
     err_throttled: 'Çok fazla başarısız deneme: daha sonra tekrar dene.',
     err_network: 'Bilgisayara ulaşılamıyor.',
+    decisions: 'İncelenecek kararlar ({n} açık)',
+    approve: 'Onayla',
+    veto: 'Veto et',
+    explain: 'Açıkla',
+    decApproved: 'onaylandı',
+    decVetoed: 'veto edildi',
+    decSent_approve: 'onay gönderildi',
+    decSent_veto: 'veto gönderildi',
+    decSent_explain: 'soru gönderildi',
+    decDelivered: 'Claude aldı',
+    vetoAsk: '{d} veto edilsin mi? Claude bu kararı geri alır: etkilediği iş bölümünü geri alır ya da yeniden yapar.',
+    vetoPh: 'Bunun yerine ne yapılsın (isteğe bağlı)…',
+    explainAsk: 'Claude’a {d} kararını neden verdiğini sor. Yanıt kararın altında görünür.',
+    explainPh: 'Sorun (isteğe bağlı)…',
+    err_decision_unknown: 'Bu karar artık günlükte yok.',
   },
   pl: {
     title: 'Autopilot',
@@ -632,6 +782,21 @@ const I18N = {
     err_write_failed: 'Komputer nie mógł tego zapisać (dysk lub uprawnienia).',
     err_throttled: 'Zbyt wiele nieudanych prób: spróbuj później.',
     err_network: 'Nie można połączyć się z komputerem.',
+    decisions: 'Decyzje do przejrzenia (otwarte: {n})',
+    approve: 'Zatwierdź',
+    veto: 'Weto',
+    explain: 'Wyjaśnij',
+    decApproved: 'zatwierdzona',
+    decVetoed: 'zawetowana',
+    decSent_approve: 'zatwierdzenie wysłane',
+    decSent_veto: 'weto wysłane',
+    decSent_explain: 'pytanie wysłane',
+    decDelivered: 'Claude otrzymał',
+    vetoAsk: 'Zawetować {d}? Claude cofnie tę decyzję: wycofa albo przerobi część pracy, której dotyczyła.',
+    vetoPh: 'Co zrobić zamiast tego (opcjonalnie)…',
+    explainAsk: 'Zapytaj Claude, dlaczego wybrał {d}. Odpowiedź pojawi się pod decyzją.',
+    explainPh: 'Twoje pytanie (opcjonalnie)…',
+    err_decision_unknown: 'Tej decyzji nie ma już w dzienniku.',
   },
   uk: {
     title: 'Автопілот',
@@ -695,6 +860,21 @@ const I18N = {
     err_write_failed: 'Комп’ютер не зміг зберегти (диск або права).',
     err_throttled: 'Забагато невдалих спроб: спробуй пізніше.',
     err_network: 'Комп’ютер недоступний.',
+    decisions: 'Рішення на перевірку (відкрито: {n})',
+    approve: 'Схвалити',
+    veto: 'Вето',
+    explain: 'Пояснити',
+    decApproved: 'схвалено',
+    decVetoed: 'вето',
+    decSent_approve: 'схвалення надіслано',
+    decSent_veto: 'вето надіслано',
+    decSent_explain: 'запитання надіслано',
+    decDelivered: 'Claude отримав',
+    vetoAsk: 'Накласти вето на {d}? Claude скасує це рішення: відкотить або переробить частину роботи, яку воно визначило.',
+    vetoPh: 'Як зробити натомість (необов’язково)…',
+    explainAsk: 'Запитати Claude, чому він обрав {d}. Відповідь з’явиться під рішенням.',
+    explainPh: 'Твоє запитання (необов’язково)…',
+    err_decision_unknown: 'Цього рішення більше немає в журналі.',
   },
 };
 const SUPPORTED = ['en', 'ru', 'zh-CN', 'es', 'pt-BR', 'de', 'fr', 'ja', 'ko', 'tr', 'pl', 'uk'];
@@ -911,7 +1091,114 @@ function createCard(id) {
     }
   });
   $('.logBtn', card).addEventListener('click', () => { const p = projects.get(id); if (p) openLog(p); });
+  const dec = $('.decisions', card);
+  dec.addEventListener('toggle', () => { if (dec.open) loadDecisions(card, id); });
   return card;
+}
+
+// ---------------------------------------------------------------- decisions
+// The log's "Decisions to review" (D-1, D-2...) as cards. Approve / veto / explain go to the run's inbox like a
+// typed instruction; the text comes from the log, so it is only ever set as text, never as HTML.
+function updateDecisions(card, p) {
+  const box = $('.decisions', card);
+  const total = p.decisions_total || 0;
+  box.hidden = total === 0;
+  $('summary', box).textContent = t('decisions', { n: p.decisions_open || 0 });
+  // Reload an open list only when something on it changed (or autopilot went on / off: the buttons depend on it).
+  const rev = (p.decisions_rev || '') + '|' + (p.on ? 1 : 0);
+  if (box.open && box.dataset.rev !== rev) loadDecisions(card, p.id);
+}
+
+async function loadDecisions(card, id) {
+  const box = $('.decisions', card);
+  if (box.dataset.loading) { box.dataset.again = '1'; return; }
+  box.dataset.loading = '1';
+  try {
+    const data = await api('/api/decisions?id=' + encodeURIComponent(id));
+    const p = projects.get(id);
+    box.dataset.rev = (p && p.decisions_rev || '') + '|' + (data.on ? 1 : 0);
+    renderDecisions(card, id, data.decisions || [], !!data.on);
+  } catch (err) {
+    handleError(err, false);
+  } finally {
+    delete box.dataset.loading;
+    if (box.dataset.again) { delete box.dataset.again; loadDecisions(card, id); }
+  }
+}
+
+function el(tag, cls, text) {
+  const e = document.createElement(tag);
+  if (cls) e.className = cls;
+  if (text !== undefined) e.textContent = text;
+  return e;
+}
+
+function renderDecisions(card, id, list, on) {
+  const items = list.map(d => {
+    const item = el('div', 'decision ' + d.status);
+    const head = el('div', 'dtop');
+    head.append(el('b', 'did', d.id));
+    let chip = '';
+    if (d.request && d.request_state === 'sent') chip = t('decSent_' + d.request);
+    else if (d.request && d.request_state === 'delivered') chip = t('decDelivered');
+    else if (d.status === 'approved') chip = t('decApproved');
+    else if (d.status === 'vetoed') chip = t('decVetoed');
+    if (chip) head.append(el('span', 'chip ' + (d.request ? 'req' : d.status), chip));
+    item.append(head, el('p', 'dtext', d.text || t('none')));
+    if (d.details && d.details.length) {
+      const ul = el('ul', 'ddetails');
+      ul.append(...d.details.map(x => el('li', '', x)));
+      item.append(ul);
+    }
+    const waiting = d.request && d.request_state === 'sent';   // one request at a time per decision
+    if (on && !waiting) {
+      const row = el('div', 'dactions');
+      const actions = d.status === 'open' ? ['approve', 'veto', 'explain'] : ['explain'];
+      for (const a of actions) {
+        const b = el('button', a === 'veto' ? 'danger' : a === 'approve' ? 'primary' : 'ghost', t(a));
+        b.type = 'button';
+        b.addEventListener('click', () => decide(card, id, d, a, b));
+        row.append(b);
+      }
+      item.append(row);
+    }
+    return item;
+  });
+  $('.dlist', card).replaceChildren(...items);
+}
+
+function askDecision(d, action) {
+  const dlg = $('#decisionDialog');
+  $('#decisionText').textContent = t(action === 'veto' ? 'vetoAsk' : 'explainAsk', { d: d.id });
+  const note = $('#decisionNote');
+  note.value = '';
+  note.placeholder = t(action === 'veto' ? 'vetoPh' : 'explainPh');
+  const ok = $('#decisionOk');
+  ok.textContent = t(action);
+  ok.className = action === 'veto' ? 'danger' : 'primary';
+  return new Promise(resolve => {
+    dlg.returnValue = '';   // Back / Esc closes without a value: never reuse an earlier "yes"
+    dlg.addEventListener('close', () => resolve(dlg.returnValue === 'yes' ? note.value.trim() : null), { once: true });
+    dlg.showModal();
+  });
+}
+
+async function decide(card, id, d, action, btn) {
+  let note = '';
+  if (action !== 'approve') {
+    note = await askDecision(d, action);
+    if (note === null) return;
+  }
+  btn.disabled = true;
+  try {
+    await api('/api/decisions', { id, decision: d.id, action, note });
+    toast(t('sent'));
+    refresh();
+    loadDecisions(card, id);
+  } catch (err) {
+    handleError(err, true);
+    btn.disabled = false;
+  }
 }
 
 /** Updates a card in place: the text box, its cursor and an open "Waiting for you" section are left alone. */
@@ -949,6 +1236,7 @@ function updateCard(card, p, now) {
     ul.dataset.items = JSON.stringify(items);
     ul.replaceChildren(...items.map(x => { const li = document.createElement('li'); li.textContent = x; return li; }));
   }
+  updateDecisions(card, p);
   const form = $('.send', card);
   $('.hint', form).textContent = p.inbox_pending ? t('pending', { n: p.inbox_pending }) : '';
   form.hidden = !p.on;                       // instructions reach Claude only through a running autopilot
