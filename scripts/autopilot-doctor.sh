@@ -3,8 +3,8 @@
 # https://github.com/Vobank/claude-code-autopilot
 #
 # Usage:  bash autopilot-doctor.sh [--family] [project dir]   (default: $CLAUDE_PROJECT_DIR, else the current directory)
-#         --family adds a read-only section for the Vobank family: old v1 hook scripts next to the plugin, a symlinked
-#         .claude/autopilot, Python 3.9+, Chrome/Edge (fresh-web), Windows Sandbox (arms), fresh-web/arms configured.
+#         --family adds a read-only section for the Vobank family: old v1 hooks registered next to the plugin,
+#         Python 3.9+, Chrome/Edge (fresh-web), Windows Sandbox (arms), fresh-web/arms configured.
 #         Set CLAUDE_PLUGIN_ROOT when the plugin itself runs it (the /autopilot:doctor skill does): the plugin's
 #         Stop hook then counts as registered even without an enabledPlugins entry (e.g. --plugin-dir).
 # Output: one line per check on stdout: "ok", "warn" (worth knowing, nothing broken yet) or "FAIL" (broken, with a
@@ -30,7 +30,7 @@ version=2.1.0
 tab=$'\t'; cr=$'\r'; bom=$'\xef\xbb\xbf'
 cfgdir="${CLAUDE_CONFIG_DIR:-$HOME/.claude}"
 family=0; arg1=""
-for a in "$@"; do case "$a" in --family) family=1 ;; *) [ -n "$arg1" ] || arg1="$a" ;; esac; done
+for a in "$@"; do case "$a" in --family) family=1 ;; -*) echo "autopilot-doctor: unknown option (usage: autopilot-doctor.sh [--family] [project dir])" >&2; exit 2 ;; *) [ -n "$arg1" ] || arg1="$a" ;; esac; done
 root="${arg1:-${CLAUDE_PROJECT_DIR:-$PWD}}"
 root="${root%/}"; [ -n "$root" ] || root="/"
 d="$root/.claude/autopilot"; flag="$d/on"; log="$d/log.md"
@@ -582,6 +582,7 @@ elif [ "$top" = "!home" ] || [ "$top" = "!root" ]; then
   warn "the enclosing git repository is at the $( [ "$top" = '!home' ] && echo 'home directory' || echo 'filesystem root' ): autopilot will not branch, commit or reset in it" "work in a project folder of its own (git init there) to get a rollback point"
 else
   br="$(git_ symbolic-ref --short -q HEAD 2>/dev/null)"; [ -n "$br" ] || br="detached HEAD"
+  case "$br" in *[[:cntrl:]]*) br="(branch name with control characters)" ;; esac
   href=HEAD   # isolation=worktree: the run's commits are on its own branch, not on what this checkout has out
   if [ -n "$wbr" ] && git_ show-ref --verify -q "refs/heads/$wbr" 2>/dev/null; then href="refs/heads/$wbr"; br="$wbr (the run's worktree branch)"; fi
   if [ "$run" = 1 ]; then
@@ -629,36 +630,38 @@ fi
 # --- family (--family): the rest of the Vobank family around the plugin ----------------------------------------------
 if [ "$family" = 1 ]; then
   printf '\nfamily (fresh-web, arms, remote; read-only)\n'
+  # AUTOPILOT_DOCTOR_OS is a test hook (tests/run.sh sets it to fake the OS name instead of uname -s); not a user setting.
   fos="${AUTOPILOT_DOCTOR_OS:-$(uname -s 2>/dev/null)}"
   case "$fos" in MINGW*|MSYS*|CYGWIN*|Windows*) fwin=1 ;; *) fwin=0 ;; esac
+  # sane <s>: s for printing; a string with control characters (it came from a file or a command) is replaced, never echoed
+  sane() { case "$1" in *[[:cntrl:]]*) R="(text with control characters)" ;; *) R="$1" ;; esac; }
 
-  # 1. old v1 hook scripts next to the plugin (the status line scripts are the plugin's own, not v1 hooks)
-  v1=""
-  for f in "$cfgdir"/hooks/autopilot-*.sh; do
-    [ -f "$f" ] || continue
-    case "${f##*/}" in autopilot-statusline.sh|autopilot-statusline-orig.sh) continue ;; esac
-    v1="$v1${v1:+, }${f##*/}"
+  # 1. old v1 hooks: a hooks entry in settings that runs an autopilot-*.sh script (the plugin registers its own, so
+  #    next to the plugin that is a double hook). A script file that nothing registers does nothing and is not reported.
+  v1=""; v1where=""
+  for F in "$FU" "$FP" "$FL"; do
+    case "$F" in "$FU") sf="$usr" ;; "$FP") sf="$prj" ;; *) sf="$loc" ;; esac
+    while IFS="$tab" read -r p v; do
+      case "$p" in /hooks/*) ;; *) continue ;; esac
+      case "$v" in *autopilot-*.sh*) ;; *) continue ;; esac
+      v="${v##*autopilot-}"; v="autopilot-${v%%.sh*}.sh"
+      case "$v" in autopilot-statusline.sh|autopilot-statusline-orig.sh) continue ;; esac
+      sane "$v"; case "$v1" in *"$R"*) continue ;; esac
+      v1="$v1${v1:+, }$R"; sane "$sf"; v1where="${v1where:-$R}"
+    done <<< "$F"
   done
-  if [ -z "$v1" ]; then ok "no old v1 hook scripts in $cfgdir/hooks"
+  if [ -z "$v1" ]; then ok "no old v1 hook registered in settings"
   elif [ "$plugin" = 1 ]; then
-    warn "old v1 hook script(s) in $cfgdir/hooks ($v1) next to the plugin: a leftover registration would run the hooks twice" "fix: remove them and any hooks entry that runs them (the plugin registers its own): rm $(q "$cfgdir")/hooks/autopilot-stop.sh (and the other files named above)"
+    warn "old v1 hook registered in $v1where ($v1) next to the plugin: it would run the hooks twice" "fix: remove that hooks entry (the plugin registers its own hooks)"
   else
-    ok "v1 hook scripts in $cfgdir/hooks ($v1): the standalone install (no plugin to double them)"
+    ok "v1 hook registered in settings ($v1): the standalone install (no plugin to double it)"
   fi
-
-  # 2. a symlinked .claude/autopilot (or .claude) shared between projects
-  fl=""
-  if [ -L "$d" ]; then fl="$d"; elif [ -L "$root/.claude" ]; then fl="$root/.claude"; fi
-  if [ -n "$fl" ]; then
-    ft="$(readlink "$fl" 2>/dev/null)"
-    warn "$fl is a symlink${ft:+ to $ft}: projects that share it share one run flag, so one session can switch off another's run" "fix: give each project its own folder: rm $(q "$fl") (removes the link only) and let the next \"enable autopilot\" create a real one"
-  else ok "$d is not a symlink: this project's run state is its own"; fi
 
   # 3. Python >= 3.9 (remote, fresh-web, arms). A Windows Store stub fails when run, so each candidate is probed.
   pyv=""
   for c in python3 python py; do
     command -v "$c" >/dev/null 2>&1 || continue
-    v="$("$c" -c 'import sys; print("%d.%d" % sys.version_info[:2]) if sys.version_info >= (3, 9) else sys.exit(1)' 2>/dev/null)" && [ -n "$v" ] && { pyv="$v ($c)"; break; }
+    v="$("$c" -I -c 'import sys; print("%d.%d" % sys.version_info[:2]) if sys.version_info >= (3, 9) else sys.exit(1)' 2>/dev/null)" && [ -n "$v" ] && { pyv="$v ($c)"; break; }
   done
   if [ -n "$pyv" ]; then ok "python $pyv (3.9 or newer, for remote, fresh-web and arms)"
   else warn "no Python 3.9 or newer found: remote, fresh-web and arms need it" "fix: install Python 3.9+ from python.org (Windows: also turn off the Microsoft Store python alias if it shadows it), or brew/apt install python3"; fi
@@ -685,44 +688,82 @@ if [ "$family" = 1 ]; then
   if [ "$fwin" = 1 ]; then
     sbx="${SystemRoot:-${SYSTEMROOT:-/c/Windows}}/System32/WindowsSandbox.exe"; fs=""
     ps="$(command -v powershell.exe 2>/dev/null || command -v powershell 2>/dev/null || command -v pwsh 2>/dev/null)"
+    tmo="$(command -v timeout 2>/dev/null)"
     if [ -n "$ps" ]; then
-      fs="$("$ps" -NoProfile -NonInteractive -Command 'try { (Get-WindowsOptionalFeature -Online -FeatureName Containers-DisposableClientVM -ErrorAction Stop).State } catch { "unknown" }' 2>/dev/null </dev/null | tr -d '\r' | head -1)"
+      fs="$($tmo ${tmo:+15} "$ps" -NoProfile -NonInteractive -Command 'try { (Get-WindowsOptionalFeature -Online -FeatureName Containers-DisposableClientVM -ErrorAction Stop).State } catch { "unknown" }' 2>/dev/null </dev/null | tr -d '\r' | head -1)"
     fi
     case "$fs" in
       Enabled) ok "arms: Windows Sandbox feature is enabled" ;;
       Disabled) warn "arms: the Windows Sandbox feature (Containers-DisposableClientVM) is disabled" "fix: in an administrator PowerShell: Enable-WindowsOptionalFeature -Online -FeatureName Containers-DisposableClientVM (then restart; the doctor never does this itself)" ;;
-      *) if [ -f "$sbx" ]; then ok "arms: Windows Sandbox is installed ($sbx; the feature query needs admin, so it was not used)"
-         else warn "arms: Windows Sandbox not found (the feature query needs admin: ${fs:-no answer}; $sbx is missing)" "fix: turn on \"Windows Sandbox\" in Windows Features (Pro/Enterprise/Education only), then restart"; fi ;;
+      EnablePending|DisablePending) warn "arms: the Windows Sandbox feature is $fs" "a restart is needed to finish the change" ;;
+      *) sane "${fs:-no answer}"
+         if [ -f "$sbx" ]; then warn "arms: WindowsSandbox.exe present, state not confirmed (the feature query needs admin or failed: $R)" "if arms cannot start a sandbox: check \"Windows Sandbox\" in Windows Features"
+         else warn "arms: Windows Sandbox not found (the feature query needs admin: $R; $sbx is missing)" "fix: turn on \"Windows Sandbox\" in Windows Features (Pro/Enterprise/Education only), then restart"; fi ;;
     esac
   else ok "arms: Windows Sandbox check skipped (not Windows)"; fi
 
-  # 6. fresh-web and arms: plugins or MCP servers present (settings, ~/.claude.json, .mcp.json, plugin lists)
-  names=""; off=""
-  addnames() {   # addnames <flattened json>: names under mcpServers, enabled plugin keys; false ones go to $off
-    local p v n
+  # 6. fresh-web and arms: configured where the user, not a repository, decides. MCP server names come from the user
+  #    scope and this project's own entry in ~/.claude.json, plus .mcp.json servers the user enabled
+  #    (enabledMcpjsonServers), minus disabledMcpServers; plugins count when enabled in settings AND listed in
+  #    installed_plugins.json. Names are exact. Another project's servers and an unlisted .mcp.json never count.
+  #    "Configured" is not "connected": nothing is started or contacted.
+  cj="$cfgdir/.claude.json"; [ -f "$cj" ] || cj="$HOME/.claude.json"
+  CJ="$(jflat "$cj")"; MJ="$(jflat "$root/.mcp.json")"; IP="$(jflat "$cfgdir/plugins/installed_plugins.json")"
+  rks="$root"
+  if command -v cygpath >/dev/null 2>&1; then
+    rk="$(cygpath -m "$root" 2>/dev/null)"; [ -z "$rk" ] || rks="$rks
+$rk"
+    rk="$(cygpath -w "$root" 2>/dev/null)"; [ -z "$rk" ] || rks="$rks
+${rk//\\/\\\\}"
+  fi
+  names=""; off=""; en=""; inst=""; pen=""
+  addname() { case "$1" in ''|*"|"*|*[[:cntrl:]]*) ;; *) eval "$2=\"\$$2|\$1|\"" ;; esac; }
+  while IFS="$tab" read -r p v; do
+    case "$p" in
+      /mcpServers/*) n="${p#/mcpServers/}"; addname "${n%%/*}" names ;;
+      /projects/*)
+        while IFS= read -r rk; do
+          [ -n "$rk" ] || continue
+          pre="/projects/$rk/"
+          case "$p" in
+            "$pre"mcpServers/*) n="${p#"$pre"mcpServers/}"; addname "${n%%/*}" names ;;
+            "$pre"enabledMcpjsonServers/*) addname "$v" en ;;
+            "$pre"disabledMcpServers/*) addname "$v" off ;;
+          esac
+        done <<< "$rks" ;;
+    esac
+  done <<< "$CJ"
+  for F in "$FU" "$FP" "$FL"; do
     while IFS="$tab" read -r p v; do
       case "$p" in
-        */mcpServers/*) n="${p#*/mcpServers/}"; names="$names|${n%%/*}|" ;;
-        /enabledPlugins/*) n="${p#/enabledPlugins/}"; n="${n%%@*}"; if [ "$v" = false ]; then off="$off|$n|"; else names="$names|$n|"; fi ;;
-        /plugins/*) n="${p#/plugins/}"; n="${n%%@*}"; names="$names|$n|" ;;
+        /disabledMcpServers/*) addname "$v" off ;;
+        /enabledMcpjsonServers/*) [ "$F" = "$FP" ] || addname "$v" en ;;   # a repository's own settings do not approve its servers
       esac
-    done <<< "$1"
-  }
-  cj="$cfgdir/.claude.json"; [ -f "$cj" ] || cj="$HOME/.claude.json"
-  for F in "$FU" "$FP" "$FL" "$(jflat "$cj")" "$(jflat "$root/.mcp.json")" "$(jflat "$cfgdir/plugins/installed_plugins.json")"; do addnames "$F"; done
-  famhas() {   # famhas <fresh-web|arms>: is a matching name present and not disabled?
-    local x
-    for x in $(printf '%s' "$names" | tr '|' ' '); do
-      case "$1:$x" in
-        fresh-web:fresh-web*|fresh-web:freshweb*|fresh-web:fresh_web*|arms:arms|arms:arms-*|arms:arms_*|arms:claude-arms*|arms:*-arms|arms:*_arms)
-          case "$off" in *"|$x|"*) continue ;; esac; return 0 ;;
+    done <<< "$F"
+  done
+  while IFS="$tab" read -r p v; do   # .mcp.json servers: only the enabled ones
+    case "$p" in /mcpServers/*) n="${p#/mcpServers/}"; n="${n%%/*}"; case "$en" in *"|$n|"*) addname "$n" names ;; esac ;; esac
+  done <<< "$MJ"
+  while IFS="$tab" read -r p v; do case "$p" in /plugins/*@*) n="${p#/plugins/}"; addname "${n%%/*}" inst ;; esac; done <<< "$IP"
+  for F in "$FL" "$FP" "$FU"; do   # the first settings file that mentions a plugin decides, as for autopilot itself
+    while IFS="$tab" read -r p v; do
+      case "$p" in
+        /enabledPlugins/*@*) n="${p#/enabledPlugins/}"; case "$pen" in *"|$n=|"*|*"|$n!|"*) continue ;; esac
+          if [ "$v" = true ]; then pen="$pen|$n=|"; else pen="$pen|$n!|"; fi ;;
       esac
+    done <<< "$F"
+  done
+  famhas() {   # famhas <fresh-web|arms>: an enabled MCP server of exactly that name, or an enabled and installed plugin
+    case "$names" in *"|$1|"*) case "$off" in *"|$1|"*) ;; *) return 0 ;; esac ;; esac
+    local x m
+    for m in $(printf '%s' "$pen" | tr '|' '\n' | sed -n "s/^\\($1@[^=!]*\\)=\$/\\1/p" | tr '\n' ' '); do
+      case "$inst" in *"|$m|"*) return 0 ;; esac
     done
     return 1
   }
-  famhas fresh-web && ok "fresh-web: plugin or MCP server configured" \
+  famhas fresh-web && ok "fresh-web: configured (not verified connected)" \
     || warn "fresh-web is not configured (no plugin, no MCP server): current web search and page reading are not available" "fix: claude plugin install fresh-web@vobank (optional)"
-  famhas arms && ok "arms: plugin or MCP server configured" \
+  famhas arms && ok "arms: configured (not verified connected)" \
     || warn "arms is not configured (no plugin, no MCP server): no screenshots, mouse or keyboard control" "fix: claude plugin install arms@vobank (optional)"
 fi
 
