@@ -26,7 +26,7 @@ your shell may have changed directory — with isolation it is often inside the 
      file gets `stopped=<its stamp>`, once, which is what the report and the doctor require once the
      flag is gone; stamp missing or different: it is an earlier run's leftover and is moved aside to
      `run.stale-<epoch>`, so nothing after this trusts it — likewise a `stopped=` naming another stamp
-     and a run file of more than 16 lines; no run file or a flag without a nonce: nothing changes, and
+     and a run file of 16 lines or more; no run file or a flag without a nonce: nothing changes, and
      a linked run file is left alone). Then delete the flag (`rm -f '<project root>/.claude/autopilot/on'`). This switches the
      Stop hook off; it cleans up its service files and the weekly unlock by itself. Go on with step 2.
    - **Another session's run, still alive** — its transcript was modified recently
