@@ -469,15 +469,18 @@ Do not invent work to stay busy.
 When the user asks to stop:
 
 1. First settle the run file while the flag still exists (afterwards an earlier run's leftover could not be
-   told from this run's): when the flag has a nonce and the run file's `flag=` is the last 6 characters of
-   it, append `stopped=<that stamp>` to the run file (the report and the doctor trust a stamped run file
-   without a flag only with that line); when the stamp is missing or different, move the file aside
-   (`mv -f .claude/autopilot/run .claude/autopilot/run.stale-$(date +%s)`). The exact one-command form,
-   which prints no nonce, is step 1 of `skills/stop/SKILL.md`; by hand: `n=$(sed -n 's/^nonce=//p' .claude/autopilot/on | head -n 1); r=$(sed -n 's/^flag=//p' .claude/autopilot/run | head -n 1); [ "${n: -6}" = "$r" ] && printf 'stopped=%s\n' "$r" >> .claude/autopilot/run || mv -f .claude/autopilot/run ".claude/autopilot/run.stale-$(date +%s)"`
-   (skip it when the flag has no nonce or there is no run file). Then delete the flag `.claude/autopilot/on`
-   in the project root — the hook's messages show its absolute path; use
-   that path, since your shell may have changed directory. This switches the hook off (it cleans up its
-   service files and the unlock itself).
+   told from this run's), with the settle script — the same code the Stop hook runs when it switches
+   autopilot off itself. Pass the absolute project root (the hook's messages show it), whatever directory
+   your shell is in — with isolation it is often inside the run's worktree. Plugin install:
+   `bash "${CLAUDE_PLUGIN_ROOT}/scripts/autopilot-settle.sh" '<project root>'`; standalone install (that
+   line shows the literal placeholder):
+   `bash "${CLAUDE_CONFIG_DIR:-$HOME/.claude}/hooks/autopilot-settle.sh" '<project root>'`. It prints
+   nothing (never the nonce): when the flag has a nonce and the run file's `flag=` is the last 6 characters
+   of it, it appends `stopped=<that stamp>` once (the report and the doctor trust a stamped run file
+   without a flag only with that line); when the stamp is missing or different, it moves the file aside to
+   `run.stale-<epoch>` (so does a `stopped=` naming another stamp, and a run file of 16 lines or more); no run file, a linked run file or a flag without a nonce: nothing changes (a linked run file is left alone). Then delete the flag:
+   `rm -f '<project root>/.claude/autopilot/on'`. This switches the hook off (it cleans up its service
+   files and the unlock itself).
 2. Update the log; if there is git — a final commit (with isolation: in the worktree).
 3. Run the bar's checks once more (plugin install: `autopilot-verify-bar.sh`, as in section 6 step 4), then
    write the review packet `.claude/autopilot/report.md` (goal, readiness and bar with verified vs. claimed, what was done, commits
