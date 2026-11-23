@@ -31,13 +31,16 @@ session's own run does.
    `date -d @N '+%d.%m %H:%M'` (macOS: `date -r N '+%d.%m %H:%M'`).
 3. Report:
    - **State:** on / off; whose run (this session or another one); deadline if the flag has `until=`;
-     with isolation (`autopilot.conf`, read above, says `isolation=worktree` — the first `isolation=` line
-     counts — and a regular file `.claude/autopilot/worktree` exists) the worktree path and branch
-     from its `worktree=` and `branch=` lines, and whether that folder still exists. Without
-     `isolation=worktree` a record is a leftover of an earlier run: ignore it — unless the run is on and
-     the record's `base=` tag is still the newest `autopilot-start-*` tag on HEAD: then isolation was
-     switched off mid-run; show the worktree anyway and warn that the hook now sends the run into the
-     user's checkout (put `isolation=worktree` back until the run is stopped).
+     with isolation the worktree path and branch from the record's `worktree=` and `branch=` lines, and
+     whether that folder still exists. Which run is which: the run's identity `.claude/autopilot/run`
+     (`grep -E '^(tag|mode)=' .claude/autopilot/run`), fixed when the run started. `mode=worktree`: the
+     run's record is `.claude/autopilot/worktree` when its `base=` equals that `tag=` (else say the record
+     is missing or another run's — the run's branch is `autopilot/<ts>` for `autopilot-start-<ts>`);
+     if `autopilot.conf` no longer says `isolation=worktree`, say that the setting applies from the next
+     run and this run stays in its worktree. `mode=branch`: any record is a leftover of an earlier run —
+     ignore it. No run file (an older run): isolation only when `autopilot.conf`, read above, says
+     `isolation=worktree` (the first `isolation=` line counts) and a regular file
+     `.claude/autopilot/worktree` exists.
    - **Readiness:** NN% = bar criteria met / total (count the ticked boxes — never estimate by eye).
    - **Left:** hours as a range, from plan estimates corrected by real pace (estimate vs. actual in
      "Done" and the archive).

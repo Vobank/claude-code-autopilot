@@ -33,6 +33,17 @@ Stop hook is registered automatically and only the status-line script needs copy
    echo '{"rate_limits":{"five_hour":{"used_percentage":12,"resets_at":9999999999}}}' | HOME="$T" CLAUDE_CONFIG_DIR="$T/.claude" bash ~/.claude/hooks/autopilot-statusline.sh
    ```
 
+5. **The run's identity, by hand.** Without the plugin there is no `autopilot-worktree.sh`, so at start
+   step 4 write `.claude/autopilot/run` yourself, before the flag — in both isolation modes:
+
+   ```bash
+   printf 'tag=%s\nmode=%s\n' autopilot-start-YYYYMMDD-HHMM branch > .claude/autopilot/run   # or: worktree
+   ```
+
+   With `mode=worktree` the tag is the record's `base=`. The hook below follows a worktree record only
+   when this file says `mode=worktree` and the record's `base=` is its `tag=`; a continuing run keeps the
+   file, a new run replaces it.
+
 ## `~/.claude/hooks/autopilot-stop.sh`
 
 <!-- begin: scripts/autopilot-stop.sh -->
@@ -45,8 +56,9 @@ Stop hook is registered automatically and only the status-line script needs copy
 # Output: nothing (let Claude stop) or {"decision":"block","reason":"..."} (keep working). Always exits 0.
 # State:  <project>/.claude/autopilot/{on,log.md,.stamp,.idle,.progress,unlocked}; limits from
 #         <config>/autopilot-usage; settings from <config>/autopilot.conf (<config> = $CLAUDE_CONFIG_DIR or ~/.claude).
-#         Reads only these files: <project>/.claude/autopilot/{stop,.offnote,worktree} and its other state files above
-#         (worktree: under isolation=worktree, or while its base= tag is the newest start tag on HEAD — the run's own git worktree, whose .git file, the gitdir file
+#         Reads only these files: <project>/.claude/autopilot/{stop,.offnote,run,worktree} and its other state files above
+#         (worktree: when the run's identity file run says mode=worktree and the record's base= is the run's tag — or,
+#         with no run file, under isolation=worktree — the run's own git worktree, whose .git file, the gitdir file
 #         that links it back, and its status it reads too),
 #         <config>/autopilot-remote/inbox/<session id>/*.msg|*.sent, the "autopilot@..." plugin entry in
 #         settings.json (<config>, project and project-local), git metadata and — only while the flag has no owner — this session's own
@@ -325,15 +337,16 @@ digits "$weekly_limit";    limw="${R:-0}"      # weekly limit threshold, %; 0 di
 free=" $weekly_free_days "                     # weekdays without the weekly rule: 1 = Mon ... 7 = Sun
 digits "$idle_limit";      idlemax="${R:-0}"   # stop attempts without progress; 0 disables the check
 
-# Isolation (isolation=worktree in autopilot.conf): the run works in a git worktree of this project, recorded by
-# the skill (scripts/autopilot-worktree.sh) as worktree=<absolute path> in $d/worktree, while the state folder
-# stays here. Under isolation=branch a record left by an earlier worktree run means nothing (the helper archives a
-# finished run's record at the next worktree start) — unless its base= tag is still the newest start tag on HEAD:
-# then it is a live run's (isolation was switched off mid-run) and the hook keeps following it, with a warning. The record is read like the
-# flag (bounded, never through a link) and trusted only when that path really is a linked worktree of this
-# project's own repository: its .git file points into <git dir>/worktrees/<name>, whose gitdir file points back
-# to that .git. Builtins only (no fork). The session's shell starts in $root, so every reason says where the
-# work goes; paths are single-quoted there, ready to paste into a command.
+# Isolation: a run started with isolation=worktree works in a git worktree of this project, recorded by the skill
+# (scripts/autopilot-worktree.sh) as worktree=<absolute path> in $d/worktree, while the state folder stays here. Which
+# run a record belongs to is said by the run's identity file $d/run (runid below): the record is followed when the run
+# file says mode=worktree and the record's base= is the run's tag — whatever autopilot.conf (global: it can change
+# mid-run) says now — and a branch-mode run ignores any record. With no run file (a run started before run files
+# existed) the record counts under isolation=worktree only, as before. The record is read like the flag (bounded,
+# never through a link) and trusted only when that path really is a linked worktree of this project's own repository:
+# its .git file points into <git dir>/worktrees/<name>, whose gitdir file points back to that .git. Builtins only (no
+# fork, no git). The session's shell starts in $root, so every reason says where the work goes; paths are
+# single-quoted there, ready to paste into a command.
 sq() {   # sq <s> -> R: s single-quoted for a POSIX shell (' becomes '\'')
   local s="$1" q="'"; R=""
   while :; do
@@ -382,35 +395,65 @@ wtvalid() {
   return 1
 }
 # --- end wtvalid ---
-wt=""; wbr=""; wbase=""; wtok=0; wtnote=""; wtfix=""; wtf="$d/worktree"
-wtsw=0
-if [ -f "$wtf" ] && [ ! -L "$wtf" ]; then
-  i=0
-  while [ "$i" -lt 16 ] && { IFS= read -r -n 1024 ln || [ -n "$ln" ]; }; do
-    i=$((i + 1)); ln="${ln%"$cr"}"; ln="${ln#"$bom"}"
-    case "$ln" in
-      worktree=*) [ -z "$wt" ] && wt="${ln#worktree=}" ;;
-      branch=*)   [ -z "$wbr" ] && wbr="${ln#branch=}" ;;
-      base=*)     [ -z "$wbase" ] && wbase="${ln#base=}" ;;
-    esac
-  done < "$wtf"
-  wt="${wt//\\//}"; wt="${wt%/}"   # a hand-written Windows path (C:\Users\...) works too
-  case "$wt" in *[[:cntrl:]]*) wt="" ;; /*|[A-Za-z]:/*) ;; *) wt="" ;; esac   # an absolute path or nothing
-  # autopilot.conf is global: isolation switched off mid-run must not redirect a live run into the user's checkout.
-  # The record is the live run's when its base= tag is still the newest autopilot-start-* tag on HEAD (no later run
-  # has tagged it; the rule of the report, doctor and skills). Only then are forks spent here.
-  wtuse=0
-  if [ "$isolation" = worktree ]; then wtuse=1
-  else
-    case "$wbase" in autopilot-start-*) case "$wbase" in *[!A-Za-z0-9_.-]*) ;; *)
-      if [ "$(git -c core.fsmonitor=false -C "$root" tag -l 'autopilot-start-*' --merged HEAD 2>/dev/null | LC_ALL=C sort -t- -k3,3n -k4,4n -k5,5n | tail -n 1)" = "$wbase" ]; then wtuse=1; wtsw=1; fi ;; esac ;; esac
-    # A record of a finished run (its worktree is gone: nothing to follow) is not a live run's: ignored as before.
-    if [ "$wtuse" = 1 ] && ! wtvalid "$wt" "$wbr" "$root" && [ "$W" != head ]; then wtuse=0; wtsw=0; wt=""; wbr=""; fi
+# --- begin runid (identical in autopilot-stop.sh, autopilot-report.sh, autopilot-doctor.sh; tests/run.sh compares them) ---
+# runid <state folder>: which run the worktree record belongs to. The run's identity is <state folder>/run — tag=<its
+# autopilot-start-* tag> and mode=branch|worktree, frozen when the run started (written before the flag by the skill, in
+# worktree mode by autopilot-worktree.sh) and kept while it continues. autopilot.conf is global and can change mid-run,
+# so it never decides which run a record belongs to. Sets rmode and rtag ("" without a valid run file: a run started
+# before run files existed), the record's wt, wbr, wbase, wfrom (hasrec=1 when there is a record; with no base= line the
+# base is the helper's autopilot-start-<ts> for branch=autopilot/<ts>) and wlive=1 when the record is the run's own:
+# mode=worktree and the record's base= is the run's tag. Bounded reads, never through a link. Builtins only (no fork).
+runid() {
+  local f="$1/run" ln i=0
+  rtag=""; rmode=""; wt=""; wbr=""; wbase=""; wfrom=""; hasrec=0; wlive=0
+  if [ -f "$f" ] && [ ! -L "$f" ]; then
+    while [ "$i" -lt 16 ] && { IFS= read -r -n 1024 ln || [ -n "$ln" ]; }; do
+      i=$((i + 1)); ln="${ln%"$cr"}"; ln="${ln#"$bom"}"
+      case "$ln" in
+        tag=*)  [ -z "$rtag" ] && rtag="${ln#tag=}" ;;
+        mode=*) [ -z "$rmode" ] && rmode="${ln#mode=}" ;;
+      esac
+    done < "$f"
+    case "$rtag" in autopilot-start-*) case "$rtag" in *[!A-Za-z0-9_.-]*) rtag="" ;; esac ;; *) rtag="" ;; esac
+    case "$rmode" in branch|worktree) ;; *) rmode=""; rtag="" ;; esac
   fi
-  if [ "$wtuse" = 1 ]; then
-  wtvalid "$wt" "$wbr" "$root" && wtok=1
+  f="$1/worktree"; i=0
+  if [ -f "$f" ] && [ ! -L "$f" ]; then
+    hasrec=1
+    while [ "$i" -lt 16 ] && { IFS= read -r -n 1024 ln || [ -n "$ln" ]; }; do
+      i=$((i + 1)); ln="${ln%"$cr"}"; ln="${ln#"$bom"}"
+      case "$ln" in
+        worktree=*) [ -z "$wt" ] && wt="${ln#worktree=}" ;;
+        branch=*)   [ -z "$wbr" ] && wbr="${ln#branch=}" ;;
+        base=*)     [ -z "$wbase" ] && wbase="${ln#base=}" ;;
+        from=*)     [ -z "$wfrom" ] && wfrom="${ln#from=}" ;;
+      esac
+    done < "$f"
+    wt="${wt//\\//}"; wt="${wt%/}"   # a hand-written Windows path (C:\Users\...) works too
+    case "$wt" in *[[:cntrl:]]*) wt="" ;; /*|[A-Za-z]:/*) ;; *) wt="" ;; esac   # an absolute path or nothing
+    case "$wbr" in autopilot/*) case "$wbr" in *[!A-Za-z0-9/_.-]*) wbr="" ;; esac ;; *) wbr="" ;; esac
+    [ -z "$wbase" ] && [ -n "$wbr" ] && wbase="autopilot-start-${wbr#autopilot/}"
+    case "$wbase" in autopilot-start-*) case "$wbase" in *[!A-Za-z0-9_.-]*) wbase="" ;; esac ;; *) wbase="" ;; esac
+    case "$wfrom" in *[!A-Za-z0-9/_.-]*|-*) wfrom="" ;; esac
+  fi
+  if [ "$rmode" = worktree ] && [ -n "$rtag" ] && [ "$wbase" = "$rtag" ]; then wlive=1; fi
+  return 0
+}
+# --- end runid ---
+wtok=0; wtnote=""; wtfix=""; wtf="$d/worktree"; runf="$d/run"
+runid "$d"
+wtuse=0
+if [ -n "$rmode" ]; then [ "$rmode" = worktree ] && wtuse=1
+elif [ "$hasrec" = 1 ] && [ "$isolation" = worktree ]; then wtuse=1; fi
+if [ "$wtuse" = 1 ]; then
   sq "$root"; qroot="$R"; sq "$d"; qd="$R"; sq "$wtf"; qwtf="$R"; sq "${wt:-?}"; qwt="$R"
-  if [ "$wtok" = 1 ]; then
+  if [ -n "$rmode" ] && [ "$wlive" = 0 ]; then
+    # The run started in its own worktree, but the record is gone or is another run's: its worktree is unknown here.
+    sq "$runf"; qrunf="$R"; sq "autopilot/${rtag#autopilot-start-}"; qbr="$R"
+    wtnote=" Isolation: this run started in its own git worktree ($qrunf says mode=worktree${rtag:+, tag=$rtag}), but $qwtf does not name it (missing, or another run's base=): never fall back to the user's own checkout $qroot."
+    wtfix=" Find the run's worktree (git worktree list${rtag:+: the one on branch $qbr}) and write its worktree=, branch= and base= lines into $qwtf, then go on there; if that is not possible, switch autopilot off per section 9 and tell the user why."
+  elif wtvalid "$wt" "$wbr" "$root"; then
+    wtok=1
     wtnote=" Isolation: this run works in its own git worktree $qwt, not in $qroot — that is the user's own checkout, which they keep editing while you work: never edit, commit, check out, stash or reset anything there. Your shell starts in $qroot on every call, so begin each command with cd $qwt && … or use absolute paths under it; commit there. The autopilot state (flag, log) stays in $qd."
   elif [ "$W" = head ]; then
     sq "$wbr"; qbr="$R"
@@ -418,11 +461,11 @@ if [ -f "$wtf" ] && [ ! -L "$wtf" ]; then
     wtfix=" Check the run's branch out there again (cd $qwt && git switch $qbr, after committing or stashing what is in progress there) and go on in the worktree; if that is not possible, switch autopilot off per section 9 and tell the user why."
   else
     wtnote=" Isolation: the run's git worktree $qwt (recorded in $qwtf) is missing or is not a worktree of this project, so there is nowhere to work: never fall back to the user's own checkout $qroot."
-    wtfix=" Restore it with the start step of the autopilot skill (autopilot-worktree.sh re-attaches it to its branch, or archives the record of a run whose branch is merged or gone and makes a new worktree); if that fails, switch autopilot off per section 9 and tell the user why."
+    wtfix=" Restore it with the start step's worktree helper, whatever autopilot.conf says now (autopilot-worktree.sh re-attaches it to its branch, or archives the record of a run whose branch is merged or gone and makes a new worktree); if that fails, switch autopilot off per section 9 and tell the user why."
   fi
-  if [ "$wtsw" = 1 ]; then
-    wtnote="$wtnote Warning: isolation was switched off in autopilot.conf mid-run (that file is global); this run stays in its worktree $qwt — finish or stop it before switching isolation."
-  fi
+  # Information only: the run keeps the mode it started with.
+  if [ "$rmode" = worktree ] && [ "$isolation" != worktree ]; then
+    wtnote="$wtnote Note: isolation was switched off in autopilot.conf mid-run (that file is global); that applies from the next run — this run stays in its own worktree."
   fi
 fi
 
