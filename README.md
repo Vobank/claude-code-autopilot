@@ -190,6 +190,16 @@ The full method lives in [`skills/autopilot/references/`](skills/autopilot/refer
 [strict review](skills/autopilot/references/review.md) ·
 [templates](skills/autopilot/references/templates.md).
 
+## Run receipt
+
+Next to `report.md` the report writes `.claude/autopilot/receipt.json`: a hash chain over the run's commits (sha, tree
+sha, the gates and reviewer rounds recorded for each; `hash = sha256(prev_hash + canonical entry JSON)`). Gates and
+reviews get into it only if recorded: `python scripts/autopilot-receipt.py gate -- npm test` runs a gate and stores the
+sha256 of its output in `flight.jsonl`; `... review --round 1 --verdict approved` stores a verdict.
+`python tools/verify.py receipt.json --repo . [--replay <sha>|all] [--gate text]` re-checks the chain and trees, and can
+replay gates in a throwaway worktree (never your checkout) to compare outputs. It proves consistency (nothing edited
+afterwards), not truth. Optional signature: set `AUTOPILOT_RECEIPT_SSH_KEY` to an ssh key and `ssh-keygen -Y` signs the head hash.
+
 ## Subscription limits
 
 | Situation | Behaviour |

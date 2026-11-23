@@ -1,0 +1,161 @@
+#!/usr/bin/env python3
+"""claude-code-autopilot run receipt (python stdlib only).
+
+  autopilot-receipt.py gate   [--project DIR] -- <command...>   run a gate, append its output hash to the flight file
+  autopilot-receipt.py review [--project DIR] --round N --verdict TEXT [--commit SHA]
+  autopilot-receipt.py build  --repo DIR --base REV --ref REV --flight FILE --out FILE
+
+The flight file (<project>/.claude/autopilot/flight.jsonl) is one JSON object per line:
+  {"type":"gate","commit":SHA,"cmd":TEXT,"exit":N,"output_sha256":HEX}
+  {"type":"review","commit":SHA,"round":N,"verdict":TEXT}
+`build` writes receipt.json: a hash chain over the commits base..ref (oldest first). Each entry carries the commit sha,
+its tree sha, the gates and reviews recorded for it; hash = sha256(prev_hash + canonical entry JSON), prev_hash of the
+first entry is 64 zeros. The receipt proves CONSISTENCY (nothing was edited after the fact), not truth: whoever writes
+the flight file writes what it says. Optional signature: AUTOPILOT_RECEIPT_SSH_KEY=<private key> and ssh-keygen -Y sign.
+"""
+import argparse, hashlib, json, os, shutil, subprocess, sys
+
+ZERO = "0" * 64
+NOTE = ("This receipt proves consistency (the chain was not edited after it was written), not truth: the gate and "
+        "review records are whatever the run wrote down. Replay the gates with tools/verify.py to check results.")
+
+
+def canon(obj):
+    return json.dumps(obj, sort_keys=True, separators=(",", ":"), ensure_ascii=False).encode("utf-8")
+
+
+def chain_hash(prev, entry):
+    return hashlib.sha256(prev.encode("ascii") + canon(entry)).hexdigest()
+
+
+def git(repo, *a):
+    r = subprocess.run(["git", "-c", "core.fsmonitor=false", "--no-optional-locks", "-C", repo] + list(a),
+                       stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)
+    if r.returncode != 0:
+        raise RuntimeError("git %s failed" % " ".join(a))
+    return r.stdout.decode("utf-8", "replace").strip()
+
+
+def shell_argv(cmd):
+    b = shutil.which("bash")
+    return [b, "-c", cmd] if b else None
+
+
+def append(flight, rec):
+    os.makedirs(os.path.dirname(os.path.abspath(flight)), exist_ok=True)
+    with open(flight, "a", encoding="utf-8", newline="\n") as f:
+        f.write(json.dumps(rec, sort_keys=True, ensure_ascii=False) + "\n")
+
+
+def read_flight(path):
+    recs = []
+    try:
+        with open(path, encoding="utf-8") as f:
+            for ln in f:
+                try:
+                    o = json.loads(ln)
+                except ValueError:
+                    continue
+                if isinstance(o, dict) and o.get("type") in ("gate", "review"):
+                    recs.append(o)
+    except OSError:
+        pass
+    return recs
+
+
+def build(repo, base, ref, flight, out):
+    shas = git(repo, "rev-list", "--reverse", "%s..%s" % (base, ref)).split()
+    full = {}
+    entries, prev = [], ZERO
+    recs = read_flight(flight)
+    for sha in shas:
+        full[sha] = sha
+        gates, reviews = [], []
+        for r in recs:
+            c = str(r.get("commit") or "")
+            if len(c) < 7 or not sha.startswith(c):
+                continue
+            if r["type"] == "gate":
+                g = {"cmd": str(r.get("cmd", "")), "output_sha256": str(r.get("output_sha256", ""))}
+                if "exit" in r:
+                    g["exit"] = r["exit"]
+                gates.append(g)
+            else:
+                reviews.append({"round": r.get("round"), "verdict": str(r.get("verdict", ""))})
+        e = {"commit": sha, "tree": git(repo, "rev-parse", sha + "^{tree}"), "gates": gates, "reviews": reviews}
+        prev = chain_hash(prev, e)
+        entries.append(dict(e, hash=prev))
+    rc = {"version": 1, "base": git(repo, "rev-parse", base + "^{commit}"), "head": shas[-1] if shas else None,
+          "entries": entries, "head_hash": prev, "note": NOTE}
+    tmp = out + ".tmp"
+    with open(tmp, "wb") as f:
+        f.write(json.dumps(rc, indent=1, sort_keys=True, ensure_ascii=False).encode("utf-8") + b"\n")
+    os.replace(tmp, out)
+    key = os.environ.get("AUTOPILOT_RECEIPT_SSH_KEY", "")
+    if key and shutil.which("ssh-keygen"):   # optional: sign the head hash; best effort
+        try:
+            hp = out + ".head"
+            with open(hp, "w", newline="\n") as f:
+                f.write(prev + "\n")
+            if os.path.exists(hp + ".sig"):
+                os.remove(hp + ".sig")
+            subprocess.run(["ssh-keygen", "-Y", "sign", "-q", "-f", key, "-n", "autopilot-receipt", hp],
+                           stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=30, check=True)
+            os.replace(hp + ".sig", out + ".sig")
+            os.remove(hp)
+        except Exception:
+            pass
+    return 0
+
+
+def main(argv):
+    ap = argparse.ArgumentParser(prog="autopilot-receipt")
+    sub = ap.add_subparsers(dest="op", required=True)
+    for n in ("gate", "review"):
+        p = sub.add_parser(n)
+        p.add_argument("--project", default=os.environ.get("CLAUDE_PROJECT_DIR") or os.getcwd())
+        p.add_argument("--commit", default="")
+        if n == "gate":
+            p.add_argument("cmd", nargs=argparse.REMAINDER)
+        else:
+            p.add_argument("--round", type=int, required=True)
+            p.add_argument("--verdict", required=True)
+    b = sub.add_parser("build")
+    for k in ("repo", "base", "ref", "flight", "out"):
+        b.add_argument("--" + k, required=True)
+    a = ap.parse_args(argv)
+    if a.op == "build":
+        try:
+            return build(a.repo, a.base, a.ref, a.flight, a.out)
+        except Exception as ex:
+            print("receipt: %s" % ex, file=sys.stderr)
+            return 1
+    flight = os.path.join(a.project, ".claude", "autopilot", "flight.jsonl")
+    commit = a.commit
+    if not commit:
+        try:
+            commit = git(a.project, "rev-parse", "HEAD")
+        except RuntimeError:
+            commit = ""
+    if a.op == "review":
+        append(flight, {"type": "review", "commit": commit, "round": a.round, "verdict": a.verdict})
+        return 0
+    cmd = a.cmd
+    if cmd and cmd[0] == "--":
+        cmd = cmd[1:]
+    if not cmd:
+        print("gate: no command", file=sys.stderr)
+        return 2
+    text = " ".join(cmd) if len(cmd) > 1 else cmd[0]
+    argv2 = shell_argv(text)
+    r = subprocess.run(argv2 or text, shell=argv2 is None, cwd=a.project,
+                       stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
+    sys.stdout.buffer.write(r.stdout)
+    sys.stdout.buffer.flush()
+    append(flight, {"type": "gate", "commit": commit, "cmd": text, "exit": r.returncode,
+                    "output_sha256": hashlib.sha256(r.stdout).hexdigest()})
+    return r.returncode
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))
