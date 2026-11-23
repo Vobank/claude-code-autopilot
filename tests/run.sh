@@ -1280,6 +1280,16 @@ from=$(git -C "$P" symbolic-ref --short HEAD)" ] && ok "helper: record in the OR
   grep -v '^base=' "$A/worktree" > "$A/worktree.new"; mv "$A/worktree.new" "$A/worktree"; doc_iso
   case "$OUT" in *"FAIL  isolation was switched off"*) bad "doctor no base=" "$OUT" ;; *) ok "doctor: a record without base= gives no mid-run FAIL" ;; esac
   git -C "$P" worktree remove --force "$WT" >/dev/null 2>&1
+  # Four waiters over a dead helper's lock: one worktree, no lock or stale folder left, nothing nested.
+  iso_case; mkdir "$A/.wtlock"; ( exit 0 ) & dpid=$!; wait "$dpid"; printf '%s\n' "$dpid" > "$A/.wtlock/pid"
+  for k in 1 2 3 4; do ( HOME="$H" "$SH" "$WTS" "$P" > "$C/o$k" 2>"$C/e$k" ) & eval "lp$k=\$!"; done
+  wait "$lp1"; wait "$lp2"; wait "$lp3"; wait "$lp4"
+  nb="$(git -C "$P" branch --list 'autopilot/*' | wc -l | tr -d ' ')"; o1="$(cat "$C/o1")"; same=1
+  for k in 2 3 4; do o="$(cat "$C/o$k")"; [ -z "$o" ] || [ "$o" = "$o1" ] || same=0; done
+  [ "$nb" = 1 ] && [ "$same" = 1 ] && [ ! -e "$A/.wtlock" ] && ! ls -a "$A" | grep -q 'wtlock' \
+    && ok "helper: four waiters over a dead helper's lock: one worktree, the lock released, nothing left behind" || bad "helper 4-way takeover" "branches=$nb same=$same $(ls -a "$A" | tr '\n' ' ') e: $(cat "$C"/e[1-4])"
+  for k in 1 2 3 4; do o="$(cat "$C/o$k")"; [ -n "$o" ] && git -C "$P" worktree remove --force "$o" >/dev/null 2>&1; done
+  grep -q 'mv "\$stl" "\$lk"\|mv "\$lk.stale' "$WTS" && bad "helper lock" "a lock folder is moved back onto the lock's name" || ok "helper: the takeover never moves a folder back onto the lock's name"
   # the helper's restore decision is one piece of code in helper and doctor
   rblk() { sed -n '/^# --- begin wtrestore/,/^# --- end wtrestore ---/p' "$1" | cksum; }
   [ "$(rblk "$WTS")" = "$(rblk "$DOC")" ] && [ "$(sed -n '/^# --- begin wtrestore/,/^# --- end wtrestore ---/p' "$WTS" | wc -l | tr -d ' ')" -gt 15 ] \

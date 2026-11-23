@@ -18,7 +18,8 @@
 #         deleted, once the new worktree exists (all checks come first); git's registration of that run's deleted
 #         folder is removed (`git worktree remove <that path>`, that entry only). With no time given, a name taken in
 #         the same minute gets a numeric suffix (-2, -3, ...). One helper per project at a time (lock folder
-#         .claude/autopilot/.wtlock; a dead helper's lock is taken over).
+#         .claude/autopilot/.wtlock; a dead helper's lock is taken over, and a helper whose lock was taken over stops
+#         before it changes anything).
 # Never:  touches the user's checkout (no checkout, switch, commit, stash, reset: their branch, index and
 #         uncommitted changes stay exactly as they are) or their other worktrees (no `git worktree prune`), deletes
 #         or overwrites anything, deletes a tag a record names, pushes, merges. Git runs with core.fsmonitor off,
@@ -62,27 +63,35 @@ git_ rev-parse -q --verify HEAD >/dev/null 2>&1 || die "the repository has no co
 # longer runs, or it never wrote one and is over a minute old) is taken over.
 mkdir -p "$d" 2>/dev/null || die "cannot create $(q "$d")"
 lk="$d/.wtlock"; tries=0
+lockpid() { R=""; { [ -f "$1/pid" ] && [ ! -L "$1/pid" ]; } && IFS= read -r -n 32 R < "$1/pid"; R="${R//[!0-9]/}"; }
 while ! mkdir "$lk" 2>/dev/null; do
   { [ -L "$lk" ] || { [ -e "$lk" ] && [ ! -d "$lk" ]; }; } && die "$(q "$lk") is not autopilot's lock folder: foreign state"
-  tries=$((tries + 1)); lpid=""
-  { [ -f "$lk/pid" ] && [ ! -L "$lk/pid" ]; } && IFS= read -r -n 32 lpid < "$lk/pid"
-  lpid="${lpid//[!0-9]/}"
+  tries=$((tries + 1)); lockpid "$lk"; lpid="$R"
   if { [ -n "$lpid" ] && ! kill -0 "$lpid" 2>/dev/null; } || { [ -z "$lpid" ] && [ -n "$(find "$lk" -maxdepth 0 -mmin +1 2>/dev/null)" ]; }; then
     # Take over atomically: of several waiters only one `mv` of the lock folder succeeds (rm + rmdir would let a second
-    # waiter delete the lock the first has just taken). If what was moved is not the dead helper's lock after all
-    # (a fresh one slipped in between the read and the move), it is put back.
-    l2=""; { [ -f "$lk/pid" ] && [ ! -L "$lk/pid" ]; } && IFS= read -r -n 32 l2 < "$lk/pid"
-    if [ "${l2//[!0-9]/}" = "$lpid" ] && mv "$lk" "$lk.stale.$$" 2>/dev/null; then
-      l3=""; { [ -f "$lk.stale.$$/pid" ] && [ ! -L "$lk.stale.$$/pid" ]; } && IFS= read -r -n 32 l3 < "$lk.stale.$$/pid"
-      if [ "${l3//[!0-9]/}" = "$lpid" ]; then rm -f "$lk.stale.$$/pid"; rmdir "$lk.stale.$$" 2>/dev/null
-      else mv "$lk.stale.$$" "$lk" 2>/dev/null || { rm -f "$lk.stale.$$/pid"; rmdir "$lk.stale.$$" 2>/dev/null; }; fi
+    # waiter delete the lock the first has just taken). The folder goes to a name of this helper's own and is deleted
+    # there; nothing is ever moved back to the lock's name (it may exist again by then, and a folder moved onto an
+    # existing one lands inside it). If a live helper's fresh lock slipped in between the read and the move, it is
+    # given back as a new lock folder (mkdir: only if none exists) — and that helper checks before every change that
+    # the lock is still its own (mine below), so at most one of them goes on.
+    stl="$lk.stale.$$.$tries"; lockpid "$lk"
+    if [ "$R" = "$lpid" ] && [ ! -e "$stl" ] && mv "$lk" "$stl" 2>/dev/null; then
+      lockpid "$stl"
+      if [ "$R" != "$lpid" ] && [ -n "$R" ] && kill -0 "$R" 2>/dev/null && mkdir "$lk" 2>/dev/null; then
+        printf '%s\n' "$R" > "$lk/pid" 2>/dev/null
+      fi
+      rm -f "$stl/pid"; rmdir "$stl" 2>/dev/null
     fi
   fi
   [ "$tries" -le 120 ] || die "another autopilot-worktree.sh${lpid:+ (pid $lpid)} is working on $(q "$root"): run again when it is done (if none is running, delete the lock folder $(q "$lk"))"
   [ -d "$lk" ] && { sleep 0.25 2>/dev/null || sleep 1; }
 done
-trap 'rm -f "$lk/pid"; rmdir "$lk" 2>/dev/null' EXIT
-printf '%s\n' "$$" > "$lk/pid" || die "cannot write the pid file in $(q "$lk")"
+# The lock is released only while it is still this helper's (a lock another helper has taken over is not touched).
+trap 'lockpid "$lk"; if [ "$R" = "$$" ]; then rm -f "$lk/pid"; rmdir "$lk" 2>/dev/null; fi' EXIT
+printf '%s\n' "$$" > "$lk/pid" 2>/dev/null || { rmdir "$lk" 2>/dev/null; die "cannot write the pid file in $(q "$lk")"; }
+mine() {   # before every change: the lock is still this helper's
+  lockpid "$lk"; [ "$R" = "$$" ] || die "another autopilot-worktree.sh took this helper's lock $(q "$lk") over: nothing was changed by this one; run again"
+}
 
 # --- begin wtvalid (identical in autopilot-stop.sh, autopilot-report.sh, autopilot-doctor.sh, autopilot-worktree.sh; tests/run.sh compares them) ---
 gitdirof() {   # gitdirof <checkout> -> R: the git directory its .git names ("" when there is none we trust)
@@ -192,7 +201,7 @@ if [ -f "$rec" ]; then
     # The branch must not be checked out in another existing folder (e.g. your checkout, for a review).
     [ -z "$elsewhere" ] || [ "$elsewhere" -ef "$wt" ] || die "branch $(q "$br") is checked out in $(q "$elsewhere"): switch that checkout to another branch, then run again"
     # -f: git still has the missing folder registered; it re-creates the folder from the branch, nothing else.
-    git_ worktree add -f "$wt" "$br" >/dev/null 2>&1 || die "git worktree add -f $(q "$wt") $(q "$br") failed"
+    mine; git_ worktree add -f "$wt" "$br" >/dev/null 2>&1 || die "git worktree add -f $(q "$wt") $(q "$br") failed"
     printf '%s\n' "$wt"; exit 0
   fi
   fin=1; owt="$wt"; obr="$br"   # the run is over: its worktree is gone and its branch merged (with commits) or gone
@@ -218,6 +227,7 @@ while :; do
 done
 br="$nbr"; wt="$nwt"
 mkdir -p "$d" 2>/dev/null || die "cannot create $(q "$d")"
+mine
 tmp="$(mktemp "$d/.worktree.XXXXXX" 2>/dev/null)" || die "cannot create a file in $(q "$d")"
 printf 'worktree=%s\nbranch=%s\nbase=%s\nfrom=%s\n' "$wt" "$br" "$tag" "$from" > "$tmp" || { rm -f "$tmp"; die "cannot write in $(q "$d")"; }
 newtag=0
