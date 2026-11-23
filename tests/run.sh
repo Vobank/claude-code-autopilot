@@ -689,6 +689,12 @@ dexpect "no plugin, no hooks.Stop: not registered" 1 "the Stop hook is not regis
 PLUGIN="$REPO" doc; dexpect "plugin loaded in the session (CLAUDE_PLUGIN_ROOT) counts as the hook" 0 "registered once (plugin, loaded in this session)"
 doc_case; printf '{"enabledPlugins": {"autopilot@vobank": false}, "statusLine": {"command": "bash ~/.claude/hooks/autopilot-statusline.sh"}, "hooks": {"Stop": [{"hooks": [{"type": "command", "command": "bash ~/.claude/hooks/autopilot-stop.sh"}]}]}}' > "$CFG/settings.json"; doc
 dexpect "standalone entry whose script is missing" 1 "hooks.Stop runs $CFG/hooks/autopilot-stop.sh, which does not exist"
+# A quoted script path with a space (C:/Users/John Doe/...) is read whole: no false "does not exist".
+for qq in '\"' "'"; do   # as written in the JSON file: \" (double quotes) or ' (single quotes)
+  doc_case; mkdir -p "$H/John Doe"; cp "$HOOK" "$H/John Doe/"
+  printf '{"enabledPlugins": {"autopilot@vobank": false}, "statusLine": {"command": "bash ~/.claude/hooks/autopilot-statusline.sh"}, "hooks": {"Stop": [{"hooks": [{"type": "command", "command": "bash %s$HOME/John Doe/autopilot-stop.sh%s"}]}]}}' "$qq" "$qq" > "$CFG/settings.json"; doc
+  case "$OUT" in *"does not exist"*) bad "doctor quoted path with a space ($qq)" "$OUT" ;; *) dexpect "standalone hook at a quoted path with a space (${qq#\\}-quoted): found" 0 "Stop hook registered once (standalone" ;; esac
+done
 # Status line and limit data.
 doc_case; printf '{"enabledPlugins": {"autopilot@vobank": true}}' > "$CFG/settings.json"; doc; dexpect "no status line" 1 "no status line is configured"
 doc_case; printf '{"statusLine": {"type": "command", "command": "my-line.sh"}}' > "$P/.claude/settings.json"; doc
