@@ -6,11 +6,14 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions follo
 
 ### Added (doctor --family)
 - `/autopilot:doctor --family`: an extra read-only section for the whole Vobank family. Warns (never fails) about old v1
-  `autopilot-*.sh` hook scripts in `<config>/hooks` next to the plugin (double hooks), a symlinked `.claude/autopilot`
-  or `.claude` (one session can switch off another's run), no Python 3.9+ (remote, fresh-web, arms), no Chrome/Edge
-  (fresh-web JavaScript rendering), Windows Sandbox not enabled (arms; the feature query needs admin, so it falls back to
-  the presence of WindowsSandbox.exe; nothing is ever enabled) and fresh-web/arms not configured (plugin lists, settings,
-  `~/.claude.json`, `.mcp.json`). One-line fix per finding. Without the flag the report is unchanged.
+  hooks (`autopilot-*.sh`) registered in settings next to the plugin (double hooks; a script file nothing registers is
+  ignored), no Python 3.9+ (remote, fresh-web, arms), no Chrome/Edge (fresh-web JavaScript rendering), Windows Sandbox
+  not enabled or pending a restart (arms; the feature query needs admin and is time-limited, so a failed query with
+  WindowsSandbox.exe present is only "state not confirmed"; nothing is ever enabled) and fresh-web/arms not configured:
+  exact names only, from user-scope MCP servers, this project's entry in `~/.claude.json` and `.mcp.json` servers the user
+  enabled (minus disabled ones), or plugins both enabled and installed. Reported as "configured (not verified
+  connected)". Text taken from files is printed without control characters. An unknown flag is an error.
+  One-line fix per finding. Without the flag the report is unchanged.
 
 Next release: autopilot 2.1.0 (the Stop hook's behaviour changed), autopilot-panel 0.2.0.
 
