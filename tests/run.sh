@@ -2346,6 +2346,47 @@ PYEOF
   OUT="$("$PY" "$VER" "$C/diff.json" --repo "$P" --replay "${c2:0:10}" --run-commands 2>&1)"; CODE=$?
   [ "$CODE" = 3 ] && case "$OUT" in *"DIFFERENT output"*) true ;; *) false ;; esac \
     && ok "verify: re-chained but different replay output reported (exit 3)" || bad "verify differing replay" "$CODE $OUT"
+  # a repo-root json.py must not run: every python call in the receipt path is isolated (-I)
+  MK="$C/pwned-marker"; command -v cygpath >/dev/null 2>&1 && MK="$(cygpath -m "$MK")"
+  printf 'open(%s, "w").write("pwned")\n' "'$MK'" > "$P/json.py"
+  rm -f "$RC"; rep
+  [ ! -e "$C/pwned-marker" ] && [ -f "$RC" ] && ok "receipt: a hostile json.py in the project is not imported (python -I)" || bad "receipt json.py" "marker=$([ -e "$C/pwned-marker" ] && echo yes) rc=$([ -f "$RC" ] && echo yes)"
+  rm -f "$P/json.py"
+  # planted links are never written through
+  echo victim > "$C/victim"; mv "$A/receipt-log.jsonl" "$C/log.bak"; ln -s "$C/victim" "$A/receipt-log.jsonl" 2>/dev/null
+  if [ -L "$A/receipt-log.jsonl" ]; then
+    OUT="$(CLAUDE_PROJECT_DIR="$P" "$PY" -I "$RCP" review --project "$P" --round 2 --verdict x 2>&1)"; CODE=$?
+    [ "$CODE" != 0 ] && [ "$(cat "$C/victim")" = victim ] && ok "receipt: a linked receipt-log.jsonl is refused, not written through" || bad "receipt log link" "$CODE $OUT"
+    rm -f "$A/receipt-log.jsonl"
+    ln -s "$C/victim" "$RC.tmp"; ln -s "$C/victim" "$RC.head"
+    "$PY" -I "$RCP" build --repo "$P" --base "$(git -C "$P" rev-list --max-parents=0 HEAD | head -1)" --ref HEAD --flight "$C/log.bak" --out "$RC" >/dev/null 2>&1
+    [ "$(cat "$C/victim")" = victim ] && ok "receipt: build never writes through a planted .tmp/.head link" || bad "receipt tmp link" "victim changed"
+    rm -f "$RC.tmp" "$RC.head"
+  else echo "  (symlinks unavailable: link tests skipped)"; fi
+  rm -f "$A/receipt-log.jsonl"; mv "$C/log.bak" "$A/receipt-log.jsonl"
+  # dirty gates and orphan records
+  echo x >> "$P/$(git -C "$P" ls-files | head -1)"
+  (cd "$P" && CLAUDE_PROJECT_DIR="$P" "$PY" -I "$RCP" gate --project "$P" -- "echo dirty run") >/dev/null
+  git -C "$P" checkout -q -- . 2>/dev/null
+  printf '{"type":"gate","commit":"deadbeefcafe","cmd":"x","exit":0,"output_sha256":"0"}\n' >> "$A/receipt-log.jsonl"
+  OUT="$("$PY" -I "$RCP" build --repo "$P" --base "$(git -C "$P" rev-list --max-parents=0 HEAD | head -1)" --ref HEAD --flight "$A/receipt-log.jsonl" --out "$RC" 2>&1)"
+  case "$OUT" in *"uncommitted changes"*) ok "receipt: a gate run on a dirty tree is flagged" ;; *) bad "receipt dirty" "$OUT" ;; esac
+  case "$OUT" in *"no longer in"*) ok "receipt: orphan records are counted and reported" ;; *) bad "receipt orphans" "$OUT" ;; esac
+  "$PY" -I -c 'import json,sys; assert json.load(open(sys.argv[1]))["orphan_records"]==1' "$RC" && ok "receipt: orphan_records in the receipt" || bad "receipt orphan field" "missing"
+  # verify: truncated chain and malformed receipts
+  rep; "$PY" -I - "$RC" "$C/trunc.json" <<'PYEOF'
+import json, sys
+rc = json.load(open(sys.argv[1]))
+rc["entries"] = rc["entries"][:1]; rc["head_hash"] = rc["entries"][0]["hash"]
+json.dump(rc, open(sys.argv[2], "w"))
+PYEOF
+  OUT="$("$PY" -I "$VER" "$C/trunc.json" --repo "$P" 2>&1)"; CODE=$?
+  [ "$CODE" = 1 ] && ok "verify: a truncated chain fails (entries vs base..head)" || bad "verify truncated" "$CODE $OUT"
+  for badjson in '{"entries":[1]}' '{"entries":[{"commit":5,"tree":"t","hash":"h","gates":[],"reviews":[]}],"head_hash":"h","base":"b"}' '[]' '{"entries":[{"commit":"a","tree":"t","hash":"h","gates":"x","reviews":[]}],"head_hash":"h","base":"b"}'; do
+    printf '%s' "$badjson" > "$C/mal.json"
+    OUT="$("$PY" -I "$VER" "$C/mal.json" --repo "$P" 2>&1)"; CODE=$?
+    case "$OUT" in *Traceback*) bad "verify malformed" "traceback: $badjson" ;; *) [ "$CODE" = 2 ] && ok "verify: malformed receipt exits 2 cleanly" || bad "verify malformed" "$CODE $OUT" ;; esac
+  done
   # signing requested but impossible: said clearly, receipt still written
   rm -f "$RC"; OUT="$(AUTOPILOT_RECEIPT_SSH_KEY="$C/no-such-key" "$PY" "$RCP" build --repo "$P" --base "$(git -C "$P" rev-list --max-parents=0 HEAD | head -1)" --ref HEAD --flight "$A/receipt-log.jsonl" --out "$RC" 2>&1)"; CODE=$?
   case "$OUT" in *"signing requested"*"NOT signed"*) ok "receipt: failed signing reported clearly" ;; *) bad "receipt signing msg" "$CODE $OUT" ;; esac
