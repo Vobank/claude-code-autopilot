@@ -139,10 +139,12 @@ set, otherwise `~/.claude`.
      set `isolation=branch`.
    - **With isolation, all work happens in the worktree**, for the whole run. The state folder
      `.claude/autopilot/` (flag, log, report) stays in the original project: that is where the Stop hook
-     looks for it (`$CLAUDE_PROJECT_DIR`), and its reasons name the worktree (only while `autopilot.conf`
-     says `isolation=worktree`: otherwise it ignores the record — `autopilot.conf` is global, so if
-     isolation is switched off mid-run, keep working in the worktree and tell the user to put
-     `isolation=worktree` back until the run stops; never move or archive a live run's record). Your
+     looks for it (`$CLAUDE_PROJECT_DIR`), and its reasons name the worktree (while `autopilot.conf`
+     says `isolation=worktree`, and also when its record's `base=` tag is still the newest start tag on
+     HEAD, i.e. the run is live: `autopilot.conf` is global, so if isolation is switched off mid-run
+     the hook keeps following the worktree and adds a warning — keep working in the worktree and tell
+     the user to put `isolation=worktree` back until the run stops; never move or archive a live run's
+     record; a leftover record of a finished run is ignored). Your
      shell starts in the
      original project on every call, so `cd '<worktree>' && …` within each command or use
      **absolute paths** under the worktree for every read, edit, test, run and commit; never edit, commit, check
