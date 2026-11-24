@@ -47,7 +47,7 @@ workspace with `acceptEdits` and `Bash,Read,Write,Edit,Glob,Grep` allowed. Revie
 
 ## Cost control (hard stop)
 
-- `--total-cap-usd` (default 20; cap + `--max-budget-usd` above 30 is refused) bounds the summed
+- `--total-cap-usd` (default 20; cap + `--max-budget-usd` above 30 is refused, so at most 27 with the default per-run 3) bounds the summed
   `total_cost_usd`. ONE global ledger in a durable folder, not %TEMP% (Windows `%LOCALAPPDATA%/autopilot-arena/ledger.json`, else
   `${XDG_STATE_HOME:-~/.local/state}/autopilot-arena/ledger.json`), under an exclusive lock file with a
   `ledger.json.created` marker beside it (a missing ledger with the marker present stops the run);
