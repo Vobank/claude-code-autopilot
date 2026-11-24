@@ -47,8 +47,13 @@ workspace with `acceptEdits` and `Bash,Read,Write,Edit,Glob,Grep` allowed. Revie
 
 ## Cost control (hard stop)
 
-- `--total-cap-usd` (default 20, values above 30 are refused) bounds the summed `total_cost_usd`. A ledger
-  (`<root>/ledger.json`, under an exclusive lock file) is shared by every `run` process on the same root.
+- `--total-cap-usd` (default 20; cap + `--max-budget-usd` above 30 is refused) bounds the summed
+  `total_cost_usd`. ONE global ledger (`$TMP/autopilot-arena/ledger.json`, under an exclusive lock file;
+  `ARENA_LEDGER` overrides the path, meant for tests) is shared by every `run` process whatever `--root` is.
+  Spend is the larger of the ledger total and the sum of all `result.json` costs under every root the ledger
+  has seen; a missing or malformed ledger never resets it to 0 (with result files present and no ledger, it
+  stops and says how to rebuild). A run that costs more than its budget is recorded and stops the batch;
+  Ctrl-C kills the child's process tree and records the run as unknown (stop).
 - Before each paid run the budget `min(--max-budget-usd, cap - spent)` (default per run 3) is reserved in the
   ledger and always passed to `claude --max-budget-usd`; in-flight runs count as their reserved budget, so
   parallel processes cannot overshoot the cap together. A run is refused at the cap.
