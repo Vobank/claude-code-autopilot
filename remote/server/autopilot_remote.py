@@ -9,7 +9,7 @@ also wrapped as an Android APK) and a JSON API, every call signed with the pairi
     POST /api/message           {"id", "text"}: an instruction for the run
     POST /api/stop              {"id"}: ask the run to stop cleanly
     GET  /api/decisions?id=<project>   the log's "Decisions to review" items (D-1, D-2...)
-    POST /api/decisions         {"id", "decision": "D-7", "action": "approve|veto|explain", "note"}: queued
+    POST /api/decisions         {"id", "decision": "D-7", "fp": "<8 hex>", "action": "approve|veto|explain", "note"}: queued
                                 as an instruction ("veto D-7: ...") exactly like a message
 
 Security model (details in README.md, "Security"):
@@ -360,12 +360,21 @@ _DECISION_STATUS = {"approved": "approved", "approve": "approved", "ok": "approv
                     "veto": "vetoed", "одобрено": "approved", "вето": "vetoed", "отклонено": "vetoed"}
 DECISION_ACTIONS = ("approve", "veto", "explain")
 DECISION_ID_RE = re.compile(r"D-0{0,4}([1-9]\d{0,4})")
+FINGERPRINT_RE = re.compile(r"[0-9a-f]{8}")
+_TYPED_DECISION_RE = re.compile(r"^\s*(?:approve|veto|explain)\s+D-\d", re.IGNORECASE)
 
 
 def _clean(s: str, n: int) -> str:
     """Untrusted log text made safe to show: control, format and bidi characters become spaces, whitespace is
     collapsed, the length is bounded. (The app also only ever sets it as text, never as HTML.)"""
     return _clip("".join(ch if ch.isprintable() else " " for ch in s), n)
+
+
+def fingerprint(did: str, text: str) -> str:
+    """Short hash of what the user saw of a decision (its id and text, not the status or details, which change as
+    the run answers). The app sends it back so a tap hits the entry it was shown, not whatever has that id now."""
+    norm = " ".join(text.casefold().split())
+    return hashlib.sha256(f"{did}\n{norm}".encode("utf-8")).hexdigest()[:8]
 
 
 def parse_decisions(text: str) -> List[Dict[str, Any]]:
@@ -401,7 +410,8 @@ def parse_decisions(text: str) -> List[Dict[str, Any]]:
                 if b and b.group(1).strip().lower() in _DECISION_STATUS:
                     status = _DECISION_STATUS[b.group(1).strip().lower()]
                     rest = rest[b.end():]
-            current = {"id": key, "n": n, "text": _clean(rest, MAX_DECISION_TEXT), "details": [], "status": status}
+            current = {"id": key, "n": n, "text": _clean(rest, MAX_DECISION_TEXT), "details": [], "status": status,
+                       "fp": fingerprint(key, _clean(rest, MAX_DECISION_TEXT))}
             out[key] = current
         elif current is not None and raw[:1] in (" ", "\t") and raw[:2] != " -" and raw[:2] != " *":
             if len(current["details"]) < MAX_DECISION_DETAILS:
@@ -422,7 +432,7 @@ def decision_requests(session: str) -> Dict[str, Dict[str, str]]:
         return found
     sent = sorted(p for p in itertools.islice(d.glob("*.sent"), CLEAN_MAX_FILES) if _regular(p))
     for f in sent + pending_messages(session)[:CLEAN_MAX_FILES]:   # the latest request for an id wins
-        m = re.match(r"^[^·\n]{0,40}·\s*(approve|veto|explain) (D-\d{1,5})\b", _read_head(f, 512) or "")
+        m = re.match(r"^[^·\n]{0,40}·\s*(approve|veto|explain) (D-\d{1,5}) #[0-9a-f]{8}\b", _read_head(f, 512) or "")
         if m:
             found[m.group(2)] = {"action": m.group(1), "state": "sent" if f.suffix == ".msg" else "delivered"}
     return found
@@ -607,19 +617,26 @@ class Project:
         text = self._one_line(text, MAX_MESSAGE)
         if not text:
             raise ApiError(HTTPStatus.BAD_REQUEST, "empty message", "empty")
+        if _TYPED_DECISION_RE.match(text):   # only decide() may write "veto D-7 #fp": typed words are not a request
+            text = "message: " + text
         with self.lock:
             self._enqueue(self._owner_for_writing(), text, now)
 
-    def decide(self, decision: Any, action: Any, note: Any, now: float) -> bool:
+    def decide(self, decision: Any, action: Any, note: Any, now: float, fp: Any = None) -> bool:
         """Queue "approve D-7" / "veto D-7: <note>" / "explain D-7: <note>" as an instruction for the run, with a
         fixed English explanation of what is asked. Only the id and the user's own note go into it, never text
         from the log (the log is project content: it must not become words "from the user"). Returns False
-        when the same request for that decision, without a note, is already waiting (nothing new is written)."""
+        when the same request for that decision, without a note, is already waiting (nothing new is written).
+        *fp* is the fingerprint the card showed; if the log's entry for that id reads differently now (edited,
+        renumbered), nothing is queued (409) and the app reloads the card. The fingerprint, never log text, goes
+        into the message."""
         if action not in DECISION_ACTIONS:
             raise ApiError(HTTPStatus.BAD_REQUEST, "action must be approve, veto or explain", "bad_action")
         m = DECISION_ID_RE.fullmatch(decision) if isinstance(decision, str) else None
         if not m:
             raise ApiError(HTTPStatus.BAD_REQUEST, "decision must look like D-7", "bad_decision")
+        if not isinstance(fp, str) or not FINGERPRINT_RE.fullmatch(fp):
+            raise ApiError(HTTPStatus.BAD_REQUEST, "fingerprint must be 8 hex characters", "bad_fingerprint")
         if note is None:
             note = ""
         if not isinstance(note, str):
@@ -630,8 +647,12 @@ class Project:
             owner = self._running_owner()
             if not owner:
                 raise ApiError(HTTPStatus.CONFLICT, "autopilot is just starting; try again in a minute", "starting")
-            if did not in {d["id"] for d in parse_decisions(_read_head(self.state / "log.md", DECISIONS_LOG) or "")}:
+            current = {d["id"]: d for d in parse_decisions(_read_head(self.state / "log.md", DECISIONS_LOG) or "")}
+            if did not in current:
                 raise ApiError(HTTPStatus.NOT_FOUND, f"{did} is not in the log's decisions", "decision_unknown")
+            if current[did]["fp"] != fp:
+                raise ApiError(HTTPStatus.CONFLICT, f"{did} changed in the log since you saw it; nothing was sent",
+                               "decision_changed")
             waiting = decision_requests(owner).get(did)
             if waiting and waiting["state"] == "sent" and waiting["action"] == action and not note:
                 return False   # a double tap, or a second phone: the request is already waiting
@@ -646,7 +667,7 @@ class Project:
                            "under it in the log as indented \"- Why:\" lines in the user's language (the phone shows "
                            "them), change no code for this, and keep working",
             }[action]
-            self._enqueue(owner, f"{action} {did}{': ' + note if note else ''} ({what})", now)
+            self._enqueue(owner, f"{action} {did} #{fp}{': ' + note if note else ''} ({what})", now)
             return True
 
     def request_stop(self) -> None:
@@ -972,7 +993,8 @@ def make_handler(remote: Remote):
                     project.add_message(text, time.time())
                     self._json(HTTPStatus.OK, {"ok": True, "note": "queued: Claude gets it at the run's next step"})
                 elif url.path == "/api/decisions":
-                    queued = project.decide(data.get("decision"), data.get("action"), data.get("note"), time.time())
+                    queued = project.decide(data.get("decision"), data.get("action"), data.get("note"), time.time(),
+                                           data.get("fp"))
                     self._json(HTTPStatus.OK, {"ok": True, "queued": queued,
                                                "note": "queued: Claude gets it at the run's next step" if queued
                                                else "already waiting for the run's next step"})

@@ -326,9 +326,14 @@ and keeps it for good: never renumber, never reuse an id, keep the `D-n` form an
 `[vetoed]` markers in English whatever the log's language.
 
 **Decisions from the phone.** The autopilot phone app sends a reaction to one of those entries as a
-phone message (see the Stop hook's "MESSAGE FROM THE USER") that starts with `approve D-n`, `veto D-n` or
-`explain D-n`, maybe followed by `: <the user's note>`. These are the user's own words about your
-choice; act on them before going on with the plan:
+phone message (see the Stop hook's "MESSAGE FROM THE USER") that starts with `approve D-n #<fp>`, `veto D-n #<fp>` or
+`explain D-n #<fp>`, maybe followed by `: <the user's note>`. `<fp>` is the 8-hex fingerprint of the entry
+as the user saw it: the first 8 hex of sha256 of `D-n`, a newline, and the entry's text (the line after
+the id and any `[approved]` / `[vetoed]` marker, lower-cased, whitespace collapsed; indented detail lines
+are not part of it). Compute it for the current entry first. **If it differs, the entry was edited or
+renumbered after the user looked: say so in one line under "Decisions to review" and do nothing else for
+that message** (no revert, no mark). If it matches, these are the user's own words about your choice; act
+on them before going on with the plan:
 - **approve D-n** — mark the line `D-n [approved]`. Nothing else changes.
 - **veto D-n** — the user overrides that choice. Find what it shaped (the entry names where; search the
   log and `git log` for it). Undo it as a normal change on the run's branch: `git revert` the commits

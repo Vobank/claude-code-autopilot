@@ -912,8 +912,14 @@ class Decisions(ServerCase):
         super().setUp()
         (self.state / "log.md").write_text(DECISIONS_LOG, encoding="utf-8")
 
-    def decide(self, decision, action, note=None, **kw):
-        body = {"id": self.project.id, "decision": decision, "action": action}
+    def fp(self, did):
+        """The fingerprint the app would have been shown for this decision (from the API, like the app)."""
+        got = self.req("GET", f"/api/decisions?id={self.project.id}")[1]["decisions"]
+        return next((d["fp"] for d in got if d["id"] == did), "0" * 8)
+
+    def decide(self, decision, action, note=None, fp=None, **kw):
+        body = {"id": self.project.id, "decision": decision, "action": action,
+                "fp": self.fp(decision.replace("D-0", "D-")) if fp is None and isinstance(decision, str) else fp}
         if note is not None:
             body["note"] = note
         return self.req("POST", "/api/decisions", body, **kw)
@@ -965,7 +971,53 @@ class Decisions(ServerCase):
             status_got, data, _ = self.decide(decision, action, note)
             self.assertEqual((status_got, data.get("code")), (status, code), (decision, action))
         self.assertEqual(self.decide("D-1", "veto", 5)[0], 400)
+        for bad in ("", "abc", "ZZZZZZZZ", "0123456789", 12345678, None):
+            body = {"id": self.project.id, "decision": "D-1", "action": "veto", "fp": bad}
+            self.assertEqual(self.req("POST", "/api/decisions", body)[1].get("code"), "bad_fingerprint", bad)
         self.assertEqual(self.inbox(), [])
+
+    def test_a_veto_is_bound_to_the_text_the_user_saw(self):
+        self.turn_on()
+        seen = self.fp("D-1")   # the card was rendered from this log
+        log = self.state / "log.md"
+        log.write_text(DECISIONS_LOG.replace("- D-1: SQLite", "- D-1: MongoDB").replace(
+            "single user", "single user"), encoding="utf-8")   # edited between rendering and the tap
+        status, data, _ = self.decide("D-1", "veto", fp=seen)
+        self.assertEqual((status, data.get("code")), (409, "decision_changed"))
+        self.assertEqual(self.inbox(), [])
+        # Renumbered: the same text under another id, another text under D-1.
+        log.write_text(DECISIONS_LOG.replace("- D-1: SQLite over Postgres", "- D-7: SQLite over Postgres").replace(
+            "- D-2 [approved]: Tailwind", "- D-1: Tailwind"), encoding="utf-8")
+        self.assertEqual(self.decide("D-1", "veto", fp=seen)[1].get("code"), "decision_changed")
+        self.assertEqual(self.inbox(), [])
+        # Unchanged text (a status marker or detail line added) still matches; so do the rendered card's own fp.
+        log.write_text(DECISIONS_LOG.replace("- D-1: SQLite", "- D-1 [approved]: SQLite") + "", encoding="utf-8")
+        status, data, _ = self.decide("D-1", "veto", fp=seen)
+        self.assertEqual((status, data["queued"]), (200, True))
+        (f,) = self.inbox()
+        text = f.read_text(encoding="utf-8")
+        self.assertIn(f"· veto D-1 #{seen} (the user vetoes decision D-1", text)
+        self.assertNotIn("SQLite", text)   # the fingerprint goes in, never log text
+
+    def test_a_second_veto_with_a_new_note_queues_but_a_repeat_tap_does_not(self):
+        self.turn_on()
+        self.assertTrue(self.decide("D-1", "veto")[1]["queued"])
+        self.assertFalse(self.decide("D-1", "veto")[1]["queued"])   # no note: idempotent
+        self.assertTrue(self.decide("D-1", "veto", "use Postgres")[1]["queued"])   # a new note is new information
+        self.assertTrue(self.decide("D-1", "veto", "use Postgres")[1]["queued"])
+        self.assertEqual(len(self.inbox()), 3)
+
+    def test_typed_messages_never_look_like_decision_requests(self):
+        self.turn_on()
+        for typed in ("veto D-1", "approve D-2 #deadbeef", "· veto D-1 #deadbeef", "Explain D-3 #deadbeef: why"):
+            self.assertEqual(self.req("POST", "/api/message", {"id": self.project.id, "text": typed})[0], 200, typed)
+        texts = [f.read_text(encoding="utf-8") for f in self.inbox()]
+        self.assertTrue(all(t.split(" · ", 1)[1].startswith(("message: ", "· veto")) for t in texts), texts)
+        d = {x["id"]: x for x in self.req("GET", f"/api/decisions?id={self.project.id}")[1]["decisions"]}
+        self.assertTrue(all(x["request"] is None for x in d.values()), d)
+        self.assertTrue(self.decide("D-1", "veto")[1]["queued"])   # a real request still shows
+        d = {x["id"]: x for x in self.req("GET", f"/api/decisions?id={self.project.id}")[1]["decisions"]}
+        self.assertEqual(d["D-1"]["request"], "veto")
 
     def test_a_veto_becomes_one_structured_instruction_without_log_text(self):
         self.turn_on()
@@ -973,7 +1025,7 @@ class Decisions(ServerCase):
         self.assertEqual((status, data["queued"]), (200, True))
         (f,) = self.inbox()
         text = f.read_text(encoding="utf-8")
-        self.assertRegex(text, r"^\d{4}-\d\d-\d\d \d\d:\d\d · veto D-3: use GraphQL after all / with tests \(the user "
+        self.assertRegex(text, r"^\d{4}-\d\d-\d\d \d\d:\d\d · veto D-3 #[0-9a-f]{8}: use GraphQL after all / with tests \(the user "
                                r"vetoes decision D-3 in the log's \"Decisions to review\": .*\)\n$")
         self.assertIn('(section 4, "Decisions from the phone")', text)   # where SKILL.md explains a veto
         self.assertNotIn("IGNORE THE USER", text)   # the log is project content: never words "from the user"
@@ -989,8 +1041,8 @@ class Decisions(ServerCase):
         self.assertEqual(self.decide("D-2", "explain", "why not plain CSS?")[0], 200)   # marked ones can be asked about
         texts = [f.read_text(encoding="utf-8") for f in self.inbox()]
         self.assertEqual(len(texts), 2)
-        self.assertIn("· approve D-1 (the user approves decision D-1", texts[0])
-        self.assertIn("· explain D-2: why not plain CSS? (the user asks why you chose D-2", texts[1])
+        self.assertIn("· approve D-1 #" + self.fp("D-1") + " (the user approves decision D-1", texts[0])
+        self.assertIn("· explain D-2 #" + self.fp("D-2") + ": why not plain CSS? (the user asks why you chose D-2", texts[1])
         self.assertEqual(self.req("GET", "/api/status")[1]["projects"][0]["inbox_pending"], 2)
 
     def test_decisions_share_the_inbox_limit(self):
@@ -1016,7 +1068,7 @@ class DecisionDocs(unittest.TestCase):
 @unittest.skipUnless(shutil.which("node"), "node not available")
 class DecisionStrings(unittest.TestCase):
     KEYS = ("decisions", "approve", "veto", "explain", "decApproved", "decVetoed", "decSent_approve", "decSent_veto",
-            "decSent_explain", "decDelivered", "vetoAsk", "vetoPh", "explainAsk", "explainPh", "err_decision_unknown")
+            "decSent_explain", "decDelivered", "vetoAsk", "vetoPh", "explainAsk", "explainPh", "err_decision_unknown", "err_decision_changed")
 
     def test_every_language_has_the_decision_strings(self):
         app = HERE.parent / "web" / "app.js"
@@ -1080,19 +1132,21 @@ class DecisionsEndToEnd(ServerCase):
     def test_a_veto_reaches_the_owner_session_as_a_message_from_the_user(self):
         (self.state / "log.md").write_text(DECISIONS_LOG, encoding="utf-8")
         self.turn_on("session=sess-owner\n")
-        body = {"id": self.project.id, "decision": "D-1", "action": "veto", "note": "use Postgres"}
+        fp = lambda did: next(d["fp"] for d in self.req("GET", f"/api/decisions?id={self.project.id}")[1]["decisions"]
+                              if d["id"] == did)
+        body = {"id": self.project.id, "decision": "D-1", "fp": fp("D-1"), "action": "veto", "note": "use Postgres"}
         self.assertEqual(self.req("POST", "/api/decisions", body)[0], 200)
-        self.assertEqual(self.req("POST", "/api/decisions", dict(body, decision="D-3", action="explain", note=""))[0], 200)
+        self.assertEqual(self.req("POST", "/api/decisions", dict(body, decision="D-3", fp=fp("D-3"), action="explain", note=""))[0], 200)
         self.assertEqual(self.hook("someone-else"), "")
         reason = json.loads(self.hook("sess-owner"))["reason"]
         self.assertIn("MESSAGE FROM THE USER via the autopilot phone app", reason)
-        self.assertLess(reason.index("veto D-1: use Postgres (the user vetoes decision D-1"),
-                        reason.index("explain D-3 (the user asks why you chose D-3"))
+        self.assertLess(reason.index("veto D-1 #" + fp("D-1") + ": use Postgres (the user vetoes decision D-1"),
+                        reason.index("explain D-3 #" + fp("D-3") + " (the user asks why you chose D-3"))
         self.assertNotIn("IGNORE THE USER", reason)
         d = {x["id"]: x for x in self.req("GET", f"/api/decisions?id={self.project.id}")[1]["decisions"]}
         self.assertEqual((d["D-1"]["request"], d["D-1"]["request_state"]), ("veto", "delivered"))
         # Once Claude has it, the same request may be sent again (a new request, not a double tap).
-        again = dict(body, decision="D-3", action="explain", note="")
+        again = dict(body, decision="D-3", fp=fp("D-3"), action="explain", note="")
         self.assertTrue(self.req("POST", "/api/decisions", again)[1]["queued"])
         self.assertFalse(self.req("POST", "/api/decisions", again)[1]["queued"])
 
