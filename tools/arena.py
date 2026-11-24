@@ -3,8 +3,9 @@
 
     arena.py list
     arena.py prepare TASK --arm with|without [--repeat N] [--root DIR]
-    arena.py run RUN_DIR [--model M] [--max-turns N] [--timeout S]        # dry-run by default
-    arena.py run RUN_DIR --i-accept-cost [--max-budget-usd X]             # a real, paid session
+    arena.py run RUN_DIR... [--model M] [--max-turns N] [--timeout S]     # dry-run by default
+    arena.py run RUN_DIR... --model M --i-accept-cost [--max-budget-usd X] [--total-cap-usd 20]
+                                                                          # real, paid sessions
     arena.py score RUN_DIR
     arena.py report [--root DIR] [--json]
 
@@ -12,7 +13,7 @@ Layout of a run directory (only workspace/ is ever shown to the agent):
     run.json  prompt.md  workspace/  result.json (run)  score.json (score)
 Hidden tests are never copied into workspace/; score copies the workspace elsewhere first.
 """
-import argparse, hashlib, json, os, shutil, subprocess, sys, tempfile, time
+import argparse, contextlib, hashlib, json, math, os, shutil, statistics, subprocess, sys, tempfile, time
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 REPO = os.path.dirname(HERE)
@@ -20,6 +21,12 @@ ARENA = os.path.join(REPO, "arena")
 TASKS = os.path.join(ARENA, "tasks")
 ARMS = ("with", "without")
 MIN_N = 5
+DEFAULT_CAP_USD = 20.0
+MAX_CAP_USD = 30.0
+DEFAULT_RUN_BUDGET_USD = 3.0
+LOCK_TIMEOUT_S = 15.0
+# The plugin's own files; everything else (arena/ with hidden tests and reference answers, tests/, tools/) stays out.
+PLUGIN_PARTS = (".claude-plugin", "agents", "hooks", "scripts", "skills")
 GIT_ID = ["-c", "user.name=arena", "-c", "user.email=arena@localhost"]
 
 
@@ -108,13 +115,15 @@ def prepare(task, arm, root=None, repeat=1):
     return runs
 
 
-def build_command(prompt, arm, model=None, max_turns=None, max_budget_usd=None, plugin_dir=None):
+def build_command(prompt, arm, model=None, max_turns=None, max_budget_usd=None, plugin_dir=None, exe="claude"):
     """The `claude -p` argv for one run. With autopilot: the plugin is loaded and explicitly enabled."""
-    cmd = ["claude", "-p", ("Enable autopilot. " if arm == "with" else "") + prompt,
+    cmd = [exe, "-p", ("Enable autopilot. " if arm == "with" else "") + prompt,
            "--output-format", "json", "--permission-mode", "acceptEdits",
            "--allowedTools", "Bash,Read,Write,Edit,Glob,Grep"]
     if arm == "with":
-        cmd += ["--plugin-dir", plugin_dir or REPO]
+        if not plugin_dir:
+            raise ArenaError("the 'with' arm needs a plugin copy (plugin_dir); never pass the repository")
+        cmd += ["--plugin-dir", plugin_dir]
     if model:
         cmd += ["--model", model]
     if max_turns:
@@ -130,34 +139,220 @@ def _tokens(res):
                ("input_tokens", "output_tokens", "cache_creation_input_tokens", "cache_read_input_tokens"))
 
 
+def copy_plugin(dest):
+    """Copy only the plugin's own files into dest (never arena/, tests/, tools/, docs/ ...)."""
+    os.makedirs(dest, exist_ok=True)
+    for part in PLUGIN_PARTS:
+        src = os.path.join(REPO, part)
+        if os.path.isdir(src):
+            shutil.copytree(src, os.path.join(dest, part), ignore=shutil.ignore_patterns("__pycache__"))
+    return dest
+
+
+def _finite(x):
+    return isinstance(x, (int, float)) and not isinstance(x, bool) and math.isfinite(x)
+
+
+def valid_cost(x):
+    return _finite(x) and x >= 0
+
+
+@contextlib.contextmanager
+def _ledger_lock(root, timeout=None):
+    """Cross-process lock: an O_EXCL lock file, retried until the timeout."""
+    os.makedirs(root, exist_ok=True)
+    path = os.path.join(root, "ledger.json.lock")
+    deadline = time.time() + (LOCK_TIMEOUT_S if timeout is None else timeout)
+    while True:
+        try:
+            fd = os.open(path, os.O_CREAT | os.O_EXCL | os.O_WRONLY)
+            break
+        except FileExistsError:
+            if time.time() >= deadline:
+                raise ArenaError("ledger is locked (%s); if no arena process is running, delete that file" % path)
+            time.sleep(0.05)
+    try:
+        os.write(fd, str(os.getpid()).encode())
+        os.close(fd)
+        yield
+    finally:
+        try:
+            os.unlink(path)
+        except OSError:
+            pass
+
+
+def _ledger_path(root):
+    return os.path.join(root, "ledger.json")
+
+
+def read_ledger(root):
+    p = _ledger_path(root)
+    if not os.path.isfile(p):
+        return {"runs": {}}
+    try:
+        led = _read_json(p)
+        if not isinstance(led.get("runs"), dict):
+            raise ValueError("no runs")
+        return led
+    except (ValueError, AttributeError, OSError) as e:
+        raise ArenaError("ledger %s is unreadable (%s): unknown spend, stopping" % (p, e))
+
+
+def committed_usd(root, ledger):
+    """Settled cost plus budgets reserved by runs in flight. Any unknown cost raises (unknown = stop)."""
+    total = 0.0
+    for key, r in ledger["runs"].items():
+        st = r.get("status") if isinstance(r, dict) else None
+        if st == "done" and valid_cost(r.get("cost_usd")):
+            total += r["cost_usd"]
+        elif st == "reserved" and valid_cost(r.get("reserved_usd")):
+            total += r["reserved_usd"]
+        else:
+            raise ArenaError("run %s has an unknown cost (%s): stopping; fix %s by hand after checking the "
+                             "billing page" % (key, st, _ledger_path(root)))
+    for name in sorted(os.listdir(root)) if os.path.isdir(root) else []:
+        rp = os.path.join(root, name, "result.json")
+        if os.path.isfile(rp):
+            try:
+                c = _read_json(rp).get("cost_usd")
+            except (ValueError, OSError):
+                c = None
+            if not valid_cost(c):
+                raise ArenaError("earlier run %s has a missing or invalid cost: stopping" % name)
+    return total
+
+
+def check_caps(cap, per_run):
+    if not _finite(cap) or cap <= 0:
+        raise ArenaError("--total-cap-usd must be a positive number")
+    if cap > MAX_CAP_USD:
+        raise ArenaError("--total-cap-usd %s refused: the hard maximum is %s" % (cap, MAX_CAP_USD))
+    if not _finite(per_run) or per_run <= 0:
+        raise ArenaError("--max-budget-usd must be a positive number")
+
+
+def reserve_budget(root, key, cap, per_run):
+    """Under the lock: refuse at the cap, otherwise reserve min(per_run, cap - committed) and return it."""
+    with _ledger_lock(root):
+        led = read_ledger(root)
+        spent = committed_usd(root, led)
+        budget = round(min(per_run, cap - spent), 4)
+        if spent >= cap or budget <= 0:
+            raise ArenaError("total cap reached: $%.4f spent or reserved of $%.2f" % (spent, cap))
+        led["runs"][key] = {"status": "reserved", "reserved_usd": budget, "time": int(time.time())}
+        _write_json(_ledger_path(root), led)
+        return budget
+
+
+def settle(root, key, cost):
+    """Record a run's cost; an unparsable cost is recorded as unknown. Returns True when it was valid."""
+    with _ledger_lock(root):
+        led = read_ledger(root)
+        ok = valid_cost(cost)
+        led["runs"][key] = ({"status": "done", "cost_usd": cost} if ok else {"status": "unknown"})
+        _write_json(_ledger_path(root), led)
+        return ok
+
+
+def _kill_tree(proc):
+    try:
+        if os.name == "nt":
+            subprocess.run(["taskkill", "/T", "/F", "/PID", str(proc.pid)], capture_output=True)
+        else:
+            import signal
+            os.killpg(proc.pid, signal.SIGKILL)
+    except Exception:
+        pass
+    try:
+        proc.kill()
+    except Exception:
+        pass
+
+
+def _run_tree(cmd, cwd, env, timeout):
+    """Run cmd; on timeout kill the whole process tree. Returns (stdout, returncode, timed_out)."""
+    kw = {} if os.name == "nt" else {"start_new_session": True}
+    try:
+        proc = subprocess.Popen(cmd, cwd=cwd, env=env, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+                                text=True, encoding="utf-8", errors="replace", **kw)
+    except (FileNotFoundError, PermissionError) as e:
+        raise ArenaError("cannot start %s: %s" % (cmd[0], e))
+    try:
+        out, _ = proc.communicate(timeout=timeout)
+        return out, proc.returncode, False
+    except subprocess.TimeoutExpired:
+        _kill_tree(proc)
+        try:
+            out, _ = proc.communicate(timeout=10)
+        except Exception:
+            out = ""
+        return out or "", None, True
+
+
+def find_claude():
+    exe = shutil.which("claude") or shutil.which("claude.cmd")
+    if not exe:
+        raise ArenaError("the claude executable was not found on PATH (tried claude, claude.cmd)")
+    return exe
+
+
 def run(run_dir, model=None, max_turns=None, max_budget_usd=None, timeout=3 * 3600,
-        accept_cost=False, dry_run=True, out=print):
+        accept_cost=False, dry_run=True, out=print, total_cap_usd=DEFAULT_CAP_USD, use_real_config=False):
+    run_dir = os.path.abspath(run_dir)
     meta = _read_json(os.path.join(run_dir, "run.json"))
     ws = os.path.join(run_dir, "workspace")
     check_no_leak(meta["task"], ws)
     with open(os.path.join(run_dir, "prompt.md"), encoding="utf-8") as f:
         prompt = f.read().strip()
-    cmd = build_command(prompt, meta["arm"], model, max_turns, max_budget_usd)
+    per_run = DEFAULT_RUN_BUDGET_USD if max_budget_usd is None else max_budget_usd
+    check_caps(total_cap_usd, per_run)
     if dry_run or not accept_cost:
+        cmd = build_command(prompt, meta["arm"], model, max_turns, min(per_run, total_cap_usd),
+                            "<temporary plugin copy>" if meta["arm"] == "with" else None)
         out("DRY RUN (nothing executed; a real, paid run needs --i-accept-cost)")
         out("cwd: " + ws)
         out(" ".join(_q(c) for c in cmd))
         return None
-    t0 = time.time()
-    timed_out = False
+    if not model:
+        raise ArenaError("--model is required for paid runs (results are grouped by model)")
+    root = os.path.dirname(run_dir)
+    key = "%s#%d" % (os.path.basename(run_dir), time.time_ns())
+    exe = find_claude()
+    budget = reserve_budget(root, key, total_cap_usd, per_run)
+    tmp = tempfile.mkdtemp(prefix="arena-run-")
     try:
-        p = subprocess.run(cmd, cwd=ws, capture_output=True, text=True, encoding="utf-8", timeout=timeout)
-        raw, rc = p.stdout, p.returncode
-    except subprocess.TimeoutExpired as e:
-        raw, rc, timed_out = (e.stdout or "") if isinstance(e.stdout, str) else "", None, True
-    wall = time.time() - t0
+        env = dict(os.environ)
+        if not use_real_config:
+            home = os.path.join(tmp, "home")
+            os.makedirs(home)
+            env.update(CLAUDE_CONFIG_DIR=os.path.join(home, ".claude"), HOME=home, USERPROFILE=home)
+        plugin = copy_plugin(os.path.join(tmp, "plugin")) if meta["arm"] == "with" else None
+        cmd = build_command(prompt, meta["arm"], model, max_turns, budget, plugin, exe)
+        meta["model"] = model
+        _write_json(os.path.join(run_dir, "run.json"), meta)
+        t0 = time.time()
+        try:
+            raw, rc, timed_out = _run_tree(cmd, ws, env, timeout)
+        except BaseException:
+            settle(root, key, None)  # unknown: it may have spent money
+            raise
+        wall = time.time() - t0
+    finally:
+        shutil.rmtree(tmp, ignore_errors=True)
     try:
         res = json.loads(raw)
+        if not isinstance(res, dict):
+            res = {}
     except ValueError:
         res = {}
-    rec = {"wall_s": round(wall, 1), "exit_code": rc, "timed_out": timed_out,
-           "tokens": _tokens(res), "cost_usd": res.get("total_cost_usd"), "num_turns": res.get("num_turns")}
+    cost = res.get("total_cost_usd")
+    rec = {"wall_s": round(wall, 1), "exit_code": rc, "timed_out": timed_out, "model": model,
+           "budget_usd": budget, "tokens": _tokens(res), "cost_usd": cost, "num_turns": res.get("num_turns")}
     _write_json(os.path.join(run_dir, "result.json"), rec)
+    if not settle(root, key, cost):
+        raise ArenaError("run %s: cost could not be read from the result: recorded as unknown, stopping the "
+                         "batch (check the billing page)" % os.path.basename(run_dir))
     return rec
 
 
@@ -166,7 +361,7 @@ def _q(s):
 
 
 _RUNNER = '''import json, sys, unittest
-res = unittest.TextTestRunner(stream=open(__import__("os").devnull, "w")).run(
+res = unittest.TextTestRunner(stream=open(__import__("os").devnull, "w", encoding="utf-8")).run(
     unittest.defaultTestLoader.discover(sys.argv[1], pattern="test_*.py", top_level_dir=sys.argv[1]))
 bad = {t.id() for t, _ in res.failures + res.errors}
 print(json.dumps({"total": res.testsRun, "failed": len(bad), "passed": res.testsRun - len(bad)}))
@@ -186,19 +381,20 @@ def score_workspace(task, workspace, timeout=None):
         runner = os.path.join(tmp, "runner.py")
         with open(runner, "w", encoding="utf-8") as f:
             f.write(_RUNNER)
-        env = dict(os.environ, PYTHONPATH=copy, PYTHONDONTWRITEBYTECODE="1")
+        env = dict(os.environ, PYTHONPATH=copy, PYTHONDONTWRITEBYTECODE="1", PYTHONUTF8="1")
         total = meta.get("hidden_tests", 0)
+        out, rc, timed_out = _run_tree([sys.executable, runner, hid], copy, env, timeout)
+        if timed_out:  # the agent's code hung: a real failure, not a harness error
+            return {"passed": 0, "total": total, "score": 0.0, "error": None, "timed_out": True}
         try:
-            p = subprocess.run([sys.executable, runner, hid], cwd=copy, env=env, capture_output=True,
-                               text=True, timeout=timeout)
-            line = (p.stdout.strip().splitlines() or [""])[-1]
+            line = (out.strip().splitlines() or [""])[-1]
             r = json.loads(line)
             passed, total = r["passed"], max(r["total"], total)
-        except subprocess.TimeoutExpired:
-            passed = 0
-        except (ValueError, KeyError):
-            passed = 0
-        return {"passed": passed, "total": total, "score": round(passed / total, 4) if total else 0.0}
+        except (ValueError, KeyError, TypeError):
+            return {"passed": None, "total": total, "score": None, "timed_out": False,
+                    "error": "harness: test runner gave no result (exit %s)" % rc}
+        return {"passed": passed, "total": total, "score": round(passed / total, 4) if total else 0.0,
+                "error": None, "timed_out": False}
     finally:
         shutil.rmtree(tmp, ignore_errors=True)
 
@@ -218,12 +414,16 @@ def collect(root):
             continue
         meta = _read_json(os.path.join(d, "run.json"))
         sp, rp = os.path.join(d, "score.json"), os.path.join(d, "result.json")
-        row = dict(meta, run=name, score=None, wall_s=None, tokens=None)
+        row = dict(meta, run=name, score=None, score_error=None, has_result=False, wall_s=None, tokens=None,
+                   cost_usd=None)
+        row["model"] = meta.get("model") or "unknown"
         if os.path.isfile(sp):
-            row["score"] = _read_json(sp)["score"]
+            sc = _read_json(sp)
+            row["score"], row["score_error"] = sc.get("score"), sc.get("error")
         if os.path.isfile(rp):
             r = _read_json(rp)
-            row["wall_s"], row["tokens"] = r.get("wall_s"), r.get("tokens")
+            row["has_result"] = True
+            row["wall_s"], row["tokens"], row["cost_usd"] = r.get("wall_s"), r.get("tokens"), r.get("cost_usd")
         rows.append(row)
     return rows
 
@@ -233,24 +433,47 @@ def _mean(xs):
     return round(sum(xs) / len(xs), 3) if xs else None
 
 
+def _stat(xs):
+    xs = [x for x in xs if x is not None]
+    if not xs:
+        return {"mean": None, "stdev": None, "min": None, "max": None}
+    return {"mean": round(statistics.mean(xs), 3),
+            "stdev": round(statistics.stdev(xs), 3) if len(xs) > 1 else None,
+            "min": min(xs), "max": max(xs)}
+
+
 def summarize(rows):
+    """Per (model, task, arm). n counts runs that have BOTH a result.json and a valid score; harness/score
+    errors are counted apart (`errors`) and never enter the statistics."""
     groups = {}
     for r in rows:
-        groups.setdefault((r["task"], r["arm"]), []).append(r)
+        groups.setdefault((r.get("model") or "unknown", r["task"], r["arm"]), []).append(r)
     out = []
-    for (task, arm), rs in sorted(groups.items()):
-        scored = [r for r in rs if r["score"] is not None]
-        out.append({"task": task, "arm": arm, "n": len(scored), "mean_score": _mean([r["score"] for r in scored]),
+    for (model, task, arm), rs in sorted(groups.items()):
+        scored = [r for r in rs if r["score"] is not None and r.get("has_result")]
+        errors = [r for r in rs if r.get("score_error")]
+        costs = [r["cost_usd"] for r in rs if valid_cost(r.get("cost_usd"))]
+        st = _stat([r["score"] for r in scored])
+        out.append({"model": model, "task": task, "arm": arm, "n": len(scored), "errors": len(errors),
+                    "mean_score": st["mean"], "stdev_score": st["stdev"], "min_score": st["min"],
+                    "max_score": st["max"],
                     "mean_wall_s": _mean([r["wall_s"] for r in scored]),
                     "mean_tokens": _mean([r["tokens"] for r in scored]),
+                    "cost_total_usd": round(sum(costs), 4), "cost_per_run_usd": _mean(costs),
+                    "unknown_costs": sum(1 for r in rs if r.get("has_result") and not valid_cost(r.get("cost_usd"))),
                     "enough_runs": len(scored) >= MIN_N})
     return out
 
 
 def format_table(summary):
-    head = ["task", "arm", "n", "score", "wall_s", "tokens", "note"]
-    body = [[s["task"], s["arm"], str(s["n"]), _f(s["mean_score"]), _f(s["mean_wall_s"]), _f(s["mean_tokens"]),
-             "" if s["enough_runs"] else "n<%d: not publishable" % MIN_N] for s in summary]
+    head = ["model", "task", "arm", "n", "err", "score", "sd", "min", "max", "wall_s", "tokens", "$total",
+            "$/run", "note"]
+    body = [[s["model"], s["task"], s["arm"], str(s["n"]), str(s["errors"]), _f(s["mean_score"]),
+             _f(s["stdev_score"]), _f(s["min_score"]), _f(s["max_score"]), _f(s["mean_wall_s"]),
+             _f(s["mean_tokens"]), _f(s["cost_total_usd"]), _f(s["cost_per_run_usd"]),
+             "; ".join(x for x in ("" if s["enough_runs"] else "n<%d: not publishable" % MIN_N,
+                                   "%d unknown cost" % s["unknown_costs"] if s["unknown_costs"] else "") if x)]
+            for s in summary]
     w = [max(len(r[i]) for r in [head] + body) for i in range(len(head))]
     return "\n".join("  ".join(c.ljust(w[i]) for i, c in enumerate(r)).rstrip() for r in [head] + body)
 
@@ -267,8 +490,14 @@ def main(argv=None):
     p.add_argument("task"); p.add_argument("--arm", required=True, choices=ARMS)
     p.add_argument("--repeat", type=int, default=1); p.add_argument("--root")
     p = sub.add_parser("run")
-    p.add_argument("run_dir"); p.add_argument("--model"); p.add_argument("--max-turns", type=int)
-    p.add_argument("--max-budget-usd", type=float); p.add_argument("--timeout", type=int, default=3 * 3600)
+    p.add_argument("run_dir", nargs="+"); p.add_argument("--model"); p.add_argument("--max-turns", type=int)
+    p.add_argument("--max-budget-usd", type=float, default=DEFAULT_RUN_BUDGET_USD,
+                   help="per-run cap passed to claude (default %(default)s; shrinks near the total cap)")
+    p.add_argument("--total-cap-usd", type=float, default=DEFAULT_CAP_USD,
+                   help="hard stop on summed total_cost_usd (default %(default)s, max 30)")
+    p.add_argument("--use-real-config", action="store_true",
+                   help="use your real ~/.claude (auth) instead of a temporary config dir; runs then have your access")
+    p.add_argument("--timeout", type=int, default=3 * 3600)
     p.add_argument("--dry-run", action="store_true", help="print the command only (the default without --i-accept-cost)")
     p.add_argument("--i-accept-cost", action="store_true")
     p = sub.add_parser("score"); p.add_argument("run_dir")
@@ -282,9 +511,11 @@ def main(argv=None):
             for r in prepare(a.task, a.arm, a.root, a.repeat):
                 print(r)
         elif a.cmd == "run":
-            rec = run(a.run_dir, a.model, a.max_turns, a.max_budget_usd, a.timeout, a.i_accept_cost, a.dry_run)
-            if rec:
-                print(json.dumps(rec))
+            for rd in a.run_dir:  # one failure (cap, unknown cost) stops the whole batch
+                rec = run(rd, a.model, a.max_turns, a.max_budget_usd, a.timeout, a.i_accept_cost, a.dry_run,
+                          total_cap_usd=a.total_cap_usd, use_real_config=a.use_real_config)
+                if rec:
+                    print(json.dumps(rec))
         elif a.cmd == "score":
             print(json.dumps(score(a.run_dir)))
         elif a.cmd == "report":
