@@ -48,10 +48,13 @@ workspace with `acceptEdits` and `Bash,Read,Write,Edit,Glob,Grep` allowed. Revie
 ## Cost control (hard stop)
 
 - `--total-cap-usd` (default 20; cap + `--max-budget-usd` above 30 is refused) bounds the summed
-  `total_cost_usd`. ONE global ledger (`$TMP/autopilot-arena/ledger.json`, under an exclusive lock file;
-  `ARENA_LEDGER` overrides the path, meant for tests) is shared by every `run` process whatever `--root` is.
-  Spend is the larger of the ledger total and the sum of all `result.json` costs under every root the ledger
-  has seen; a missing or malformed ledger never resets it to 0 (with result files present and no ledger, it
+  `total_cost_usd`. ONE global ledger in a durable folder, not %TEMP% (Windows `%LOCALAPPDATA%utopilot-arena\ledger.json`, else
+  `${XDG_STATE_HOME:-~/.local/state}/autopilot-arena/ledger.json`), under an exclusive lock file with a
+  `ledger.json.created` marker beside it (a missing ledger with the marker present stops the run);
+  `ARENA_LEDGER` is honoured only with `ARENA_TEST=1` (tests); every paid run prints the ledger path and
+  spent/cap is shared by every `run` process whatever `--root` is.
+  Spend is a union by run (root, name): each run counts the larger of its ledger entries and its `result.json`
+  cost, over every root the ledger has seen; a missing or malformed ledger never resets it to 0 (with result files present and no ledger, it
   stops and says how to rebuild). A run that costs more than its budget is recorded and stops the batch;
   Ctrl-C kills the child's process tree and records the run as unknown (stop).
 - Before each paid run the budget `min(--max-budget-usd, cap - spent)` (default per run 3) is reserved in the

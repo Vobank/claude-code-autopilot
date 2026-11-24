@@ -169,7 +169,7 @@ class PaidRunTests(unittest.TestCase):
         self.fake = FakeClaude()
         self.ledger = os.path.join(self.root + "-ledger", "ledger.json")
         self.addCleanup(shutil.rmtree, self.root + "-ledger", True)
-        pa = mock.patch.dict(os.environ, {"ARENA_LEDGER": self.ledger})
+        pa = mock.patch.dict(os.environ, {"ARENA_LEDGER": self.ledger, "ARENA_TEST": "1"})
         pa.start()
         self.addCleanup(pa.stop)
         for target, new in (("find_claude", lambda: "claude"), ("_run_tree", self.fake)):
@@ -250,6 +250,7 @@ class PaidRunTests(unittest.TestCase):
                 self.paid(runs[1])
             self.assertEqual(len(self.fake.calls), n)
             os.unlink(self.ledger)
+            os.unlink(self.ledger + ".created")
             os.unlink(os.path.join(runs[0], "result.json"))
 
     def test_unknown_cost_batch_cli_stops_after_first(self):
@@ -292,6 +293,43 @@ class PaidRunTests(unittest.TestCase):
         self.fake.cost = 1.0
         self.paid(b, total_cap_usd=3, max_budget_usd=2)
         self.assertAlmostEqual(self.fake.budget(), 1.0)  # 3 - 2 from result.json, not 3 - 0
+
+    def test_ledger_is_durable_not_temp_and_env_needs_test_flag(self):
+        with mock.patch.dict(os.environ, {"ARENA_LEDGER": self.ledger, "ARENA_TEST": "0"}):
+            p = arena._ledger_path()
+            self.assertNotEqual(os.path.abspath(p), os.path.abspath(self.ledger))
+            self.assertFalse(os.path.abspath(p).startswith(os.path.abspath(tempfile.gettempdir()) + os.sep))
+        with mock.patch.dict(os.environ, {"LOCALAPPDATA": os.path.join(self.root, "lad"),
+                                          "XDG_STATE_HOME": os.path.join(self.root, "xdg"), "ARENA_TEST": "0"}):
+            self.assertTrue(arena._ledger_path().startswith(os.path.join(self.root, "lad" if os.name == "nt" else "xdg")))
+
+    def test_marker_without_ledger_stops_even_without_results(self):
+        a, b = arena.prepare("todo-cli", "without", self.root, repeat=2)
+        self.paid(a)
+        self.assertTrue(os.path.isfile(self.ledger + ".created"))
+        os.unlink(self.ledger)
+        os.unlink(os.path.join(a, "result.json"))
+        with self.assertRaises(arena.ArenaError) as c:
+            self.paid(b)
+        self.assertIn("marker", str(c.exception))
+        self.assertEqual(len(self.fake.calls), 1)
+
+    def test_header_shows_ledger_and_spend(self):
+        (rd,) = arena.prepare("todo-cli", "without", self.root)
+        lines = []
+        arena.run(rd, model="m", accept_cost=True, dry_run=False, out=lines.append)
+        self.assertIn(self.ledger, lines[0])
+        self.assertIn("of $20.00", lines[0])
+
+    def test_union_counts_runs_known_to_one_side_only(self):
+        a, b, c = arena.prepare("todo-cli", "without", self.root, repeat=3)
+        self.fake.cost = 2.0
+        self.paid(a, total_cap_usd=20, max_budget_usd=2)
+        arena._write_json(os.path.join(b, "result.json"), {"cost_usd": 3.0})  # not in the ledger
+        self.assertEqual(arena.committed_usd(self.root, arena.read_ledger()), 5.0)  # max() would say 3
+        led = arena.read_ledger()
+        led["runs"]["ghost#1"] = {"status": "done", "cost_usd": 4.0, "root": self.root}  # no result.json
+        self.assertEqual(arena.committed_usd(self.root, led), 9.0)
 
     def test_garbled_ledger_stops(self):
         (rd,) = arena.prepare("todo-cli", "without", self.root)
@@ -360,7 +398,7 @@ class PaidRunTests(unittest.TestCase):
 
         def go(i):
             try:
-                got.append(arena.reserve_budget(self.root, "k%d" % i, 5.0, 2.0))
+                got.append(arena.reserve_budget(self.root, "k%d" % i, 5.0, 2.0)[0])
             except arena.ArenaError as e:
                 errs.append(e)
         ts = [threading.Thread(target=go, args=(i,)) for i in range(6)]
