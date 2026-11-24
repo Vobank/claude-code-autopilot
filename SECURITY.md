@@ -54,6 +54,21 @@
 
   It never denies, never executes input and never accesses the network; the record lives in the config folder, not
   the project, so a cloned repository can neither plant nor pre-clear it.
+  *Second review round*: while tainted it also asks for an interpreter or shell run with inline code (`python -c`, `node -e`,
+  `perl -e`, `ruby -e`, `php -r`, `bash -c`/`sh -c`, `pwsh -c`/`-Command`/`-EncodedCommand`, `cmd /c`, a here-document), for
+  anything piped into `sh`/`bash`/`python`/`node`/`iex`, for `Invoke-Expression`, for the PowerShell aliases `sc ac ni cpi mi ri ii`
+  (like `Set-Content`/`New-Item`/... in any case), for a `cd` whose target has `$`, a backtick, a glob or `..` (the working
+  directory persists into later calls), for extracting archives (`tar x`, `unzip`, `7z x`, `Expand-Archive`), and for any command longer
+  than 64 KB (it is not scanned; the scan is otherwise linear). Writes to `sitecustomize.py`, `usercustomize.py`, `conftest.py`,
+  `.npmrc` and `.yarnrc` ask like hooks. `curl`/`wget` taint the session only as a command word, and sensitive names inside a
+  quoted commit message (`-m`), a grep/rg/findstr pattern or an `npm run <script>` name do not ask (a quoted text with `$` or a
+  backtick still does).
+  **Fail-open, by design (tripwire semantics):** any hook error, a missing or unusable session id, unreadable or garbage input,
+  an unreadable state file, a record that is not a plain file, or a bash that cannot run the script all end in *allow*, never
+  in a block. A tripwire that can break the session would be switched off.
+  **Code-running files not on the path list** (a write to them is allowed while tainted): `package.json` scripts, `Makefile`,
+  `setup.py`, `pytest.ini`/`tox.ini`/`pyproject.toml`, the repository's own scripts (`scripts/*.sh`, `bin/`), `.git/HEAD` and
+  `.git/refs`, other tools' rc files. Running a script file written earlier is not caught either.
   **Bypassable by design:** a command that builds its path from encoded pieces (base64, hex escapes, `eval`), a
   script or program written first (it is a plain file edit) and run later, links created before the session was
   tainted, `package.json` scripts and other files that run code but are not listed, tools the matcher does not

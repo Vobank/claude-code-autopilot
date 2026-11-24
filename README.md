@@ -280,6 +280,11 @@ are flagged for re-verification at your next message. Off by default: a long una
 early and writes CI files later, so with it on such a run waits for you at that step. In headless `claude -p` runs
 nobody can answer the question (it is likely denied), so keep `taint=off` there.
 
+While tainted it also asks for inline interpreter code (`python -c`, `node -e`, `bash -c`, `pwsh -Command`, ...), pipes into a
+shell, `cd` into computed or parent directories, and archive extraction. Any hook error, missing session id or unreadable state
+means *allow* (tripwire semantics: it never blocks the session). Running a script file written earlier, and files that run code
+but are not on its path list (`package.json` scripts, `Makefile`, `setup.py`, ...), are not caught.
+
 **It is a tripwire against accidental or naive injection, not a sandbox.** It matches command text and paths, so
 encoded or assembled commands, scripts written first and run later, files it does not list, and tools it does not
 watch get past it. See [SECURITY.md](SECURITY.md) for the exact threat model. It needs the plugin install.
