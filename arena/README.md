@@ -62,7 +62,7 @@ workspace with `acceptEdits` and `Bash,Read,Write,Edit,Glob,Grep` allowed. Revie
   parallel processes cannot overshoot the cap together. A run is refused at the cap.
 - Unknown cost = stop: if a result has no parsable, finite, non-negative `total_cost_usd`, or an earlier
   run's cost is missing, the batch stops and nothing more is started until you check the billing page and
-  fix the ledger by hand. A crashed run leaves its reservation in the ledger (counted, conservative).
+  fix the ledger by hand. A crashed run leaves its reservation in the ledger (counted, conservative). Limit: deleting the whole `autopilot-arena` folder (ledger and marker) and all run roots is indistinguishable from a first-ever run and resets the guard to $0 - the guard protects against mistakes, not against wiping it; your billing page is the ground truth.
 - Paid runs need `--i-accept-cost` and `--model` (recorded in `run.json`; `report` groups by model).
   Dry run is the default and touches nothing.
 
