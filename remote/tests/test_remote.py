@@ -907,6 +907,43 @@ class DecisionParsing(unittest.TestCase):
         self.assertNotIn("outerHTML", app)
 
 
+class DecisionFingerprint(unittest.TestCase):
+    def fps(self, log):
+        return {d["id"]: d["fp"] for d in ar.parse_decisions(log)}
+
+    def test_normalization_keeps_the_fingerprint_and_a_text_edit_changes_it(self):
+        head = "# Decisions to review\n"
+        base = self.fps(head + "- D-1: SQLite over Postgres, single user\n")["D-1"]
+        for same in (head.replace("\n", "\r\n") + "- D-1: SQLite over Postgres, single user\r\n",
+                     head + "- D-1:   SQLite   over\tPostgres,  single user  \n",
+                     head + "- D-1: SQLITE over postgres, SINGLE user\n",
+                     head + "- D-1 [approved]: SQLite over Postgres, single user\n",
+                     head + "- **D-1** — SQLite over Postgres, single user\n  - Why: no server\n"):
+            self.assertEqual(self.fps(same)["D-1"], base, same)
+        self.assertNotEqual(self.fps(head + "- D-1: SQLite over Postgres, two users\n")["D-1"], base)
+        self.assertNotEqual(self.fps(head + "- D-2: SQLite over Postgres, single user\n")["D-2"], base)   # id counts
+
+    def helper(self, *args, log=DECISIONS_LOG):
+        script = HERE.parent.parent / "scripts" / "autopilot-decision-fp.py"
+        with tempfile.TemporaryDirectory() as d:
+            path = Path(d) / "log.md"
+            path.write_text(log, encoding="utf-8")
+            return subprocess.run([sys.executable, "-I", str(script), "--log", str(path), *args],
+                                  capture_output=True, text=True, timeout=30)
+
+    def test_the_skills_helper_prints_what_the_server_shows(self):
+        r = self.helper()
+        self.assertEqual(r.returncode, 0, r.stderr)
+        want = self.fps(DECISIONS_LOG)
+        self.assertEqual(dict(line.split() for line in r.stdout.splitlines()), want)
+        self.assertEqual(self.helper("--check", "D-1", want["D-1"]).returncode, 0)
+        self.assertEqual(self.helper("--check", "d-1", want["D-1"].upper()).returncode, 0)
+        edited = DECISIONS_LOG.replace("SQLite over Postgres", "MongoDB over Postgres")
+        self.assertEqual(self.helper("--check", "D-1", want["D-1"], log=edited).returncode, 1)
+        self.assertEqual(self.helper("--check", "D-8", want["D-1"]).returncode, 1)   # gone
+        self.assertEqual(self.helper("--check", "D-1").returncode, 2)   # usage
+
+
 class Decisions(ServerCase):
     def setUp(self):
         super().setUp()

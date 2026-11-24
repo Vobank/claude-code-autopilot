@@ -331,12 +331,12 @@ and keeps it for good: never renumber, never reuse an id, keep the `D-n` form an
 
 **Decisions from the phone.** The autopilot phone app sends a reaction to one of those entries as a
 phone message (see the Stop hook's "MESSAGE FROM THE USER") that starts with `approve D-n #<fp>`, `veto D-n #<fp>` or
-`explain D-n #<fp>`, maybe followed by `: <the user's note>`. `<fp>` is the 8-hex fingerprint of the entry
-as the user saw it: the first 8 hex of sha256 of `D-n`, a newline, and the entry's text (the line after
-the id and any `[approved]` / `[vetoed]` marker, lower-cased, whitespace collapsed; indented detail lines
-are not part of it). Compute it for the current entry first. **If it differs, the entry was edited or
-renumbered after the user looked: say so in one line under "Decisions to review" and do nothing else for
-that message** (no revert, no mark). If it matches, these are the user's own words about your choice; act
+`explain D-n #<fp>`, maybe followed by `: <the user's note>`. `<fp>` is the 8-hex fingerprint of the entry as the user saw it. Do not compute it yourself: run
+`python -I "${CLAUDE_PLUGIN_ROOT}/scripts/autopilot-decision-fp.py" --check D-n <fp>` in the project root
+(it reads `.claude/autopilot/log.md` with the phone server's own parser; `--log <path>` for another log; without
+`--check` it lists `D-n <fp>` for every entry). **Exit 1 means the entry was edited or renumbered after the
+user looked: say so in one line under "Decisions to review" and do nothing else for that message** (no
+revert, no mark). Exit 2 (log or helper unreadable): say so and do nothing for it either. On exit 0 these are the user's own words about your choice; act
 on them before going on with the plan:
 - **approve D-n** — mark the line `D-n [approved]`. Nothing else changes.
 - **veto D-n** — the user overrides that choice. Find what it shaped (the entry names where; search the

@@ -410,8 +410,9 @@ def parse_decisions(text: str) -> List[Dict[str, Any]]:
                 if b and b.group(1).strip().lower() in _DECISION_STATUS:
                     status = _DECISION_STATUS[b.group(1).strip().lower()]
                     rest = rest[b.end():]
-            current = {"id": key, "n": n, "text": _clean(rest, MAX_DECISION_TEXT), "details": [], "status": status,
-                       "fp": fingerprint(key, _clean(rest, MAX_DECISION_TEXT))}
+            shown = _clean(rest, MAX_DECISION_TEXT)
+            current = {"id": key, "n": n, "text": shown, "details": [], "status": status,
+                       "fp": fingerprint(key, shown)}
             out[key] = current
         elif current is not None and raw[:1] in (" ", "\t") and raw[:2] != " -" and raw[:2] != " *":
             if len(current["details"]) < MAX_DECISION_DETAILS:
