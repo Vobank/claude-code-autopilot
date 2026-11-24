@@ -24,7 +24,7 @@
 # reads secret paths, or runs ssh/scp/sftp. It over-asks on purpose: the user can approve. Write/Edit/NotebookEdit ask for
 # the same paths; WebFetch/fresh-web ask for URLs carrying long high-entropy or base64-like strings.
 # Also: inline interpreter code (-c/-e/-r/-Command) and pipes into shells, cd with computed/parent targets, archive extraction,
-# PowerShell aliases (sc ac ni ...), commands over 64 KB. Fail-open: any error or missing session id means allow.
+# PowerShell aliases (sc ac ni ...), commands over 32 KB. Fail-open: any error or missing session id means allow.
 # A heuristic tripwire against accidental or naive prompt injection, NOT a sandbox: an adversary who knows it gets around it.
 # Never blocks or denies by itself, never executes input, never touches the network. Always exits 0.
 # Speed: with taint off, or no record at all, it exits after reading autopilot.conf with builtins (no fork).
@@ -114,11 +114,19 @@ mark)
       re='(^|[^[:alnum:]_-])gh[[:space:]]+((issue|pr|release|run|gist|repo|discussion)[[:space:]]+(view|list|diff|checks|download)|api|search)[[:space:]]'
       # curl/wget count only as a command word (start of a simple command, after | ; & ( or env/sudo/xargs/...), not
       # inside a commit message, a grep pattern or a package name
-      rc='(^|[;&|(`])[[:space:]]*((env|sudo|xargs|exec|nohup|time|command)([[:space:]]+(-[^[:space:]]*|[a-z_][a-z0-9_]*=[^[:space:]]*))*[[:space:]]+)?([^[:space:];&|]*/)?(curl|wget)(\.exe)?([[:space:]]|$)'
-      case " $R " in
+      # Backslashes, quotes and ^ are dropped first (\curl, "curl", c""url all run curl)
+      m2="${R//[\"\'^]/}"; m2="${m2//"$bs"/}"
+      wrap='(env|sudo|doas|xargs|exec|nohup|time|command|timeout|nice|ionice|busybox|stdbuf|setsid)'
+      warg='(-[ug][[:space:]]+[^[:space:];&|]+|-[^[:space:]]*|[0-9][0-9a-z.]*|[a-z_][a-z0-9_]*=[^[:space:]]*)'
+      rc='(^|[;&|(`{]|[[:space:]](then|do|else|elif)|\$\([[:space:]]*(which|command[[:space:]]+-v))[[:space:]]*('"$wrap([[:space:]]+$warg)*"'[[:space:]]+)?([^[:space:];&|]*/)?(curl|wget)(\.exe)?([[:space:]]|$|\))'
+      # an interpreter's inline code (-c/-e/-command) that fetches
+      ri='(^|[^[:alnum:]_-])(python[0-9.]*|py|node|nodejs|deno|bun|perl|ruby|php|sh|bash|zsh|dash|ksh|pwsh|powershell|cmd)(.exe)?[[:space:]]([^;&|]*[[:space:]])?(-[a-z]*[cepr]|-command|/c)[[:space:]]'
+      rw='curl|wget|urllib|requests|fetch|httpx|http\.client|net/http|invoke-webrequest|invoke-restmethod|webclient|(^|[^[:alnum:]])(iwr|irm)([^[:alnum:]]|$)'
+      case " $m2 " in
         *invoke-webrequest*|*invoke-restmethod*|*" iwr "*|*" irm "*|*webclient*|*bitstransfer*) kind="web content" ;;
-        *) if [[ $R =~ $rc ]] || [[ " $R " =~ $re ]]; then kind="web content"; else exit 0; fi ;;
+        *) if [[ $m2 =~ $rc ]] || [[ " $m2 " =~ $re ]] || { [[ " $m2 " =~ $ri ]] && [[ $m2 =~ $rw ]]; }; then kind="web content"; else exit 0; fi ;;
       esac ;;
+
     *) exit 0 ;;
   esac
   f="$tdir/$sid"
@@ -250,15 +258,17 @@ cstrip() {   # cstrip <regex> -> c: in each match, everything after group 1 beco
 
 interphit() {   # interphit <segment, lowercase> -> 0 if an interpreter runs code given inline (-c -e -r -Command) or on stdin
   local s="$1" fam rn rf
-  for fam in 1 2 3 4 5 6 7; do
+  for fam in 1 2 3 4 5 6 7 8 9; do
     case "$fam" in
       1) rn='[[:space:]/](python[0-9.]*w?|py)(\.exe)?[[:space:]]'; rf=' -[a-z]*c( |$)' ;;
-      2) rn='[[:space:]/](node|nodejs|deno|bun)(\.exe)?[[:space:]]'; rf=' (-[a-z]*[ep]|--eval|--print|eval)( |$)' ;;
+      2) rn='[[:space:]/](node|nodejs|deno|bun)(\.exe)?[[:space:]]'; rf=' (-[a-z]*[ep]( |$)|--eval|--print|eval( |$))' ;;
       3) rn='[[:space:]/](perl|ruby)[0-9.]*(\.exe)?[[:space:]]'; rf=' -[a-z]*e( |$)' ;;
       4) rn='[[:space:]/]php[0-9.]*(\.exe)?[[:space:]]'; rf=' -[rbe]( |$)' ;;
       5) rn='[[:space:]/](sh|bash|zsh|dash|ksh|fish)(\.exe)?[[:space:]]'; rf=' -[a-z]*c( |$)' ;;
       6) rn='[[:space:]/](pwsh|powershell)(\.exe)?[[:space:]]'; rf=' -(c|co[a-z]*|e|ec|en[a-z]*)( |$)' ;;
       7) rn='[[:space:]/]cmd(\.exe)?[[:space:]]'; rf=' //?[ck]( |$)' ;;
+      8) rn='[[:space:]/](lua[0-9.]*|rscript|osascript|tclsh|wish)(\.exe)?[[:space:]]'; rf=' -e( |$)' ;;
+      9) rn='[[:space:]/](mshta|wscript|cscript)(\.exe)?[[:space:]]'; rf=' ' ;;
     esac
     [[ $s =~ $rn ]] || continue
     [[ $s =~ $rf ]] && return 0
@@ -268,25 +278,25 @@ interphit() {   # interphit <segment, lowercase> -> 0 if an interpreter runs cod
 }
 
 cmdhit() {   # cmdhit <command> -> R: why this shell command is sensitive, "" if it is not
-  local c="$1" lc lq w wq wt wa seg oseg rest re key tmp net=0 st i
+  local c="$1" lc lq w wq wb wt wa seg oseg rest re key tmp net=0 st i
   local up="a network upload (curl/wget/Invoke-WebRequest sending data)"
   local dl="a download into a file (curl -o/-O, wget, -OutFile, BITS)"
   # Too long to scan (the scan is not meant for megabytes): ask rather than let a slow scan time out and fail open.
-  if [ "${#c}" -gt 65536 ]; then R="a very long command (${#c} characters, too long to check)"; return; fi
+  if [ "${#c}" -gt 32768 ]; then R="a very long command (${#c} characters, too long to check)"; return; fi
   c="${c//"$bs"//}"; c="${c//$nl/ ; }"; c="${c//$tab/ }"; c="${c//$cr/ }"
   # Words that are not code or paths: a quoted commit message (-m "..." in a git command), the pattern of grep/rg/findstr
   # and the script name of npm/yarn run. A quoted text with $ or a backtick stays (it can run a command).
   lower "$c"; lc="$R"; R=""
   shopt -s nocasematch
-  case "$lc" in *git*) cstrip "((^|[[:space:]])(-[a-z]*m|--message)([[:space:]]+|=))(\"[^\"\$\`]*\"|'[^'\$\`]*')" ;; esac
+  case "$lc" in *git*) cstrip "((^|[[:space:]])(-[a-z]*m|--message)([[:space:]]+|=))(\"[^\"\$\`;&|']*\"|'[^'\$\`;&|\"]*')" ;; esac
   case "$lc" in *grep*|*rg*|*ag*|*ack*|*select-string*|*findstr*)
-    cstrip "((^|[;&|(\`])[[:space:]]*(grep|egrep|fgrep|rg|ag|ack|select-string|findstr)(\\.exe)?([[:space:]]+-[^[:space:]]*)*[[:space:]]+)(\"[^\"\$\`]*\"|'[^'\$\`]*'|[^[:space:]\"'\$\`;&|<>-][^[:space:];&|<>]*)" ;; esac
+    cstrip "((^|[;&|(\`])[[:space:]]*(grep|egrep|fgrep|rg|ag|ack|select-string|findstr)(\\.exe)?([[:space:]]+-[^[:space:]]*)*[[:space:]]+)(\"[^\"\$\`;&|']*\"|'[^'\$\`;&|\"]*'|[^[:space:]\"'\$\`;&|<>-][^[:space:];&|<>]*)" ;; esac
   case "$lc" in *npm*|*yarn*|*bun*)
     cstrip "((^|[;&|(\`])[[:space:]]*(npm|pnpm|yarn|bun)[[:space:]]+run(-script)?[[:space:]]+)([^[:space:];&|<>\$\`\"']+)" ;; esac
   shopt -u nocasematch
   lower "$c"; lc="$R"; R=""
   # While tainted a shell piped into, or an interpreter run with inline code, can assemble any path at run time
-  re='(^|[^|])\|[[:space:]]*((sudo|env)[[:space:]]+)?([^[:space:]|;&]*/)?(sh|bash|zsh|dash|ksh|fish|python[0-9.]*w?|py|node|nodejs|deno|bun|perl|ruby|php|pwsh|powershell|iex|invoke-expression|cmd)(\.exe)?([[:space:]]|$|;|&|\||\))'
+  re='(^|[^|])\|&?[[:space:]]*[({]?[[:space:]]*((sudo|env|xargs|nohup|exec|time|busybox|stdbuf|nice|timeout|setsid|command)([[:space:]]+-[^[:space:]]*|[[:space:]]+[0-9][0-9a-z.]*)*[[:space:]]+)*([^[:space:]|;&]*/)?(sh|bash|zsh|dash|ksh|fish|python[0-9.]*w?|py|node|nodejs|deno|bun|perl|ruby|php|lua[0-9.]*|rscript|osascript|mshta|wscript|cscript|pwsh|powershell|iex|invoke-expression|cmd)(\.exe)?([[:space:]]|$|;|&|\||\)|\})'
   if [[ $lc =~ $re ]]; then R="a pipe into a shell or interpreter (runs whatever comes through)"; return; fi
   case " $lc " in *" iex "*|*invoke-expression*) R="Invoke-Expression/iex (runs a string as code)"; return ;; esac
   # cd with a computed or relative target: the working directory persists into later calls
@@ -427,6 +437,10 @@ cmdhit() {   # cmdhit <command> -> R: why this shell command is sensitive, "" if
   # Sensitive names mentioned anywhere (the shell may build the path from pieces; quotes do not hide them)
   fraghit " $w "; [ -n "$R" ] && return
   fraghit " $wq "; [ -n "$R" ] && return
+  case "$1" in *"$bs"*)   # bash drops a backslash before an ordinary letter: .cl\aude is .claude (autopilot's own folders stay allowed)
+    lower "$1"; wb="${R//[\"\'^\`]/}"; wb="${wb//".claude${bs}autopilot${bs}"/@state@/}"; wb="${wb//".claude${bs}plans${bs}"/@state@/}"; wb="${wb//"$bs"/}"
+    fraghit " $wb "; [ -n "$R" ] && return ;;
+  esac
   # Autopilot's start flag: deleting it is how a run switches itself off (often unattended); creating or copying it is not.
   case "$w" in *@flag@*)
     tmp=" $w "; tmp="${tmp//;/ ; }"; tmp="${tmp// rm / }"; tmp="${tmp// del / }"; tmp="${tmp//remove-item/ }"; tmp="${tmp// ri / }"

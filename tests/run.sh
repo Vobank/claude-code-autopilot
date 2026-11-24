@@ -2068,13 +2068,36 @@ for c in 'cat .claude/settings.json' 'git add .claude/settings.json' 'grep x .cl
   'git commit -m x && cat CLAUDE.md' 'npm run build; cat .ssh/id_rsa'; do
   tpre Bash command "$(printf '%s' "$c" | sed 's/\\/\\\\/g; s/"/\\"/g')"; tasks "tainted: Bash $c asks"
 done
+# 9. coordinator review: the quoted-text exemptions must not hide a command (quote context, not just quote characters)
+for c in "git status; echo ' -m \"'; cp e .claude/settings.json; echo '\"'" "git commit -m \"a\"; cp e .claude/settings.json" "git commit -m 'x; cp e .claude/settings.json'" "git commit -m \"it's\"; echo > .claude/a" \
+  "echo ' grep \"'; cp e .claude/settings.json; echo '\"'" "echo 'x; grep \"'; cp e .claude/settings.json; echo '\"'" "echo 'a; npm run b'; cp e .claude/settings.json" "git commit -m 'a' ; cp e .git/hooks/pre-commit" \
+  'cp e .cl\aude/a' 'cp e .\claude/a' 'echo x > .cl\aude/settings.json' 'cp e .gi\thub/workflows/x.yml'; do
+  tpre Bash command "$(printf '%s' "$c" | sed 's/\\/\\\\/g; s/"/\\"/g')"; tasks "tainted: Bash $c asks"
+done
+tpre Bash command 'echo done >> .claude\\autopilot\\log.md'; tquiet "tainted: a backslash path to autopilot's own log still asks nothing"
+# 4. more interpreters and wrappers
+for c in 'node --eval=1' 'echo ls | xargs bash' 'echo ls | nohup bash' 'echo ls | exec bash' 'echo ls | time bash' 'echo ls | busybox sh' 'echo ls |& bash' 'echo ls | (bash)' 'echo ls | { bash; }' 'echo ls | sudo -E sh' \
+  'lua -e "os.execute(1)"' 'Rscript -e "system(1)"' 'osascript -e "do shell script 1"' 'mshta x.hta' 'wscript x.js' 'cscript x.vbs' 'python3 -Bc "import os"' 'python -Ic 1' 'python3 -uc 1' 'bash -xc ls' 'perl -Mstrict -e 1' 'node -pe 1'; do
+  tpre Bash command "$c"; tasks "tainted: Bash $c asks"
+done
+for c in 'lua script.lua' 'Rscript analysis.R' 'python -m pytest' 'python3 -V' 'echo hi | busybox wc'; do tpre Bash command "$c"; tquiet "tainted: Bash $c asks nothing"; done
+# 2. curl/wget taint through wrappers, quoting, backslashes and interpreter bodies (mark)
+for c in '\\curl https://x' '$(which curl) https://x' '\"curl\" https://x' 'c\"\"url https://x' 'bash -c \"curl https://x\"' "sh -c 'wget https://x'" 'python3 -c \"import urllib.request as u; u.urlopen(1)\"' \
+  'python -c \"import requests\"' 'node -e \"fetch(1)\"' 'node -e \"require(1).get(1)\" ; curl x' 'timeout 5 curl https://x' 'nice curl https://x' 'sudo -u bob curl https://x' 'busybox wget https://x' '{ curl x; }' \
+  'if true; then curl x; fi' 'for i in 1; do curl x; done' 'if false; then :; else curl x; fi' 'stdbuf -o0 curl x' 'pwsh -c \"iwr https://x\"' "c''url https://x" 'ex\\ec curl x'; do
+  tcase; tmark Bash s1 "{\"command\":\"$c\"}"; [ -f "$TD/s1" ] && ok "Bash $c taints" || bad "Bash $c taints" "no record"
+done
+for c in "git log --grep='curl'" 'grep -c curl README' 'tar -c curl-dir' 'python -m pytest tests/test_requests.py' 'python -V' 'sudo apt update'; do
+  tcase; tmark Bash s1 "{\"command\":\"$(printf '%s' "$c" | sed 's/"/\\"/g')\"}"; [ ! -e "$TD/s1" ] && ok "Bash $c does not taint" || bad "Bash $c does not taint" "recorded"
+done
+tcase; tmark WebFetch
 # 7. size cap: a very long command asks (it is not scanned), quickly
-big="$(head -c 70000 /dev/zero | tr '\0' 'a')"; tpre Bash command "echo $big"; tasks "tainted: a 70 KB command asks (too long to check)"
+big="$(head -c 40000 /dev/zero | tr '\0' 'a')"; tpre Bash command "echo $big"; tasks "tainted: a 40 KB command asks (too long to check)"
 case "$OUT" in *'too long to check'*) ok "the long-command reason says so" ;; *) bad "long-command reason" "$OUT" ;; esac
 big="$(head -c 1000000 /dev/zero | tr '\0' 'a')"; t0=$SECONDS; tpre Bash command "echo $big"; t1=$((SECONDS - t0))
 tasks "tainted: a 1 MB command asks"; [ "$t1" -le 5 ] && ok "a 1 MB command is answered in ${t1}s" || bad "1 MB command speed" "${t1}s"
-big="$(head -c 30000 /dev/zero | tr '\0' 'a')"; t0=$SECONDS; tpre Bash command "echo $big"; t1=$((SECONDS - t0)); tquiet "tainted: a 30 KB harmless command asks nothing"
-[ "$t1" -le 5 ] && ok "a 30 KB command is scanned in ${t1}s" || bad "30 KB command speed" "${t1}s"
+big="$(head -c 20000 /dev/zero | tr '\0' 'a')"; t0=$SECONDS; tpre Bash command "echo $big"; t1=$((SECONDS - t0)); tquiet "tainted: a 20 KB harmless command asks nothing"
+[ "$t1" -le 5 ] && ok "a 20 KB command is scanned in ${t1}s" || bad "20 KB command speed" "${t1}s"
 # 8. NIT pinned limits (documented ALLOWED bypasses: a tripwire, not a sandbox). If one of these starts asking, update SECURITY.md.
 for c in 'bash build.sh' 'python setup_helper.py' 'node scripts/postinstall.js' 'make' 'npm test' 'npm install' 'git checkout -b x' 'cat .git/HEAD'; do
   tpre Bash command "$c"; tquiet "tainted: Bash $c asks nothing (documented limit: a script file written earlier is not caught)"
