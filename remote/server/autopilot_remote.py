@@ -8,6 +8,9 @@ also wrapped as an Android APK) and a JSON API, every call signed with the pairi
     GET  /api/log?id=<project>  the run's log.md
     POST /api/message           {"id", "text"}: an instruction for the run
     POST /api/stop              {"id"}: ask the run to stop cleanly
+    GET  /api/decisions?id=<project>   the log's "Decisions to review" items (D-1, D-2...)
+    POST /api/decisions         {"id", "decision": "D-7", "fp": "<8 hex>", "action": "approve|veto|explain", "note"}: queued
+                                as an instruction ("veto D-7: ...") exactly like a message
 
 Security model (details in README.md, "Security"):
 - The token never travels over the network. Each request carries X-AR-Time, X-AR-Nonce and
@@ -81,6 +84,11 @@ ORPHAN_AGE = 7 * 86400       # an inbox untouched this long, of a session that o
 CLEAN_EVERY = 3600           # seconds between two inbox clean-ups (one runs at start, then on a status poll)
 CLEAN_MAX_DIRS = 256         # inbox folders looked at per clean-up: bounded work
 CLEAN_MAX_FILES = 64         # files per inbox folder; a fuller (or unexpected) folder is left alone
+MAX_DECISIONS = 50           # decisions returned per project (open ones first, then the newest)
+MAX_DECISION_TEXT = 400      # characters of one decision's line
+MAX_DECISION_DETAILS = 8     # indented lines kept under one decision ("- Why: ...", "- Veto: ...")
+DECISIONS_LOG = 256 * 1024   # bytes of log.md read for decisions (the section sits near the end of the template)
+MAX_NOTE = 1000              # characters of the comment sent with approve / veto / explain
 LOG_REQUESTS = True          # one stderr line per request (path and status only)
 SESSION_RE = re.compile(r"[A-Za-z0-9_-]{8,128}")   # >= 8: never a Windows device name (NUL, COM1...)
 WEB_DIR = Path(__file__).resolve().parent.parent / "web"
@@ -349,6 +357,94 @@ def parse_log(text: str) -> Dict[str, Any]:
     return view
 
 
+# "Decisions to review" in the languages the log may be written in (matched inside the lowercased heading).
+_DECISION_HEADINGS = ("decision", "décision", "decisi", "decisõ", "entscheidung", "решени", "рішен", "决策", "决定",
+                      "決定", "判断", "결정", "karar", "decyzj")
+_HEADING_RE = re.compile(r"^#{1,3}\s")
+_DECISION_RE = re.compile(r"^ ?[-*+]\s+(?:\[[ xX]\]\s+)?(?:\*\*|__)?D-(\d{1,5})(?:\*\*|__)?(?![\w-])(.*)$")
+_DECISION_STATUS = {"approved": "approved", "approve": "approved", "ok": "approved", "vetoed": "vetoed",
+                    "veto": "vetoed", "одобрено": "approved", "вето": "vetoed", "отклонено": "vetoed"}
+DECISION_ACTIONS = ("approve", "veto", "explain")
+DECISION_ID_RE = re.compile(r"D-0{0,4}([1-9]\d{0,4})")
+FINGERPRINT_RE = re.compile(r"[0-9a-f]{8}")
+_TYPED_DECISION_RE = re.compile(r"^\s*(?:approve|veto|explain)\s+D-\d", re.IGNORECASE)
+
+
+def _clean(s: str, n: int) -> str:
+    """Untrusted log text made safe to show: control, format and bidi characters become spaces, whitespace is
+    collapsed, the length is bounded. (The app also only ever sets it as text, never as HTML.)"""
+    return _clip("".join(ch if ch.isprintable() else " " for ch in s), n)
+
+
+def fingerprint(did: str, text: str) -> str:
+    """Short hash of what the user saw of a decision (its id and text, not the status or details, which change as
+    the run answers). The app sends it back so a tap hits the entry it was shown, not whatever has that id now."""
+    norm = " ".join(text.casefold().split())
+    return hashlib.sha256(f"{did}\n{norm}".encode("utf-8")).hexdigest()[:8]
+
+
+def parse_decisions(text: str) -> List[Dict[str, Any]]:
+    """The log's "Decisions to review" items that carry an id: `- D-7: text`, `- D-7 [approved]: text`,
+    `- **D-7** — text`; indented lines under one are its details (the "- Why:" an explain request adds). Only a
+    section whose heading names decisions counts; a log with no such heading is searched whole (headings in a
+    language this list misses). The first item with a given id wins. Open items first, then the newest."""
+    lines = text.lstrip("﻿").splitlines()
+    known = {i for i, ln in enumerate(lines)
+             if _HEADING_RE.match(ln) and any(k in ln.lower() for k in _DECISION_HEADINGS)}
+    inside = not known
+    out: Dict[str, Dict[str, Any]] = {}
+    current: Optional[Dict[str, Any]] = None
+    for i, raw in enumerate(lines):
+        ln = raw.rstrip()
+        if _HEADING_RE.match(ln):
+            inside = (i in known) if known else True
+            current = None
+            continue
+        if not inside or not ln.strip():
+            continue
+        m = _DECISION_RE.match(ln)
+        if m:
+            current = None
+            n = int(m.group(1))
+            key = f"D-{n}"
+            if n == 0 or key in out:
+                continue
+            rest, status = m.group(2), "open"
+            for _ in range(2):   # "[approved]" before or after the separator
+                rest = re.sub(r"^\s*[:.—–-]?\s*", "", rest, count=1)
+                b = re.match(r"^\[([^\]\n]{1,24})\]", rest)
+                if b and b.group(1).strip().lower() in _DECISION_STATUS:
+                    status = _DECISION_STATUS[b.group(1).strip().lower()]
+                    rest = rest[b.end():]
+            shown = _clean(rest, MAX_DECISION_TEXT)
+            current = {"id": key, "n": n, "text": shown, "details": [], "status": status,
+                       "fp": fingerprint(key, shown)}
+            out[key] = current
+        elif current is not None and raw[:1] in (" ", "\t") and raw[:2] != " -" and raw[:2] != " *":
+            if len(current["details"]) < MAX_DECISION_DETAILS:
+                d = _clean(re.sub(r"^\s*[-*+]\s+", "", ln), MAX_DECISION_TEXT)
+                if d:
+                    current["details"].append(d)
+        else:
+            current = None
+    return sorted(out.values(), key=lambda d: (d["status"] != "open", -d["n"]))
+
+
+def decision_requests(session: str) -> Dict[str, Dict[str, str]]:
+    """approve / veto / explain requests in a session's inbox: "sent" while waiting (.msg), "delivered" once the
+    Stop hook handed them over (.sent, kept until Claude is known to have seen them). Bounded reads."""
+    found: Dict[str, Dict[str, str]] = {}
+    d = inbox_dir(session)
+    if not session or not d.is_dir() or _linked(d):
+        return found
+    sent = sorted(p for p in itertools.islice(d.glob("*.sent"), CLEAN_MAX_FILES) if _regular(p))
+    for f in sent + pending_messages(session)[:CLEAN_MAX_FILES]:   # the latest request for an id wins
+        m = re.match(r"^[^·\n]{0,40}·\s*(approve|veto|explain) (D-\d{1,5}) #[0-9a-f]{8}\b", _read_head(f, 512) or "")
+        if m:
+            found[m.group(2)] = {"action": m.group(1), "state": "sent" if f.suffix == ".msg" else "delivered"}
+    return found
+
+
 def parse_usage(text: str, now: int) -> Dict[str, Optional[int]]:
     vals: Dict[str, str] = {}
     for ln in text.splitlines():
@@ -446,6 +542,12 @@ class Project:
             return out
         out.update(parse_log(_read_head(self.state / "log.md", MAX_LOG) or ""))
         f = self.flag()
+        dec = self.decisions(f["owner"] if f else "")
+        out["decisions_open"] = sum(1 for d in dec if d["status"] == "open")
+        out["decisions_total"] = len(dec)
+        # Changes whenever a card would change (text, details, status, a request sent or delivered): the app
+        # reloads an open decisions list only then.
+        out["decisions_rev"] = hashlib.sha256(json.dumps(dec, sort_keys=True).encode("utf-8")).hexdigest()[:12]
         if f is not None:
             out.update(on=True, owner=f["owner"][:8], until=f["until"],
                        stop_requested=f["stop"] or _regular(self.state / "stop"))
@@ -463,6 +565,21 @@ class Project:
             out["log_age_s"] = None
         return out
 
+    def decisions(self, owner: Optional[str] = None) -> List[Dict[str, Any]]:
+        """Decision cards: the log's items, each with the approve / veto / explain request still in the inbox."""
+        if not self.state_ok:
+            return []
+        if owner is None:
+            f = self.flag()
+            owner = f["owner"] if f else ""
+        items = parse_decisions(_read_head(self.state / "log.md", DECISIONS_LOG) or "")[:MAX_DECISIONS]
+        requests = decision_requests(owner) if owner else {}
+        for d in items:
+            r = requests.get(d["id"])
+            d["request"] = r["action"] if r else None
+            d["request_state"] = r["state"] if r else None
+        return items
+
     def log(self) -> str:
         return (_read_tail(self.state / "log.md", MAX_LOG) or "") if self.state_ok else ""
 
@@ -472,32 +589,93 @@ class Project:
             raise ApiError(HTTPStatus.CONFLICT, "autopilot is not running in this project", "not_running")
         return f["owner"]
 
-    def add_message(self, text: str, now: float) -> None:
+    @staticmethod
+    def _one_line(text: str, limit: int) -> str:
         text = text.replace("\r", "")
         # The limit is on what the person typed (a line break is one character, as in the app's
         # textarea), not on the " / " the lines are joined with below.
-        if len(text.strip()) > MAX_MESSAGE:
-            raise ApiError(HTTPStatus.REQUEST_ENTITY_TOO_LARGE, f"message longer than {MAX_MESSAGE} characters",
+        if len(text.strip()) > limit:
+            raise ApiError(HTTPStatus.REQUEST_ENTITY_TOO_LARGE, f"message longer than {limit} characters",
                            "too_long")
         text = " / ".join(part.strip() for part in text.split("\n") if part.strip())
-        text = "".join(ch if ch.isprintable() else " " for ch in text).strip()
+        return "".join(ch if ch.isprintable() else " " for ch in text).strip()
+
+    def _owner_for_writing(self) -> str:
+        """The running owner whose inbox may take one more message (call with self.lock held)."""
+        owner = self._running_owner()
+        if not owner:
+            raise ApiError(HTTPStatus.CONFLICT, "autopilot is just starting; try again in a minute", "starting")
+        if _linked(inbox_dir(owner)):
+            raise ApiError(HTTPStatus.CONFLICT, "inbox is a link; refusing to write", "link")
+        if len(pending_messages(owner)) >= MAX_PENDING:
+            raise ApiError(HTTPStatus.TOO_MANY_REQUESTS, "too many undelivered messages; wait for the next step",
+                           "too_many")
+        return owner
+
+    @staticmethod
+    def _enqueue(owner: str, text: str, now: float) -> None:
+        stamp = datetime.fromtimestamp(now).strftime("%Y-%m-%d %H:%M")
+        # One file per message, written then renamed: the hook only ever sees complete messages. The
+        # counter keeps two messages of the same clock tick in order (Windows clocks tick every ~16 ms).
+        _write_private(inbox_dir(owner) / f"{time.time_ns():020d}-{next(_MESSAGE_SEQ):08d}-{secrets.token_hex(4)}.msg",
+                       f"{stamp} · {text}\n")
+
+    def add_message(self, text: str, now: float) -> None:
+        text = self._one_line(text, MAX_MESSAGE)
         if not text:
             raise ApiError(HTTPStatus.BAD_REQUEST, "empty message", "empty")
+        if _TYPED_DECISION_RE.match(text):   # only decide() may write "veto D-7 #fp": typed words are not a request
+            text = "message: " + text
+        with self.lock:
+            self._enqueue(self._owner_for_writing(), text, now)
+
+    def decide(self, decision: Any, action: Any, note: Any, now: float, fp: Any = None) -> bool:
+        """Queue "approve D-7" / "veto D-7: <note>" / "explain D-7: <note>" as an instruction for the run, with a
+        fixed English explanation of what is asked. Only the id and the user's own note go into it, never text
+        from the log (the log is project content: it must not become words "from the user"). Returns False
+        when the same request for that decision, without a note, is already waiting (nothing new is written).
+        *fp* is the fingerprint the card showed; if the log's entry for that id reads differently now (edited,
+        renumbered), nothing is queued (409) and the app reloads the card. The fingerprint, never log text, goes
+        into the message."""
+        if action not in DECISION_ACTIONS:
+            raise ApiError(HTTPStatus.BAD_REQUEST, "action must be approve, veto or explain", "bad_action")
+        m = DECISION_ID_RE.fullmatch(decision) if isinstance(decision, str) else None
+        if not m:
+            raise ApiError(HTTPStatus.BAD_REQUEST, "decision must look like D-7", "bad_decision")
+        if not isinstance(fp, str) or not FINGERPRINT_RE.fullmatch(fp):
+            raise ApiError(HTTPStatus.BAD_REQUEST, "fingerprint must be 8 hex characters", "bad_fingerprint")
+        if note is None:
+            note = ""
+        if not isinstance(note, str):
+            raise ApiError(HTTPStatus.BAD_REQUEST, "note must be a string")
+        note = self._one_line(note, MAX_NOTE)
+        did = f"D-{int(m.group(1))}"
         with self.lock:
             owner = self._running_owner()
             if not owner:
                 raise ApiError(HTTPStatus.CONFLICT, "autopilot is just starting; try again in a minute", "starting")
-            d = inbox_dir(owner)
-            if _linked(d):
-                raise ApiError(HTTPStatus.CONFLICT, "inbox is a link; refusing to write", "link")
-            if len(pending_messages(owner)) >= MAX_PENDING:
-                raise ApiError(HTTPStatus.TOO_MANY_REQUESTS, "too many undelivered messages; wait for the next step",
-                               "too_many")
-            stamp = datetime.fromtimestamp(now).strftime("%Y-%m-%d %H:%M")
-            # One file per message, written then renamed: the hook only ever sees complete messages. The
-            # counter keeps two messages of the same clock tick in order (Windows clocks tick every ~16 ms).
-            _write_private(d / f"{time.time_ns():020d}-{next(_MESSAGE_SEQ):08d}-{secrets.token_hex(4)}.msg",
-                           f"{stamp} · {text}\n")
+            current = {d["id"]: d for d in parse_decisions(_read_head(self.state / "log.md", DECISIONS_LOG) or "")}
+            if did not in current:
+                raise ApiError(HTTPStatus.NOT_FOUND, f"{did} is not in the log's decisions", "decision_unknown")
+            if current[did]["fp"] != fp:
+                raise ApiError(HTTPStatus.CONFLICT, f"{did} changed in the log since you saw it; nothing was sent",
+                               "decision_changed")
+            waiting = decision_requests(owner).get(did)
+            if waiting and waiting["state"] == "sent" and waiting["action"] == action and not note:
+                return False   # a double tap, or a second phone: the request is already waiting
+            owner = self._owner_for_writing()
+            what = {
+                "approve": f"the user approves decision {did} in the log's \"Decisions to review\": mark it "
+                           "[approved] there and keep working",
+                "veto": f"the user vetoes decision {did} in the log's \"Decisions to review\": undo that choice by "
+                        "reverting or re-planning the slice it shaped, as the autopilot skill says (section 4, "
+                        "\"Decisions from the phone\"); keep every gate green, then mark it [vetoed] with what you did",
+                "explain": f"the user asks why you chose {did} in the log's \"Decisions to review\": write the answer "
+                           "under it in the log as indented \"- Why:\" lines in the user's language (the phone shows "
+                           "them), change no code for this, and keep working",
+            }[action]
+            self._enqueue(owner, f"{action} {did} #{fp}{': ' + note if note else ''} ({what})", now)
+            return True
 
     def request_stop(self) -> None:
         with self.lock:
@@ -883,13 +1061,18 @@ def make_handler(remote: Remote):
             try:
                 if url.path in STATIC:
                     return self._static(url.path)
-                if url.path not in ("/api/status", "/api/log"):
+                if url.path not in ("/api/status", "/api/log", "/api/decisions"):
                     return self._error(HTTPStatus.NOT_FOUND, "not found")
                 if not self._authorized(EMPTY_SHA):
                     return
                 if url.path == "/api/status":
                     return self._json(HTTPStatus.OK, remote.status())
                 pid = parse_qs(url.query).get("id", [""])[0]
+                if url.path == "/api/decisions":
+                    project = remote.project(pid)
+                    f = project.flag()
+                    return self._json(HTTPStatus.OK, {"id": pid, "on": f is not None,
+                                                      "decisions": project.decisions(f["owner"] if f else "")})
                 self._json(HTTPStatus.OK, {"id": pid, "log": remote.project(pid).log()})
             except ApiError as e:
                 self._error(e.status, e.message, e.code)
@@ -897,7 +1080,7 @@ def make_handler(remote: Remote):
         def do_POST(self) -> None:  # noqa: N802
             url = urlparse(self.path)
             try:
-                if url.path not in ("/api/message", "/api/stop", "/api/shutdown"):
+                if url.path not in ("/api/message", "/api/stop", "/api/decisions", "/api/shutdown"):
                     return self._error(HTTPStatus.NOT_FOUND, "not found")
                 if url.path == "/api/shutdown" and self.client_address[0] not in ("127.0.0.1", "::1"):
                     return self._error(HTTPStatus.NOT_FOUND, "not found")   # `--stop` on this computer only
@@ -922,6 +1105,12 @@ def make_handler(remote: Remote):
                         raise ApiError(HTTPStatus.BAD_REQUEST, "text must be a string")
                     project.add_message(text, time.time())
                     self._json(HTTPStatus.OK, {"ok": True, "note": "queued: Claude gets it at the run's next step"})
+                elif url.path == "/api/decisions":
+                    queued = project.decide(data.get("decision"), data.get("action"), data.get("note"), time.time(),
+                                           data.get("fp"))
+                    self._json(HTTPStatus.OK, {"ok": True, "queued": queued,
+                                               "note": "queued: Claude gets it at the run's next step" if queued
+                                               else "already waiting for the run's next step"})
                 else:
                     project.request_stop()
                     self._json(HTTPStatus.OK, {"ok": True, "note": "autopilot will finish the current step and stop"})
