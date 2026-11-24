@@ -15,7 +15,7 @@ the gates really ran as recorded. A hash chain without a signature proves only i
 neither authorship nor that the receipt was not replaced. A signature (ssh-keygen -Y) adds who vouches for the head hash.
 Exit: 0 ok, 1 chain/repo mismatch, 2 usage, 3 replay output differs.
 """
-import argparse, hashlib, json, os, shutil, subprocess, sys, tempfile
+import argparse, hashlib, json, os, re, shutil, subprocess, sys, tempfile
 
 ZERO = "0" * 64
 
@@ -122,6 +122,10 @@ def main(argv):
         return 2
     bad = check_chain(rc)
     if a.repo:
+        for rev in (rc["base"], rc.get("head") or rc["base"]):   # never let a receipt field be read as a git option
+            if not (isinstance(rev, str) and re.fullmatch(r"[0-9a-fA-F]{7,64}", rev)):
+                print("cannot use receipt: base/head is not a commit hash")
+                return 2
         try:   # the chain must cover every commit of base..head: a truncated chain is not the run
             listed = git(a.repo, "rev-list", "--reverse", "%s..%s" % (rc["base"], rc.get("head") or rc["base"])).split()
             if listed != [e["commit"] for e in rc["entries"]]:
