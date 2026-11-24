@@ -144,7 +144,8 @@ agents, log): [docs/how-it-works.md](docs/how-it-works.md).
 | `autopilot for 3 hours` · `autopilot until 8 am` | Starts with a deadline; the hook switches it off on time |
 | Esc → `how much is left?` · `/autopilot:status` | Readiness %, hours left as a range, main remaining blocks, what waits for you, limits. Work continues |
 | Esc → `stop` · `/autopilot:stop` | Saves, commits, and summarises: what was done, decisions to review, what waits for you. Also writes a review packet, `.claude/autopilot/report.md`: goal, readiness, commits since the start tag with diff totals, tests, decisions, limits, wall time and a ready-to-paste PR description |
-| `/autopilot:doctor` | Checks the installation (hook registered once, status line and limit data, block cap, git and rollback tag, foreign state, `autopilot.conf` errors, a flag left by a dead session) and shows a fix for each problem. Changes nothing |
+| `/autopilot:lessons` | Lists the lessons waiting for your approval and prints the command you run yourself to approve or reject them. Changes nothing |
+| `/autopilot:doctor` | Checks the installation (hook registered once, status line and limit data, block cap, git and rollback tag, foreign state, `autopilot.conf` errors, a flag left by a dead session) and shows a fix for each problem. Changes nothing. `/autopilot:doctor --family` adds a read-only look at the rest of the Vobank family: old v1 hooks registered next to the plugin (double hooks), Python 3.9+, Chrome/Edge for fresh-web, the Windows Sandbox feature for arms, and whether fresh-web and arms are configured, not verified connected (warnings only, each with a one-line fix) |
 | `roll everything back` | Shows what would be lost, then (after you confirm) resets to the `autopilot-start-…` tag — only on the run's own `autopilot/…` branch, never on yours. Your own branch is untouched until you merge the `autopilot/…` branch. With `isolation=worktree` nothing is reset: your checkout was never changed, so rolling back means discarding the run (`git worktree remove`, `git branch -D`) — or, once you like it, merging it and removing the worktree |
 | `remove autopilot completely` | Removes the hook, restores your status line, deletes its files |
 
@@ -152,6 +153,14 @@ Phrases **without** the word "autopilot" ("do it yourself", "work on your own") 
 someone else at your keyboard cannot trigger an endless run by accident.
 
 Switch the permission mode with Shift+Tab so autopilot does not sit waiting for approvals.
+
+**Oscillation detector.** Now and then (every 5th stop that made progress, or after a commit whose message says
+"review") the hook runs `scripts/autopilot-churn.sh`, which scans the run's commits since its start tag for code that
+keeps flipping: the same lines or region rewritten back and forth in 3+ different commits. If it finds some, the next
+reason carries one line of advice — "the same code keeps flipping (file:lines) — stop patching: write adversarial tests
+first, replace general rules with explicit lists, or redesign". A single big refactor or plain appends never count. You
+can run it by hand: `bash scripts/autopilot-churn.sh [--repo DIR] [--tag TAG] [--min 3] [--top 3]`; it is read-only,
+bounded and always exits 0.
 
 **From your phone.** The main way is the [autopilot-remote](remote/README.md) plugin: install it with
 `/plugin install autopilot-remote@vobank`, say "start the autopilot phone app", scan the QR code on the pairing
@@ -184,11 +193,75 @@ plugin draws its panel there too, and you get a notification when autopilot stop
 Everything is recorded in `.claude/autopilot/log.md` — goal, bar, gates, plan, estimates, decisions
 to review, what waits for you. The log survives context compaction; the next run continues from it. [See an illustrative log](examples/log-example.md).
 
+**Flight recorder and replay.** At every stop of a run the Stop hook appends one JSON line to
+`.claude/autopilot/flight.jsonl` (time, round, progress, HEAD, readiness and current plan item from the log, limit
+use; builtins only, rotated at 4000 lines, `flight_recorder=0` switches it off). `python tools/replay.py <project>`
+turns it and the git history into one offline `replay.html`: the run played back in 90 seconds on a scrubbable
+timeline, the readiness curve, commits per slice with diff stats, the limit burn; light and dark. The page leaves out
+absolute paths, your user name, e-mail addresses and commit authors unless you pass `--include-paths`; commit
+subjects, relative file names and the project folder name stay, so read the page before you share it.
+
 The full method lives in [`skills/autopilot/references/`](skills/autopilot/references/):
 [engineering playbook](skills/autopilot/references/engineering.md) ·
 [quality gates](skills/autopilot/references/quality-gates.md) ·
 [strict review](skills/autopilot/references/review.md) ·
 [templates](skills/autopilot/references/templates.md).
+
+## Run receipt
+
+Next to `report.md` the report writes `.claude/autopilot/receipt.json`: a hash chain over the run's commits (sha, tree
+sha, the gates and reviewer rounds recorded for each; `hash = sha256(prev_hash + canonical entry JSON)`). Gates and
+reviews get into it only if recorded: `python scripts/autopilot-receipt.py gate -- npm test` runs a gate and stores the
+sha256 of its output in `.claude/autopilot/receipt-log.jsonl`; `... review --round 1 --verdict approved` stores a verdict.
+That log is the receipt's own append-only file; the Stop hook's `flight.jsonl` is rotated and trimmed, so the receipt
+never reads it.
+
+`python tools/verify.py receipt.json --repo .` re-checks the chain and the trees and **runs nothing**. Replaying the
+gates (`--replay <sha>|all --run-commands [--gate text]`) executes the commands written in the receipt: that is arbitrary
+code from the file, with your user's full access (the throwaway worktree is not a sandbox), so replay only receipts you
+wrote or fully trust; without `--run-commands` the flag is refused.
+
+What it proves: internal consistency (no entry was edited without rebuilding the chain). What it does not: that the gates
+really ran, nor who wrote it or that it was not replaced, because anyone can build a new valid chain. Only a signature
+adds an author: set `AUTOPILOT_RECEIPT_SSH_KEY` to an ssh private key and `ssh-keygen -Y` signs the head hash (check with
+`--allowed-signers` and `--identity`). If signing is requested but impossible (no `ssh-keygen`, missing key, failure),
+the receipt is still written unsigned and a "signing requested ... NOT signed" message is printed.
+
+### Reviewer canary
+
+"The reviewer found only nits" is worth something only if that reviewer would have caught a real bug. So
+once reviews come back nits-only, each one is a **canary round**: the `saboteur` agent plants 1–2
+realistic bugs into a throwaway copy of the run's HEAD (`scripts/autopilot-canary.sh` makes a scratch
+worktree on an `autopilot-canary/<id>` branch, never your checkout or the run's branch, and exports it
+without history), records them in a sealed file kept outside the project (not in the reviewer's brief, and the copy has
+no history to diff), and the reviewer reviews that copy as usual. This hides the canary from the brief; it is
+not a sandbox: the file sits on the same filesystem, read-only, and a reviewer that goes looking can find it.
+It runs only on the round that would confirm convergence, at most twice per attempt, and not when usage is high. A nits-only verdict counts toward convergence only when the reviewer also reported every canary.
+The script scores each round, removes only its own worktree, branch and copy, and the review packet
+(`report.md`) shows the canary recall. Details: [strict review](skills/autopilot/references/review.md#canary-round).
+
+## Verified vs claimed
+
+A ticked box in the bar is only a claim. Under each criterion autopilot writes how it is proven: a command
+(`check:`, exit 0 = met) or the strict review that judged it (`judged by: review #N`):
+
+```markdown
+- [x] Every CLI error names the bad input and exits non-zero
+  check: bash tests/cli-errors.sh
+- [x] The UI reads clearly on a phone-width screen
+  judged by: review #2
+```
+
+`scripts/autopilot-verify-bar.sh` runs every `check:` in the project folder (or the run's worktree with `--in`), each
+with a timeout (300 s, `--timeout N`) and stdin from `/dev/null`, and records pass/fail with the time in
+`.claude/autopilot/bar-status`. Commands that look destructive or irreversible — `rm`, `mv`, `> file`, `sed -i`,
+`git reset`/`clean`/`checkout`/`push`, `publish`, `deploy`, `sudo`, `shutdown`, … — are refused, not run. This is only a guard against obvious destructive typos, not a sandbox: a `check:` line is
+arbitrary code that runs when the model runs the script (`python -c`, `curl | sh` and the like get through), so
+autopilot runs only checks it wrote itself and never ones from outside content; linked or git-tracked state is refused entirely. The status line then shows
+`verified 7/12 · claimed 9/12`, and the review packet lists the gap: criteria ticked `[x]` whose check fails, timed
+out, was refused, has not run since it changed, or does not exist. `--status` prints the same without running
+anything; `--list` shows what would run. Autopilot runs the script after each item and before the review packet; the
+checks never run from the Stop hook or the status line.
 
 ## Subscription limits
 
@@ -246,9 +319,56 @@ lang=en
 # where autopilot works: branch = here, on an autopilot/... branch; worktree = in its own git worktree
 # next to the project (<project>-autopilot-<time>), so you can keep coding here meanwhile
 isolation=branch
+# record one line per stop in .claude/autopilot/flight.jsonl (for tools/replay.py); 0 disables
+flight_recorder=1
 ```
 
 `#` starts a comment anywhere on a line, so inline comments after a value are fine too.
+
+## Lessons across projects
+
+At Discover the skill reads the few most relevant lessons other projects on the same stack taught; at stop, the
+`Lesson:` / `Урок:` lines the run wrote are saved to `~/.claude/autopilot/lessons.jsonl` (local only, mode 600),
+tagged with the stack and a failure class.
+
+- **Only this run's lines.** The skill appends `Run-start: <tag> <flag>` to the log at start (the tag and the
+  6-character flag stamp of `.claude/autopilot/run`). Lessons, `Applied-lesson:` and `Review-found:` lines
+  count only after that line; a missing run file, flag or marker, or a log whose marker belongs to another run, records nothing. This is a
+  consistency check, not a secret: a cloned repository can ship a `log.md`, a `run` file and an `on` flag whose
+  stamps agree. The damage is capped by approval: such lessons are only ever pending. Each run id is recorded once.
+- **You approve first.** New lessons are `pending` and never shown to another project until you approve them
+  yourself: `/autopilot:lessons` lists them and prints the exact command; you run it in your own terminal
+  window (`bash "<plugin path>/scripts/autopilot-lessons.sh" approve <id>`; a `!` command inside Claude Code has no
+  terminal and is refused). `approve` needs
+  a terminal on stdin and the id typed back; `reject <id>` rejects a pending lesson or revokes an approved one,
+  and is remembered so it never returns. **This is advisory, not a lock**: the model runs shell commands as you,
+  and a determined or injected model could try to edit the store file directly. The terminal check stops the
+  accidental and the naive case only: it is bypassed by allocating a pseudo-terminal (`script`, `expect`, `winpty`,
+  python's `pty`) as well as by editing the store file. To make it a rule, add to your `settings.json`:
+  ```json
+  { "permissions": { "deny": ["Bash(*autopilot-lessons.sh approve*)"] } }
+  ```
+  and, to put the store itself out of reach, also `"Bash(*lessons.jsonl*)"` and `Edit`/`Write` deny rules for `~/.claude/autopilot/lessons.jsonl`.
+- **Shown as untrusted advice**: quoted, at most 160 bytes, labelled as never overriding your instructions or the
+  bar. Text that looks like a command, shell syntax, a URL or an instruction to the model is dropped. That is a
+  keyword blacklist and is bypassable: approval is the real defence.
+- **Dropped**: any lesson with a character outside printable ASCII, Latin and Cyrillic letters (zero-width, bidi
+  overrides, tag characters, BOM, soft hyphen, U+0085), so nothing invisible reaches the approval screen.
+- **Redacted**: e-mails, key-like tokens, `password=`-style values, absolute paths (`C:\...`, `~`, `/home`,
+  `/Users`, `/root`, `/etc`, `/var`, `/tmp`, `/mnt`, `/opt`, `/usr`) and `http(s)` URLs. **Not redacted**:
+  relative paths such as `src/app.js`, project names and people's names: do not approve a lesson that has them.
+- **Outcome counters are a weak signal.** `applied / judged / helped / failed` come from lines the model wrote in its
+  own log (`Applied-lesson:`, `Review-found: <classes>`); nobody checks them. A review naming classes is
+  "judged": an applied lesson whose class was not named counts as helped, otherwise as failed;
+  `Review-found: none` is not judged. A lesson judged in 3 runs (`AUTOPILOT_LESSON_RETIRE_N`) with fewer than half
+  of them helped is retired, whatever its history, and kept as a tombstone. It is not an experiment: do not read
+  more into it than "this lesson tends to be followed by fewer findings of its class".
+
+The run must belong to the live flag: the run file's `flag=` has to match the end of the nonce in
+`.claude/autopilot/on`, or, once the flag is deleted at stop, carry the `stopped=<flag>` stamp the settle step writes
+after the same check. Lesson ids are 16 hex characters from two checksums (64 bits, not cryptographic: collisions
+are unlikely by accident, not impossible on purpose, which is one more reason approval is yours). Concurrent stops are serialised with a lock; at most 5 new lessons per run and 200 stored.
+See `scripts/autopilot-lessons.sh`.
 
 ## Safety
 
@@ -337,12 +457,14 @@ skills/autopilot/SKILL.md          the skill
 skills/autopilot/references/       playbook, gates, review, templates, standalone setup (scripts embedded)
 skills/status, skills/stop         /autopilot:status and /autopilot:stop
 skills/doctor                      /autopilot:doctor (runs scripts/autopilot-doctor.sh)
-agents/                            architect, reviewer, scout
+skills/lessons                     /autopilot:lessons (lists pending lessons, prints the approve command)
+agents/                            architect, reviewer, scout, saboteur
 hooks/hooks.json                   registers the Stop hook in plugin installs
-scripts/                           hook, status-line, doctor and review-packet sources
+scripts/                           hook, status-line, doctor, review-packet, worktree and canary sources
 tests/run.sh                       test suite (Linux, macOS, Git Bash)
 evals/                             behavioural evals for `claude plugin eval`
 tools/build.sh, tools/package.sh   embed scripts into the skill; build autopilot.zip
+tools/replay.py                    flight.jsonl + git log -> one self-contained replay.html
 ```
 
 ```bash
