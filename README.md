@@ -207,6 +207,26 @@ The full method lives in [`skills/autopilot/references/`](skills/autopilot/refer
 [strict review](skills/autopilot/references/review.md) ·
 [templates](skills/autopilot/references/templates.md).
 
+## Run receipt
+
+Next to `report.md` the report writes `.claude/autopilot/receipt.json`: a hash chain over the run's commits (sha, tree
+sha, the gates and reviewer rounds recorded for each; `hash = sha256(prev_hash + canonical entry JSON)`). Gates and
+reviews get into it only if recorded: `python scripts/autopilot-receipt.py gate -- npm test` runs a gate and stores the
+sha256 of its output in `.claude/autopilot/receipt-log.jsonl`; `... review --round 1 --verdict approved` stores a verdict.
+That log is the receipt's own append-only file; the Stop hook's `flight.jsonl` is rotated and trimmed, so the receipt
+never reads it.
+
+`python tools/verify.py receipt.json --repo .` re-checks the chain and the trees and **runs nothing**. Replaying the
+gates (`--replay <sha>|all --run-commands [--gate text]`) executes the commands written in the receipt: that is arbitrary
+code from the file, with your user's full access (the throwaway worktree is not a sandbox), so replay only receipts you
+wrote or fully trust; without `--run-commands` the flag is refused.
+
+What it proves: internal consistency (no entry was edited without rebuilding the chain). What it does not: that the gates
+really ran, nor who wrote it or that it was not replaced, because anyone can build a new valid chain. Only a signature
+adds an author: set `AUTOPILOT_RECEIPT_SSH_KEY` to an ssh private key and `ssh-keygen -Y` signs the head hash (check with
+`--allowed-signers` and `--identity`). If signing is requested but impossible (no `ssh-keygen`, missing key, failure),
+the receipt is still written unsigned and a "signing requested ... NOT signed" message is printed.
+
 ### Reviewer canary
 
 "The reviewer found only nits" is worth something only if that reviewer would have caught a real bug. So
