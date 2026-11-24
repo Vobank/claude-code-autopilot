@@ -157,9 +157,34 @@ def valid_cost(x):
     return _finite(x) and x >= 0
 
 
+def state_dir():
+    """A durable folder (not %TEMP%, which temp cleanup empties) for the one global ledger."""
+    if os.name == "nt":
+        base = os.environ.get("LOCALAPPDATA") or os.path.join(os.path.expanduser("~"), "AppData", "Local")
+    else:
+        base = os.environ.get("XDG_STATE_HOME") or os.path.join(os.path.expanduser("~"), ".local", "state")
+    return os.path.join(base, "autopilot-arena")
+
+
 def _ledger_path():
-    """ONE global ledger for every --root (override only with the ARENA_LEDGER env var, used by tests)."""
-    return os.path.abspath(os.environ.get("ARENA_LEDGER") or os.path.join(default_root(), "ledger.json"))
+    """ONE global ledger for every --root. ARENA_LEDGER is honoured only together with ARENA_TEST=1 (tests)."""
+    if os.environ.get("ARENA_TEST") == "1" and os.environ.get("ARENA_LEDGER"):
+        return os.path.abspath(os.environ["ARENA_LEDGER"])
+    return os.path.join(state_dir(), "ledger.json")
+
+
+def _marker_path():
+    return _ledger_path() + ".created"
+
+
+def _write_ledger(led):
+    """Write the ledger and, next to it, the marker that says a ledger once existed."""
+    p = _ledger_path()
+    os.makedirs(os.path.dirname(p), exist_ok=True)
+    _write_json(p, led)
+    if not os.path.isfile(_marker_path()):
+        with open(_marker_path(), "w", encoding="utf-8") as f:
+            f.write("a ledger was created here; if ledger.json is missing, spend is unknown\n")
 
 
 @contextlib.contextmanager
@@ -204,45 +229,50 @@ def read_ledger():
 
 
 def _result_costs(root):
-    """Sum of the cost_usd of every result.json under root; a missing/invalid cost raises."""
-    total, found = 0.0, 0
+    """{run name: cost_usd} of every result.json under root; a missing/invalid cost raises."""
+    out = {}
     for name in sorted(os.listdir(root)) if os.path.isdir(root) else []:
         rp = os.path.join(root, name, "result.json")
         if os.path.isfile(rp):
-            found += 1
             try:
                 c = _read_json(rp).get("cost_usd")
             except (ValueError, OSError, AttributeError):
                 c = None
             if not valid_cost(c):
                 raise ArenaError("earlier run %s has a missing or invalid cost: stopping" % name)
-            total += c
-    return total, found
+            out[name] = c
+    return out
+
+
+_REBUILD = ("Rebuild it: create the file as {\"runs\": {\"<run>#1\": {\"status\": \"done\", \"cost_usd\": <usd>, "
+            "\"root\": \"<root>\"}, ...}, \"roots\": [\"<root>\"]} from the result.json files (or the billing page)")
 
 
 def committed_usd(root, ledger, ledger_existed=True):
-    """max(ledger total, sum of all result.json costs under every root seen): settled cost plus budgets
-    reserved by runs in flight. Any unknown cost raises (unknown = stop)."""
-    total = 0.0
-    for key, r in ledger["runs"].items():
+    """Settled cost plus budgets reserved by runs in flight, as a UNION by run identity (root, run name):
+    each run counts max(its ledger entries, its result.json), so runs known to only one side still count.
+    Any unknown cost raises (unknown = stop)."""
+    key = lambda rt, name: (os.path.normcase(rt) if isinstance(rt, str) else None, name)
+    led = {}
+    for k, r in ledger["runs"].items():
         st = r.get("status") if isinstance(r, dict) else None
         if st == "done" and valid_cost(r.get("cost_usd")):
-            total += r["cost_usd"]
+            c = r["cost_usd"]
         elif st == "reserved" and valid_cost(r.get("reserved_usd")):
-            total += r["reserved_usd"]
+            c = r["reserved_usd"]
         else:
             raise ArenaError("run %s has an unknown cost (%s): stopping; fix %s by hand after checking the "
-                             "billing page" % (key, st, _ledger_path()))
-    res_total, res_found = 0.0, 0
+                             "billing page" % (k, st, _ledger_path()))
+        ident = key(r.get("root"), k.rsplit("#", 1)[0])
+        led[ident] = led.get(ident, 0.0) + c
+    res = {}
     for rt in sorted({root, *[x for x in ledger.get("roots", []) if isinstance(x, str)]}):
-        t, n = _result_costs(rt)
-        res_total, res_found = res_total + t, res_found + n
-    if not ledger_existed and res_found:
+        for name, c in _result_costs(rt).items():
+            res[key(rt, name)] = c
+    if not ledger_existed and res:
         raise ArenaError("ledger %s is missing but %d result.json file(s) with costs exist ($%.4f): refusing to "
-                         "start from 0. Rebuild it: create the file as {\"runs\": {\"<run>\": {\"status\": \"done\", "
-                         "\"cost_usd\": <usd>}, ...}, \"roots\": [\"<root>\"]} from those result.json files "
-                         "(or the billing page)" % (_ledger_path(), res_found, res_total))
-    return max(total, res_total)
+                         "start from 0. %s" % (_ledger_path(), len(res), sum(res.values()), _REBUILD))
+    return sum(max(led.get(i, 0.0), res.get(i, 0.0)) for i in set(led) | set(res))
 
 
 def check_caps(cap, per_run):
@@ -261,6 +291,9 @@ def reserve_budget(root, key, cap, per_run):
     """Under the lock: refuse at the cap, otherwise reserve min(per_run, cap - committed) and return it."""
     with _ledger_lock():
         existed = os.path.isfile(_ledger_path())
+        if not existed and os.path.isfile(_marker_path()):
+            raise ArenaError("ledger %s is missing but its marker exists: spend is unknown, refusing to start "
+                             "from 0. %s" % (_ledger_path(), _REBUILD))
         led = read_ledger()
         spent = committed_usd(root, led, existed)
         budget = round(min(per_run, cap - spent), 4)
@@ -268,9 +301,9 @@ def reserve_budget(root, key, cap, per_run):
             raise ArenaError("total cap reached: $%.4f spent or reserved of $%.2f" % (spent, cap))
         if root not in led["roots"]:
             led["roots"].append(root)
-        led["runs"][key] = {"status": "reserved", "reserved_usd": budget, "time": int(time.time())}
-        _write_json(_ledger_path(), led)
-        return budget
+        led["runs"][key] = {"status": "reserved", "reserved_usd": budget, "root": root, "time": int(time.time())}
+        _write_ledger(led)
+        return budget, spent
 
 
 def settle(root, key, cost):
@@ -280,8 +313,9 @@ def settle(root, key, cost):
         ok = valid_cost(cost)
         if root not in led["roots"]:
             led["roots"].append(root)
-        led["runs"][key] = ({"status": "done", "cost_usd": cost} if ok else {"status": "unknown"})
-        _write_json(_ledger_path(), led)
+        led["runs"][key] = ({"status": "done", "cost_usd": cost, "root": root} if ok
+                            else {"status": "unknown", "root": root})
+        _write_ledger(led)
         return ok
 
 
@@ -352,7 +386,9 @@ def run(run_dir, model=None, max_turns=None, max_budget_usd=None, timeout=3 * 36
     root = os.path.dirname(run_dir)
     key = "%s#%d" % (os.path.basename(run_dir), time.time_ns())
     exe = find_claude()
-    budget = reserve_budget(root, key, total_cap_usd, per_run)
+    budget, spent = reserve_budget(root, key, total_cap_usd, per_run)
+    out("ledger %s: $%.4f spent or reserved of $%.2f cap; this run's budget $%s" %
+        (_ledger_path(), spent, total_cap_usd, budget))
     tmp = tempfile.mkdtemp(prefix="arena-run-")
     try:
         env = dict(os.environ)
