@@ -19,7 +19,8 @@
 # so only lines AFTER this run's own marker count. At start the skill appends "Run-start: <tag> <flag>" to the log
 # (tag= and flag= of .claude/autopilot/run; flag= is the last 6 characters of the run's nonce). This is a consistency
 # check, not a secret: a cloned repository can ship a log, a run file and a flag that agree with each other. What it
-# stops is a stale or half-written run; the real limit on damage is that new lessons are pending until the user approves. No run file, no flag=, no marker line = nothing is recorded. The flag= must
+# stops is a stale or half-written run; the real limit on damage is that new lessons are pending until the user
+# approves. No run file, no flag=, no marker line = nothing is recorded. The flag= must
 # also match the live flag .claude/autopilot/on (its nonce ends with it), or, once the flag is deleted at stop, the
 # run file must carry the stopped=<flag> stamp the settle step wrote only after that same check. Lessons,
 # Applied-lesson: and Review-found: lines are read only from after the LAST such marker. Each run id is recorded
@@ -138,6 +139,7 @@ suspicious() {   # suspicious <text>: exit 0 when the text looks like a command 
 # continuation byte, two leads in a row, and every other lead (C2: soft hyphen and U+0085; E2/EF/F3: zero-width, bidi,
 # BOM, tag characters) fail. A tab or other control byte fails too (redact turns them into spaces before this runs).
 plain_text() {
+  case $1 in *$'\n'*|*$'\r'*) return 1 ;; esac   # grep -x matches per line: one line only
   local seq
   seq="$(printf '([ -~]|[\303-\311][\200-\277]|[\320-\323][\200-\277])*')"
   printf '%s' "$1" | grep -Eqxa -- "$seq"
