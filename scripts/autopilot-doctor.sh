@@ -2,7 +2,9 @@
 # claude-code-autopilot v2.1.0 — doctor: checks the installation and prints a short report with a fix for each problem.
 # https://github.com/Vobank/claude-code-autopilot
 #
-# Usage:  bash autopilot-doctor.sh [project dir]   (default: $CLAUDE_PROJECT_DIR, else the current directory)
+# Usage:  bash autopilot-doctor.sh [--family] [project dir]   (default: $CLAUDE_PROJECT_DIR, else the current directory)
+#         --family adds a read-only section for the Vobank family: old v1 hooks registered next to the plugin,
+#         Python 3.9+, Chrome/Edge (fresh-web), Windows Sandbox (arms), fresh-web/arms configured.
 #         Set CLAUDE_PLUGIN_ROOT when the plugin itself runs it (the /autopilot:doctor skill does): the plugin's
 #         Stop hook then counts as registered even without an enabledPlugins entry (e.g. --plugin-dir).
 # Output: one line per check on stdout: "ok", "warn" (worth knowing, nothing broken yet) or "FAIL" (broken, with a
@@ -27,7 +29,9 @@
 version=2.1.0
 tab=$'\t'; cr=$'\r'; bom=$'\xef\xbb\xbf'
 cfgdir="${CLAUDE_CONFIG_DIR:-$HOME/.claude}"
-root="${1:-${CLAUDE_PROJECT_DIR:-$PWD}}"
+family=0; arg1=""
+for a in "$@"; do case "$a" in --family) family=1 ;; -*) echo "autopilot-doctor: unknown option (usage: autopilot-doctor.sh [--family] [project dir])" >&2; exit 2 ;; *) [ -n "$arg1" ] || arg1="$a" ;; esac; done
+root="${arg1:-${CLAUDE_PROJECT_DIR:-$PWD}}"
 root="${root%/}"; [ -n "$root" ] || root="/"
 d="$root/.claude/autopilot"; flag="$d/on"; log="$d/log.md"
 here="$(cd "$(dirname "$0")" 2>/dev/null && pwd)"
@@ -578,6 +582,7 @@ elif [ "$top" = "!home" ] || [ "$top" = "!root" ]; then
   warn "the enclosing git repository is at the $( [ "$top" = '!home' ] && echo 'home directory' || echo 'filesystem root' ): autopilot will not branch, commit or reset in it" "work in a project folder of its own (git init there) to get a rollback point"
 else
   br="$(git_ symbolic-ref --short -q HEAD 2>/dev/null)"; [ -n "$br" ] || br="detached HEAD"
+  case "$br" in *[[:cntrl:]]*) br="(branch name with control characters)" ;; esac
   href=HEAD   # isolation=worktree: the run's commits are on its own branch, not on what this checkout has out
   if [ -n "$wbr" ] && git_ show-ref --verify -q "refs/heads/$wbr" 2>/dev/null; then href="refs/heads/$wbr"; br="$wbr (the run's worktree branch)"; fi
   if [ "$run" = 1 ]; then
@@ -618,6 +623,156 @@ else
     ex="$(git_ rev-parse --git-path info/exclude 2>/dev/null)"
     warn "git does not ignore .claude/autopilot/: the run's state could be committed by accident" "add the line .claude/autopilot/ (from the repository root) to ${ex:-.git/info/exclude}"
   fi
+fi
+
+
+
+# --- family (--family): the rest of the Vobank family around the plugin ----------------------------------------------
+if [ "$family" = 1 ]; then
+  printf '\nfamily (fresh-web, arms, remote; read-only)\n'
+  # AUTOPILOT_DOCTOR_OS is a test hook (tests/run.sh sets it to fake the OS name instead of uname -s); not a user setting.
+  fos="${AUTOPILOT_DOCTOR_OS:-$(uname -s 2>/dev/null)}"
+  case "$fos" in MINGW*|MSYS*|CYGWIN*|Windows*) fwin=1 ;; *) fwin=0 ;; esac
+  # sane <s>: s for printing; a string with control characters (it came from a file or a command) is replaced, never echoed
+  sane() { case "$1" in *[[:cntrl:]]*) R="(text with control characters)" ;; *) R="$1" ;; esac; }
+
+  # 1. old v1 hooks: a hooks entry in settings that runs an autopilot-*.sh script (the plugin registers its own, so
+  #    next to the plugin that is a double hook). A script file that nothing registers does nothing and is not reported.
+  v1=""; v1where=""
+  for F in "$FU" "$FP" "$FL"; do
+    case "$F" in "$FU") sf="$usr" ;; "$FP") sf="$prj" ;; *) sf="$loc" ;; esac
+    while IFS="$tab" read -r p v; do
+      case "$p" in /hooks/*) ;; *) continue ;; esac
+      case "$v" in *autopilot-*.sh*) ;; *) continue ;; esac
+      v="${v##*autopilot-}"; v="autopilot-${v%%.sh*}.sh"
+      case "$v" in autopilot-statusline.sh|autopilot-statusline-orig.sh) continue ;; esac
+      sane "$v"; case "$v1" in *"$R"*) continue ;; esac
+      v1="$v1${v1:+, }$R"; sane "$sf"; v1where="${v1where:-$R}"
+    done <<< "$F"
+  done
+  if [ -z "$v1" ]; then ok "no old v1 hook registered in settings"
+  elif [ "$plugin" = 1 ]; then
+    warn "old v1 hook registered in $v1where ($v1) next to the plugin: it would run the hooks twice" "fix: remove that hooks entry (the plugin registers its own hooks)"
+  else
+    ok "v1 hook registered in settings ($v1): the standalone install (no plugin to double it)"
+  fi
+
+  # 3. Python >= 3.9 (remote, fresh-web, arms). A Windows Store stub fails when run, so each candidate is probed.
+  pyv=""
+  for c in python3 python py; do
+    command -v "$c" >/dev/null 2>&1 || continue
+    v="$("$c" -I -c 'import sys; print("%d.%d" % sys.version_info[:2]) if sys.version_info >= (3, 9) else sys.exit(1)' 2>/dev/null)" && [ -n "$v" ] && { pyv="$v ($c)"; break; }
+  done
+  if [ -n "$pyv" ]; then ok "python $pyv (3.9 or newer, for remote, fresh-web and arms)"
+  else warn "no Python 3.9 or newer found: remote, fresh-web and arms need it" "fix: install Python 3.9+ from python.org (Windows: also turn off the Microsoft Store python alias if it shadows it), or brew/apt install python3"; fi
+
+  # 4. a local Chrome or Edge for fresh-web's JavaScript rendering
+  br=""
+  for c in google-chrome google-chrome-stable chromium chromium-browser chrome microsoft-edge microsoft-edge-stable msedge; do
+    p="$(command -v "$c" 2>/dev/null)" && [ -n "$p" ] && { br="$p"; break; }
+  done
+  if [ -z "$br" ]; then
+    pf="${ProgramFiles:-${PROGRAMFILES:-}}"; pf86="$(printenv 'ProgramFiles(x86)' 2>/dev/null)"; la="${LOCALAPPDATA:-}"
+    for p in "$pf/Google/Chrome/Application/chrome.exe" "$pf/Microsoft/Edge/Application/msedge.exe" \
+             "$pf86/Google/Chrome/Application/chrome.exe" "$pf86/Microsoft/Edge/Application/msedge.exe" "$la/Google/Chrome/Application/chrome.exe" \
+             "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome" "/Applications/Microsoft Edge.app/Contents/MacOS/Microsoft Edge"; do
+      case "$p" in /Google*|/Microsoft*|"") continue ;; esac
+      [ -f "$p" ] && { br="$p"; break; }
+    done
+  fi
+  [ -n "$br" ] && ok "browser for fresh-web's JavaScript rendering: $br" \
+    || warn "no Chrome, Chromium or Edge found: fresh-web cannot render JavaScript pages (plain pages still work)" "fix: install Google Chrome or Microsoft Edge (Windows has Edge built in: check it was not removed)"
+
+  # 5. arms: Windows Sandbox, a read-only look. Needs Windows; the feature query may need admin, so the
+  #    sandbox program itself is checked too (it is only installed when the feature is on). Nothing is enabled.
+  if [ "$fwin" = 1 ]; then
+    sbx="${SystemRoot:-${SYSTEMROOT:-/c/Windows}}/System32/WindowsSandbox.exe"; fs=""
+    ps="$(command -v powershell.exe 2>/dev/null || command -v powershell 2>/dev/null || command -v pwsh 2>/dev/null)"
+    tmo="$(command -v timeout 2>/dev/null)"
+    # coreutils timeout only: Windows' own timeout.exe (a pause command) fails --version, then no time limit is used
+    [ -z "$tmo" ] || "$tmo" --version >/dev/null 2>&1 || tmo=""
+    if [ -n "$ps" ]; then
+      fs="$(${tmo:+"$tmo" 15} "$ps" -NoProfile -NonInteractive -Command 'try { (Get-WindowsOptionalFeature -Online -FeatureName Containers-DisposableClientVM -ErrorAction Stop).State } catch { "unknown" }' 2>/dev/null </dev/null | tr -d '\r' | head -1)"
+    fi
+    case "$fs" in
+      Enabled) ok "arms: Windows Sandbox feature is enabled" ;;
+      Disabled) warn "arms: the Windows Sandbox feature (Containers-DisposableClientVM) is disabled" "fix: in an administrator PowerShell: Enable-WindowsOptionalFeature -Online -FeatureName Containers-DisposableClientVM (then restart; the doctor never does this itself)" ;;
+      EnablePending|DisablePending) warn "arms: the Windows Sandbox feature is $fs" "a restart is needed to finish the change" ;;
+      *) sane "${fs:-no answer}"
+         if [ -f "$sbx" ]; then warn "arms: WindowsSandbox.exe present, state not confirmed (the feature query needs admin or failed: $R)" "if arms cannot start a sandbox: check \"Windows Sandbox\" in Windows Features"
+         else warn "arms: Windows Sandbox not found (the feature query needs admin: $R; $sbx is missing)" "fix: turn on \"Windows Sandbox\" in Windows Features (Pro/Enterprise/Education only), then restart"; fi ;;
+    esac
+  else ok "arms: Windows Sandbox check skipped (not Windows)"; fi
+
+  # 6. fresh-web and arms: configured where the user, not a repository, decides. MCP server names come from the user
+  #    scope and this project's own entry in ~/.claude.json, plus .mcp.json servers the user enabled
+  #    (enabledMcpjsonServers, or enableAllProjectMcpServers in the user's own files),
+  #    minus disabledMcpServers and disabledMcpjsonServers; plugins count when enabled in settings AND listed in
+  #    installed_plugins.json. Names are exact. Another project's servers and an unlisted .mcp.json never count.
+  #    "Configured" is not "connected": nothing is started or contacted.
+  cj="$cfgdir/.claude.json"; [ -f "$cj" ] || cj="$HOME/.claude.json"
+  CJ="$(jflat "$cj")"; MJ="$(jflat "$root/.mcp.json")"; IP="$(jflat "$cfgdir/plugins/installed_plugins.json")"
+  rks="$root"
+  if command -v cygpath >/dev/null 2>&1; then
+    rk="$(cygpath -m "$root" 2>/dev/null)"; [ -z "$rk" ] || rks="$rks
+$rk"
+    rk="$(cygpath -w "$root" 2>/dev/null)"; [ -z "$rk" ] || rks="$rks
+${rk//\\/\\\\}"
+  fi
+  names=""; off=""; en=""; inst=""; pen=""; enall=0
+  addname() { case "$1" in ''|*"|"*|*[[:cntrl:]]*|*[\*\?\[]*) ;; *) eval "$2=\"\$$2|\$1|\"" ;; esac; }
+  while IFS="$tab" read -r p v; do
+    case "$p" in
+      /mcpServers/*) n="${p#/mcpServers/}"; addname "${n%%/*}" names ;;
+      /projects/*)
+        while IFS= read -r rk; do
+          [ -n "$rk" ] || continue
+          pre="/projects/$rk/"
+          case "$p" in
+            "$pre"mcpServers/*) n="${p#"$pre"mcpServers/}"; addname "${n%%/*}" names ;;
+            "$pre"enabledMcpjsonServers/*) addname "$v" en ;;
+            "$pre"disabledMcpServers/*|"$pre"disabledMcpjsonServers/*) addname "$v" off ;;
+            "$pre"enableAllProjectMcpServers) [ "$v" = true ] && enall=1 ;;
+          esac
+        done <<< "$rks" ;;
+    esac
+  done <<< "$CJ"
+  for t in U P L; do   # by file, not by content: identical user and repo files must still count as the user's
+    case $t in U) F="$FU" ;; P) F="$FP" ;; *) F="$FL" ;; esac
+    while IFS="$tab" read -r p v; do
+      case "$p" in
+        /disabledMcpServers/*|/disabledMcpjsonServers/*) addname "$v" off ;;
+        # a repository's own settings (P) never approve its servers: only the user's files do
+        /enabledMcpjsonServers/*) [ "$t" = P ] || addname "$v" en ;;
+        /enableAllProjectMcpServers) [ "$t" = P ] || [ "$v" != true ] || enall=1 ;;
+      esac
+    done <<< "$F"
+  done
+  while IFS="$tab" read -r p v; do   # .mcp.json servers: only the enabled ones
+    case "$p" in /mcpServers/*) n="${p#/mcpServers/}"; n="${n%%/*}"; if [ "$enall" = 1 ]; then addname "$n" names; else case "$en" in *"|$n|"*) addname "$n" names ;; esac; fi ;; esac
+  done <<< "$MJ"
+  while IFS="$tab" read -r p v; do case "$p" in /plugins/*@*) n="${p#/plugins/}"; addname "${n%%/*}" inst ;; esac; done <<< "$IP"
+  for F in "$FL" "$FP" "$FU"; do   # the first settings file that mentions a plugin decides, as for autopilot itself
+    while IFS="$tab" read -r p v; do
+      case "$p" in
+        /enabledPlugins/*@*) n="${p#/enabledPlugins/}"; case "$pen" in *"|$n=|"*|*"|$n!|"*) continue ;; esac
+          if [ "$v" = true ]; then pen="$pen|$n=|"; else pen="$pen|$n!|"; fi ;;
+      esac
+    done <<< "$F"
+  done
+  famhas() {   # famhas <fresh-web|arms>: an enabled MCP server of exactly that name, or an enabled and installed plugin
+    case "$names" in *"|$1|"*) case "$off" in *"|$1|"*) ;; *) return 0 ;; esac ;; esac
+    local m
+    while IFS= read -r m; do   # a line per plugin key: never word-split or globbed
+      [ -n "$m" ] || continue
+      case "$inst" in *"|$m|"*) return 0 ;; esac
+    done <<< "$(printf '%s' "$pen" | tr '|' '\n' | sed -n "s/^\\($1@[^=!]*\\)=\$/\\1/p")"
+    return 1
+  }
+  famhas fresh-web && ok "fresh-web: configured (not verified connected)" \
+    || warn "fresh-web is not configured (no plugin, no MCP server): current web search and page reading are not available" "fix: claude plugin install fresh-web@vobank (optional)"
+  famhas arms && ok "arms: configured (not verified connected)" \
+    || warn "arms is not configured (no plugin, no MCP server): no screenshots, mouse or keyboard control" "fix: claude plugin install arms@vobank (optional)"
 fi
 
 echo
