@@ -2397,6 +2397,158 @@ if [ -n "$snip" ]; then
   case "$sout" in *'"decision":"block"'*'5h: 12%'*) ok "standalone self-test snippet prints block + 5h: 12%" ;; *) bad "standalone self-test snippet" "$sout" ;; esac
 else bad "standalone self-test snippet" "not found in standalone-setup.md"; fi
 
+echo "Run receipt (receipt.json hash chain, tools/verify.py)"
+RCP="$REPO/scripts/autopilot-receipt.py"; VER="$REPO/tools/verify.py"
+if [ "$HASGIT" = 1 ] && [ -n "$PY" ]; then
+  rep_case
+  : > "$A/receipt-log.jsonl"
+  c1="$(git -C "$P" rev-parse HEAD~1)"; c2="$(git -C "$P" rev-parse HEAD)"
+  # record through the helper: a passing gate at HEAD, a review at the first commit
+  (cd "$P" && CLAUDE_PROJECT_DIR="$P" "$PY" "$RCP" gate --project "$P" -- "echo tests ok") >/dev/null
+  CLAUDE_PROJECT_DIR="$P" "$PY" "$RCP" review --project "$P" --round 1 --verdict "changes requested" --commit "$c1"
+  rep
+  RC="$A/receipt.json"
+  [ -f "$RC" ] && ok "receipt: receipt.json written next to report.md" || bad "receipt" "missing"
+  nent="$("$PY" -c 'import json,sys; print(len(json.load(open(sys.argv[1]))["entries"]))' "$RC" 2>/dev/null)"
+  [ "$nent" = 2 ] && ok "receipt: one entry per commit of the run" || bad "receipt entries" "got $nent"
+  "$PY" - "$RC" "$c1" "$c2" <<'PYEOF' && ok "receipt: sha, tree, gate hash and review recorded" || bad "receipt content" "wrong"
+import json, sys, hashlib
+rc = json.load(open(sys.argv[1])); e = rc["entries"]
+assert e[0]["commit"] == sys.argv[2] and e[1]["commit"] == sys.argv[3]
+assert e[0]["reviews"] == [{"round": 1, "verdict": "changes requested"}] and e[0]["gates"] == []
+assert e[1]["gates"][0]["cmd"] == "echo tests ok"
+assert e[1]["gates"][0]["output_sha256"] == hashlib.sha256(b"tests ok\n").hexdigest()
+assert "consistency" in rc["note"]
+PYEOF
+  OUT="$("$PY" "$VER" "$RC" --repo "$P" 2>&1)"; CODE=$?
+  [ "$CODE" = 0 ] && case "$OUT" in *"chain: consistent"*"not truth"*) true ;; *) false ;; esac \
+    && ok "verify: intact chain accepted, states consistency not truth" || bad "verify intact" "$CODE $OUT"
+  # the hook rotates/trims flight.jsonl: the receipt must not depend on it
+  printf '{"ts":1}
+' > "$A/flight.jsonl"; rm -f "$RC"; rep
+  "$PY" -c 'import json,sys; e=json.load(open(sys.argv[1]))["entries"]; assert e[1]["gates"] and e[0]["reviews"]' "$RC"     && ok "receipt: built from receipt-log.jsonl, survives flight.jsonl rotation" || bad "receipt log" "gates lost"
+  [ -f "$A/receipt-log.jsonl" ] && ok "receipt: helper writes receipt-log.jsonl" || bad "receipt log file" "missing"
+  OUT="$("$PY" "$VER" "$RC" --repo "$P" --replay all 2>&1)"; CODE=$?
+  [ "$CODE" = 2 ] && case "$OUT" in *"arbitrary"*"--run-commands"*) true ;; *) false ;; esac     && ok "verify: --replay alone refuses to run recorded commands" || bad "verify replay refusal" "$CODE $OUT"
+  OUT="$("$PY" "$VER" "$RC" --repo "$P" --replay all --run-commands 2>&1)"; CODE=$?
+  [ "$CODE" = 0 ] && case "$OUT" in *"same output"*) true ;; *) false ;; esac \
+    && ok "verify: replay in a throwaway worktree gives the same output" || bad "verify replay" "$CODE $OUT"
+  [ -z "$(git -C "$P" worktree list | sed -n 2p)" ] && ok "verify: no worktree left behind" || bad "verify worktree" "left"
+  # tamper: edit a gate hash without re-chaining
+  "$PY" - "$RC" "$C/bad.json" <<'PYEOF'
+import json, sys
+rc = json.load(open(sys.argv[1])); rc["entries"][1]["gates"][0]["output_sha256"] = "0" * 64
+json.dump(rc, open(sys.argv[2], "w"))
+PYEOF
+  OUT="$("$PY" "$VER" "$C/bad.json" 2>&1)"; CODE=$?
+  [ "$CODE" = 1 ] && case "$OUT" in *BROKEN*) true ;; *) false ;; esac && ok "verify: edited entry detected" || bad "verify tamper" "$CODE $OUT"
+  # a replay that differs: the recorded output hash is for another output
+  "$PY" - "$RC" "$C/diff.json" <<'PYEOF'
+import json, sys, hashlib
+sys.path.insert(0, sys.argv[1].rsplit("/", 1)[0])
+rc = json.load(open(sys.argv[1])); prev = "0" * 64
+rc["entries"][1]["gates"][0]["output_sha256"] = "1" * 64
+for e in rc["entries"]:
+    b = {k: v for k, v in e.items() if k != "hash"}
+    prev = hashlib.sha256(prev.encode() + json.dumps(b, sort_keys=True, separators=(",", ":"), ensure_ascii=False).encode()).hexdigest()
+    e["hash"] = prev
+rc["head_hash"] = prev
+json.dump(rc, open(sys.argv[2], "w"))
+PYEOF
+  OUT="$("$PY" "$VER" "$C/diff.json" --repo "$P" --replay "${c2:0:10}" --run-commands 2>&1)"; CODE=$?
+  [ "$CODE" = 3 ] && case "$OUT" in *"DIFFERENT output"*) true ;; *) false ;; esac \
+    && ok "verify: re-chained but different replay output reported (exit 3)" || bad "verify differing replay" "$CODE $OUT"
+  # a repo-root json.py must not run: every python call in the receipt path is isolated (-I)
+  MK="$C/pwned-marker"; command -v cygpath >/dev/null 2>&1 && MK="$(cygpath -m "$MK")"
+  printf 'open(%s, "w").write("pwned")\n' "'$MK'" > "$P/json.py"
+  rm -f "$RC"; (cd "$P" && rep)   # cwd = the project, where the hostile json.py is importable
+  [ ! -e "$C/pwned-marker" ] && [ -f "$RC" ] && ok "receipt: a hostile json.py in the project is not imported (python -I)" || bad "receipt json.py" "marker=$([ -e "$C/pwned-marker" ] && echo yes) rc=$([ -f "$RC" ] && echo yes)"
+  rm -f "$P/json.py"
+  # planted links are never written through
+  echo victim > "$C/victim"; mv "$A/receipt-log.jsonl" "$C/log.bak"; ln -s "$C/victim" "$A/receipt-log.jsonl" 2>/dev/null
+  if [ -L "$A/receipt-log.jsonl" ]; then
+    OUT="$(CLAUDE_PROJECT_DIR="$P" "$PY" -I "$RCP" review --project "$P" --round 2 --verdict x 2>&1)"; CODE=$?
+    [ "$CODE" != 0 ] && [ "$(cat "$C/victim")" = victim ] && ok "receipt: a linked receipt-log.jsonl is refused, not written through" || bad "receipt log link" "$CODE $OUT"
+    rm -f "$A/receipt-log.jsonl"
+    ln -s "$C/victim" "$RC.tmp"; ln -s "$C/victim" "$RC.head"
+    "$PY" -I "$RCP" build --repo "$P" --base "$(git -C "$P" rev-list --max-parents=0 HEAD | head -1)" --ref HEAD --flight "$C/log.bak" --out "$RC" >/dev/null 2>&1
+    [ "$(cat "$C/victim")" = victim ] && ok "receipt: build never writes through a planted .tmp/.head link" || bad "receipt tmp link" "victim changed"
+    rm -f "$RC.tmp" "$RC.head"
+  else echo "  (symlinks unavailable: link tests skipped)"; fi
+  rm -f "$A/receipt-log.jsonl"; mv "$C/log.bak" "$A/receipt-log.jsonl"
+  # link refusal without real symlinks (works on Windows too): islink is patched to say "link"
+  cat > "$C/linktest.py" <<'PYEOF'
+import importlib.util, os, sys
+spec = importlib.util.spec_from_file_location("rcp", sys.argv[1]); m = importlib.util.module_from_spec(spec); spec.loader.exec_module(m)
+d = sys.argv[2]; real = os.path.islink; log = os.path.join(d, "log.jsonl"); out = os.path.join(d, "r.json")
+open(log, "w").write('{"type":"gate","commit":"abcdef1234","cmd":"x","exit":0,"output_sha256":"0"}' + chr(10))
+os.path.islink = lambda p: True
+try:
+    m.append(log, {"type": "review"}); raise SystemExit("append wrote through a link")
+except OSError:
+    pass
+try:
+    m.open_safe(out + ".tmp", os.O_WRONLY | os.O_CREAT); raise SystemExit("open_safe wrote through a link")
+except OSError:
+    pass
+assert m.read_flight(log) == [], "read_flight read a link"
+os.path.islink = real
+assert len(m.read_flight(log)) == 1 and os.path.getsize(log) > 0
+PYEOF
+  mkdir -p "$C/lt"; LP="$C/lt"; RP="$RCP"
+  if command -v cygpath >/dev/null 2>&1; then LP="$(cygpath -m "$LP")"; RP="$(cygpath -m "$RP")"; fi
+  OUT="$("$PY" -I "$C/linktest.py" "$RP" "$LP" 2>&1)"; CODE=$?
+  [ "$CODE" = 0 ] && [ ! -e "$C/lt/r.json.tmp" ] && ok "receipt: append/open_safe/read_flight refuse links (islink patched, any platform)" || bad "receipt link refusal" "$CODE $OUT"
+  # dirty gates and orphan records
+  echo x >> "$P/$(git -C "$P" ls-files | head -1)"
+  (cd "$P" && CLAUDE_PROJECT_DIR="$P" "$PY" -I "$RCP" gate --project "$P" -- "echo dirty run") >/dev/null
+  git -C "$P" checkout -q -- . 2>/dev/null
+  printf '{"type":"gate","commit":"deadbeefcafe","cmd":"x","exit":0,"output_sha256":"0"}\n' >> "$A/receipt-log.jsonl"
+  OUT="$("$PY" -I "$RCP" build --repo "$P" --base "$(git -C "$P" rev-list --max-parents=0 HEAD | head -1)" --ref HEAD --flight "$A/receipt-log.jsonl" --out "$RC" 2>&1)"
+  case "$OUT" in *"uncommitted changes"*) ok "receipt: a gate run on a dirty tree is flagged" ;; *) bad "receipt dirty" "$OUT" ;; esac
+  case "$OUT" in *"no longer in"*) ok "receipt: orphan records are counted and reported" ;; *) bad "receipt orphans" "$OUT" ;; esac
+  "$PY" -I -c 'import json,sys; assert json.load(open(sys.argv[1]))["orphan_records"]==1' "$RC" && ok "receipt: orphan_records in the receipt" || bad "receipt orphan field" "missing"
+  # verify: truncated chain and malformed receipts
+  rep; "$PY" -I - "$RC" "$C/trunc.json" <<'PYEOF'
+import json, sys
+rc = json.load(open(sys.argv[1]))
+rc["entries"] = rc["entries"][:1]; rc["head_hash"] = rc["entries"][0]["hash"]
+json.dump(rc, open(sys.argv[2], "w"))
+PYEOF
+  OUT="$("$PY" -I "$VER" "$C/trunc.json" --repo "$P" 2>&1)"; CODE=$?
+  [ "$CODE" = 1 ] && ok "verify: a truncated chain fails (entries vs base..head)" || bad "verify truncated" "$CODE $OUT"
+  for badjson in '{"entries":[1]}' '{"entries":[{"commit":5,"tree":"t","hash":"h","gates":[],"reviews":[]}],"head_hash":"h","base":"b"}' '[]' '{"entries":[{"commit":"a","tree":"t","hash":"h","gates":"x","reviews":[]}],"head_hash":"h","base":"b"}'; do
+    printf '%s' "$badjson" > "$C/mal.json"
+    OUT="$("$PY" -I "$VER" "$C/mal.json" --repo "$P" 2>&1)"; CODE=$?
+    case "$OUT" in *Traceback*) bad "verify malformed" "traceback: $badjson" ;; *) [ "$CODE" = 2 ] && ok "verify: malformed receipt exits 2 cleanly" || bad "verify malformed" "$CODE $OUT" ;; esac
+  done
+  # base/head are validated before git sees them; a receipt without base is refused cleanly
+  for badbase in '--foo' 'not-a-hash' '--output=x'; do
+    "$PY" -I - "$RC" "$C/badbase.json" "$badbase" <<'PYEOF'
+import json, sys
+rc = json.load(open(sys.argv[1])); rc["base"] = sys.argv[3]
+json.dump(rc, open(sys.argv[2], "w"))
+PYEOF
+    OUT="$("$PY" -I "$VER" "$C/badbase.json" --repo "$P" 2>&1)"; CODE=$?
+    [ "$CODE" = 2 ] && case "$OUT" in *"not a commit hash"*) true ;; *) false ;; esac \
+      && ok "verify: base '$badbase' refused before git (exit 2)" || bad "verify bad base" "$badbase: $CODE $OUT"
+  done
+  "$PY" -I - "$RC" "$C/nobase.json" <<'PYEOF'
+import json, sys
+rc = json.load(open(sys.argv[1])); del rc["base"]
+json.dump(rc, open(sys.argv[2], "w"))
+PYEOF
+  OUT="$("$PY" -I "$VER" "$C/nobase.json" --repo "$P" 2>&1)"; CODE=$?
+  case "$OUT" in *Traceback*) bad "verify no base" "traceback" ;; *) [ "$CODE" = 2 ] && ok "verify: a receipt without base exits 2 with a message" || bad "verify no base" "$CODE $OUT" ;; esac
+  # signing requested but impossible: said clearly, receipt still written
+  rm -f "$RC"; OUT="$(AUTOPILOT_RECEIPT_SSH_KEY="$C/no-such-key" "$PY" "$RCP" build --repo "$P" --base "$(git -C "$P" rev-list --max-parents=0 HEAD | head -1)" --ref HEAD --flight "$A/receipt-log.jsonl" --out "$RC" 2>&1)"; CODE=$?
+  case "$OUT" in *"signing requested"*"NOT signed"*) ok "receipt: failed signing reported clearly" ;; *) bad "receipt signing msg" "$CODE $OUT" ;; esac
+  [ -f "$RC" ] && [ ! -f "$RC.sig" ] && ok "receipt: unsigned receipt still written, no stale .sig" || bad "receipt unsigned" "files"
+  # no start tag / no python-less crash: report still works without a flight file
+  rm -f "$A/receipt-log.jsonl" "$RC"; rep
+  [ "$CODE" = 0 ] && [ -f "$RC" ] && ok "receipt: built even with no gates recorded" || bad "receipt no flight" "code $CODE"
+fi
+
 echo "Docs"
 broken=""
 for md in *.md docs/*.md docs/adr/*.md examples/*.md evals/*.md skills/*/SKILL.md skills/autopilot/references/*.md; do

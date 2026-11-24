@@ -596,4 +596,15 @@ tmp="$(mktemp "$d/.report.XXXXXX" 2>/dev/null)" || die "cannot create a file in 
 } > "$tmp" || { rm -f "$tmp"; die "cannot write $tmp"; }
 [ -L "$out" ] && rm -f "$out"   # a planted link goes away (rename replaces it too, but not Cygwin-style links)
 mv -f "$tmp" "$out" || { rm -f "$tmp"; die "cannot write $out"; }
+# receipt.json: a hash chain over the run's commits (scripts/autopilot-receipt.py; verify with tools/verify.py).
+# Best effort: needs python and a start tag; never fails or changes the report.
+if [ -n "$top" ] && [ -n "$tag" ] && [ -n "${ref:-}" ]; then
+  for pyc in python3 python; do
+    if "$pyc" -I -c 'import json' >/dev/null 2>&1; then
+      "$pyc" -I "$(dirname "${BASH_SOURCE[0]}")/autopilot-receipt.py" build --repo "$gr" --base "$tag" --ref "$ref" \
+        --flight "$d/receipt-log.jsonl" --out "$d/receipt.json" >/dev/null || :   # stderr (e.g. "signing requested but ...") reaches the caller
+      break
+    fi
+  done
+fi
 printf '%s\n' "$out"
