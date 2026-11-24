@@ -59,7 +59,7 @@
   anything piped into `sh`/`bash`/`python`/`node`/`iex`, for `Invoke-Expression`, for the PowerShell aliases `sc ac ni cpi mi ri ii`
   (like `Set-Content`/`New-Item`/... in any case), for a `cd` whose target has `$`, a backtick, a glob or `..` (the working
   directory persists into later calls), for extracting archives (`tar x`, `unzip`, `7z x`, `Expand-Archive`), and for any command longer
-  than 64 KB (it is not scanned; the scan is otherwise linear). Writes to `sitecustomize.py`, `usercustomize.py`, `conftest.py`,
+  than 32 KB (it is not scanned; the scan is otherwise linear). Writes to `sitecustomize.py`, `usercustomize.py`, `conftest.py`,
   `.npmrc` and `.yarnrc` ask like hooks. `curl`/`wget` taint the session only as a command word, and sensitive names inside a
   quoted commit message (`-m`), a grep/rg/findstr pattern or an `npm run <script>` name do not ask (a quoted text with `$` or a
   backtick still does).
