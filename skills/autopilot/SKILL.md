@@ -275,11 +275,24 @@ See everything at once (the expression honours `CLAUDE_CONFIG_DIR`):
 out of date (the hook says so in its reason).
 Human-readable reset time: `date -d @N '+%d.%m %H:%M'` (macOS: `date -r N '+%d.%m %H:%M'`).
 
+`schedule=` lines in `autopilot.conf` (grammar in the README) change both thresholds by time of day, date
+or distance to the weekly reset, so the plain 70% above may not be what applies now. Before the checks below run
+`cfg="${CLAUDE_CONFIG_DIR:-$HOME/.claude}"; bash "${CLAUDE_PLUGIN_ROOT}/scripts/autopilot-schedule.sh" --show "$cfg/autopilot.conf"`
+(read-only; a standalone install has no such script: read the `schedule=` lines yourself, apply the README grammar to the current local time, and where in doubt take the stricter number). It prints
+`five_limit=` and `week_limit=` (percent, 0 = that limit is off): in this section use THESE numbers instead of the
+defaults and the `five_hour_limit` / `weekly_limit` values, in the checks and in what you say to the user. `rule=`
+names the active rule, `burn=1` means the weekly quota expires at the reset (say so, and plan parallel work).
+`week_explicit=1`: the rule's own `week<=N` also applies on free days and in the last 24 hours before the reset,
+so the exceptions below do not apply to the weekly limit. If it prints `invalid: ...` a schedule line does not
+parse: do not start autopilot (the hook would switch it off at once), tell the user which line, and say to fix it
+(`/autopilot:doctor` shows it too). If the script is missing or fails for another reason, use the plain thresholds.
+
+(Thresholds below = the effective ones from `--show`.)
 - **5-hour limit at the threshold** — do not start autopilot. Say how much is used and when it
   resets. You may work in normal mode: do the task and stop. This rule always applies, even after
   "yes-yes-yes".
 - **Weekly limit at the threshold** — do not start without permission. Exceptions: today is a free
-  day (Sunday by default) or the weekly reset is less than 24 hours away. Ask in one message:
+  day (Sunday by default) or the weekly reset is less than 24 hours away. (Not with `week_explicit=1`.) Ask in one message:
   "The weekly limit is N% used and resets DD.MM at HH:MM. Autopilot may eat the rest of the week.
   To start anyway, reply "yes-yes-yes"." (In Russian: «да-да-да».)
   - Reply "yes-yes-yes" / «да-да-да» (case, spaces and hyphens do not matter) — start autopilot and

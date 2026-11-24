@@ -40,10 +40,17 @@ if [ -n "$fp$wp" ]; then
   fi
 fi
 
-lang=""
+lang=""; sched=""   # one read of the conf serves both: lang= (first line wins) and the schedule= lines
 if [ -f "$cfgdir/autopilot.conf" ]; then
+  langset=0
   while IFS= read -r ln || [ -n "$ln" ]; do
-    ln="${ln#"$bom"}"; ln="${ln%%#*}"; ln="${ln//[[:space:]]/}"; case "$ln" in lang=*) lang="${ln#lang=}"; break ;; esac
+    ln="${ln#"$bom"}"; ln="${ln%%#*}"
+    case "$ln" in *=*) ;; *) continue ;; esac
+    k="${ln%%=*}"; k="${k//[[:space:]]/}"; v="${ln#*=}"
+    case "$k" in
+      lang)     if [ "$langset" = 0 ]; then langset=1; lang="${v//[[:space:]]/}"; fi ;;
+      schedule) v="${v//$cr/}"; v="${v#"${v%%[![:space:]]*}"}"; if [ -n "$v" ]; then sched="$sched$v$nl"; fi ;;
+    esac
   done < "$cfgdir/autopilot.conf"
 fi
 case "$lang" in ru|RU|Ru|rU) lang=ru ;; esac   # the panel matches case-insensitively too
@@ -80,25 +87,23 @@ if [ -n "$proj" ] && [ -f "$proj/.claude/autopilot/on" ] && [ ! -L "$proj/.claud
   fi
 fi
 
-# Active schedule= rule (autopilot-schedule.sh next to this script; without it no rule is shown).
+# Active schedule= rule (autopilot-schedule.sh next to this script; without it no rule is shown). The weekly reset
+# comes from the usage file, like the hook's, so both pick the same rule. A line that does not parse is shown as such.
 rule=""; lib="${BASH_SOURCE[0]%/*}/autopilot-schedule.sh"
-if [ -f "$cfgdir/autopilot.conf" ] && [ -f "$lib" ]; then
-  txt="$(< "$cfgdir/autopilot.conf")"
-  case "$txt" in *schedule*)
-    sched=""
+if [ -n "$sched" ] && [ -f "$lib" ]; then
+  # shellcheck source=autopilot-schedule.sh
+  . "$lib"
+  tnow="${EPOCHSECONDS:-}"; [ -n "$tnow" ] || tnow="$(date +%s)"
+  case "${AUTOPILOT_TEST_NOW:-}" in ''|*[!0-9]*) ;; *) if [ "${AUTOPILOT_TEST:-}" = 1 ]; then tnow="$AUTOPILOT_TEST_NOW"; fi ;; esac
+  twr=0
+  if [ -f "$u" ]; then
     while IFS= read -r ln || [ -n "$ln" ]; do
-      ln="${ln#"$bom"}"; ln="${ln%%#*}"; ln="${ln%"$cr"}"
-      case "$ln" in *=*) k="${ln%%=*}"; k="${k//[[:space:]]/}"; v="${ln#*=}"; v="${v#"${v%%[![:space:]]*}"}"
-        [ "$k" = schedule ] && [ -n "$v" ] && sched="$sched$v$nl" ;; esac
-    done <<< "$txt"
-    if [ -n "$sched" ]; then
-      # shellcheck source=autopilot-schedule.sh
-      . "$lib"
-      tnow="${AUTOPILOT_TEST_NOW:-${EPOCHSECONDS:-}}"; [ -n "$tnow" ] || tnow="$(date +%s)"
-      twr="${wr%%.*}"; case "$twr" in ''|*[!0-9]*) twr=0 ;; esac
-      sched_pick "$tnow" "$twr"; [ -n "$SCH_RULE" ] && rule="⏱ $SCH_RULE"
-    fi ;;
-  esac
+      case "$ln" in week_reset=*) twr="${ln#*=}"; twr="${twr%%.*}"; twr="${twr%"$cr"}" ;; esac
+    done < "$u"
+    case "$twr" in ''|*[!0-9]*) twr=0 ;; esac
+  fi
+  sched_pick "$tnow" "$twr"
+  if [ -n "$SCH_BAD" ]; then rule="⏱ ✗ $SCH_BAD"; elif [ -n "$SCH_RULE" ]; then rule="⏱ $SCH_RULE"; fi
 fi
 [ -n "$rule" ] && mark="${mark:+$mark · }$rule"
 

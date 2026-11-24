@@ -71,8 +71,12 @@ block() {   # print the block decision (JSON-escaped without forks) and exit
   s="${s//[[:cntrl:]]/ }"
   printf '{"decision":"block","reason":"%s"}\n' "$s"; exit 0
 }
-clock() { now="${AUTOPILOT_TEST_NOW:-${EPOCHSECONDS:-}}"; [ -n "$now" ] || now="$(date +%s)"; }   # AUTOPILOT_TEST_NOW: fake clock, tests only   # bash 3.2 has no EPOCHSECONDS
+clock() {   # AUTOPILOT_TEST_NOW (all digits) is a fake clock, honoured only with AUTOPILOT_TEST=1: tests only
+  now="${EPOCHSECONDS:-}"; [ -n "$now" ] || now="$(date +%s)"   # bash 3.2 has no EPOCHSECONDS
+  case "${AUTOPILOT_TEST_NOW:-}" in ''|*[!0-9]*) ;; *) if [ "${AUTOPILOT_TEST:-}" = 1 ]; then now="$AUTOPILOT_TEST_NOW"; fi ;; esac
+}
 # >>> schedule
+SCHED_DF=""   # which `date` form works on this system: d = GNU (-d @N), r = BSD (-r N), n = none; remembered per run
 sched_tm() {   # sched_tm HH:MM -> R minutes since midnight ("" = invalid)
   local re='^([0-9]{1,2}):([0-9]{2})$'; R=""
   if [[ $1 =~ $re ]] && [ $((10#${BASH_REMATCH[1]})) -lt 24 ] && [ $((10#${BASH_REMATCH[2]})) -lt 60 ]; then
@@ -87,24 +91,37 @@ sched_dt() {   # sched_dt YYYY-MM-DD -> R as the integer YYYYMMDD ("" = invalid)
   fi
 }
 sched_pick() {   # sched_pick <now> <weekly reset epoch or 0>; reads $sched
-  SCH_RULE=""; SCH_5=""; SCH_W=""; SCH_ONLY=0; SCH_BURN=0
+  SCH_RULE=""; SCH_5=""; SCH_W=""; SCH_ONLY=0; SCH_BURN=0; SCH_BAD=""
   [ -n "${sched:-}" ] || return 0
-  local now="$1" wr="${2:-0}" t tod day ln txt w wa wset wb ok c5 cw burn only ex
+  local now="$1" wr="${2:-0}" t="" tod=0 day=0 tv=1 hit=0 li=0 first ln txt w wa wb ok c5 cw burn only ex
   local redur='^([0-9]{1,5})([mhd])$' recap='^[0-9]{1,3}$' rerng='^([0-9]{1,2}:[0-9]{2})-([0-9]{1,2}:[0-9]{2})$'
+  local retm='^[0-9]{2} [0-9]{2} [0-9]{8}$'
   if printf '%(%H)T' 0 >/dev/null 2>&1; then printf -v t '%(%H %M %Y%m%d)T' "$now"
-  else t="$(date -d "@$now" '+%H %M %Y%m%d' 2>/dev/null || date -r "$now" '+%H %M %Y%m%d' 2>/dev/null)"; fi
-  set -f; set -- $t; set +f
-  tod=$((10#${1:-0} * 60 + 10#${2:-0})); day=$((10#${3:-0}))
+  else
+    case "$SCHED_DF" in
+      d) t="$(date -d "@$now" '+%H %M %Y%m%d' 2>/dev/null)" ;;
+      r) t="$(date -r "$now" '+%H %M %Y%m%d' 2>/dev/null)" ;;
+      n) ;;
+      *) t="$(date -d "@$now" '+%H %M %Y%m%d' 2>/dev/null)"
+         if [[ $t =~ $retm ]]; then SCHED_DF=d
+         else t="$(date -r "$now" '+%H %M %Y%m%d' 2>/dev/null)"; if [[ $t =~ $retm ]]; then SCHED_DF=r; else SCHED_DF=n; fi; fi ;;
+    esac
+  fi
+  if [[ $t =~ $retm ]]; then
+    set -f; set -- $t; set +f
+    tod=$((10#$1 * 60 + 10#$2)); day=$((10#$3))
+  else tv=0; fi   # no clock: nothing can match (the conf thresholds apply), but every line is still checked
   while IFS= read -r ln; do
     [ -n "$ln" ] || continue
+    li=$((li + 1))
     set -f; set -- $ln; set +f
-    txt="$*"; w=always; wa=0; wset=0; ok=1; c5=""; cw=""; burn=0; only=0; ex=0
+    txt="$*"; w=always; wa=0; wb=0; ok=1; c5=""; cw=""; burn=0; only=0; ex=0; first=1
     while [ $# -gt 0 ] && [ "$ok" = 1 ]; do
       case "$1" in
-        always)   [ "$wset" = 0 ] && wset=1 || ok=0; w=always ;;
+        always)   [ "$first" = 1 ] || ok=0; w=always ;;
         until|after|date|week-last)
-          [ "$wset" = 0 ] && [ $# -ge 2 ] || { ok=0; break; }
-          wset=1; w="$1"
+          [ "$first" = 1 ] && [ $# -ge 2 ] || { ok=0; break; }
+          w="$1"
           case "$1" in
             until|after) sched_tm "$2"; wa="$R" ;;
             date)        sched_dt "$2"; wa="$R" ;;
@@ -115,19 +132,23 @@ sched_pick() {   # sched_pick <now> <weekly reset epoch or 0>; reads $sched
           esac
           [ -n "$wa" ] || ok=0
           shift ;;
-        expires)  [ $# -ge 2 ] || { ok=0; break; }; sched_dt "$2"; ex="${R:-}"; [ -n "$ex" ] || ok=0; shift ;;
-        five\<=*) c5="${1#*<=}"; if [[ $c5 =~ $recap ]]; then c5=$((10#$c5)); else ok=0; fi ;;
-        week\<=*) cw="${1#*<=}"; if [[ $cw =~ $recap ]]; then cw=$((10#$cw)); else ok=0; fi ;;
-        burn)     burn=1 ;;
-        only)     only=1 ;;
-        *)        if [[ $1 =~ $rerng ]] && [ "$wset" = 0 ]; then
+        expires)  [ $# -ge 2 ] && [ "$ex" = 0 ] || { ok=0; break; }; sched_dt "$2"; ex="${R:-}"; [ -n "$ex" ] || ok=0; shift ;;
+        five\<=*) [ -z "$c5" ] || ok=0; c5="${1#*<=}"; if [[ $c5 =~ $recap ]] && [ $((10#$c5)) -le 100 ]; then c5=$((10#$c5)); else ok=0; fi ;;
+        week\<=*) [ -z "$cw" ] || ok=0; cw="${1#*<=}"; if [[ $cw =~ $recap ]] && [ $((10#$cw)) -le 100 ]; then cw=$((10#$cw)); else ok=0; fi ;;
+        burn)     [ "$burn" = 0 ] || ok=0; burn=1 ;;
+        only)     [ "$only" = 0 ] || ok=0; only=1 ;;
+        *)        if [[ $1 =~ $rerng ]] && [ "$first" = 1 ]; then
                     wb="${BASH_REMATCH[2]}"; sched_tm "${BASH_REMATCH[1]}"; wa="$R"; sched_tm "$wb"
-                    if [ -n "$wa" ] && [ -n "$R" ]; then wset=1; w=range; wb="$R"; else ok=0; fi
+                    if [ -n "$wa" ] && [ -n "$R" ]; then w=range; wb="$R"; else ok=0; fi
                   else ok=0; fi ;;
       esac
-      shift
+      first=0; shift
     done
-    [ "$ok" = 1 ] || continue
+    if [ "$ok" != 1 ]; then
+      SCH_RULE=""; SCH_5=""; SCH_W=""; SCH_ONLY=0; SCH_BURN=0; SCH_BAD="schedule line $li does not parse: $txt"
+      return 0
+    fi
+    [ "$hit" = 0 ] && [ "$tv" = 1 ] || continue
     [ "$ex" = 0 ] || [ "$day" -le "$ex" ] || continue
     case "$w" in
       until)     [ "$tod" -lt "$wa" ] || continue ;;
@@ -137,9 +158,16 @@ sched_pick() {   # sched_pick <now> <weekly reset epoch or 0>; reads $sched
       date)      [ "$day" = "$wa" ] || continue ;;
       week-last) [ "$wr" -gt "$now" ] && [ $((wr - now)) -le "$wa" ] || continue ;;
     esac
-    SCH_RULE="$txt"; SCH_5="$c5"; SCH_W="$cw"; SCH_ONLY="$only"; SCH_BURN="$burn"
-    return 0
+    hit=1; SCH_RULE="$txt"; SCH_5="$c5"; SCH_W="$cw"; SCH_ONLY="$only"; SCH_BURN="$burn"   # keep reading: later lines are still checked
   done <<< "$sched"
+  return 0
+}
+sched_eff() {   # applies the picked rule to the caller's lim5 / limw (percent, 0 = off)
+  if [ -n "$SCH_RULE" ]; then
+    if [ "$SCH_ONLY" = 1 ]; then lim5=0; limw=0; fi
+    if [ -n "$SCH_5" ]; then lim5="$SCH_5"; fi
+    if [ -n "$SCH_W" ]; then limw="$SCH_W"; elif [ "$SCH_BURN" = 1 ]; then limw=0; fi
+  fi
   return 0
 }
 # <<< schedule
@@ -664,13 +692,13 @@ u="$cfgdir/autopilot-usage"; limnote=""; burnnote=""; stalemax=900
 # schedule= rules (see sched_pick): the first matching rule replaces the thresholds; no rule = the thresholds above.
 sched_apply() {   # sched_apply <weekly reset epoch or 0>
   [ -n "$sched" ] || return 0
-  sched_pick "$now" "$1"; [ -n "$SCH_RULE" ] || return 0
+  sched_pick "$now" "$1"
+  # One bad schedule= line anywhere: fail closed, loudly (a skipped line could leave a looser limit than written).
+  [ -z "$SCH_BAD" ] || offblock "Autopilot is now OFF: $SCH_BAD; fix $conf (see the schedule section of the README) and say 'enable autopilot' again. Start nothing new: bring the current change to a working state or revert it, commit, note in $logref where you stopped, and give the user the summary from section 9 (Stopping) of the autopilot skill, in their language."
+  [ -n "$SCH_RULE" ] || return 0
   [ "$1" -gt "$now" ] || set -- ""
-  if [ "$SCH_ONLY" = 1 ]; then lim5=0; limw=0; fi
-  [ -z "$SCH_5" ] || lim5="$SCH_5"
-  [ -z "$SCH_W" ] || limw="$SCH_W"
+  sched_eff
   if [ "$SCH_BURN" = 1 ]; then
-    [ -n "$SCH_W" ] || limw=0
     burnnote=" Burn mode (schedule rule '$SCH_RULE'): the weekly limit resets ${1:+at $(hm "$1") }and whatever is unused by then is lost, so use it now: split the work into independent parts and run them in parallel (several subagents at once, each on the cheapest model that will certainly cope), instead of one step at a time."
   fi
 }
@@ -695,8 +723,9 @@ if [ -f "$u" ]; then
     offblock "The 5-hour limit is ${fp}% used (threshold ${lim5}%) and autopilot is now OFF. Start nothing new: bring the current change to a working state or revert it, commit, note in $logref where you stopped, and give the user the summary from section 9 (Stopping) of the autopilot skill, in their language. Tell them the limit resets at $(hm "$fr") and that they can then say 'enable autopilot' again."
   fi
   if [ "$limw" -gt 0 ] && [ -n "$wp" ] && [ "$now" -lt "$wr" ] && [ "$wp" -ge "$limw" ] \
-     && [ $((wr - now)) -gt 86400 ] && { [ ! -f "$unl" ] || [ -L "$unl" ]; }; then   # a linked unlock is not the skill's
-    case "$free" in *" $(date +%u) "*) ;; *)
+     && { [ -n "$SCH_W" ] || [ $((wr - now)) -gt 86400 ]; } && { [ ! -f "$unl" ] || [ -L "$unl" ]; }; then   # a linked unlock is not the skill's
+    fd=" "; [ -n "$SCH_W" ] || fd="$free"   # an explicit week<=N beats the free days
+    case "$fd" in *" $(date +%u) "*) ;; *)
       offblock "The weekly limit is ${wp}% used (threshold ${limw}%) with no unlock, and autopilot is now OFF. Bring the current change to a working state or revert it, commit and note in $logref where you stopped. Then ask the user per section 2 (Limits) of the autopilot skill whether to continue at the risk of using up the rest of the weekly limit; only the reply 'yes-yes-yes' unlocks it."
     esac
   fi
