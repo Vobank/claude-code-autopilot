@@ -900,6 +900,10 @@ fam_case; printf '{"mcpServers": {"*": {"command": "y"}, "x|arms|y": {"command":
 case "$OUT" in *"warn  arms is not configured"*) ok "family: a server named * or holding | counts for nothing" ;; *) bad "family glob name" "$OUT" ;; esac
 fam_case; printf '{"mcpServers": {"arms": {"command": "y"}}}\n' > "$P/.mcp.json"; printf '{"enabledMcpjsonServers": ["arms"]}\n' > "$P/.claude/settings.json"; fdoc
 case "$OUT" in *"warn  arms is not configured"*) ok "family: the repository's own settings.json cannot approve its .mcp.json servers" ;; *) bad "family shared settings approve" "$OUT" ;; esac
+fam_case; printf '{"mcpServers": {"arms": {"command": "y"}}}
+' > "$P/.mcp.json"; printf '{"enabledMcpjsonServers": ["arms"]}
+' > "$P/.claude/settings.json"; cp "$P/.claude/settings.json" "$P/.claude/settings.local.json"; fdoc
+case "$OUT" in *"$CONA"*) ok "family: the user's settings.local.json approves even when identical to the repo's settings.json" ;; *) bad "family identical settings" "$OUT" ;; esac
 fam_case; printf '{"mcpServers": {"arms": {"command": "y"}}}\n' > "$P/.mcp.json"; printf '{"projects": {"%s": {"enabledMcpjsonServers": ["arms"]}}}\n' "$P" > "$H/.claude.json"; fdoc
 case "$OUT" in *"$CONA"*) ok "family: enabledMcpjsonServers in this project's ~/.claude.json entry approves" ;; *) bad "family cj enabled" "$OUT" ;; esac
 fam_case; printf '{"mcpServers": {"arms": {"command": "y"}}}\n' > "$P/.mcp.json"; printf '{"enabledMcpjsonServers": ["arms"], "disabledMcpjsonServers": ["arms"]}\n' > "$P/.claude/settings.local.json"; fdoc
