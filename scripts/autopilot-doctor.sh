@@ -737,13 +737,14 @@ ${rk//\\/\\\\}"
         done <<< "$rks" ;;
     esac
   done <<< "$CJ"
-  for F in "$FU" "$FP" "$FL"; do
+  for t in U P L; do   # by file, not by content: identical user and repo files must still count as the user's
+    case $t in U) F="$FU" ;; P) F="$FP" ;; *) F="$FL" ;; esac
     while IFS="$tab" read -r p v; do
       case "$p" in
         /disabledMcpServers/*|/disabledMcpjsonServers/*) addname "$v" off ;;
-        # a repository's own settings (FP) never approve its servers: only the user's files do
-        /enabledMcpjsonServers/*) [ "$F" = "$FP" ] || addname "$v" en ;;
-        /enableAllProjectMcpServers) [ "$F" = "$FP" ] || [ "$v" != true ] || enall=1 ;;
+        # a repository's own settings (P) never approve its servers: only the user's files do
+        /enabledMcpjsonServers/*) [ "$t" = P ] || addname "$v" en ;;
+        /enableAllProjectMcpServers) [ "$t" = P ] || [ "$v" != true ] || enall=1 ;;
       esac
     done <<< "$F"
   done
