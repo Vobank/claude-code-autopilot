@@ -2650,7 +2650,7 @@ export TZ=UTC
 T0="$(date -u -d '2026-11-23 18:00' +%s 2>/dev/null || date -u -j -f '%Y-%m-%d %H:%M' '2026-11-23 18:00' +%s)"
 # sched_case <seconds after 18:00> <five%> <five resets in s> <week%> <week resets in s> <conf text>
 sched_case() {
-  new_case; export AUTOPILOT_TEST_NOW=$((T0 + $1))
+  new_case; export AUTOPILOT_TEST=1 AUTOPILOT_TEST_NOW=$((T0 + $1))
   printf 'five_pct=%s\nfive_reset=%s\nweek_pct=%s\nweek_reset=%s\nupdated=%s\n' "$2" $((AUTOPILOT_TEST_NOW + $3)) "$4" $((AUTOPILOT_TEST_NOW + $5)) "$AUTOPILOT_TEST_NOW" > "$H/.claude/autopilot-usage"
   printf '%b' "$6" > "$H/.claude/autopilot.conf"
 }
@@ -2693,10 +2693,30 @@ sched_case 0 80 3600 10 432000 'schedule=until 19:00 five<=90 expires 2026-11-22
 expect "expires yesterday: rule is ignored" off "(threshold 70%)"
 sched_case 0 80 3600 10 432000 'schedule=until 19:00 five<=90 expires 2026-11-23\n'; hook
 expect "expires today: still valid on its last day" continue "$ON"
-for bad_line in 'until 25:00 five<=90' 'until' 'five<=abc' 'five<=90 until 19:00 after 17:00' 'sometime five<=90' 'week-last 20x burn' 'date 2026-13-01'; do
-  sched_case 0 80 3600 10 432000 "schedule=$bad_line\n"; hook
-  expect "bad rule «$bad_line» is ignored (default 70 stops)" off "(threshold 70%)"
+for bad_line in 'until 25:00 five<=90' 'until' 'five<=abc' 'five<=90 until 19:00 after 17:00' 'sometime five<=90' 'week-last 20x burn' 'date 2026-13-01' \
+    'five<=150' 'five <= 50' '22:00-06.00 five<=30' 'five<=50 five<=60' 'week<=1 week<=2' 'burn burn' 'only only' \
+    'until 19:00 expires 2026-12-01 expires 2026-12-02' 'five<=90 until 19:00' 'five<=90 always'; do
+  sched_case 0 10 3600 10 432000 "schedule=$bad_line\n"; hook   # usage is low: only the bad line can switch autopilot off
+  expect "bad line «$bad_line» switches autopilot off and names itself" off "schedule line 1 does not parse: $bad_line; fix"
 done
+sched_case 0 10 3600 10 432000 'schedule=until 19:00 five<=90\nschedule=five<=abc\n'; hook
+expect "a bad line AFTER a matching one is not skipped: autopilot off, line 2 named" off "schedule line 2 does not parse: five<=abc"
+sched_case 0 10 3600 10 432000 '# c\nschedule=until 19:00 five<=90\n\nschedule=oops\n'; hook
+expect "a bad line off even with the usage far below every threshold" off "fix"
+sched_case 0 10 3600 10 432000 'schedule=five<=100\nschedule=always week<=0 only\nschedule=until 19:00 five<=0\n'; hook
+expect "caps 0 and 100 are valid" continue "$ON"
+# explicit week<=N beats the built-in exemptions: last 24 h before the reset, free days
+sched_case 0 10 3600 80 43200 'schedule=week-last 1d week<=50\n'; hook
+expect "explicit week<=50 is enforced in the last 24 h before the weekly reset" off "(threshold 50%)"
+sched_case 0 10 3600 80 43200 'schedule=week-last 1d five<=90\n'; hook
+expect "no explicit week cap: the last-24 h exemption still applies" continue "$ON"
+sched_case 0 10 3600 80 432000 'schedule=always week<=50\n'; DAYDIR="$SUN" hook
+expect "explicit week<=50 is enforced on a free day (Sunday)" off "(threshold 50%)"
+sched_case 0 10 3600 80 432000 'schedule=always five<=90\n'; DAYDIR="$SUN" hook
+expect "without an explicit week cap the free day still exempts" continue "$ON"
+# the window must be the first word
+sched_case 0 80 3600 10 432000 'schedule=five<=90 until 19:00\n'; hook
+expect "window after a cap is invalid" off "does not parse"
 sched_case 0 80 3600 10 432000 '\xef\xbb\xbfschedule=until 19:00 five<=90\r\n'; hook
 expect "BOM and CRLF in autopilot.conf" continue "$ON"
 sched_case 0 80 3600 10 432000 'schedule=until 19:00 five<=$(touch '"$C"'/pwned)\n'; hook
@@ -2722,7 +2742,74 @@ if [ "$HASGIT" = 1 ]; then
   printf 'schedule=until 18:40 five<=90\n' > "$H/.claude/autopilot.conf"; rep
   grep -q 'Schedule rule: until 18:40 five<=90' "$A/report.md" 2>/dev/null && ok "report shows the active rule" || bad "report rule" "$(grep -i -A2 limits "$A/report.md" 2>&1 | head -4)"
 fi
-unset AUTOPILOT_TEST_NOW TZ
+# AUTOPILOT_TEST_NOW is a test hook: honoured only when it is all digits AND AUTOPILOT_TEST=1
+sched_case 0 80 3600 10 432000 'schedule=date 2026-11-23 five<=90\n'; usage 80 3600 10 432000   # real clock in the usage data
+( unset AUTOPILOT_TEST; export AUTOPILOT_TEST_NOW=$T0; hook; expect "AUTOPILOT_TEST_NOW without AUTOPILOT_TEST=1 is ignored by the hook (real date: the rule does not match)" off "(threshold 70%)" )
+sched_case 0 80 3600 10 432000 'schedule=date 2026-11-23 five<=90\n'; usage 80 3600 10 432000
+( export AUTOPILOT_TEST=1 AUTOPILOT_TEST_NOW="${T0}x"; hook; expect "a non-numeric AUTOPILOT_TEST_NOW is ignored even with AUTOPILOT_TEST=1" off "(threshold 70%)" )
+sched_case 0 10 3600 10 432000 'schedule=date 2026-11-23 five<=90\n'   # the real day is another one
+( unset AUTOPILOT_TEST; line "{\"rate_limits\":{\"five_hour\":{\"used_percentage\":7,\"resets_at\":$((T0 + 60))}}}"
+  [ "$OUT" = "5h: 7%" ] && ok "status line ignores AUTOPILOT_TEST_NOW without AUTOPILOT_TEST=1" || bad "status line fake clock" "output: $OUT" )
+for f in scripts/autopilot-stop.sh scripts/autopilot-statusline.sh scripts/autopilot-report.sh scripts/autopilot-schedule.sh; do
+  grep -q 'AUTOPILOT_TEST:-}" = 1' "$REPO/$f" && ok "$f checks AUTOPILOT_TEST=1 next to AUTOPILOT_TEST_NOW" || bad "$f fake clock guard" "no AUTOPILOT_TEST=1 check"
+done
+# --show: what applies now (the skill's start gate uses it)
+SCHED="$REPO/scripts/autopilot-schedule.sh"
+show() { OUT="$(AUTOPILOT_TEST=1 AUTOPILOT_TEST_NOW=$((T0 + ${1:-0})) bash "$SCHED" --show "$H/.claude/autopilot.conf" 2>&1)"; CODE=$?; }
+sched_case 0 10 3600 10 432000 'five_hour_limit=60\nschedule=until 18:40 five<=90 week<=40\n'; show
+case "$OUT" in *"rule=until 18:40 five<=90 week<=40"*"five_limit=90"*"week_limit=40"*"week_explicit=1"*) [ "$CODE" = 0 ] && ok "--show prints the active rule and its effective thresholds" || bad "--show exit" "$CODE" ;; *) bad "--show active rule" "$OUT" ;; esac
+show 3000
+case "$OUT" in *"rule=none"*"five_limit=60"*"week_limit=70"*"week_explicit=0"*) ok "--show outside the window: the conf's own thresholds (five_hour_limit=60)" ;; *) bad "--show no rule" "$OUT" ;; esac
+sched_case 0 10 3600 10 432000 'schedule=date 2026-11-23 only\n'; show
+case "$OUT" in *"five_limit=0"*"week_limit=0"*) ok "--show: only = both limits off" ;; *) bad "--show only" "$OUT" ;; esac
+sched_case 0 10 3600 10 1200 'schedule=week-last 30m burn\n'; show
+case "$OUT" in *"week_limit=0"*"burn=1"*) ok "--show reads the weekly reset from the usage file next to the conf (week-last, burn)" ;; *) bad "--show week-last" "$OUT" ;; esac
+sched_case 0 10 3600 10 432000 'schedule=until 19:00 five<=90\nschedule=five<=101\n'; show
+case "$OUT" in *"invalid: schedule line 2 does not parse: five<=101"*) [ "$CODE" = 1 ] && ok "--show: an invalid line is reported, exit 1" || bad "--show invalid exit" "$CODE" ;; *) bad "--show invalid" "$OUT" ;; esac
+OUT="$(bash "$SCHED" 2>&1)"; CODE=$?; [ "$CODE" = 2 ] && ok "autopilot-schedule.sh without --show <conf> prints usage, exit 2" || bad "schedule usage" "$CODE $OUT"
+# the library, directly: validation of every line, no clock, one date process per run
+dcount="$ROOT/dcount"; : > "$dcount"
+res="$( . "$SCHED"; printf() { return 1; }
+  date() { echo x >> "$dcount"; if [ "$1" = -r ]; then command date -u -d "@$2" "$3"; else return 1; fi; }
+  sched='until 23:59 five<=10'; sched_pick "$T0" 0; sched_pick "$T0" 0; echo "$SCH_RULE" )"
+[ "$(wc -l < "$dcount" | tr -d ' ')" = 3 ] && [ "$res" = "until 23:59 five<=10" ] && ok "BSD-style date: the working form is remembered (3 date calls for 2 evaluations, not 4)" || bad "date forks" "calls=$(wc -l < "$dcount") rule=[$res]"
+res="$( . "$SCHED"; printf() { return 1; }; date() { return 1; }; sched='until 23:59 five<=10'; sched_pick "$T0" 0; echo "r=[$SCH_RULE] b=[$SCH_BAD]" )"
+[ "$res" = "r=[] b=[]" ] && ok "no working date: no rule matches (conf thresholds apply), nothing flagged" || bad "no date" "$res"
+res="$( . "$SCHED"; printf() { return 1; }; date() { return 1; }; sched=$'always five<=10\nnonsense'; sched_pick "$T0" 0; echo "b=[$SCH_BAD]" )"
+[ "$res" = "b=[schedule line 2 does not parse: nonsense]" ] && ok "no working date: lines are still validated" || bad "no date validation" "$res"
+res="$( . "$SCHED"; for good in 'always five<=90' 'until 19:00 five<=100 week<=0 burn only expires 2026-12-31' '22:00-06:00' 'week-last 3d burn' 'date 2026-11-23 only'; do sched="$good"; sched_pick "$T0" 0; [ -z "$SCH_BAD" ] || echo "REJECTED $good"; done )"
+[ -z "$res" ] && ok "valid lines (caps 0 and 100, all words once) are accepted" || bad "valid lines" "$res"
+res="$( . "$SCHED"; sched=$'until 19:00 five<=90\nnonsense'; sched_pick "$T0" 0; echo "[$SCH_BAD] [$SCH_RULE]" )"
+[ "$res" = "[schedule line 2 does not parse: nonsense] []" ] && ok "SCH_BAD names the line; no rule applies" || bad "SCH_BAD" "$res"
+# status line: invalid line shown; week-last uses the usage file like the hook; one conf read
+sched_case 0 10 3600 10 432000 'schedule=five<=abc\n'
+line "{\"rate_limits\":{\"five_hour\":{\"used_percentage\":7,\"resets_at\":$((AUTOPILOT_TEST_NOW + 60))}}}"
+case "$OUT" in *"⏱ ✗ schedule line 1 does not parse: five<=abc"*) ok "status line shows an invalid schedule line" ;; *) bad "status line invalid" "$OUT" ;; esac
+sched_case 0 10 3600 10 1200 'schedule=week-last 30m burn\n'
+line '{}'
+[ "$OUT" = "⏱ week-last 30m burn" ] && ok "status line: week-last uses the weekly reset from the usage file (as the hook does), even when the input has no week window" || bad "status line week-last" "output: $OUT"
+grep -q '\$(< "\$cfgdir/autopilot.conf")' "$REPO/scripts/autopilot-statusline.sh" && bad "status line conf read" "still reads the conf with \$(< file)" || ok "status line reads the conf once, in its loop (no \$(< file) subshell)"
+# doctor: FAIL for an invalid schedule line, OK for good ones
+if [ "$HASGIT" = 1 ]; then
+  doc_case; printf 'schedule=until 18:40 five<=90\nschedule=after 18:40 five<=75 week<=60\n' >> "$CFG/autopilot.conf"; doc
+  dexpect "doctor: valid schedule= lines are not a problem" 0 ""
+  case "$OUT" in *"unknown key"*) bad "doctor schedule key" "schedule= reported as unknown: $OUT" ;; *) ok "doctor knows the schedule= key" ;; esac
+  doc_case; printf 'schedule=until 18:40 five<=90\nschedule=five <= 50\n' >> "$CFG/autopilot.conf"; doc
+  dexpect "doctor: a schedule line that does not parse is a FAIL naming the line" 1 "schedule line 2 does not parse: five <= 50"
+  case "$OUT" in *"switches autopilot OFF"*) ok "doctor says what the hook will do" ;; *) bad "doctor consequence" "$OUT" ;; esac
+fi
+# the skill's start gate uses the schedule-aware thresholds
+grep -q 'autopilot-schedule.sh" --show' "$SKILL" && grep -q 'week_explicit' "$SKILL" && ok "SKILL section 2 reads the effective thresholds with autopilot-schedule.sh --show" || bad "SKILL schedule" "no --show call / week_explicit"
+# README: the examples parse, the Configuration block stays the first ini block, wording matches the behaviour
+for readme in README.md README.ru.md; do
+  new_case; awk '/^### (Limits as a schedule|Лимиты по расписанию)$/ {h=1} h && /^```ini$/ {on=1; next} on && /^```$/ {exit} on { sub(/[ \t]+#.*$/, ""); print }' "$readme" > "$H/.claude/autopilot.conf"
+  [ -s "$H/.claude/autopilot.conf" ] && show && [ "$CODE" = 0 ] && ok "$readme: every schedule example parses" || bad "$readme schedule examples" "$OUT"
+  awk '/^```ini$/ {getline; print; exit}' "$readme" | grep -q '^schedule' && bad "$readme first ini block" "the schedule example comes first" || ok "$readme: the first ini block is the Configuration block, not the schedule example" || bad "$readme first ini block" "$(awk '/^```ini$/ {getline; print; exit}' "$readme")"
+done
+grep -q 'ignored, so a typo never loosens' README.md && bad "README schedule wording" "still claims a typo is ignored" || ok "README no longer claims a bad schedule line is ignored"
+grep -q 'does not parse' README.md && grep -q 'does not parse' README.ru.md && ok "README and README.ru describe the invalid-line behaviour" || bad "README invalid line" "missing"
+grep -q -- '--show' README.md && grep -q -- '--show' README.ru.md && grep -q 'week<=N. is also enforced on free days' README.md && ok "README and README.ru document --show and the explicit-week exemption rule" || bad "README --show / exemptions" "missing"
+unset AUTOPILOT_TEST_NOW AUTOPILOT_TEST TZ
 
 echo
 echo "Passed: $pass, failed: $fails"

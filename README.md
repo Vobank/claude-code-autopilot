@@ -272,31 +272,7 @@ checks never run from the Stop hook or the status line.
 | Sunday, or the weekly reset is < 24 h away | Weekly rule does not apply |
 | No limit data (API-key login, first seconds of a session) | Limit rules inactive; autopilot says so at start |
 
-### Limits as a schedule
-
-`schedule=` lines (as many as you like, unlike the other keys) change the thresholds by time of day, date or distance to the weekly reset. The first line that parses and matches right now wins; no line matches (or none exists) means the thresholds above, exactly as without the feature.
-
-```ini
-schedule=until 18:40 five<=90          # before 18:40 local: stop the 5-hour window at 90%
-schedule=after 18:40 five<=75          # from 18:40: stop at 75%
-schedule=week-last 20m burn            # the last 20 min before the weekly reset: use it or lose it
-schedule=date 2026-11-23 only          # that day: no limits at all
-```
-
-Grammar, words separated by spaces, after the optional window in any order:
-`[WINDOW] [five<=N] [week<=N] [burn] [only] [expires YYYY-MM-DD]`
-
-| Word | Meaning |
-|---|---|
-| `always` (default), `until HH:MM`, `after HH:MM`, `HH:MM-HH:MM` | Local 24 h time window; the range may wrap midnight (`22:00-06:00`) |
-| `date YYYY-MM-DD` | That local day only |
-| `week-last 30m` / `2h` / `3d` | The last N before the weekly reset (needs limit data) |
-| `five<=N`, `week<=N` | This rule's threshold: stop when usage reaches N% (0 = no limit); replaces `five_hour_limit` / `weekly_limit` |
-| `only` | Caps the rule does not name are off (otherwise they keep the conf values) |
-| `burn` | Weekly limit off (unless `week<=N`), and the reason tells Claude to split the work and run subagents in parallel, because the unused weekly quota is lost at the reset |
-| `expires YYYY-MM-DD` | The rule is ignored after that day (inclusive) |
-
-A line that does not parse is ignored, so a typo never loosens the limits by accident. The status line (`⏱ <rule>`) and the review packet show the rule that is active; they need `scripts/autopilot-schedule.sh` next to them (the plugin has it). The hook only reads these lines, it never runs them. Tests set a fake clock with `AUTOPILOT_TEST_NOW` (epoch seconds); do not set it yourself.
+With `schedule=` lines in `autopilot.conf` the thresholds can differ by time of day (see "Limits as a schedule" under Configuration).
 
 ## Configuration
 
@@ -324,6 +300,32 @@ flight_recorder=1
 ```
 
 `#` starts a comment anywhere on a line, so inline comments after a value are fine too.
+
+### Limits as a schedule
+
+`schedule=` lines (as many as you like, unlike the other keys) change the thresholds by time of day, date or distance to the weekly reset. The first line that matches right now wins; no line matches (or none exists) means the thresholds above, exactly as without the feature. Every line is checked, matching or not (see "A line that does not parse" below).
+
+```ini
+schedule=until 18:40 five<=90          # before 18:40 local: stop the 5-hour window at 90%
+schedule=after 18:40 five<=75          # from 18:40: stop at 75%
+schedule=week-last 20m burn            # the last 20 min before the weekly reset: use it or lose it
+schedule=date 2026-11-23 only          # that day: no limits at all
+```
+
+Grammar, words separated by spaces; the window, if any, must be the FIRST word, the others follow in any order, each at most once:
+`[WINDOW] [five<=N] [week<=N] [burn] [only] [expires YYYY-MM-DD]`
+
+| Word | Meaning |
+|---|---|
+| `always` (default), `until HH:MM`, `after HH:MM`, `HH:MM-HH:MM` | Local 24 h time window; the range may wrap midnight (`22:00-06:00`) |
+| `date YYYY-MM-DD` | That local day only |
+| `week-last 30m` / `2h` / `3d` | The last N before the weekly reset (needs limit data) |
+| `five<=N`, `week<=N` | This rule's threshold: stop when usage reaches N% (0 = no limit); N is 0..100; an explicit `week<=N` is also enforced on free days and in the last 24 h before the weekly reset (an explicit rule beats those built-in exemptions); replaces `five_hour_limit` / `weekly_limit` |
+| `only` | Caps the rule does not name are off (otherwise they keep the conf values) |
+| `burn` | Weekly limit off (unless `week<=N`), and the reason tells Claude to split the work and run subagents in parallel, because the unused weekly quota is lost at the reset |
+| `expires YYYY-MM-DD` | The rule is ignored after that day (inclusive) |
+
+**A `schedule=` line that does not parse is an error, never a skipped line** (a typo, `five<=150`, `five <= 50` with spaces, `22:00-06.00`, the same cap twice, an unknown word, a window that is not the first word): the hook switches autopilot OFF at its next stop and says "schedule line N does not parse: ...; fix autopilot.conf", `/autopilot:doctor` reports it as FAIL and the status line shows `⏱ ✗`. Skipping it silently could leave a looser limit than you wrote. Without a working `date` on a very old bash no rule matches, so the thresholds above apply. To see what applies now: `bash scripts/autopilot-schedule.sh --show ~/.claude/autopilot.conf` (the skill uses it before it starts). The status line (`⏱ <rule>`) and the review packet show the rule that is active; they need `scripts/autopilot-schedule.sh` next to them (the plugin has it). The hook only reads these lines, it never runs them. Tests set a fake clock with `AUTOPILOT_TEST_NOW` (epoch seconds), honoured only together with `AUTOPILOT_TEST=1`; do not set either yourself.
 
 ## Lessons across projects
 

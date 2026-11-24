@@ -46,7 +46,8 @@ fi
 if [ -n "$top" ] && [ -n "$(git_ ls-files -- .claude/autopilot 2>/dev/null | head -n 1)" ]; then
   die "git tracks files in $d: they came with the repository, not reported"
 fi
-now="${AUTOPILOT_TEST_NOW:-${EPOCHSECONDS:-}}"; [ -n "$now" ] || now="$(date +%s)"   # AUTOPILOT_TEST_NOW: tests only
+now="${EPOCHSECONDS:-}"; [ -n "$now" ] || now="$(date +%s)"
+case "${AUTOPILOT_TEST_NOW:-}" in ''|*[!0-9]*) ;; *) if [ "${AUTOPILOT_TEST:-}" = 1 ]; then now="$AUTOPILOT_TEST_NOW"; fi ;; esac   # a fake clock: all digits AND AUTOPILOT_TEST=1, tests only
 
 # --- isolation=worktree: the run's commits live in its own worktree, recorded in .claude/autopilot/worktree ----------
 # (worktree=, branch=, base=, from=; written by autopilot-worktree.sh). Which run the report is about is said by the
@@ -458,10 +459,9 @@ if [ -f "$cfgdir/autopilot.conf" ] && [ -f "$lib" ]; then
     # shellcheck source=autopilot-schedule.sh
     . "$lib"
     sched_pick "$now" "${wr:-0}"
-    if [ -n "$SCH_RULE" ]; then
-      T_rule="Schedule rule"; [ "$lang" = ru ] && T_rule="Правило расписания"
-      limits="${limits:+$limits · }$T_rule: $SCH_RULE"
-    fi
+    T_rule="Schedule rule"; [ "$lang" = ru ] && T_rule="Правило расписания"
+    if [ -n "$SCH_BAD" ]; then limits="${limits:+$limits · }$T_rule: ✗ $SCH_BAD"
+    elif [ -n "$SCH_RULE" ]; then limits="${limits:+$limits · }$T_rule: $SCH_RULE"; fi
   fi
 fi
 
