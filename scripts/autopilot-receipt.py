@@ -67,6 +67,8 @@ def tmp_name(out, tag):
 
 
 def dirty(repo):
+    """True if tracked files have uncommitted changes. Untracked files do not count (they are not in any commit's tree
+    but also rarely change a gate's result; the flag is a hint, not a guarantee)."""
     try:
         return bool(git(repo, "status", "--porcelain", "--untracked-files=no"))
     except RuntimeError:

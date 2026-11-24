@@ -2349,7 +2349,7 @@ PYEOF
   # a repo-root json.py must not run: every python call in the receipt path is isolated (-I)
   MK="$C/pwned-marker"; command -v cygpath >/dev/null 2>&1 && MK="$(cygpath -m "$MK")"
   printf 'open(%s, "w").write("pwned")\n' "'$MK'" > "$P/json.py"
-  rm -f "$RC"; rep
+  rm -f "$RC"; (cd "$P" && rep)   # cwd = the project, where the hostile json.py is importable
   [ ! -e "$C/pwned-marker" ] && [ -f "$RC" ] && ok "receipt: a hostile json.py in the project is not imported (python -I)" || bad "receipt json.py" "marker=$([ -e "$C/pwned-marker" ] && echo yes) rc=$([ -f "$RC" ] && echo yes)"
   rm -f "$P/json.py"
   # planted links are never written through
@@ -2364,6 +2364,29 @@ PYEOF
     rm -f "$RC.tmp" "$RC.head"
   else echo "  (symlinks unavailable: link tests skipped)"; fi
   rm -f "$A/receipt-log.jsonl"; mv "$C/log.bak" "$A/receipt-log.jsonl"
+  # link refusal without real symlinks (works on Windows too): islink is patched to say "link"
+  cat > "$C/linktest.py" <<'PYEOF'
+import importlib.util, os, sys
+spec = importlib.util.spec_from_file_location("rcp", sys.argv[1]); m = importlib.util.module_from_spec(spec); spec.loader.exec_module(m)
+d = sys.argv[2]; real = os.path.islink; log = os.path.join(d, "log.jsonl"); out = os.path.join(d, "r.json")
+open(log, "w").write('{"type":"gate","commit":"abcdef1234","cmd":"x","exit":0,"output_sha256":"0"}' + chr(10))
+os.path.islink = lambda p: True
+try:
+    m.append(log, {"type": "review"}); raise SystemExit("append wrote through a link")
+except OSError:
+    pass
+try:
+    m.open_safe(out + ".tmp", os.O_WRONLY | os.O_CREAT); raise SystemExit("open_safe wrote through a link")
+except OSError:
+    pass
+assert m.read_flight(log) == [], "read_flight read a link"
+os.path.islink = real
+assert len(m.read_flight(log)) == 1 and os.path.getsize(log) > 0
+PYEOF
+  mkdir -p "$C/lt"; LP="$C/lt"; RP="$RCP"
+  if command -v cygpath >/dev/null 2>&1; then LP="$(cygpath -m "$LP")"; RP="$(cygpath -m "$RP")"; fi
+  OUT="$("$PY" -I "$C/linktest.py" "$RP" "$LP" 2>&1)"; CODE=$?
+  [ "$CODE" = 0 ] && [ ! -e "$C/lt/r.json.tmp" ] && ok "receipt: append/open_safe/read_flight refuse links (islink patched, any platform)" || bad "receipt link refusal" "$CODE $OUT"
   # dirty gates and orphan records
   echo x >> "$P/$(git -C "$P" ls-files | head -1)"
   (cd "$P" && CLAUDE_PROJECT_DIR="$P" "$PY" -I "$RCP" gate --project "$P" -- "echo dirty run") >/dev/null
