@@ -12,15 +12,21 @@ Users: analysts and developers who live in the terminal.
 # Bar (definition of a finished professional product)
 - [x] `pipx install csvq` and `csvq "select …" data.csv` work on Linux/macOS/Windows (CI matrix)
 - [x] Architecture documented: docs/architecture.md + ADRs for engine and parsing
+  judged by: review #1
 - [x] Core split: parsing / planning / execution / output; no I/O in the core
 - [x] Messy CSV: BOM, `;` delimiter, quoted newlines, ragged rows → handled or a one-line error with row number
+  check: pytest -q tests/test_dialects.py
 - [ ] 1 GB file, simple filter: < 8 s, memory < 300 MB (streaming)
+  check: python bench/filter_1gb.py --max-seconds 8 --max-mb 300
 - [x] Errors: no tracebacks for user errors; exit codes 0/1/2 documented
+  check: pytest -q tests/test_cli_errors.py
 - [x] `--help` with examples; `--format table|csv|json`
 - [ ] Type inference with override (`--types amount=decimal`)
 - [x] Tests: 94% of core lines, golden files for output formats, property tests for the CSV dialect sniffer
 - [x] ruff + mypy --strict clean, pre-commit, CI on 3 OS
+  check: ruff check . && mypy --strict src
 - [ ] README: 10-second pitch, GIF, install, cookbook (10 recipes), troubleshooting
+  judged by: review #3
 - [ ] Security: no `eval`, SQL limited to SELECT, path traversal impossible in `--out`
 - [ ] Release: tag → PyPI via trusted publishing; CHANGELOG
 … (22 criteria in total)
