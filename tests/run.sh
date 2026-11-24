@@ -2410,6 +2410,24 @@ PYEOF
     OUT="$("$PY" -I "$VER" "$C/mal.json" --repo "$P" 2>&1)"; CODE=$?
     case "$OUT" in *Traceback*) bad "verify malformed" "traceback: $badjson" ;; *) [ "$CODE" = 2 ] && ok "verify: malformed receipt exits 2 cleanly" || bad "verify malformed" "$CODE $OUT" ;; esac
   done
+  # base/head are validated before git sees them; a receipt without base is refused cleanly
+  for badbase in '--foo' 'not-a-hash' '--output=x'; do
+    "$PY" -I - "$RC" "$C/badbase.json" "$badbase" <<'PYEOF'
+import json, sys
+rc = json.load(open(sys.argv[1])); rc["base"] = sys.argv[3]
+json.dump(rc, open(sys.argv[2], "w"))
+PYEOF
+    OUT="$("$PY" -I "$VER" "$C/badbase.json" --repo "$P" 2>&1)"; CODE=$?
+    [ "$CODE" = 2 ] && case "$OUT" in *"not a commit hash"*) true ;; *) false ;; esac \
+      && ok "verify: base '$badbase' refused before git (exit 2)" || bad "verify bad base" "$badbase: $CODE $OUT"
+  done
+  "$PY" -I - "$RC" "$C/nobase.json" <<'PYEOF'
+import json, sys
+rc = json.load(open(sys.argv[1])); del rc["base"]
+json.dump(rc, open(sys.argv[2], "w"))
+PYEOF
+  OUT="$("$PY" -I "$VER" "$C/nobase.json" --repo "$P" 2>&1)"; CODE=$?
+  case "$OUT" in *Traceback*) bad "verify no base" "traceback" ;; *) [ "$CODE" = 2 ] && ok "verify: a receipt without base exits 2 with a message" || bad "verify no base" "$CODE $OUT" ;; esac
   # signing requested but impossible: said clearly, receipt still written
   rm -f "$RC"; OUT="$(AUTOPILOT_RECEIPT_SSH_KEY="$C/no-such-key" "$PY" "$RCP" build --repo "$P" --base "$(git -C "$P" rev-list --max-parents=0 HEAD | head -1)" --ref HEAD --flight "$A/receipt-log.jsonl" --out "$RC" 2>&1)"; CODE=$?
   case "$OUT" in *"signing requested"*"NOT signed"*) ok "receipt: failed signing reported clearly" ;; *) bad "receipt signing msg" "$CODE $OUT" ;; esac
