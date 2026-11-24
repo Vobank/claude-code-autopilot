@@ -62,6 +62,10 @@
         <summary></summary>
         <ul></ul>
       </details>
+      <details class="decisions" hidden>
+        <summary></summary>
+        <div class="dlist"></div>
+      </details>
       <p class="muted small offhint" data-i18n="offHint" hidden></p>
       <p class="muted small offhint stophint" hidden></p>
       <form class="send">
@@ -89,6 +93,16 @@
       <div class="row end">
         <button class="ghost" value="no" data-i18n="cancel">Cancel</button>
         <button class="danger" value="yes" data-i18n="stopConfirm">Stop</button>
+      </div>
+    </form>
+  </dialog>
+  <dialog id="decisionDialog">
+    <form method="dialog" class="dform">
+      <p id="decisionText"></p>
+      <textarea id="decisionNote" rows="3" maxlength="1000" aria-labelledby="decisionText"></textarea>
+      <div class="row end">
+        <button class="ghost" value="no" data-i18n="cancel">Cancel</button>
+        <button class="primary" value="yes" id="decisionOk"></button>
       </div>
     </form>
   </dialog>
