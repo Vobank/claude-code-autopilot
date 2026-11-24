@@ -167,6 +167,11 @@ class PaidRunTests(unittest.TestCase):
         self.root = tempfile.mkdtemp(prefix="arena-test-")
         self.addCleanup(shutil.rmtree, self.root, True)
         self.fake = FakeClaude()
+        self.ledger = os.path.join(self.root + "-ledger", "ledger.json")
+        self.addCleanup(shutil.rmtree, self.root + "-ledger", True)
+        pa = mock.patch.dict(os.environ, {"ARENA_LEDGER": self.ledger})
+        pa.start()
+        self.addCleanup(pa.stop)
         for target, new in (("find_claude", lambda: "claude"), ("_run_tree", self.fake)):
             pa = mock.patch.object(arena, target, new)
             pa.start()
@@ -183,7 +188,7 @@ class PaidRunTests(unittest.TestCase):
             self.assertIsNone(arena.run(rd, model="sonnet", accept_cost=True, dry_run=True, out=lambda *_: None))
             self.assertIsNone(arena.run(rd, model="sonnet", accept_cost=False, dry_run=False, out=lambda *_: None))
         self.assertEqual(self.fake.calls, [])
-        self.assertFalse(os.path.exists(os.path.join(self.root, "ledger.json")))
+        self.assertFalse(os.path.exists(self.ledger))
         self.assertFalse(os.path.exists(os.path.join(rd, "result.json")))
 
     def test_paid_run_needs_model(self):
@@ -197,7 +202,7 @@ class PaidRunTests(unittest.TestCase):
         rec = self.paid(rd, model="m1")
         self.assertEqual(rec["cost_usd"], 1.0)
         self.assertEqual(arena._read_json(os.path.join(rd, "run.json"))["model"], "m1")
-        self.assertEqual(arena.committed_usd(self.root, arena.read_ledger(self.root)), 1.0)
+        self.assertEqual(arena.committed_usd(self.root, arena.read_ledger()), 1.0)
 
     def test_budget_always_passed_and_shrinks_near_cap(self):
         runs = arena.prepare("todo-cli", "without", self.root, repeat=3)
@@ -227,7 +232,11 @@ class PaidRunTests(unittest.TestCase):
         with self.assertRaises(arena.ArenaError):
             arena.run(rd, dry_run=True, total_cap_usd=31, out=lambda *_: None)
         self.assertEqual(self.fake.calls, [])
-        self.paid(rd, total_cap_usd=30)  # the hard maximum itself is fine
+        with self.assertRaises(arena.ArenaError):  # cap + per-run budget must stay <= 30
+            self.paid(rd, total_cap_usd=30)
+        with self.assertRaises(arena.ArenaError):
+            self.paid(rd, total_cap_usd=28, max_budget_usd=3)
+        self.paid(rd, total_cap_usd=27, max_budget_usd=3)  # exactly 30 worst case is fine
 
     def test_unknown_cost_stops_batch(self):
         runs = arena.prepare("todo-cli", "without", self.root, repeat=2)
@@ -240,7 +249,7 @@ class PaidRunTests(unittest.TestCase):
             with self.assertRaises(arena.ArenaError):  # the next run refuses: unknown spend
                 self.paid(runs[1])
             self.assertEqual(len(self.fake.calls), n)
-            os.unlink(os.path.join(self.root, "ledger.json"))
+            os.unlink(self.ledger)
             os.unlink(os.path.join(runs[0], "result.json"))
 
     def test_unknown_cost_batch_cli_stops_after_first(self):
@@ -248,6 +257,83 @@ class PaidRunTests(unittest.TestCase):
         self.fake.raw = "{}"
         self.assertEqual(arena.main(["run", *runs, "--model", "m", "--i-accept-cost"]), 1)
         self.assertEqual(len(self.fake.calls), 1)
+
+    def test_cap_is_global_across_roots(self):
+        other = tempfile.mkdtemp(prefix="arena-test-other-")
+        self.addCleanup(shutil.rmtree, other, True)
+        (a,) = arena.prepare("todo-cli", "without", self.root)
+        (b,) = arena.prepare("todo-cli", "without", other)
+        self.fake.cost = 2.0
+        self.paid(a, total_cap_usd=3, max_budget_usd=2)
+        self.fake.cost = 1.0
+        self.paid(b, total_cap_usd=3, max_budget_usd=2)
+        self.assertAlmostEqual(self.fake.budget(), 1.0)
+        (c,) = arena.prepare("todo-cli", "without", other)
+        with self.assertRaises(arena.ArenaError):
+            self.paid(c, total_cap_usd=3, max_budget_usd=2)
+        self.assertEqual(len(self.fake.calls), 2)
+
+    def test_missing_ledger_does_not_reset_spend(self):
+        a, b = arena.prepare("todo-cli", "without", self.root, repeat=2)
+        self.paid(a)
+        os.unlink(self.ledger)
+        with self.assertRaises(arena.ArenaError) as c:
+            self.paid(b)
+        self.assertIn("Rebuild", str(c.exception))
+        self.assertEqual(len(self.fake.calls), 1)
+
+    def test_results_count_even_if_ledger_undercounts(self):
+        a, b = arena.prepare("todo-cli", "without", self.root, repeat=2)
+        self.fake.cost = 2.0
+        self.paid(a, total_cap_usd=3, max_budget_usd=2)
+        led = arena.read_ledger()
+        led["runs"] = {k: {"status": "done", "cost_usd": 0.0} for k in led["runs"]}  # tampered / stale
+        arena._write_json(self.ledger, led)
+        self.fake.cost = 1.0
+        self.paid(b, total_cap_usd=3, max_budget_usd=2)
+        self.assertAlmostEqual(self.fake.budget(), 1.0)  # 3 - 2 from result.json, not 3 - 0
+
+    def test_garbled_ledger_stops(self):
+        (rd,) = arena.prepare("todo-cli", "without", self.root)
+        os.makedirs(os.path.dirname(self.ledger), exist_ok=True)
+        for junk in ("", "{", "[]", "null", '{"runs":[]}', '{"runs": {}, "roots": 5}', '"x"'):
+            with open(self.ledger, "w", encoding="utf-8") as f:
+                f.write(junk)
+            with self.assertRaises(arena.ArenaError, msg=junk):
+                self.paid(rd)
+            with self.assertRaises(arena.ArenaError, msg=junk):
+                arena.read_ledger()
+        self.assertEqual(self.fake.calls, [])
+
+    def test_overshoot_is_recorded_and_stops(self):
+        runs = arena.prepare("todo-cli", "without", self.root, repeat=2)
+        self.fake.cost = 2.5
+        with self.assertRaises(arena.ArenaError) as c:
+            self.paid(runs[0], total_cap_usd=10, max_budget_usd=2)
+        self.assertIn("over its", str(c.exception))
+        self.assertEqual(arena._read_json(os.path.join(runs[0], "result.json"))["cost_usd"], 2.5)
+        self.assertEqual(arena.committed_usd(self.root, arena.read_ledger()), 2.5)
+        self.assertEqual(arena.main(["run", *runs, "--model", "m", "--i-accept-cost", "--max-budget-usd", "2"]), 1)
+        self.assertEqual(len(self.fake.calls), 2)  # one more call (first of the batch), then stopped again
+
+    def test_ctrl_c_kills_tree_and_settles_unknown(self):
+        runs = arena.prepare("todo-cli", "without", self.root, repeat=2)
+        with mock.patch.object(arena, "_run_tree", side_effect=KeyboardInterrupt):
+            with self.assertRaises(KeyboardInterrupt):
+                self.paid(runs[0])
+        self.assertEqual(list(arena.read_ledger()["runs"].values())[0]["status"], "unknown")
+        with self.assertRaises(arena.ArenaError):
+            self.paid(runs[1])
+        self.assertEqual(self.fake.calls, [])
+
+    def test_run_tree_kills_child_on_interrupt(self):
+        proc = mock.Mock()
+        proc.communicate.side_effect = KeyboardInterrupt
+        with mock.patch.object(arena.subprocess, "Popen", return_value=proc), \
+                mock.patch.object(arena, "_kill_tree") as kill:
+            with self.assertRaises(KeyboardInterrupt):
+                REAL_RUN_TREE(["x"], self.root, {}, 5)
+        kill.assert_called_once_with(proc)
 
     def test_earlier_result_without_cost_stops(self):
         runs = arena.prepare("todo-cli", "without", self.root, repeat=2)
@@ -261,9 +347,10 @@ class PaidRunTests(unittest.TestCase):
         self.fake.cost = 2.0
         args = ["--model", "m", "--i-accept-cost", "--total-cap-usd", "3", "--max-budget-usd", "2"]
         self.assertEqual(arena.main(["run", a, *args]), 0)
+        self.fake.cost = 1.0
         self.assertEqual(arena.main(["run", b, *args]), 0)
         self.assertAlmostEqual(self.fake.budget(), 1.0)
-        self.assertEqual(arena.committed_usd(self.root, arena.read_ledger(self.root)), 4.0)
+        self.assertEqual(arena.committed_usd(self.root, arena.read_ledger()), 3.0)
         (c,) = arena.prepare("todo-cli", "without", self.root)
         self.assertEqual(arena.main(["run", c, *args]), 1)
         self.assertEqual(len(self.fake.calls), 2)
@@ -283,9 +370,10 @@ class PaidRunTests(unittest.TestCase):
         self.assertEqual(len(got) + len(errs), 6)
 
     def test_lock_timeout(self):
-        open(os.path.join(self.root, "ledger.json.lock"), "w").close()
+        os.makedirs(os.path.dirname(self.ledger), exist_ok=True)
+        open(self.ledger + ".lock", "w").close()
         with self.assertRaises(arena.ArenaError):
-            with arena._ledger_lock(self.root, timeout=0.2):
+            with arena._ledger_lock(timeout=0.2):
                 pass
 
     def test_plugin_copy_has_no_answers(self):
@@ -319,7 +407,7 @@ class PaidRunTests(unittest.TestCase):
                 mock.patch.object(arena.shutil, "which", return_value=None):
             with self.assertRaises(arena.ArenaError):
                 self.paid(rd)
-        self.assertFalse(os.path.exists(os.path.join(self.root, "ledger.json")))
+        self.assertFalse(os.path.exists(self.ledger))
 
     real_find = staticmethod(arena.find_claude)
 

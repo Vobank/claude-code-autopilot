@@ -157,11 +157,16 @@ def valid_cost(x):
     return _finite(x) and x >= 0
 
 
+def _ledger_path():
+    """ONE global ledger for every --root (override only with the ARENA_LEDGER env var, used by tests)."""
+    return os.path.abspath(os.environ.get("ARENA_LEDGER") or os.path.join(default_root(), "ledger.json"))
+
+
 @contextlib.contextmanager
-def _ledger_lock(root, timeout=None):
+def _ledger_lock(timeout=None):
     """Cross-process lock: an O_EXCL lock file, retried until the timeout."""
-    os.makedirs(root, exist_ok=True)
-    path = os.path.join(root, "ledger.json.lock")
+    path = _ledger_path() + ".lock"
+    os.makedirs(os.path.dirname(path), exist_ok=True)
     deadline = time.time() + (LOCK_TIMEOUT_S if timeout is None else timeout)
     while True:
         try:
@@ -182,25 +187,42 @@ def _ledger_lock(root, timeout=None):
             pass
 
 
-def _ledger_path(root):
-    return os.path.join(root, "ledger.json")
-
-
-def read_ledger(root):
-    p = _ledger_path(root)
+def read_ledger():
+    """The ledger, or an empty one if the file does not exist. Anything unreadable or malformed stops."""
+    p = _ledger_path()
     if not os.path.isfile(p):
-        return {"runs": {}}
+        return {"runs": {}, "roots": []}
     try:
         led = _read_json(p)
-        if not isinstance(led.get("runs"), dict):
-            raise ValueError("no runs")
+        if not isinstance(led, dict) or not isinstance(led.get("runs"), dict):
+            raise ValueError("not a ledger object with a runs object")
+        if not isinstance(led.setdefault("roots", []), list):
+            raise ValueError("roots is not a list")
         return led
-    except (ValueError, AttributeError, OSError) as e:
+    except (ValueError, OSError) as e:
         raise ArenaError("ledger %s is unreadable (%s): unknown spend, stopping" % (p, e))
 
 
-def committed_usd(root, ledger):
-    """Settled cost plus budgets reserved by runs in flight. Any unknown cost raises (unknown = stop)."""
+def _result_costs(root):
+    """Sum of the cost_usd of every result.json under root; a missing/invalid cost raises."""
+    total, found = 0.0, 0
+    for name in sorted(os.listdir(root)) if os.path.isdir(root) else []:
+        rp = os.path.join(root, name, "result.json")
+        if os.path.isfile(rp):
+            found += 1
+            try:
+                c = _read_json(rp).get("cost_usd")
+            except (ValueError, OSError, AttributeError):
+                c = None
+            if not valid_cost(c):
+                raise ArenaError("earlier run %s has a missing or invalid cost: stopping" % name)
+            total += c
+    return total, found
+
+
+def committed_usd(root, ledger, ledger_existed=True):
+    """max(ledger total, sum of all result.json costs under every root seen): settled cost plus budgets
+    reserved by runs in flight. Any unknown cost raises (unknown = stop)."""
     total = 0.0
     for key, r in ledger["runs"].items():
         st = r.get("status") if isinstance(r, dict) else None
@@ -210,17 +232,17 @@ def committed_usd(root, ledger):
             total += r["reserved_usd"]
         else:
             raise ArenaError("run %s has an unknown cost (%s): stopping; fix %s by hand after checking the "
-                             "billing page" % (key, st, _ledger_path(root)))
-    for name in sorted(os.listdir(root)) if os.path.isdir(root) else []:
-        rp = os.path.join(root, name, "result.json")
-        if os.path.isfile(rp):
-            try:
-                c = _read_json(rp).get("cost_usd")
-            except (ValueError, OSError):
-                c = None
-            if not valid_cost(c):
-                raise ArenaError("earlier run %s has a missing or invalid cost: stopping" % name)
-    return total
+                             "billing page" % (key, st, _ledger_path()))
+    res_total, res_found = 0.0, 0
+    for rt in sorted({root, *[x for x in ledger.get("roots", []) if isinstance(x, str)]}):
+        t, n = _result_costs(rt)
+        res_total, res_found = res_total + t, res_found + n
+    if not ledger_existed and res_found:
+        raise ArenaError("ledger %s is missing but %d result.json file(s) with costs exist ($%.4f): refusing to "
+                         "start from 0. Rebuild it: create the file as {\"runs\": {\"<run>\": {\"status\": \"done\", "
+                         "\"cost_usd\": <usd>}, ...}, \"roots\": [\"<root>\"]} from those result.json files "
+                         "(or the billing page)" % (_ledger_path(), res_found, res_total))
+    return max(total, res_total)
 
 
 def check_caps(cap, per_run):
@@ -230,28 +252,36 @@ def check_caps(cap, per_run):
         raise ArenaError("--total-cap-usd %s refused: the hard maximum is %s" % (cap, MAX_CAP_USD))
     if not _finite(per_run) or per_run <= 0:
         raise ArenaError("--max-budget-usd must be a positive number")
+    if cap + per_run > MAX_CAP_USD:  # one run may overshoot its budget by a turn; keep the worst case <= 30
+        raise ArenaError("--total-cap-usd %s + --max-budget-usd %s exceeds %s: lower one of them"
+                         % (cap, per_run, MAX_CAP_USD))
 
 
 def reserve_budget(root, key, cap, per_run):
     """Under the lock: refuse at the cap, otherwise reserve min(per_run, cap - committed) and return it."""
-    with _ledger_lock(root):
-        led = read_ledger(root)
-        spent = committed_usd(root, led)
+    with _ledger_lock():
+        existed = os.path.isfile(_ledger_path())
+        led = read_ledger()
+        spent = committed_usd(root, led, existed)
         budget = round(min(per_run, cap - spent), 4)
         if spent >= cap or budget <= 0:
             raise ArenaError("total cap reached: $%.4f spent or reserved of $%.2f" % (spent, cap))
+        if root not in led["roots"]:
+            led["roots"].append(root)
         led["runs"][key] = {"status": "reserved", "reserved_usd": budget, "time": int(time.time())}
-        _write_json(_ledger_path(root), led)
+        _write_json(_ledger_path(), led)
         return budget
 
 
 def settle(root, key, cost):
     """Record a run's cost; an unparsable cost is recorded as unknown. Returns True when it was valid."""
-    with _ledger_lock(root):
-        led = read_ledger(root)
+    with _ledger_lock():
+        led = read_ledger()
         ok = valid_cost(cost)
+        if root not in led["roots"]:
+            led["roots"].append(root)
         led["runs"][key] = ({"status": "done", "cost_usd": cost} if ok else {"status": "unknown"})
-        _write_json(_ledger_path(root), led)
+        _write_json(_ledger_path(), led)
         return ok
 
 
@@ -281,7 +311,10 @@ def _run_tree(cmd, cwd, env, timeout):
     try:
         out, _ = proc.communicate(timeout=timeout)
         return out, proc.returncode, False
-    except subprocess.TimeoutExpired:
+    except BaseException as e:
+        if not isinstance(e, subprocess.TimeoutExpired):  # Ctrl-C and friends: no orphans left running
+            _kill_tree(proc)
+            raise
         _kill_tree(proc)
         try:
             out, _ = proc.communicate(timeout=10)
@@ -353,6 +386,9 @@ def run(run_dir, model=None, max_turns=None, max_budget_usd=None, timeout=3 * 36
     if not settle(root, key, cost):
         raise ArenaError("run %s: cost could not be read from the result: recorded as unknown, stopping the "
                          "batch (check the billing page)" % os.path.basename(run_dir))
+    if cost > budget + 1e-9:
+        raise ArenaError("run %s cost $%s, over its $%s budget: recorded, stopping the batch"
+                         % (os.path.basename(run_dir), cost, budget))
     return rec
 
 
