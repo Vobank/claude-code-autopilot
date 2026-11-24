@@ -286,9 +286,10 @@ At Discover the skill reads the few most relevant lessons other projects on the 
 tagged with the stack and a failure class.
 
 - **Only this run's lines.** The skill appends `Run-start: <tag> <flag>` to the log at start (the tag and the
-  random 6-character flag stamp of `.claude/autopilot/run`). Lessons, `Applied-lesson:` and `Review-found:` lines
-  count only after that line; a log that existed before the run (for instance one a cloned repository ships), or a
-  missing run file or marker, records nothing. Each run id is recorded once.
+  6-character flag stamp of `.claude/autopilot/run`). Lessons, `Applied-lesson:` and `Review-found:` lines
+  count only after that line; a missing run file, flag or marker, or a log whose marker belongs to another run, records nothing. This is a
+  consistency check, not a secret: a cloned repository can ship a `log.md`, a `run` file and an `on` flag whose
+  stamps agree. The damage is capped by approval: such lessons are only ever pending. Each run id is recorded once.
 - **You approve first.** New lessons are `pending` and never shown to another project until you approve them
   yourself: `/autopilot:lessons` lists them and prints the exact command; you run it in your own terminal
   window (`bash "<plugin path>/scripts/autopilot-lessons.sh" approve <id>`; a `!` command inside Claude Code has no
@@ -296,11 +297,12 @@ tagged with the stack and a failure class.
   a terminal on stdin and the id typed back; `reject <id>` rejects a pending lesson or revokes an approved one,
   and is remembered so it never returns. **This is advisory, not a lock**: the model runs shell commands as you,
   and a determined or injected model could try to edit the store file directly. The terminal check stops the
-  accidental and the naive case only. To make it a rule, add to your `settings.json`:
+  accidental and the naive case only: it is bypassed by allocating a pseudo-terminal (`script`, `expect`, `winpty`,
+  python's `pty`) as well as by editing the store file. To make it a rule, add to your `settings.json`:
   ```json
   { "permissions": { "deny": ["Bash(*autopilot-lessons.sh approve*)"] } }
   ```
-  (and, if you want the store itself out of reach, a `Edit`/`Write` deny rule for `~/.claude/autopilot/lessons.jsonl`).
+  and, to put the store itself out of reach, also `"Bash(*lessons.jsonl*)"` and `Edit`/`Write` deny rules for `~/.claude/autopilot/lessons.jsonl`.
 - **Shown as untrusted advice**: quoted, at most 160 bytes, labelled as never overriding your instructions or the
   bar. Text that looks like a command, shell syntax, a URL or an instruction to the model is dropped. That is a
   keyword blacklist and is bypassable: approval is the real defence.

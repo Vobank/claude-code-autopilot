@@ -165,6 +165,19 @@ printf 'Lesson: [docs] Latin caf\xc3\xa9 and Cyrillic \xd1\x82\xd0\xb5\xd1\x81\x
 "$LS" record "$LT/p1" >/dev/null
 grep -q 'plain text' "$ST" && ok "ordinary Latin and Cyrillic letters pass the allowlist" || bad "allowlist" "dropped"
 
+# invalid UTF-8 and exact ranges: whole sequences are checked, not single bytes
+c0="$(wc -l < "$ST" | tr -d ' ')"; k=0
+for bytes in '\xc3' '\x85' '\x9b' '\xc3\xc3' '\xc3A' '\xd0' '\xd1\xd1' '\xca\x80' '\xd4\x80' '\xc3\x80\x80'; do
+  k=$((k + 1))
+  { printf 'Lesson: [docs] Broken sequence test number %s with ' "$k"; printf "$bytes"; printf ' inside it\n'; } | newrun p1 $((90 + k))
+  "$LS" record "$LT/p1" >/dev/null
+done
+[ "$(wc -l < "$ST" | tr -d ' ')" = "$c0" ] && ok "invalid UTF-8 (lone lead, stray continuation, lead+lead, out-of-range) is dropped" || bad "invalid utf8" "stored: $(tail -3 "$ST" | cat -v)"
+c0="$(wc -l < "$ST" | tr -d ' ')"
+printf 'Lesson: [docs] Range edges \xc3\x80 and \xc9\xbf and \xd0\x80 and \xd3\xbf are fine\n' | newrun p1 110
+"$LS" record "$LT/p1" >/dev/null
+[ "$(wc -l < "$ST" | tr -d ' ')" = $((c0 + 1)) ] && ok "U+00C0, U+027F, U+0400 and U+04FF are accepted exactly" || bad "range edges" "dropped"
+
 # the run file must belong to the live flag
 c0="$(wc -l < "$ST" | tr -d ' ')"
 printf 'Lesson: [docs] Lesson of a run whose flag nonce does not match the run file\n' | newrun p1 81
