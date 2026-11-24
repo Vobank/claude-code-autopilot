@@ -54,6 +54,7 @@ const I18N = {
     explainAsk: 'Ask Claude why it chose {d}. The answer appears under the decision.',
     explainPh: 'Your question (optional)…',
     err_decision_unknown: 'This decision is no longer in the log.',
+    err_decision_changed: 'This decision changed in the log after you opened it. Nothing was sent; check it and tap again.',
   },
   ru: {
     title: 'Автопилот', pairTitle: 'Подключение к компьютеру',
@@ -95,6 +96,7 @@ const I18N = {
     explainAsk: 'Спросить Claude, почему он выбрал {d}. Ответ появится под решением.',
     explainPh: 'Твой вопрос (необязательно)…',
     err_decision_unknown: 'Этого решения больше нет в журнале.',
+    err_decision_changed: 'Это решение изменилось в журнале после того, как вы его открыли. Ничего не отправлено; проверьте и нажмите снова.',
   },
   'zh-CN': {
     title: 'Autopilot',
@@ -173,6 +175,7 @@ const I18N = {
     explainAsk: '询问 Claude 为什么选择 {d}。答案会显示在该决定下方。',
     explainPh: '你的问题(可选)…',
     err_decision_unknown: '日志中已没有这个决定。',
+    err_decision_changed: '这个决定在你打开后已在日志中更改。未发送任何内容;请检查后再点一次。',
   },
   es: {
     title: 'Autopilot',
@@ -251,6 +254,7 @@ const I18N = {
     explainAsk: 'Pregunta a Claude por qué eligió {d}. La respuesta aparecerá bajo la decisión.',
     explainPh: 'Tu pregunta (opcional)…',
     err_decision_unknown: 'Esta decisión ya no está en el registro.',
+    err_decision_changed: 'Esta decisión cambió en el registro después de que la abrieras. No se envió nada; revísala y pulsa de nuevo.',
   },
   'pt-BR': {
     title: 'Autopilot',
@@ -329,6 +333,7 @@ const I18N = {
     explainAsk: 'Pergunte ao Claude por que ele escolheu {d}. A resposta aparece abaixo da decisão.',
     explainPh: 'Sua pergunta (opcional)…',
     err_decision_unknown: 'Esta decisão não está mais no log.',
+    err_decision_changed: 'Esta decisão mudou no log depois que você a abriu. Nada foi enviado; confira e toque de novo.',
   },
   de: {
     title: 'Autopilot',
@@ -407,6 +412,7 @@ const I18N = {
     explainAsk: 'Frag Claude nach den Gründen für {d}. Die Antwort erscheint unter der Entscheidung.',
     explainPh: 'Deine Frage (optional)…',
     err_decision_unknown: 'Diese Entscheidung steht nicht mehr im Log.',
+    err_decision_changed: 'Diese Entscheidung hat sich im Log geändert, seit du sie geöffnet hast. Es wurde nichts gesendet; prüfe sie und tippe erneut.',
   },
   fr: {
     title: 'Autopilot',
@@ -485,6 +491,7 @@ const I18N = {
     explainAsk: 'Demandez à Claude pourquoi il a choisi {d}. La réponse apparaîtra sous la décision.',
     explainPh: 'Votre question (facultatif)…',
     err_decision_unknown: 'Cette décision n’est plus dans le journal.',
+    err_decision_changed: 'Cette décision a changé dans le journal depuis que vous l’avez ouverte. Rien n’a été envoyé ; vérifiez-la et appuyez de nouveau.',
   },
   ja: {
     title: 'Autopilot',
@@ -563,6 +570,7 @@ const I18N = {
     explainAsk: '{d} を選んだ理由を Claude に尋ねます。回答はこの判断の下に表示されます。',
     explainPh: '質問(任意)…',
     err_decision_unknown: 'この判断はもうログにありません。',
+    err_decision_changed: 'この判断は開いた後にログで変更されました。何も送信していません。確認してもう一度タップしてください。',
   },
   ko: {
     title: 'Autopilot',
@@ -641,6 +649,7 @@ const I18N = {
     explainAsk: 'Claude에게 {d}을(를) 선택한 이유를 묻습니다. 답변은 결정 아래에 표시됩니다.',
     explainPh: '질문 (선택)…',
     err_decision_unknown: '이 결정은 더 이상 로그에 없습니다.',
+    err_decision_changed: '이 결정은 연 뒤에 로그에서 바뀌었습니다. 아무것도 전송되지 않았습니다. 확인한 뒤 다시 누르세요.',
   },
   tr: {
     title: 'Autopilot',
@@ -719,6 +728,7 @@ const I18N = {
     explainAsk: 'Claude’a {d} kararını neden verdiğini sor. Yanıt kararın altında görünür.',
     explainPh: 'Sorun (isteğe bağlı)…',
     err_decision_unknown: 'Bu karar artık günlükte yok.',
+    err_decision_changed: 'Bu karar, açtığınızdan beri günlükte değişti. Hiçbir şey gönderilmedi; kontrol edip tekrar dokunun.',
   },
   pl: {
     title: 'Autopilot',
@@ -797,6 +807,7 @@ const I18N = {
     explainAsk: 'Zapytaj Claude, dlaczego wybrał {d}. Odpowiedź pojawi się pod decyzją.',
     explainPh: 'Twoje pytanie (opcjonalnie)…',
     err_decision_unknown: 'Tej decyzji nie ma już w dzienniku.',
+    err_decision_changed: 'Ta decyzja zmieniła się w dzienniku po jej otwarciu. Nic nie wysłano; sprawdź ją i dotknij ponownie.',
   },
   uk: {
     title: 'Автопілот',
@@ -875,6 +886,7 @@ const I18N = {
     explainAsk: 'Запитати Claude, чому він обрав {d}. Відповідь з’явиться під рішенням.',
     explainPh: 'Твоє запитання (необов’язково)…',
     err_decision_unknown: 'Цього рішення більше немає в журналі.',
+    err_decision_changed: 'Це рішення змінилося в журналі після того, як ви його відкрили. Нічого не надіслано; перевірте і натисніть ще раз.',
   },
 };
 const SUPPORTED = ['en', 'ru', 'zh-CN', 'es', 'pt-BR', 'de', 'fr', 'ja', 'ko', 'tr', 'pl', 'uk'];
@@ -1191,12 +1203,13 @@ async function decide(card, id, d, action, btn) {
   }
   btn.disabled = true;
   try {
-    await api('/api/decisions', { id, decision: d.id, action, note });
+    await api('/api/decisions', { id, decision: d.id, fp: d.fp, action, note });
     toast(t('sent'));
     refresh();
     loadDecisions(card, id);
   } catch (err) {
     handleError(err, true);
+    if (err && err.code === 'decision_changed') loadDecisions(card, id);   // show what the log says now
     btn.disabled = false;
   }
 }
