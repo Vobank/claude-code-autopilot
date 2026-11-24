@@ -1396,7 +1396,7 @@ const doc = Object.assign(fake('document'), { createElement: fake, documentEleme
 const store = { getItem: () => '', setItem() {}, removeItem() {} };
 const sandbox = { document: doc, navigator: { languages: [process.argv[2]] }, localStorage: store, sessionStorage: store,
   location: { protocol: 'http:', search: '', hash: '', pathname: '/' }, history: { replaceState() {} },
-  window: { addEventListener() {}, isSecureContext: false }, setTimeout: () => 0, clearTimeout() {},
+  window: { addEventListener() {}, isSecureContext: false }, setTimeout: () => 0, clearTimeout() {}, setInterval: () => 0, clearInterval() {},
   URLSearchParams, URL, JSON, Promise, Math, Date, String, Map, encodeURIComponent, ArSign: { headers: () => ({}) } };
 vm.createContext(sandbox);
 vm.runInContext(fs.readFileSync(process.argv[1], 'utf8'), sandbox);
