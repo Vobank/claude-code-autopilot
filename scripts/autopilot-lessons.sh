@@ -17,8 +17,9 @@
 # Local only: nothing is sent anywhere, no network, no command is ever executed from a lesson.
 # Which lines count (the cross-project injection defence): a log that a cloned repository ships can say anything,
 # so only lines AFTER this run's own marker count. At start the skill appends "Run-start: <tag> <flag>" to the log
-# (tag= and flag= of .claude/autopilot/run; flag= is the last 6 characters of the run's random nonce, unknown to
-# any file that existed before the run). No run file, no flag=, no marker line = nothing is recorded. The flag= must
+# (tag= and flag= of .claude/autopilot/run; flag= is the last 6 characters of the run's nonce). This is a consistency
+# check, not a secret: a cloned repository can ship a log, a run file and a flag that agree with each other. What it
+# stops is a stale or half-written run; the real limit on damage is that new lessons are pending until the user approves. No run file, no flag=, no marker line = nothing is recorded. The flag= must
 # also match the live flag .claude/autopilot/on (its nonce ends with it), or, once the flag is deleted at stop, the
 # run file must carry the stopped=<flag> stamp the settle step wrote only after that same check. Lessons,
 # Applied-lesson: and Review-found: lines are read only from after the LAST such marker. Each run id is recorded
@@ -132,14 +133,14 @@ suspicious() {   # suspicious <text>: exit 0 when the text looks like a command 
   return 1
 }
 
-# plain_text <text>: exit 0 when the text is printable ASCII plus Latin (U+00C0-U+027F) and Cyrillic (U+0400-U+04FF)
-# letters only. Byte logic in the C locale: drop printable ASCII, then the allowed lead bytes (C3-C9, D0-D3) and all
-# continuation bytes; anything left (a C2/E2/EF/F3 lead: soft hyphen, U+0085, zero-width, bidi, BOM, tag characters,
-# a control byte, an invalid lead) means reject.
+# plain_text <text>: exit 0 when the whole text is printable ASCII plus Latin (U+00C0-U+027F) and Cyrillic
+# (U+0400-U+04FF) letters, as COMPLETE two-byte UTF-8 sequences (C locale, one anchored regex). A lone lead byte, a stray
+# continuation byte, two leads in a row, and every other lead (C2: soft hyphen and U+0085; E2/EF/F3: zero-width, bidi,
+# BOM, tag characters) fail. A tab or other control byte fails too (redact turns them into spaces before this runs).
 plain_text() {
-  local rest
-  rest="$(printf '%s' "$1" | tr -d ' -~' | tr -d '\200-\277\303-\311\320-\323')"
-  [ -z "$rest" ]
+  local seq
+  seq="$(printf '([ -~]|[\303-\311][\200-\277]|[\320-\323][\200-\277])*')"
+  printf '%s' "$1" | grep -Eqxa -- "$seq"
 }
 
 mkid() {   # mkid <text> -> R: 16 hex characters (two differently seeded cksums of the lower-cased text)
