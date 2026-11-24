@@ -54,6 +54,18 @@ Back to the [Autopilot Remote README](../README.md).
   plant one; a linked `.claude` folder is ignored by the server and the hook.
 - **Narrow write surface:** the server writes only those message files and `stop` (in the projects you listed,
   only while autopilot runs). It never runs commands and never reads other files.
+- **Decisions inbox:** approve / veto / explain are message files like any other (same limits and delivery). The
+  server builds their text from a checked action, an id of the form `D-n` that exists in the log and your own
+  note — never from log text, so a log entry cannot become words "from the user". The decision text it sends to
+  the phone is read from `log.md` (at most 256 KB read, 50 items, 400 characters each, control and bidi
+  characters replaced) and the app only ever sets it as text, never as HTML. Each card carries a short
+  fingerprint of its text and the app sends it back: if the log entry changed (edited, renumbered) the server
+  refuses with 409 and queues nothing; the queued message holds the fingerprint, not log text, and the skill
+  tells Claude to do nothing when the entry no longer matches it. Typed messages that start like a request
+  ("veto D-3...") are prefixed "message:" so they never pass for one.
+- **A veto acts without a second confirmation on the PC:** Claude reverts or re-plans the part of the work that
+  decision shaped, on the run's own branch (`git revert` or rework only; never reset or force-push), and the
+  phone's confirm dialog is the consent. Whoever holds the token can therefore trigger such a rework.
 - **Instructions are trusted input by design:** whoever holds the token can tell Claude what to do, exactly as
   if typing in the chat. Treat the pairing page and `~/.claude/autopilot-remote.json` like a password; `--new-token`
   revokes every phone.
