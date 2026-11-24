@@ -941,7 +941,9 @@ class DecisionFingerprint(unittest.TestCase):
         edited = DECISIONS_LOG.replace("SQLite over Postgres", "MongoDB over Postgres")
         self.assertEqual(self.helper("--check", "D-1", want["D-1"], log=edited).returncode, 1)
         self.assertEqual(self.helper("--check", "D-8", want["D-1"]).returncode, 1)   # gone
-        self.assertEqual(self.helper("--check", "D-1").returncode, 2)   # usage
+        self.assertEqual(self.helper("--check", "D-1").returncode, 64)   # usage
+        self.assertEqual(self.helper("--check", "D-001", want["D-1"]).returncode, 0)   # D-001 is D-1
+        self.assertEqual(self.helper("--check", "D-1", want["D-1"], log="").returncode, 1)
 
 
 class Decisions(ServerCase):

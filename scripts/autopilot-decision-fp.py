@@ -5,7 +5,7 @@ value matches what the phone showed.
   python -I autopilot-decision-fp.py [--log PATH]                     print "D-n <fp>" per entry
   python -I autopilot-decision-fp.py [--log PATH] --check D-7 abcd1234  exit 0 if D-7 still has that fingerprint,
                                                                        1 if not (edited / renumbered / gone)
-Exit 2: the log or the server module could not be read. The default log is .claude/autopilot/log.md in the
+Exit 64: bad usage. Exit 2: the log or the server module could not be read. The default log is .claude/autopilot/log.md in the
 current directory."""
 import importlib.util
 import os
@@ -33,7 +33,7 @@ def main(argv):
             check = (args.pop(0), args.pop(0).lower())
         else:
             print(__doc__, file=sys.stderr)
-            return 2
+            return 64
     try:
         ar = load_server()
         with open(log, "rb") as f:
@@ -43,7 +43,8 @@ def main(argv):
         return 2
     found = {d["id"]: d["fp"] for d in ar.parse_decisions(text)}
     if check:
-        did = check[0].upper()
+        m = ar.DECISION_ID_RE.fullmatch(check[0].upper())   # D-007 is D-7, as in the server
+        did = f"D-{int(m.group(1))}" if m else check[0].upper()
         ok = found.get(did) == check[1]
         print(f"{did} {'matches' if ok else 'does NOT match (changed, renumbered or gone)'}")
         return 0 if ok else 1
