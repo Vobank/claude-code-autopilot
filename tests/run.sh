@@ -2905,7 +2905,7 @@ unknown="$(grep -o '\${CLAUDE_[A-Z_]*}' skills/*/SKILL.md | sed 's/.*://' | sort
 [ -z "$unknown" ] && ok "only placeholders Claude Code substitutes" || bad "unknown placeholders" "$unknown"
 grep -q 'git ls-files .claude/autopilot' "$SKILL" && grep -q 'find .claude/autopilot -maxdepth 2 -type l' "$SKILL" \
   && ok "skill checks for foreign (linked or committed) state before continuing" || bad "foreign state" "no link / tracked-file check in SKILL.md"
-for s in skills/status/SKILL.md skills/stop/SKILL.md skills/doctor/SKILL.md; do
+for s in skills/status/SKILL.md skills/stop/SKILL.md skills/doctor/SKILL.md skills/try/SKILL.md; do
   if grep -n '`[^`]*~/\.claude[^`]*`' "$s" | grep -v -e 'otherwise `~/.claude`' -e 'literal `~/.claude`' | grep -q .; then bad "$s" "a command uses a literal ~/.claude (ignores CLAUDE_CONFIG_DIR)"
   else ok "$(basename "$(dirname "$s")") skill: commands honour CLAUDE_CONFIG_DIR"; fi
 done
@@ -2938,13 +2938,10 @@ for f in skills/autopilot/references/*.md; do
   fences="$(grep -c '^```' "$f")"
   [ $((fences % 2)) = 0 ] || bad "balanced code fences in $(basename "$f")" "$fences fence lines"
 done; ok "code fences balanced in references"
-# The standalone self-test snippet, run verbatim against this repo's scripts, must print what it promises.
-snip="$(awk '/^4\. Test both scripts/ {f=1} f && /^   ```bash$/ {on=1; next} on && /^   ```$/ {exit} on' skills/autopilot/references/standalone-setup.md)"
-snip="${snip//\~\/.claude\/hooks\//$REPO/scripts/}"
-if [ -n "$snip" ]; then
-  sout="$(TMPDIR="$ROOT" bash -c "$snip" 2>&1)"
-  case "$sout" in *'"decision":"block"'*'5h: 12%'*) ok "standalone self-test snippet prints block + 5h: 12%" ;; *) bad "standalone self-test snippet" "$sout" ;; esac
-else bad "standalone self-test snippet" "not found in standalone-setup.md"; fi
+# The self-test script (embedded in standalone-setup.md, called from its step 4) must print what it promises.
+sout="$(TMPDIR="$ROOT" bash "$REPO/scripts/autopilot-selftest.sh" 2>&1)"
+case "$sout" in "selftest ok"*'5h: 12%'*) ok "self-test script prints ok + 5h: 12%" ;; *) bad "self-test script" "$sout" ;; esac
+grep -q 'bash ~/.claude/hooks/autopilot-selftest.sh' skills/autopilot/references/standalone-setup.md && ok "standalone-setup step 4 calls the self-test script" || bad "standalone self-test call" "not found in standalone-setup.md"
 
 echo "Run receipt (receipt.json hash chain, tools/verify.py)"
 RCP="$REPO/scripts/autopilot-receipt.py"; VER="$REPO/tools/verify.py"
@@ -3200,7 +3197,7 @@ for a in agents/*.md; do
   m="$(sed -n '2,/^---$/{s/^model:[[:space:]]*//p;}' "$a" | head -1)"
   case "$m" in opus|sonnet|haiku) ok "$(basename "$a") pins model ($m)";; *) bad "$(basename "$a") model" "got '$m'";; esac
 done
-for s in skills/status/SKILL.md skills/stop/SKILL.md skills/doctor/SKILL.md; do
+for s in skills/status/SKILL.md skills/stop/SKILL.md skills/doctor/SKILL.md skills/try/SKILL.md; do
   grep -q '^disable-model-invocation: true$' "$s" && ok "$(basename "$(dirname "$s")") runs only when the user invokes it" \
     || bad "$s" "must have disable-model-invocation: true (never triggered by the model)"
 done
@@ -3690,6 +3687,9 @@ unset AUTOPILOT_TEST_NOW AUTOPILOT_TEST TZ
 
 # shellcheck source=tests/installer.sh
 . "$REPO/tests/installer.sh"
+
+# shellcheck source=tests/try.sh
+. "$REPO/tests/try.sh"
 
 echo
 echo "Passed: $pass, failed: $fails"
