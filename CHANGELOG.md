@@ -15,6 +15,33 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions follo
   connected)". Text taken from files is printed without control characters. An unknown flag is an error.
   One-line fix per finding. Without the flag the report is unchanged.
 
+### Added (five_hour_action)
+- `five_hour_action=off|pause` in `autopilot.conf` (default `off` = unchanged). With `pause` the 5-hour threshold no longer
+  switches autopilot off: it is decided after the weekly and `daily_budget` rules (they still switch off and win), the first
+  stop in a window writes `.claude/autopilot/.paused` ("<reset> <threshold>", the reset bounded to 5 h ahead; removed on every switch-off) and blocks once
+  with "PAUSED until HH:MM" and a one-shot wake-up at the reset + 2 min (CronCreate); later stops in the same window exit
+  silently whatever five_pct shows (no spinning count; `.paused` = "<reset> <threshold>", the reset bounded to 5 h ahead), unless the threshold is raised; after the reset everything is normal. A marker that cannot be written fails closed (OFF); a linked `autopilot-daybase` is named as a link in the daily-budget note; an
+  invalid value counts as `off`. A `five_reset` more than 5 h 10 min ahead is not a real window: no pause, the normal OFF at the threshold. Flight recorder: a `pause` event. Doctor knows the key. SKILL section 2, README (en, ru).
+
+### Fixed (personal limit policy, review)
+- `autopilot-daybase` and `autopilot-lastseen` are written atomically (temp file in the same folder + `mv -f`); a pre-existing link is replaced, never written through. The "tomorrow at 00:00" wording can be an hour off on a DST change day.
+- `daily_budget` now says "NOT enforced" when `autopilot-daybase` cannot be written, and the stale-data note survives when
+  both `five_hour_limit` and `weekly_limit` are 0 but `daily_budget` is set.
+- A lower `week_pct` within the same `week_reset` no longer moves the daily baseline down (two sessions writing
+  `autopilot-usage` alternately reset it); a new week still starts a new baseline.
+
+### Added (personal limit policy)
+- `daily_budget=N` in `autopilot.conf`: at most N points of the weekly limit per calendar day (local time; a hard cap that `burn`/`only` lines and the unlock do not lift; a note in every reason when it cannot be enforced; a lower week figure never moves the baseline down) State file
+  `autopilot-daybase`; a new day or week starts a new baseline; when the week's usage grew by N (compared in tenths) autopilot
+  is switched OFF with "daily budget of the weekly limit (N%) used up — continuing tomorrow" and when the budget reopens.
+- New `schedule=` conditions: `present` / `away` (file `autopilot-present` = expiry epoch), `alone` (no other consumer seen
+  in the current 5-hour window: the hook's detector writes `autopilot-lastseen` and `autopilot-other`, only while a line
+  uses `alone`), `five-last <N>m|h|d`, `five-resets-by HH:MM`. After the window, any order, each at most once; a line
+  that does not parse still fails closed. `sched_ctx` in the schedule library feeds them (hook, status line, report, `--show`).
+- One-day override file `autopilot-five-cap` (`A T B E`: cap A while the 5-hour window resets by T, else B, ignored after E),
+  highest precedence; malformed = ignored. Doctor knows `daily_budget`. README (en, ru): "Personal limit policy" with a
+  complete example. Tests: the scenarios of a hand-written v1 policy, ported.
+
 ### Added (limit schedule)
 - `schedule=` lines in `autopilot.conf`: thresholds by local time window (`until`, `after`, `HH:MM-HH:MM`), `date`,
   or `week-last <N>m|h|d` before the weekly reset, with `five<=N` / `week<=N` caps, `only`, `burn` (weekly limit off and
