@@ -347,32 +347,75 @@ fi
 # --- the run: orphaned flag -----------------------------------------------------------------------------------------
 run=0; { [ -f "$log" ] || [ -f "$flag" ]; } && [ "$foreign" = 0 ] && run=1
 if [ "$foreign" = 0 ] && [ -f "$flag" ] && [ ! -L "$flag" ]; then
-  owner=""; deadline=""; i=0   # only session= and until= are read: the nonce is private to the run's session
+  owner=""; deadline=""; fmode=""; i=0   # only session=, until= and mode= are read: the nonce is private to the run's session
   while [ "$i" -lt 16 ] && { IFS= read -r -n 256 ln || [ -n "$ln" ]; }; do
     i=$((i + 1)); ln="${ln%"$cr"}"; ln="${ln#"$bom"}"
     case "$ln" in
       session=*) [ -z "$owner" ] && owner="${ln#session=}" ;;
       until=*)   deadline="${ln#until=}" ;;
+      mode=*)    fmode="${ln#mode=}"; fmode="${fmode//[[:space:]]/}" ;;
     esac
   done < "$flag"
   case "$owner" in *[!A-Za-z0-9_-]*) owner="" ;; esac
   deadline="${deadline%%[.,]*}"; deadline="${deadline//[!0-9]/}"; deadline="${deadline:0:12}"
   past=""; [ -n "$deadline" ] && [ "$now" -ge $((10#$deadline)) ] && past=" (its deadline has passed)"
   orphanfix="say \"enable autopilot\" to take the run over, /autopilot:stop to end it with a summary, or delete $flag"
+  what="flag"
+  if [ "$fmode" = task ]; then
+    what="task flag"
+    orphanfix="its task cannot be continued from another session: start a new /autopilot:task (it replaces this task) or delete $flag"
+  fi
+  # Alive although its session has been quiet for a while: a run paused by the 5-hour limit (five_hour_action=pause:
+  # .paused = "<window reset> <threshold>", the reset still ahead and at most 5 hours away, as the hook reads it — the run
+  # resumes by itself after the reset), or a task waiting for its user (status=waiting/blocked in task.md, or a pending
+  # confirmation; not ended; the wait began under 12 hours ago — then the hooks end it as abandoned).
+  hhmm() { date -d "@$1" +%H:%M 2>/dev/null || date -r "$1" +%H:%M 2>/dev/null; }
+  idle=""; pf="$d/.paused"; reep='^[0-9]{1,12}$'
+  if [ "$fmode" != task ] && [ -f "$pf" ] && [ ! -L "$pf" ]; then
+    pa=""; pb=""; read -r pa pb < "$pf" 2>/dev/null || :
+    if [[ $pa =~ $reep ]] && [[ $pb =~ $reep ]] && [ $((10#$pa)) -gt "$now" ] && [ $((10#$pa)) -le $((now + 18000)) ]; then
+      idle="paused by the 5-hour limit until $(hhmm $((10#$pa))) (it resumes by itself after the window resets)"
+    fi
+  fi
+  tlib="${BASH_SOURCE[0]%/*}/autopilot-task-lib.sh"
+  if [ "$fmode" = task ] && [ -f "$tlib" ]; then
+    # shellcheck source=autopilot-task-lib.sh
+    . "$tlib"; tk_read "$d/task.md"
+    twait=0; case "$t_status" in waiting|blocked) twait=1 ;; esac
+    [ -f "$d/task-pending" ] && [ ! -L "$d/task-pending" ] && twait=1
+    tend=""; twat=0; i=0
+    if [ -f "$d/task-state" ] && [ ! -L "$d/task-state" ]; then
+      while [ "$i" -lt 30 ] && { IFS= read -r -n 256 ln || [ -n "$ln" ]; }; do
+        i=$((i + 1)); ln="${ln%"$cr"}"
+        case "$ln" in ended=*) tend="${ln#ended=}" ;; wait_at=*) tk_digits "${ln#wait_at=}"; twat="${R:-0}" ;; esac
+      done < "$d/task-state"
+    fi
+    if [ "$twait" = 1 ] && [ -z "$tend" ]; then
+      if [ "$twat" -gt 0 ]; then
+        [ "$twat" -le "$now" ] && [ $((now - twat)) -le 43200 ] && idle="a task waiting for its user since $(hhmm "$twat") (after 12 hours of waiting it ends as abandoned)"
+      elif [ -n "$(find "$d/task.md" -mmin -720 2>/dev/null)" ]; then
+        idle="a task waiting for its user (after 12 hours of waiting it ends as abandoned)"
+      fi
+    fi
+  fi
   if [ -n "$owner" ]; then
     if [ "$stale" = 0 ]; then
       ok "autopilot is on, owned by session $owner (stale_minutes=0: a run never counts as abandoned)$past"
     elif [ -n "$(find "$cfgdir/projects" -name "$owner.jsonl" -mmin "-$stale" 2>/dev/null | head -n 1)" ]; then
       ok "autopilot is on, owned by live session $owner$past"
       [ -n "$past" ] && warn "the run's deadline has passed" "the hook switches it off at that session's next stop"
+    elif [ -n "$idle" ]; then
+      ok "autopilot is on, owned by session $owner: $idle — not orphaned$past"
     else
-      fail "orphaned flag: the owner session $owner has written nothing for over $stale min (crashed, closed or /clear)$past" "$orphanfix"
+      fail "orphaned $what: the owner session $owner has written nothing for over $stale min (crashed, closed or /clear)$past" "$orphanfix"
     fi
   else
     if [ -f "$log" ] && [ -n "$(find "$log" -mmin "-$stale" 2>/dev/null)" ]; then
       warn "autopilot is on but no session has claimed the flag yet" "normal for a run that has just started; the hook binds it to the session that wrote it"
+    elif [ -n "$idle" ]; then
+      ok "autopilot is on, not claimed by a session yet: $idle — not orphaned$past"
     else
-      fail "orphaned flag without an owner session, and the log has not changed for over $stale min$past" "$orphanfix"
+      fail "orphaned $what without an owner session, and the log has not changed for over $stale min$past" "$orphanfix"
     fi
   fi
 fi

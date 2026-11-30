@@ -67,8 +67,7 @@ Alles steht in `.claude/autopilot/log.md`; das Log übersteht die Kontextkomprim
 
 <!-- ARENA:TABLE -->
 
-Dasselbe Modell baut drei kleine Projekte mit und ohne Autopilot; versteckte Tests bewerten das Ergebnis.
-Vollständige Methode, Einschränkungen und Reproduktion: [docs/arena-report.de.md](docs/arena-report.de.md).
+Arena ist ein Benchmark von Autopilot gegen reines Claude Code an 5 Aufgaben; die Ergebnisse werden nach dem ersten vollständigen Lauf veröffentlicht: [arena/README.md](arena/README.md). Methode und Einschränkungen: [docs/arena-report.de.md](docs/arena-report.de.md).
 
 ## Abo-Limits
 

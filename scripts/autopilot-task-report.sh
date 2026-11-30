@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# claude-code-autopilot — skeleton of a task report.
+# claude-code-autopilot v2.1.0 — skeleton of a task report.
 # Usage: bash autopilot-task-report.sh [project root] [--force]
 # Reads <root>/.claude/autopilot/{task-state,task-count,task-actions.log} (written by the hooks, not by the model: the end
 # state, the times, the action counts come from there) and task.md (goal, checklist, findings: what the model wrote), and
@@ -51,7 +51,8 @@ cnt=0; [ -f "$d/task-count" ] && [ ! -L "$d/task-count" ] && { IFS= read -r -n 1
 case "$ended" in
   '') endtxt="not ended by the hook yet" ;; done) endtxt="done (all checklist items resolved)" ;; stopped) endtxt="stopped by the user" ;;
   stop) endtxt="stopped by the user (Stop)" ;; time) endtxt="time budget spent" ;; actions) endtxt="action budget spent" ;;
-  limit|limit5|limitw) endtxt="limit budget spent" ;; deadline) endtxt="deadline passed" ;; idle) endtxt="no progress" ;; abandoned) endtxt="abandoned (waited for you more than 12 hours)" ;; *) endtxt="$ended" ;;
+  limit|limit5|limitw) endtxt="limit budget spent" ;; paused) endtxt="paused by limits (the 5-hour limit; a task does not wait for the window reset: start it again after it)" ;;
+  daily) endtxt="daily budget of the weekly limit used up" ;; schedule) endtxt="autopilot off: a schedule= line in autopilot.conf does not parse" ;; deadline) endtxt="deadline passed" ;; idle) endtxt="no progress" ;; abandoned) endtxt="abandoned (waited for you more than 12 hours)" ;; *) endtxt="$ended" ;;
 esac
 # Action log: epoch<TAB>tool<TAB>decision<TAB>short input
 total=0; allowed=0; paused=0; refused=0; tools=""; last=""
