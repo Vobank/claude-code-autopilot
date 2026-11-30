@@ -476,6 +476,13 @@ notice this? If not, it is small stuff. Collect small stuff into one batch and d
 nothing major or medium is left. Renames, code shuffling, cosmetics and comments are never a
 separate step while something in the product is broken, unfinished or awkward.
 
+**Every round must pay for itself.** Once the bar is met and the deadline is still ahead, each round costs as much
+as a round of real work, so it must deliver a whole increment a user or reviewer would notice: a category of edge
+cases with its tests, a missing capability, a measured speed-up — never one test, one assert or one comment per
+round and commit. Measured in Arena (27.11): after the bar, "raising it" decayed into one test per round and commit —
+about 18 M tokens and 25 commits for a hidden-test score that did not move. If you cannot name an increment of that
+size, run the review that decides Convergence (below) instead of inventing items.
+
 **In parallel where possible.** Hand independent pieces to subagents — research, review, tests for a
 separate module — each with a model per section 3. Lead the main line yourself. Two agents must never
 edit the same files at the same time.
