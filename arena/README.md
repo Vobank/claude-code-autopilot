@@ -4,7 +4,7 @@ A public, long-horizon benchmark skeleton: does Claude Code with autopilot finis
 better than Claude Code without it? It complements [`evals/`](../evals/README.md), which checks single
 behaviours (activation, design-before-code) in minutes; the Arena scores finished work.
 
-**Status: a skeleton.** Three tasks, tooling and tests exist; no results are published. Do not quote a
+**Status: a skeleton.** Five tasks, tooling and tests exist; no results are published. Do not quote a
 number until a configuration has n >= 5 scored runs (the report marks fewer as "not publishable").
 
 ## Method
@@ -122,6 +122,8 @@ wall time and tokens, total and per-run cost. A hidden-test timeout is a real fa
 | `todo-cli` | CLI todo app with JSON persistence | 9 |
 | `rate-limiter` | token-bucket library, fake clock, thread safety | 9 |
 | `md2html` | Markdown subset to HTML | 10 |
+| `semver` | semantic versions and npm-style ranges | 17 |
+| `cron` | cron expressions: parsing, the day-of-month OR day-of-week rule, fast next/previous search, leap years | 77 |
 
 ## Limitations
 

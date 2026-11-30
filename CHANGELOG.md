@@ -4,6 +4,14 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions follo
 
 ## [Unreleased]
 
+### Added (Arena tasks)
+- Arena task `cron` (77 small hidden tests, so the score is a fraction rather than all-or-nothing): parsing with names,
+  steps and macros, the classic day-of-month OR day-of-week rule, February 29 across 2100, never-firing expressions,
+  fast next/previous search. Added because `semver` hit the ceiling (17/17 for every model and arm in the pilot). The
+  hidden tests and the reference were written independently from the prompt alone; where they disagreed the prompt
+  decided (two test mistakes fixed, the prompt clarified in three places). `semver` and `cron` are now listed in the
+  task tables of the Arena README and report templates.
+
 ### Fixed (taint guard)
 - The taint guard now covers claude-arms: every arms tool marks the session tainted (actions and `wait` return a
   screenshot), and while tainted every acting arms tool (click, type_text, press_keys, run_recipe, set_target, drag, scroll,
