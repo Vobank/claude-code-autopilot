@@ -1,0 +1,90 @@
+# Autopilot Arena: effectiveness report
+
+**<!-- ARENA:HEADLINE -->**
+
+Run on <!-- ARENA:DATE --> with model <!-- ARENA:MODEL -->. Total spent: <!-- ARENA:COST -->.
+
+In the Arena, the same Claude Code model builds three small projects twice: once with the
+autopilot plugin and once without it. Each result is scored by hidden acceptance tests that the
+model never sees. This report compares the share of those tests passed by each arm.
+
+## Results
+
+<!-- ARENA:TABLE -->
+
+How to read it:
+
+- **Score** is the share of hidden tests a run passed, in percent. A hidden-test timeout counts as a failure (score 0).
+- **±** is the standard deviation over runs of the same configuration.
+- **Difference** is `with` minus `without`, in percentage points (not percent).
+- **Cost** is the model spend per run, as reported by `claude -p`.
+- A configuration with fewer than 5 scored runs is marked "not publishable"; do not quote it.
+
+## Method
+
+**What is compared.** The same model, the same prompt, the same per-run budget and timeout. The only
+difference is the autopilot plugin: in the `with` arm it is loaded and the skill is started with
+`/autopilot:autopilot for 20 minutes. Goal: <prompt>`; in the `without` arm there is no plugin. Every `with` run is
+checked for engagement (its log has a `Run-start:` line); runs where autopilot did not start are flagged.
+
+**Tasks.** Each task has a short prompt, a seeded starter repository and hidden tests.
+
+| Task | What is built | Difficulty | Hidden tests |
+|---|---|---|---|
+| `todo-cli` | Command-line todo app with JSON persistence | easy (about 20 min) | 9 |
+| `rate-limiter` | Token-bucket rate limiter library with an injectable clock and thread safety | medium (about 30 min) | 9 |
+| `md2html` | Converter from a Markdown subset to HTML | medium (about 45 min) | 10 |
+
+**How a run works.**
+
+1. A fresh temporary workspace is created from the task's seed repository.
+2. The agent runs as `claude -p` with an empty temporary Claude Code config (temporary `HOME` and
+   `CLAUDE_CONFIG_DIR`), so it sees none of the user's settings. Edits are auto-accepted; the allowed tools are
+   `Bash, Read, Write, Edit, Glob, Grep`.
+3. The hidden tests were written blind, from the prompt alone, before any run. They check only behaviour the
+   prompt specifies. They are never in the agent's workspace: scoring copies the workspace to a temporary
+   folder and adds the tests there. A workspace that contains any hidden file is refused.
+4. Reference solutions exist only to prove that the tests are passable and are never given to an agent.
+5. The score is the share of hidden tests passed. Wall time, tokens and cost are recorded too.
+
+**Repeats.** At least 5 runs per task and arm, each in a fresh workspace. The report gives mean and spread,
+not the best run.
+
+**Spending cap.** Before every paid run its budget is reserved in a global ledger and passed to
+`claude --max-budget-usd`. The summed cost is bounded by `--total-cap-usd`; the batch stops at the cap and
+whenever a cost is unknown. Ground truth is always the billing page.
+
+## Limitations
+
+- **Small tasks.** These tasks take 20 to 45 minutes. Autopilot is built for hours-long work (architecture,
+  vertical slices, reviews), so the Arena understates its long-horizon benefit.
+- **One model.** Results hold for the model named above only and may differ for others.
+- **Small n.** With 5 runs per configuration the uncertainty is wide; a few points of difference may be noise.
+- **Functionality only.** Hidden tests measure behaviour, not code quality, documentation or architecture.
+- **Cost.** Autopilot does more work per task (planning, review, gates), so a run may cost more. The table
+  shows the actual cost per run.
+- **Model variance.** The model is not deterministic, and the agent has network access during a run.
+
+## Reproduce
+
+Warning: real runs are paid API sessions and the agent has unsandboxed Bash. Use a VM or a disposable user,
+a key made only for the Arena with a spend limit, and revoke it afterwards. Do not set the key globally:
+Claude Code prefers `ANTHROPIC_API_KEY` over your subscription login. See "Authentication" in
+[`arena/README.md`](../arena/README.md).
+
+```bash
+python tools/arena.py prepare todo-cli --arm with --repeat 5       # also: --arm without; rate-limiter; md2html
+ANTHROPIC_API_KEY="$(cat ~/arena-key.txt)" python tools/arena.py run <run-dir>... \
+    --model sonnet --i-accept-cost --max-budget-usd 3 --total-cap-usd 90 --hard-max-usd 100
+python tools/arena.py score <run-dir>                              # for every run directory
+python tools/arena.py report --markdown en                         # the table above (en, de or ru)
+```
+
+The default total cap is $20 (at most $30 without `--hard-max-usd`); 30 runs at up to $3 each can
+exceed it, so raise it deliberately as shown. Without `--i-accept-cost` the `run` command is a dry run.
+
+## Raw data
+
+Every run directory (under `$TMP/autopilot-arena` by default, or `--root`) contains `run.json`, `prompt.md`
+and a `result.json` with the `claude -p` output, cost and score. These files contain no credentials and can
+be published together with the report.
