@@ -6,6 +6,29 @@
           { "type": "command", "command": "bash \"${CLAUDE_PLUGIN_ROOT}/scripts/autopilot-stop.sh\"", "timeout": 30 }
         ]
       }
+    ],
+    "PostToolUse": [
+      {
+        "matcher": "^(WebFetch|WebSearch|Bash|PowerShell|mcp__(plugin_fresh-web_)?fresh-web__.+|mcp__(plugin_arms_)?arms__.+|mcp__claude-in-chrome__.+|mcp__(remote-devices__)?Claude_Browser__.+|mcp__computer-use__.+|mcp__remote-devices__computer_.+)$",
+        "hooks": [
+          { "type": "command", "command": "bash \"${CLAUDE_PLUGIN_ROOT}/scripts/autopilot-taint.sh\" mark", "timeout": 10 }
+        ]
+      }
+    ],
+    "PreToolUse": [
+      {
+        "matcher": "^(Bash|PowerShell|Write|Edit|MultiEdit|NotebookEdit|WebFetch|mcp__(plugin_fresh-web_)?fresh-web__.+|mcp__(plugin_arms_)?arms__.+)$",
+        "hooks": [
+          { "type": "command", "command": "bash \"${CLAUDE_PLUGIN_ROOT}/scripts/autopilot-taint.sh\" check", "timeout": 10 }
+        ]
+      }
+    ],
+    "UserPromptSubmit": [
+      {
+        "hooks": [
+          { "type": "command", "command": "bash \"${CLAUDE_PLUGIN_ROOT}/scripts/autopilot-taint.sh\" clear", "timeout": 10 }
+        ]
+      }
     ]
   }
 }

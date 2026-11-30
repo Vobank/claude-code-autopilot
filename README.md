@@ -302,6 +302,8 @@ lang=en
 # where autopilot works: branch = here, on an autopilot/... branch; worktree = in its own git worktree
 # next to the project (<project>-autopilot-<time>), so you can keep coding here meanwhile
 isolation=branch
+# taint guard: on = after web pages or screen text, ask before sensitive actions until you send a message
+taint=off
 # record one line per stop in .claude/autopilot/flight.jsonl (for tools/replay.py); 0 disables
 flight_recorder=1
 # points of the WEEKLY limit autopilot may use per calendar day (local time); 0 = off (see "Personal limit policy")
@@ -452,6 +454,40 @@ See `scripts/autopilot-lessons.sh`.
   whose own tool call wrote the flag's random nonce (reading the flag is not enough). It reads a few small state files, never executes
   their content and never touches the network. See [SECURITY.md](SECURITY.md).
 
+### Taint guard (opt-in)
+
+A web page or a window on screen can carry instructions meant for Claude (prompt injection). With `taint=on` in
+`autopilot.conf`, reading web content (WebFetch, WebSearch, [fresh-web](https://github.com/Vobank/fresh-web),
+claude-in-chrome, the built-in browser, or a Bash/PowerShell `curl`, `wget`, `Invoke-WebRequest`, `gh issue view`,
+`gh pr view`) or screen content ([claude-arms](https://github.com/Vobank/claude-arms) `screenshot`,
+`list_elements`, `list_windows`, computer-use) marks the session *tainted*. Until you send your next message,
+Claude Code asks you to confirm sensitive steps, with the reason: anything that mentions `.claude`, `settings`,
+`CLAUDE.md`, `.mcp.json`, hooks, `.github`, `.ssh` or shell profiles, writes through variables/globs/`cd`, redirects or
+downloads into files (`curl -o`, `wget`, `-OutFile`), creates links, pushes or publishes (`git push`, `npm publish`,
+`gh gist`), uploads, or sends variables or secret files over the network, and web requests whose URL carries a long
+base64-like string. Every claude-arms tool taints (actions and `wait` return a screenshot), and while tainted every
+claude-arms *acting* tool (click, type_text, press_keys, drag, scroll, click_element, focus_window, set_target, run_recipe, ...)
+asks, saying "on your REAL desktop" when the target is the host; screenshot, list_*, world_status, wait and doctor do not. Only the default server names (`arms`, plugin `arms`) are matched, not a custom one. It over-asks on purpose; you approve. Plan items added to `.claude/autopilot/log.md` while tainted
+are flagged for re-verification at your next message. Off by default: a long unattended run usually reads the web
+early and writes CI files later, so with it on such a run waits for you at that step. In headless `claude -p` runs
+nobody can answer the question (it is likely denied), so keep `taint=off` there.
+
+While tainted it also asks for inline interpreter code (`python -c`, `node -e`, `bash -c`, `pwsh -Command`, ...), `cd` into
+computed or parent directories, and archive extraction. Pipes follow an **allowlist, not a list of shells**: when a command has a
+network fetch anywhere in it (`curl`, `wget`, `iwr`, `irm`, `Invoke-WebRequest`, a URL, ...), every stage after a pipe must be a
+known passive consumer (`grep`, `head`, `tail`, `wc`, `sort`, `uniq`, `cut`, `tr`, `jq`, `cat`, `tee`, `base64`, checksums,
+`xxd`, `Select-String`, `Select-Object`, `ConvertFrom-Json`, ...; not `less`/`more`, which can spawn a shell), otherwise it asks; an unknown, computed, glob-built or
+unparseable command word asks too, as do `<(`/`>(`, `source`, `eval` and `iex` next to a fetch. Without a fetch the older list of
+shells and wrappers after a pipe still applies. A command over 8 KB is not scanned and asks.
+
+It also remembers the files that a download wrote in the current prompt (`curl -o`/`-O`, `wget`, `-OutFile`, `DownloadFile`, `Out-File`, `> file`, ...; names only, newest 200) and asks when a later command runs or loads one: as the command word, as the first operand of an interpreter or loader (`bash`, `python`, `node`, `pwsh -File`, `cmd /c`, `source`, `Import-Module`, `rundll32`, `msiexec`, `start`), or as a `chmod` target. This is a best-effort tripwire: it lives only until your next message (cleared with the taint mark), renamed or copied files are not followed (`tar`/`unzip` of a downloaded archive asks), and it complements approval prompts and sandboxing, it does not replace them. Any hook error, missing session id or unreadable state
+means *allow* (tripwire semantics: it never blocks the session). Running a script file written earlier, and files that run code
+but are not on its path list (`package.json` scripts, `Makefile`, `setup.py`, ...), are not caught.
+
+**It is a tripwire against accidental or naive injection, not a sandbox.** It matches command text and paths, so
+encoded or assembled commands, scripts written first and run later, files it does not list, and tools it does not
+watch get past it. See [SECURITY.md](SECURITY.md) for the exact threat model. It needs the plugin install.
+
 ## Limitations
 
 - Activation is decided by Claude from the skill description: very reliable, but an instruction, not a
@@ -503,8 +539,8 @@ skills/status, skills/stop         /autopilot:status and /autopilot:stop
 skills/doctor                      /autopilot:doctor (runs scripts/autopilot-doctor.sh)
 skills/lessons                     /autopilot:lessons (lists pending lessons, prints the approve command)
 agents/                            architect, reviewer, scout, saboteur
-hooks/hooks.json                   registers the Stop hook in plugin installs
-scripts/                           hook, status-line, doctor, review-packet, worktree and canary sources
+hooks/hooks.json                   registers the Stop hook and the taint guard in plugin installs
+scripts/                           hook, taint guard, status-line, doctor, review-packet, worktree and canary sources
 tests/run.sh                       test suite (Linux, macOS, Git Bash)
 evals/                             behavioural evals for `claude plugin eval`
 tools/build.sh, tools/package.sh   embed scripts into the skill; build autopilot.zip
@@ -513,7 +549,7 @@ tools/replay.py                    flight.jsonl + git log -> one self-contained 
 
 ```bash
 bash tools/build.sh      # after editing scripts/
-bash tests/run.sh        # hook, ownership, limits, config, status line, packaging, versions
+bash tests/run.sh        # hook, ownership, limits, config, taint guard, status line, packaging, versions
 claude plugin validate . # plugin and marketplace manifests
 ```
 
