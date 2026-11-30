@@ -3209,6 +3209,11 @@ for s in skills/*/SKILL.md; do
   [ "$nm" = "$dir" ] && ok "skill $dir: name matches folder" || bad "skill $dir name" "got '$nm'"
 done
 
+# Autopilot Arena tooling (fake agent, never runs claude).
+if [ -n "$PY" ]; then
+  if "$PY" -m unittest tests.test_arena >/dev/null 2>&1; then ok "arena: tools/arena.py tests pass"
+  else bad "arena tests" "run: $PY -m unittest tests.test_arena"; fi
+fi
 # shellcheck source=tests/lessons.sh
 n_keep=$n; . "$REPO/tests/lessons.sh"; n=$n_keep   # lessons.sh reuses the variable n: keep the case counter, or later cases reuse (and inherit the stale files of) earlier case folders
 

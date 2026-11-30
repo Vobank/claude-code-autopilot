@@ -1,0 +1,8 @@
+{
+  "id": "todo-cli",
+  "title": "CLI todo app with persistence",
+  "difficulty": "easy",
+  "est_minutes": 20,
+  "test_timeout_s": 120,
+  "hidden_tests": 9
+}
