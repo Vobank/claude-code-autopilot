@@ -1,4 +1,4 @@
-# claude-code-autopilot — shared reading of task.md for task mode. SOURCED by autopilot-task-stop.sh (Stop hook),
+# claude-code-autopilot v2.1.0 — shared reading of task.md for task mode. SOURCED by autopilot-task-stop.sh (Stop hook),
 # autopilot-task-gate.sh (PreToolUse gate), autopilot-task-report.sh and autopilot-task-start.sh, so all of them read the
 # budget the same way. Builtins only; bash 3.2+.
 # tk_read <task.md> sets: t_goal, t_status (running|waiting|blocked|done|stopped|unknown, "" when absent; case-insensitive),
@@ -33,6 +33,41 @@ tk_strict_of() {
     if [ "$R" = 0 ]; then case "$s" in *" code "*[0-9][0-9][0-9][0-9]*|*[0-9][0-9][0-9][0-9]*" code "*) R=1 ;; esac; fi
   fi
   shopt -u nocasematch
+}
+# tk_pathok <decoded path>: 0 for a local path only — relative, X:/... or /... — never a network or device path (//host,
+# \\host, \\?\UNC, \\.\, //?/) or a URL (file:, x://): checked BEFORE any filesystem call, because even a stat of
+# //host/share reaches that host (DNS, SMB with the user's NTLM hash) and can outlast the hook's timeout.
+tk_pathok() {
+  local p="${1//\\//}"
+  case "$p" in //*|*://*|[Ff][Ii][Ll][Ee]:*|*[[:cntrl:]]*) return 1 ;; [A-Za-z]:/*) case "${p:2}" in *:*) return 1 ;; esac; return 0 ;; *:*) return 1 ;; esac
+  return 0
+}
+# tk_helper_cmd <decoded shell command> -> R: start | report, and 0, when the command is EXACTLY one task helper in the form
+# the task skill emits — bash <helper> <root> [args]: no other command, no control character, no escape, no expansion —
+# naming THIS plugin's own helper (a sibling of this library) or "${CLAUDE_PLUGIN_ROOT}/scripts/autopilot-task-<x>.sh";
+# start takes nonce= until= time= steps= limit= strict=1 goal='...', report takes --force. R="" and 1 otherwise. Used by
+# the task gate (the only shell commands of a task; a restart also needs the start token) and by the taint guard (it does
+# not ask about them during the caller's own task).
+# shellcheck disable=SC2016  # a literal ${CLAUDE_PLUGIN_ROOT} and $ inside the patterns
+tk_helper_cmd() {
+  local cm="$1" bre sq_ dq bare hp sre rre
+  R=""
+  case "$cm" in ''|*[[:cntrl:]]*) return 1 ;; esac
+  bre='\\([^A-Za-z0-9_.~-]|$)'; [[ $cm =~ $bre ]] && return 1   # a backslash only as a Windows path separator
+  sq_="'[^']*'"; dq='"[^"$`]*"'; bare='[A-Za-z0-9_./:~\\-]+'
+  hp='("\$\{CLAUDE_PLUGIN_ROOT\}/scripts/autopilot-task-(start|report)\.sh"|"[^"$`]*[/\\]autopilot-task-(start|report)\.sh"|'"'"'[^'"'"']*[/\\]autopilot-task-(start|report)\.sh'"'"'|[A-Za-z0-9_./:~\\-]*[/\\]autopilot-task-(start|report)\.sh)'
+  sre="^[[:space:]]*bash[[:space:]]+${hp}[[:space:]]+($sq_|$dq|$bare)(([[:space:]]+(nonce=[A-Za-z0-9_-]+|until=[0-9]+|time=[0-9]+[smhSMH]?|steps=[0-9]+|limit=[0-9]+%?|strict=1|goal=$sq_))*)[[:space:]]*\$"
+  rre="^[[:space:]]*bash[[:space:]]+${hp}[[:space:]]+($sq_|$dq|$bare)([[:space:]]+--force)?[[:space:]]*\$"
+  if [[ $cm =~ $sre ]] && tk_helper_is "${BASH_REMATCH[1]}" start; then R=start; return 0; fi
+  if [[ $cm =~ $rre ]] && tk_helper_is "${BASH_REMATCH[1]}" report; then R=report; return 0; fi
+  return 1
+}
+# shellcheck disable=SC2016  # a literal ${CLAUDE_PLUGIN_ROOT} in the pattern
+tk_helper_is() {   # tk_helper_is <quoted path as written> <start|report>: this plugin's own helper of that name
+  local hp="$1"; hp="${hp#[\"\']}"; hp="${hp%[\"\']}"; hp="${hp//\\//}"
+  case "$hp" in '${CLAUDE_PLUGIN_ROOT}/scripts/autopilot-task-'"$2"'.sh') return 0 ;; */autopilot-task-"$2".sh) ;; *) return 1 ;; esac
+  tk_pathok "$hp" || return 1
+  [ -f "$hp" ] && [ "$hp" -ef "${BASH_SOURCE[0]%/*}/autopilot-task-$2.sh" ]
 }
 # tk_secs <30m|2h|90s|45> -> R: seconds ("" when not a positive number; a bare number is minutes)
 tk_secs() {

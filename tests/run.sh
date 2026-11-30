@@ -801,6 +801,25 @@ doc_case; rm "$CFG/projects/p/live-1.jsonl"; doc; dexpect "flag of a session tha
 printf 'stale_minutes=0\n' > "$CFG/autopilot.conf"; doc; dexpect "stale_minutes=0: never orphaned" 0 "stale_minutes=0: a run never counts as abandoned"
 doc_case; printf 'nonce=%s\n' "$NONCE" > "$A/on"; ago 120 "$A/log.md"; doc; dexpect "unclaimed flag with an old log: orphaned" 1 "orphaned flag without an owner session"
 touch "$A/log.md"; doc; dexpect "unclaimed flag with a fresh log: just started" 0 "no session has claimed the flag yet"
+# A run paused by the 5-hour limit, or a task waiting for its user, is alive however quiet its session is.
+doc_case; rm "$CFG/projects/p/live-1.jsonl"; printf '%s 70\n' $((NOW + 3600)) > "$A/.paused"; doc
+dexpect "a run paused by the 5-hour limit (reset ahead): not orphaned" 0 "paused by the 5-hour limit until"
+printf '%s 70\n' $((NOW - 60)) > "$A/.paused"; doc; dexpect "a pause whose reset has passed: orphaned again" 1 "orphaned flag: the owner session live-1"
+printf '%s\n' $((NOW + 3600)) > "$A/.paused"; doc; dexpect "a one-field (legacy) pause marker: still orphaned" 1 "orphaned flag: the owner session live-1"
+printf '%s 70\n' $((NOW + 30000)) > "$A/.paused"; doc; dexpect "a pause reset more than 5 hours ahead: still orphaned" 1 "orphaned flag: the owner session live-1"
+printf 'nonce=%s\n' "$NONCE" > "$A/on"; ago 120 "$A/log.md"; printf '%s 70\n' $((NOW + 3600)) > "$A/.paused"; doc
+dexpect "an unclaimed flag of a paused run with an old log: not orphaned" 0 "not claimed by a session yet: paused by the 5-hour limit"
+doc_case; rm "$CFG/projects/p/live-1.jsonl"; printf 'session=live-1\nnonce=%s\nmode=task\n' "$NONCE" > "$A/on"
+printf 'goal=g\nstatus=waiting\n\n## Checklist\n- [ ] a\n' > "$A/task.md"; printf 'started=%s\nended=\nwait_at=%s\n' $((NOW - 900)) $((NOW - 600)) > "$A/task-state"; doc
+dexpect "a task waiting for its user (under 12 h): not orphaned" 0 "a task waiting for its user since"
+printf 'started=%s\nended=\nwait_at=%s\n' $((NOW - 50000)) $((NOW - 46000)) > "$A/task-state"; doc
+dexpect "a task waiting for more than 12 hours: orphaned task flag" 1 "orphaned task flag: the owner session live-1"
+case "$OUT" in *"enable autopilot"*) bad "doctor task fix" "advises enabling autopilot for a task flag: $OUT" ;; *"start a new /autopilot:task (it replaces this task) or delete $A/on"*) ok "doctor: a stale task flag's fix is a new /autopilot:task or deleting the flag" ;; *) bad "doctor task fix" "$OUT" ;; esac
+printf 'started=%s\nended=time\nwait_at=%s\n' $((NOW - 900)) $((NOW - 600)) > "$A/task-state"; doc; dexpect "an ended task (status still waiting): orphaned" 1 "orphaned task flag"
+sed -i 's/^status=waiting/status=running/' "$A/task.md"; printf 'started=%s\nended=\nwait_at=0\n' $((NOW - 900)) > "$A/task-state"; doc
+dexpect "a running task whose session is gone: orphaned" 1 "orphaned task flag"
+printf 'code=abc123\ntool=click_element\nhash=ff\n' > "$A/task-pending"; doc
+dexpect "a pending confirmation (wait not recorded yet, task.md fresh): waiting, not orphaned" 0 "a task waiting for its user"
 # Foreign state.
 if [ "$HASGIT" = 1 ]; then
   doc_case; gitq add -f .claude/autopilot/log.md; gitq commit -m planted; doc; dexpect "git-tracked state: refused" 1 "git tracks files in .claude/autopilot (.claude/autopilot/log.md)"
@@ -1828,7 +1847,7 @@ mode=worktree" ] && ok "helper: writes the run's identity .claude/autopilot/run 
     && ok "helper: four waiters over a dead helper's lock: one worktree, the lock released, nothing left behind" || bad "helper 4-way takeover" "branches=$nb same=$same $(ls -a "$A" | tr '\n' ' ') e: $(cat "$C"/e[1-4])"
   for k in 1 2 3 4; do o="$(cat "$C/o$k")"; [ -n "$o" ] && git -C "$P" worktree remove --force "$o" >/dev/null 2>&1; done
   grep -q 'mv "\$stl" "\$lk"\|mv "\$lk.stale' "$WTS" && bad "helper lock" "a lock folder is moved back onto the lock's name" || ok "helper: the takeover never moves a folder back onto the lock's name"
-  grep -q 'Builtins only (no fork' "$HOOK" && ! sed -n '/^# Isolation: a run started/,/^# Stop requested/p' "$HOOK" | grep -vE '^ *#|wtnote=|wtfix=' | grep -qE '\$\([^(]|`|(^|[;&|{] *)git_? ' \
+  grep -q 'Builtins only (no fork' "$HOOK" && ! sed -n '/^# Isolation: a run started/,/^# --- limit policy helpers/p' "$HOOK" | grep -vE '^ *#|wtnote=|wtfix=' | grep -qE '\$\([^(]|`|(^|[;&|{] *)git_? ' \
     && ok "hook: the isolation decision is builtins only, as its comment says (no git, no command substitution)" || bad "hook isolation forks" "the isolation block runs a command"
   # the helper's restore decision is one piece of code in helper and doctor
   rblk() { sed -n '/^# --- begin wtrestore/,/^# --- end wtrestore ---/p' "$1" | cksum; }
@@ -1932,6 +1951,44 @@ for m in mark check clear; do
   tcase; mkdir -p "$TD"; : > "$TD/s1"; trun "$m" 'not json at all {'; tquiet "$m: garbage stdin tolerated"
   OUT="$(HOME="$H" "$SH" "$TAINT" "$m" </dev/null 2>>"$ERR")"; CODE=$?; tquiet "$m: empty stdin tolerated"
 done
+
+# A scheduler fire (ScheduleWakeup, CronCreate, /loop: Claude Code adds a `source` field), which the model can arrange, is
+# not a human message: the record stays, and the same sensitive step still asks. Only the user's own prompt clears.
+for src in '"source":"schedule_wakeup"' '"source":"cron"' '"source":"loop_wakeup"' '"source" : {"kind":"cron"}'; do
+  tcase; tmark WebFetch; tpre Write file_path ".github/workflows/ci.yml"; tasks "before a scheduler fire ($src): a CI write asks"
+  trun clear "{\"session_id\":\"s1\",\"hook_event_name\":\"UserPromptSubmit\",$src,\"prompt\":\"continue autopilot\"}"
+  tquiet "clear on a scheduler fire ($src): prints nothing"
+  [ -f "$TD/s1" ] && ok "a scheduler fire ($src) keeps the taint record" || bad "scheduler clear $src" "record deleted"
+  tpre Write file_path ".github/workflows/ci.yml"; tasks "after a scheduler fire ($src): the same CI write still asks"
+done
+trun clear '{"session_id":"s1","hook_event_name":"UserPromptSubmit","prompt":"note: \"source\": \"cron\" is just text"}'
+[ ! -e "$TD/s1" ] && ok "a user prompt that merely quotes \"source\" in its text clears" || bad "quoted source" "record kept"
+tcase; tmark WebFetch; tclear; [ ! -e "$TD/s1" ] && ok "a plain user prompt clears the record" || bad "user clear" "record kept"
+tpre Write file_path ".github/workflows/ci.yml"; tquiet "after the user's own prompt the CI write asks nothing"
+
+# The caller's own task (/autopilot:task, a mode=task flag it owns or that is not bound yet): the task gate decides world
+# actions (world only, strict confirmation), so world actions, world_stop and the task helpers do not ask; the rest does.
+ttask() { mkdir -p "$P/.claude/autopilot"; { [ -n "${1:-}" ] && printf 'session=%s\n' "$1"; printf 'nonce=tasknonce1234\nmode=task\n'; } > "$P/.claude/autopilot/on"; }
+tcase; THELP='bash \"${CLAUDE_PLUGIN_ROOT}/scripts/autopilot-task-report.sh\" \"'"$P"'\" --force'; tmark mcp__arms__screenshot
+tpre Bash command "$THELP"; tasks "no task: the report helper through \${CLAUDE_PLUGIN_ROOT} asks while tainted"
+ttask s1
+for t in mcp__arms__click_element mcp__arms__type_text mcp__arms__press_keys mcp__arms__scroll mcp__arms__world_start mcp__arms__world_stop mcp__plugin_arms_arms__click_element; do
+  tpre "$t" x y; tquiet "own task, tainted: $t in the world asks nothing"
+done
+trun check '{"session_id":"s1","tool_name":"mcp__arms__world_stop","tool_input":{"on_host":true}}'; tquiet "own task: world_stop never asks"
+tpre mcp__arms__set_target target host; tasks "own task: arms aimed at the host still asks"
+trun check '{"session_id":"s1","tool_name":"mcp__arms__click_element","tool_input":{"id":"e1","on_host":true}}'; tasks "own task: on_host still asks"
+tpre Bash command "$THELP"; tquiet "own task: the report helper (--force) asks nothing"
+tpre Bash command 'bash \"${CLAUDE_PLUGIN_ROOT}/scripts/autopilot-task-start.sh\" \"'"$P"'\" nonce=abcdefabcdef12 goal='"'"'check the links'"'"; tquiet "own task: the start helper asks nothing"
+tpre Bash command "$THELP; git push"; tasks "own task: a helper with another command after it still asks"
+tpre Bash command 'bash \"${CLAUDE_PLUGIN_ROOT}/scripts/autopilot-task-report.sh.evil\" \"'"$P"'\"'; tasks "own task: a look-alike helper name still asks"
+tpre Bash command 'git push origin main'; tasks "own task: git push still asks"
+tpre Write file_path ".github/workflows/ci.yml"; tasks "own task: a CI write still asks"
+tpre Write file_path ".claude/settings.json"; tasks "own task: a settings write still asks"
+ttask; tpre mcp__arms__click_element x y; tquiet "a task flag not bound yet: world actions ask nothing (the gate gates every session then)"
+ttask s2; tpre mcp__arms__click_element x y; tasks "another session's task: world actions still ask"
+tpre Bash command "$THELP"; tasks "another session's task: the helper still asks"
+printf 'session=s1\nnonce=n12345678\n' > "$P/.claude/autopilot/on"; tpre mcp__arms__click_element x y; tasks "a project run (no mode=task): world actions still ask"
 
 # Sensitive writes (Write, Edit, MultiEdit, NotebookEdit)
 tcase; tmark WebFetch
@@ -3294,6 +3351,28 @@ task_case; tstate "started=$NOW" five_start=0; usage 12 3600 5 86400; hook; expe
 task_case; usage 8 3600 5 86400; hook; usage 12 3600 5 86400; hook; expect "limit share counts from the first stop's figure (12-8=4 < 10)" continue "TASK MODE: continue"
 task_case; usage 75 3600 5 86400; hook; expect "global 5-hour limit (75% >= 70%) ends the task" continue "reason: limit"
 task_case; usage 5 3600 99 $((86400 * 3)); hook; expect "weekly limit 99% ends the task" continue "reason: limitw"
+# The personal limit policy of autopilot.conf applies to a task too (the Stop hook's own functions).
+TCF() { printf '%b' "$1" > "$H/.claude/autopilot.conf"; }
+task_case; TCF 'daily_budget=5\n'; usage 5 3600 30 $((86400 * 3)); hook; expect "daily_budget: the day's first stop sets the baseline, the task goes on" continue "TASK MODE: continue"
+[ -f "$H/.claude/autopilot-daybase" ] && ok "daily_budget: a task stop writes the day's baseline" || bad "task daybase" "no baseline"
+usage 5 3600 36 $((86400 * 3)); hook; expect "daily_budget (5 points, +6 today) ends the task" continue "reason: daily"
+case "$OUT" in *"daily budget of the weekly limit (5%) is used up"*) ok "daily budget: the reason says so" ;; *) bad "task daily reason" "$OUT" ;; esac
+grep -q 'End state: daily budget of the weekly limit used up' "$A/task-report.md" && ok "daily budget: the report's end state says so" || bad "task daily report" "$(head -5 "$A/task-report.md")"
+task_case; TCF 'daily_budget=5\nschedule=always only\n'; usage 5 3600 30 $((86400 * 3)); hook; usage 5 3600 36 $((86400 * 3)); hook
+expect "daily_budget is a hard cap: a schedule rule ('only') does not lift it" continue "reason: daily"
+task_case; TCF 'schedule=sometimes maybe\n'; hook; expect "a schedule= line that does not parse ends the task (autopilot off)" continue "reason: schedule"
+case "$OUT" in *"does not parse"*) ok "unparsable schedule: the reason names the line" ;; *) bad "task schedule reason" "$OUT" ;; esac
+task_case; TCF 'schedule=sometimes maybe\n'; rm -f "$H/.claude/autopilot-usage"; hook; expect "an unparsable schedule ends the task even without limit data" continue "reason: schedule"
+task_case; TCF 'schedule=always five<=40\n'; usage 50 3600 5 $((86400 * 3)); hook; expect "schedule five<=40 (5-hour 50%) ends the task: the rule's threshold applies" continue "reason: limit5"
+task_case; TCF 'schedule=always only\n'; usage 75 3600 5 $((86400 * 3)); hook; expect "schedule 'only' (no thresholds): 75% of the 5-hour window does not end the task" continue "TASK MODE: continue"
+task_case; TCF 'schedule=always five<=90\n'; usage 75 3600 5 $((86400 * 3)); hook; expect "schedule five<=90 raises the threshold: 75% goes on" continue "TASK MODE: continue"
+task_case; printf '30 %s 30 %s\n' $((NOW + 86400)) $((NOW + 86400)) > "$H/.claude/autopilot-five-cap"; usage 40 3600 5 $((86400 * 3)); hook
+expect "autopilot-five-cap (30) ends the task at 40%" continue "reason: limit5"
+task_case; TCF 'schedule=always week<=50\n'; usage 5 3600 60 3600; hook; expect "schedule week<=50 ends the task even on the last day of the week" continue "reason: limitw"
+task_case; TCF 'five_hour_action=pause\n'; usage 75 3600 5 $((86400 * 3)); hook; expect "five_hour_action=pause: a task ends, paused by limits (no hours of waiting)" continue "reason: paused"
+case "$OUT" in *"paused by limits until the window resets"*) ok "pause: the reason says paused by limits and when" ;; *) bad "task pause reason" "$OUT" ;; esac
+grep -q 'End state: paused by limits' "$A/task-report.md" && ok "pause: the report's end state is 'paused by limits'" || bad "task pause report" "$(head -5 "$A/task-report.md")"
+[ ! -f "$A/.paused" ] && ok "pause: a task writes no .paused marker (it ends instead)" || bad "task .paused" "written"
 task_case; sed -i 's/^status=running/status=done/' "$A/task.md"; tstate "started=$((NOW - 1900))"; hook; expect "budgets come before send-backs (done + open items + time spent: time wins)" continue "reason: time"
 task_case; printf 'started=garbage\n' > "$A/task-state"; printf 'goal=g\nstatus=running\nstarted=abc\n\n## Checklist\n- [ ] a\n' > "$A/task.md"; hook; expect "malformed started: ignored, task goes on" continue "TASK MODE: continue"
 task_case; printf 'goal=g\nstatus=running\nstarted=99999999999999\n\n## Checklist\n- [ ] a\n' > "$A/task.md"; hook; expect "absurd started in task.md: ignored" continue "TASK MODE: continue"
@@ -3392,6 +3471,23 @@ task_case; gate "{\"session_id\":\"ts1\",\"cwd\":\"$P\",\"tool_name\":\"Write\",
 task_case; gate "{\"session_id\":\"ts1\",\"cwd\":\"$P\",\"tool_name\":\"Edit\",\"tool_input\":{\"file_path\":\"$P/.claude/autopilot/task.md\",\"old_string\":\"a\",\"new_string\":\"b\"}}"; gate_silent "gate: editing task.md is fine"
 task_case; gate "{\"session_id\":\"ts1\",\"cwd\":\"$P\",\"tool_name\":\"Bash\",\"tool_input\":{\"command\":\"bash \\\"$TREP\\\" \\\"$P\\\"\"}}"; gate_silent "gate: running the report helper (exact form) is fine"
 task_case; gate "{\"session_id\":\"ts1\",\"cwd\":\"$P\",\"tool_name\":\"Bash\",\"tool_input\":{\"command\":\"ls -la\"}}"; gate_denied "D1: any other Bash command is denied in a task" "host shell is off"
+# /autopilot:stop and /autopilot:status in the task owner's session: exactly the calls the skills tell the model to make
+# pass the gate (the Grep tool on the flag, Read of the task files, Edit of task.md to status=stopped), and the stop ends
+# the task with the report; the shell commands of a project run's stop (settle, rm) stay denied.
+task_case
+for f in task.md task-state task-count task-snap; do : >> "$A/$f"; done
+gate "{\"session_id\":\"ts1\",\"cwd\":\"$P\",\"tool_name\":\"Grep\",\"tool_input\":{\"pattern\":\"^(session|mode)=\",\"path\":\"$P/.claude/autopilot/on\",\"output_mode\":\"content\"}}"
+gate_silent "skills in a task: the Grep tool on the flag (^(session|mode)=) passes the gate"
+for f in task.md task-state task-count task-snap; do
+  gate "{\"session_id\":\"ts1\",\"cwd\":\"$P\",\"tool_name\":\"Read\",\"tool_input\":{\"file_path\":\"$P/.claude/autopilot/$f\"}}"; gate_silent "status skill in a task: Read of .claude/autopilot/$f passes the gate"
+done
+gate "{\"session_id\":\"ts1\",\"cwd\":\"$P\",\"tool_name\":\"Edit\",\"tool_input\":{\"file_path\":\"$P/.claude/autopilot/task.md\",\"old_string\":\"status=running\",\"new_string\":\"status=stopped\"}}"
+gate_silent "stop skill in a task: the Edit of task.md to status=stopped passes the gate"
+sed -i 's/^status=running/status=stopped/' "$A/task.md"; hook; expect "stop skill in a task: the next stop ends the task with the report" continue "reason: stopped"
+[ -f "$A/task-report.md" ] && ok "stop skill in a task: the report skeleton is written" || bad "stop skill report" "missing"
+gate "{\"session_id\":\"ts1\",\"cwd\":\"$P\",\"tool_name\":\"Bash\",\"tool_input\":{\"command\":\"bash \\\"$REPO/scripts/autopilot-settle.sh\\\" '$P'\"}}"; gate_denied "a project run's settle stays denied in a task (the skill does not use it there)" "host shell is off"
+grep -q 'mode=task' skills/stop/SKILL.md && grep -q 'status=stopped' skills/stop/SKILL.md && grep -q 'Grep tool' skills/stop/SKILL.md && ok "stop skill has the task branch (Grep tool, status=stopped)" || bad "stop skill task branch" "missing"
+grep -q 'mode=task' skills/status/SKILL.md && grep -q 'task-state' skills/status/SKILL.md && grep -q 'Grep tool' skills/status/SKILL.md && ok "status skill has the task branch (Grep tool, task.md, task-state)" || bad "status skill task branch" "missing"
 task_case; gate "{\"session_id\":\"ts1\",\"cwd\":\"$P\",\"tool_name\":\"PowerShell\",\"tool_input\":{\"command\":\"[System.Windows.Forms.SendKeys]::SendWait('x')\"}}"; gate_denied "gate: PowerShell is denied (SendKeys and everything else)" "PowerShell is off"
 task_case; gate "{\"session_id\":\"ts1\",\"cwd\":\"$P\",\"tool_name\":\"Bash\",\"tool_input\":{\"command\":\"xdotool key a\"}}"; gate_denied "gate: xdotool is denied" "host shell is off"
 task_case; gate "$(arms_in mcp__computer-use__left_click '{"coordinate":[1,2]}')"; gate_denied "gate: computer-use is denied" "only the arms parallel world"

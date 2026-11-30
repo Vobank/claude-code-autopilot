@@ -12,6 +12,25 @@ your shell may have changed directory — with isolation it is often inside the 
 `.claude/autopilot` does not exist). So begin every command below that names `.claude/autopilot/…` with
 `cd '<project root>' && …`. `<config>` is `${CLAUDE_CONFIG_DIR:-$HOME/.claude}`.
 
+0. **A task?** First look at the flag with the **Grep tool** (not the shell: during a task the task gate
+   turns the shell off): pattern `^(session|mode)=`, path `<project root>/.claude/autopilot/on`, output
+   mode content. No flag: go on with step 1. If it shows `mode=task`, this is a task (`/autopilot:task`),
+   not a project run — skip steps 1–4 and:
+   - **This session's task** (its `session=` is this session's id, or there is no `session=` line): edit
+     the header of `<project root>/.claude/autopilot/task.md` with the Edit tool — its `status=` line
+     (above the first `#` heading) becomes `status=stopped` — do nothing else, and end your turn. The
+     Stop hook then ends the task: it writes the report skeleton `.claude/autopilot/task-report.md` and
+     asks you to fill it in, call `world_stop` and present the result; follow it. Run no shell command
+     (no settle, no `rm`, no review packet): the gate denies them in a task and the hook switches the
+     flag off itself once the report is done.
+   - **Another session's task, still alive** (its transcript modified within `stale_minutes`, as in step
+     1; or its `task.md` says `status=waiting`/`blocked` — it waits for its user): write the stop request
+     `printf 'stop=1\n' > '<project root>/.claude/autopilot/stop'`; that session's next stop ends the task
+     with its report. Tell the user so and end your turn.
+   - **Another session's task, gone**: delete the flag (`rm -f '<project root>/.claude/autopilot/on'`);
+     the task's files stay as they are (`task.md`, `task-report.md` if one was written). Tell the user and
+     end your turn.
+
 1. **Whose run is it?** If there is no flag, say autopilot is not running here and stop. Otherwise read
    only its `session=` line (`cd '<project root>' && grep '^session=' .claude/autopilot/on` — never print the whole flag) and
    compare it with this session's id (`$CLAUDE_CODE_SESSION_ID` in the Bash tool, `${CLAUDE_SESSION_ID}`
