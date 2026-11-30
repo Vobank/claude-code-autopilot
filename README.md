@@ -228,7 +228,8 @@ The full method lives in [`skills/autopilot/references/`](skills/autopilot/refer
 [engineering playbook](skills/autopilot/references/engineering.md) ·
 [quality gates](skills/autopilot/references/quality-gates.md) ·
 [strict review](skills/autopilot/references/review.md) ·
-[templates](skills/autopilot/references/templates.md).
+[templates](skills/autopilot/references/templates.md) ·
+[look at what you build (arms world)](skills/autopilot/references/world-preview.md).
 
 ## Arena results
 
@@ -558,7 +559,7 @@ for it to be deleted.
 
 ```
 skills/autopilot/SKILL.md          the skill
-skills/autopilot/references/       playbook, gates, review, templates, standalone setup (scripts embedded)
+skills/autopilot/references/       playbook, gates, review, templates, world preview, standalone setup (scripts embedded)
 skills/status, skills/stop         /autopilot:status and /autopilot:stop
 skills/doctor                      /autopilot:doctor (runs scripts/autopilot-doctor.sh)
 skills/try                         /autopilot:try (runs scripts/autopilot-try.sh; MCP helper autopilot-try.py)
