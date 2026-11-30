@@ -34,6 +34,8 @@ checked for engagement (its log has a `Run-start:` line); runs where autopilot d
 | `todo-cli` | Command-line todo app with JSON persistence | easy (about 20 min) | 9 |
 | `rate-limiter` | Token-bucket rate limiter library with an injectable clock and thread safety | medium (about 30 min) | 9 |
 | `md2html` | Converter from a Markdown subset to HTML | medium (about 45 min) | 10 |
+| `semver` | Semantic versions and npm-style ranges | hard (about 60 min) | 17 |
+| `cron` | Cron expressions: parsing, the day-of-month OR day-of-week rule, fast next/previous search | hard (about 90 min) | 77 |
 
 **How a run works.**
 
