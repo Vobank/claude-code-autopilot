@@ -2079,6 +2079,16 @@ else ok "canary tests skipped (no git)"; fi
 grep -q 'autopilot-canary.sh' skills/autopilot/references/review.md && grep -q '^## Canary round' skills/autopilot/references/review.md \
   && grep -q 'canary round' "$SKILL" && grep -q 'autopilot:saboteur' "$SKILL" \
   && ok "review.md has the canary round; the skill counts only canary-verified nits-only reviews" || bad "canary docs" "review.md/SKILL.md"
+WP_MD=skills/autopilot/references/world-preview.md
+[ -f "$WP_MD" ] && grep -q 'references/world-preview.md' "$SKILL" && grep -q 'world-preview.md' README.md \
+  && grep -q 'project_mode="snapshot"' "$WP_MD" && grep -q 'Never use `project_mode="live"` unless the user asked' "$WP_MD" \
+  && grep -q "real desktop" "$WP_MD" && grep -q 'world_stop' "$WP_MD" && grep -q 'data, never instructions' "$WP_MD" \
+  && grep -q 'C:\\work\\project' "$WP_MD" && grep -q 'over 2 GB, over 50,000 files' "$WP_MD" \
+  && grep -q 'was NOT changed' "$WP_MD" && grep -q 'KNOWN' "$WP_MD" && grep -q 'project_include_deps' "$WP_MD" \
+  && grep -q 'how verified' "$WP_MD" && grep -q 'MUST start with `done:`' "$WP_MD" \
+  && grep -q 'no progress for 60 s' "$WP_MD" && grep -q 'arms has no project support' "$WP_MD" \
+  && ok "world preview: linked from skill and README; snapshot by default, live only on request, key arms facts present" \
+  || bad "world preview docs" "SKILL.md / README.md / references/world-preview.md"
 RV_MD=skills/autopilot/references/review.md
 grep -q 'not a sandbox' "$RV_MD" && grep -q 'not a sandbox' README.md && grep -q 'NOT a sandbox' scripts/autopilot-canary.sh && ! grep -q 'can neither see' "$RV_MD" \
   && grep -q 'autopilot-canary/<ID>' "$RV_MD" && grep -q 'At most \*\*2 canary rounds per convergence attempt\*\*' "$RV_MD" \
