@@ -2643,6 +2643,9 @@ done
 # shellcheck source=tests/lessons.sh
 . "$REPO/tests/lessons.sh"
 
+# shellcheck source=tests/installer.sh
+. "$REPO/tests/installer.sh"
+
 echo
 echo "Passed: $pass, failed: $fails"
 [ "$fails" = 0 ]

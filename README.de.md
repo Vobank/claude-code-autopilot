@@ -14,7 +14,9 @@
 
 ## Installation
 
-In Claude Code:
+**Geführter Installer** (prüft dein System, Plugins zum Auswählen, Probelauf mit `--dry-run`): `install/install.sh` bzw. `install/install.ps1`, Details in [install/README.md](install/README.md). Er führt nur die `claude plugin ...`-Befehle unten aus.
+
+**Oder von Hand.** In Claude Code:
 
 ```
 /plugin marketplace add Vobank/claude-code-autopilot
