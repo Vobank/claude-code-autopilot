@@ -35,6 +35,8 @@ markiert.
 | `todo-cli` | Todo-App für die Kommandozeile mit JSON-Speicherung | leicht (ca. 20 Min.) | 9 |
 | `rate-limiter` | Token-Bucket-Ratenbegrenzer als Bibliothek, mit injizierbarer Uhr und Thread-Sicherheit | mittel (ca. 30 Min.) | 9 |
 | `md2html` | Konverter von einer Markdown-Teilmenge nach HTML | mittel (ca. 45 Min.) | 10 |
+| `semver` | Semantische Versionen und Bereiche im npm-Stil | schwer (ca. 60 Min.) | 17 |
+| `cron` | Cron-Ausdrücke: Parsen, ODER-Regel für Monatstag und Wochentag, schnelle Suche nach nächstem/vorigem Termin | schwer (ca. 90 Min.) | 77 |
 
 **Ablauf eines Laufs.**
 
