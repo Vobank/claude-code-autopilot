@@ -20,6 +20,72 @@
   Git runs with `core.fsmonitor=false` (a repository's own config could otherwise run a command on every
   status) and never over a repository at the home directory or a filesystem root. It never executes file
   contents, never sources configuration and never accesses the network.
+- The **taint guard** (`scripts/autopilot-taint.sh`, plugin installs only) is off unless `~/.claude/autopilot.conf`
+  says `taint=on`. **Threat model, plainly: it is a pattern-matching tripwire against accidental or naive
+  prompt injection (a web page or a window on screen that tells Claude to edit settings, add a hook, push, upload).
+  It is not a sandbox and does not stop an attacker who knows it exists.** What it does:
+  - *Taint sources* (PostToolUse `mark`): WebFetch, WebSearch, any fresh-web tool, claude-in-chrome
+    (`mcp__claude-in-chrome__*`), the built-in browser (`mcp__Claude_Browser__*`), computer-use
+    (`mcp__computer-use__*`), the result of any claude-arms tool, and Bash/PowerShell commands
+    that fetch (`curl`, `wget`, `Invoke-WebRequest`/`Invoke-RestMethod`, `gh issue/pr view`, `gh api`, ...). It writes
+    `<config>/autopilot-taint/<session id>` (`session=`, `at=`, `when=`, `kind=`, `source=`; temporary file + rename;
+    records older than a week are dropped).
+  - *Asks* (PreToolUse `check`, answer `permissionDecision: "ask"` with source and reason) while that file exists.
+    Bash/PowerShell: any command that mentions, in any case and with any surrounding characters, a sensitive name
+    (`.claude`, `settings`, `CLAUDE.md`, `.mcp.json`, `hooks`, `.git/hooks`, `.github`, `.ssh`, git config files,
+    shell profiles, `autopilot-taint`), or that writes with a variable, glob, `~` or `cd` in it (the path may be built
+    at run time), redirects into a file, downloads into a file (`curl -o/-O`, any `wget`, `-OutFile`, BITS), creates
+    links (`ln`, `mklink`, `New-Item -ItemType SymbolicLink/Junction`), runs `git push`/`git config`/`git -c`/
+    `git remote add`, publishes (`npm/cargo publish`, `twine`, `docker push`), uses `gh gist`/`gh api` writes, runs
+    `ssh`/`scp`/`sftp`, or runs a network command that contains variables or command substitution or reads secret
+    paths (`~/.aws`, `~/.ssh`, `.env`, credentials, tokens). It deliberately over-asks; the user approves. Write,
+    Edit, MultiEdit, NotebookEdit: the same paths (`.claude/**`, CLAUDE.md, `.mcp.json`, `settings*.json`, hooks,
+    CI files, git config and `.git/info`, `.gitattributes`, `~/.ssh`, shell profiles, `.vscode/`, `.envrc`, Startup
+    folders, the taint record), with NTFS tricks (trailing dots, `::$DATA`, 8.3 names) normalised. WebFetch and
+    fresh-web tools: ask when the URL or query carries a long high-entropy or base64-like string (a 40+ character
+    base64 run, a 24+ character mixed-case-with-digits token, 32+ hex characters, `=`-padded base64, or more than 500
+    characters), a heuristic against data leaving in a URL; some honest URLs (commit hashes) match.
+    claude-arms (`mcp__arms__*`, `mcp__plugin_arms_arms__*`): every arms tool taints (screen text is untrusted input; actions
+    and `wait` return a screenshot), and while tainted every acting tool (everything except screenshot, list_windows,
+    list_elements, world_status, wait, list_recipes, doctor) asks, naming the action and "on your REAL desktop" when the input
+    targets the host (`set_target host`, `on_host: true`) or host control is enabled in the environment.
+  - *Protected*: the taint record directory cannot be touched (rm, redirects, Edit, Write) without a question.
+  - *Clear*: UserPromptSubmit deletes the session's record (a human has looked), even with the guard off.
+  - *The log*: `.claude/autopilot/log.md` is the plan the skill re-reads, so edits to it are allowed while tainted
+    but remembered (`<id>.logmod`). On the next prompt the clear emits `additionalContext`: "the log was modified
+    while tainted at <time> - re-verify plan items added then". The autopilot skill marks such items
+    `[from web, unverified]` and re-validates them against the user's own instructions.
+
+  It never denies, never executes input and never accesses the network; the record lives in the config folder, not
+  the project, so a cloned repository can neither plant nor pre-clear it.
+  *Second review round*: while tainted it also asks for an interpreter or shell run with inline code (`python -c`, `node -e`,
+  `perl -e`, `ruby -e`, `php -r`, `bash -c`/`sh -c`, `pwsh -c`/`-Command`/`-EncodedCommand`, `cmd /c`, a here-document), for
+  anything piped into `sh`/`bash`/`python`/`node`/`iex`, for `Invoke-Expression`, for the PowerShell aliases `sc ac ni cpi mi ri ii`
+  (like `Set-Content`/`New-Item`/... in any case), for a `cd` whose target has `$`, a backtick, a glob or `..` (the working
+  directory persists into later calls), for extracting archives (`tar x`, `unzip`, `7z x`, `Expand-Archive`), and for any command longer
+  than 8 KB (it is not scanned: it asks). Writes to `sitecustomize.py`, `usercustomize.py`, `conftest.py`,
+  `.npmrc` and `.yarnrc` ask like hooks. `curl`/`wget` taint the session only as a command word, and sensitive names inside a
+  quoted commit message (`-m`), a grep/rg/findstr pattern or an `npm run <script>` name do not ask (a quoted text with `$` or a
+  backtick still does). *Third review round*: the command word after a pipe is normalised (`"bash"`, `b\ash`, `/bin/bash`), and a
+  variable or glob there (`| $SHELL`, `| /bin/b?sh`) asks; `git push` split by quotes or backslashes, `node -e1` and
+  `$a -c id` ask. *Fourth review round*: pipes use an allowlist, not a list of shells: with a network fetch in the command every stage after a pipe must be a passive consumer (`grep`, `head`, `jq`, ...) or it asks; `<(`, `source`, `eval`, `iex` next to a fetch ask. Files that a download wrote are remembered (names only, newest 200) for the current prompt and a later command that runs or loads one asks; renamed or copied files are not followed (`tar`/`unzip` of a downloaded archive asks), and this complements approval prompts and sandboxing. `mark` caps its work: an event over 200 KB is parsed only at its head and a Bash/PowerShell command in it is
+  scanned by a plain substring test, **failing closed** (a `curl`/`wget`/URL anywhere in it taints), so a huge command cannot
+  outlive the 10 s hook timeout and record nothing.
+  **Fail-open, by design (tripwire semantics):** any hook error, a missing or unusable session id, unreadable or garbage input,
+  an unreadable state file, a record that is not a plain file, or a bash that cannot run the script all end in *allow*, never
+  in a block. A tripwire that can break the session would be switched off.
+  **Code-running files not on the path list** (a write to them is allowed while tainted): `package.json` scripts, `Makefile`,
+  `setup.py`, `pytest.ini`/`tox.ini`/`pyproject.toml`, the repository's own scripts (`scripts/*.sh`, `bin/`), `.git/HEAD` and
+  `.git/refs`, other tools' rc files. Running a script file written earlier is not caught either.
+  **Bypassable by design:** a command that builds its path from encoded pieces (base64, hex escapes, `eval`), a
+  script or program written first (it is a plain file edit) and run later, links created before the session was
+  tainted, `package.json` scripts and other files that run code but are not listed, tools the matcher does not
+  watch (other MCP servers, subagents), exfiltration that fits under the URL heuristic (short or low-entropy data,
+  DNS, a legitimate-looking POST body), and the model itself being talked into asking the user for approval in a
+  convincing way. The user's "allow" is the last line of defence.
+  Headless: in `claude -p` there is nobody to answer an `ask`; Claude Code treats it as not allowed unless a
+  permission prompt tool or allow rule decides, so a tainted unattended run is likely to have those steps denied and
+  stall or abort. Keep `taint=off` (the default) for unattended headless runs, or accept that they stop there.
 - The **panel** (`autopilot-panel`, optional second plugin) reads the project's
   `.claude/autopilot/{on,log.md,unlocked,stop}`, `~/.claude/autopilot-usage` and `~/.claude/autopilot.conf`.
   It writes `~/.claude/autopilot.conf` (threshold buttons; comments and other lines are kept) and
