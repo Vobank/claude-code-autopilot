@@ -26,7 +26,7 @@
   It is not a sandbox and does not stop an attacker who knows it exists.** What it does:
   - *Taint sources* (PostToolUse `mark`): WebFetch, WebSearch, any fresh-web tool, claude-in-chrome
     (`mcp__claude-in-chrome__*`), the built-in browser (`mcp__Claude_Browser__*`), computer-use
-    (`mcp__computer-use__*`), claude-arms `screenshot`/`list_elements`/`list_windows`, and Bash/PowerShell commands
+    (`mcp__computer-use__*`), the result of any claude-arms tool, and Bash/PowerShell commands
     that fetch (`curl`, `wget`, `Invoke-WebRequest`/`Invoke-RestMethod`, `gh issue/pr view`, `gh api`, ...). It writes
     `<config>/autopilot-taint/<session id>` (`session=`, `at=`, `when=`, `kind=`, `source=`; temporary file + rename;
     records older than a week are dropped).
@@ -45,6 +45,10 @@
     fresh-web tools: ask when the URL or query carries a long high-entropy or base64-like string (a 40+ character
     base64 run, a 24+ character mixed-case-with-digits token, 32+ hex characters, `=`-padded base64, or more than 500
     characters), a heuristic against data leaving in a URL; some honest URLs (commit hashes) match.
+    claude-arms (`mcp__arms__*`, `mcp__plugin_arms_arms__*`): every arms tool taints (screen text is untrusted input; actions
+    and `wait` return a screenshot), and while tainted every acting tool (everything except screenshot, list_windows,
+    list_elements, world_status, wait, list_recipes, doctor) asks, naming the action and "on your REAL desktop" when the input
+    targets the host (`set_target host`, `on_host: true`) or host control is enabled in the environment.
   - *Protected*: the taint record directory cannot be touched (rm, redirects, Edit, Write) without a question.
   - *Clear*: UserPromptSubmit deletes the session's record (a human has looked), even with the guard off.
   - *The log*: `.claude/autopilot/log.md` is the plan the skill re-reads, so edits to it are allowed while tainted
@@ -59,10 +63,14 @@
   anything piped into `sh`/`bash`/`python`/`node`/`iex`, for `Invoke-Expression`, for the PowerShell aliases `sc ac ni cpi mi ri ii`
   (like `Set-Content`/`New-Item`/... in any case), for a `cd` whose target has `$`, a backtick, a glob or `..` (the working
   directory persists into later calls), for extracting archives (`tar x`, `unzip`, `7z x`, `Expand-Archive`), and for any command longer
-  than 32 KB (it is not scanned; the scan is otherwise linear). Writes to `sitecustomize.py`, `usercustomize.py`, `conftest.py`,
+  than 8 KB (it is not scanned: it asks). Writes to `sitecustomize.py`, `usercustomize.py`, `conftest.py`,
   `.npmrc` and `.yarnrc` ask like hooks. `curl`/`wget` taint the session only as a command word, and sensitive names inside a
   quoted commit message (`-m`), a grep/rg/findstr pattern or an `npm run <script>` name do not ask (a quoted text with `$` or a
-  backtick still does).
+  backtick still does). *Third review round*: the command word after a pipe is normalised (`"bash"`, `b\ash`, `/bin/bash`), and a
+  variable or glob there (`| $SHELL`, `| /bin/b?sh`) asks; `git push` split by quotes or backslashes, `node -e1` and
+  `$a -c id` ask. *Fourth review round*: pipes use an allowlist, not a list of shells: with a network fetch in the command every stage after a pipe must be a passive consumer (`grep`, `head`, `jq`, ...) or it asks; `<(`, `source`, `eval`, `iex` next to a fetch ask. Files that a download wrote are remembered (names only, newest 200) for the current prompt and a later command that runs or loads one asks; renamed or copied files are not followed (`tar`/`unzip` of a downloaded archive asks), and this complements approval prompts and sandboxing. `mark` caps its work: an event over 200 KB is parsed only at its head and a Bash/PowerShell command in it is
+  scanned by a plain substring test, **failing closed** (a `curl`/`wget`/URL anywhere in it taints), so a huge command cannot
+  outlive the 10 s hook timeout and record nothing.
   **Fail-open, by design (tripwire semantics):** any hook error, a missing or unusable session id, unreadable or garbage input,
   an unreadable state file, a record that is not a plain file, or a bash that cannot run the script all end in *allow*, never
   in a block. A tripwire that can break the session would be switched off.
