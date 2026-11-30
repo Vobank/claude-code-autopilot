@@ -834,16 +834,17 @@ class BoundedServer(ThreadingHTTPServer):
         except OSError:
             pass
 
-    def _evictable(self, addr: Optional[str], now: float) -> Optional[Any]:
+    def _evictable(self, addr: Optional[str], now: float, grace: Optional[float] = None) -> Optional[Any]:
         """The oldest connection that has not shown a valid signature, whatever phase it is in (of `addr` only,
         when given). Signatures are checked as soon as the headers arrive, before any body, so an unsigned
         connection is only ever a slowloris; a paired phone's connection is never chosen.
         Caller holds count_lock."""
+        grace = EVICT_AFTER if grace is None else grace
         best, best_t = None, 0.0
         for req, c in self.conns.items():
             if c["authed"] or (addr is not None and c["addr"] != addr):
                 continue
-            if now - c["t"] < EVICT_AFTER:
+            if now - c["t"] < grace:
                 continue   # a slow but honest phone gets a moment
             if best is None or c["t"] < best_t:
                 best, best_t = req, c["t"]
@@ -857,7 +858,9 @@ class BoundedServer(ThreadingHTTPServer):
             if len(mine) >= MAX_PER_ADDRESS:
                 return False
             if sum(1 for c in mine if not c["authed"]) >= MAX_UNAUTH_PER_ADDRESS:
-                v = self._evictable(addr, now)   # one address cannot hold many unauthenticated slots
+                # one address cannot hold many unauthenticated slots; its oldest goes at once, whatever its age,
+                # or a source sharing the phone's address (NAT, forwarder) could recycle sockets and lock it out
+                v = self._evictable(addr, now, 0.0)
                 if v is None:
                     return False
                 victims.append(v)
