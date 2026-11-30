@@ -15,6 +15,11 @@ SH="${TEST_BASH:-bash}"   # shell that runs the hook and status line (CI also te
 SKILL="$REPO/skills/autopilot/SKILL.md"
 ROOT="$(mktemp -d)"
 trap 'rm -rf "$ROOT"' EXIT
+# Hermetic git too: the developer's global/system git config (tag.gpgSign, commit.gpgSign, hooks, signing programs)
+# must not change what the scripts under test do. The scripts themselves must work with tag.gpgSign=true: the
+# worktree-helper case below sets it on purpose.
+printf '[user]\n\tname = t\n\temail = t@t\n' > "$ROOT/gitconfig"
+export GIT_CONFIG_GLOBAL="$ROOT/gitconfig" GIT_CONFIG_NOSYSTEM=1
 NOW="$(date +%s)"
 REAL_DATE="$(command -v date)"
 pass=0; fails=0; n=0
@@ -1280,6 +1285,11 @@ from=$(git -C "$P" symbolic-ref --short HEAD)" ] && ok "helper: record in the OR
   [ ! -e "$WT/.claude/autopilot" ] && ok "helper: no state folder inside the worktree (the hook looks in the original project)" || bad "state in worktree" "exists"
   wth "$P" 20261123-1111; [ "$CODE" = 0 ] && [ "$OUT" = "$WT" ] && [ -z "$(git -C "$P" branch --list 'autopilot/20261123-1111')" ] \
     && ok "helper: a continuing run keeps its recorded worktree (no second one)" || bad "helper reuse" "code $CODE out=$OUT"
+  # a user who signs tags (tag.gpgSign=true, set with commit signing): a plain `git tag` would fail ("no tag message?")
+  sv=("$C" "$H" "$P" "$A" "$ERR" "$PTOP" "$WT"); iso_case tagsign; gitq config tag.gpgSign true; wth "$P" "$TS"
+  [ "$CODE" = 0 ] && [ "$(git -C "$P" rev-parse "autopilot-start-$TS" 2>/dev/null)" = "$(git -C "$P" rev-parse HEAD)" ] \
+    && ok "helper: the rollback tag is made even with tag.gpgSign=true" || bad "helper with tag.gpgSign" "code $CODE err=$(cat "$C/wt-err")"
+  C="${sv[0]}"; H="${sv[1]}"; P="${sv[2]}"; A="${sv[3]}"; ERR="${sv[4]}"; PTOP="${sv[5]}"; WT="${sv[6]}"   # back to the case above
 
   # Stop hook: points to the worktree, measures progress there.
   hook; expect "hook: worktree run keeps working" continue "$ON"
