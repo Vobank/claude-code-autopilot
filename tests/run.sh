@@ -3688,6 +3688,9 @@ if [ "$HASGIT" = 1 ]; then
 fi
 unset AUTOPILOT_TEST_NOW AUTOPILOT_TEST TZ
 
+# shellcheck source=tests/installer.sh
+. "$REPO/tests/installer.sh"
+
 echo
 echo "Passed: $pass, failed: $fails"
 [ "$fails" = 0 ]

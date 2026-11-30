@@ -49,7 +49,21 @@ Autopilot is on. To stop: Esc, then "stop". To ask how much is left: Esc and ask
 
 ## Install
 
-In Claude Code:
+**Guided installer** (checks your system, lets you pick plugins, dry-run available; [details](install/README.md)).
+Download it, read it, run it:
+
+```bash
+curl -fsSLO https://raw.githubusercontent.com/Vobank/claude-code-autopilot/main/install/install.sh && bash install.sh
+```
+
+```powershell
+Invoke-WebRequest https://raw.githubusercontent.com/Vobank/claude-code-autopilot/main/install/install.ps1 -OutFile install.ps1; powershell -ExecutionPolicy Bypass -File .\install.ps1
+```
+
+It only runs the `claude plugin ...` commands below, needs no admin rights and downloads nothing itself.
+`--dry-run` prints the commands without running them, `--yes --plugins autopilot,fresh-web` skips the questions.
+
+**Or by hand.** In Claude Code:
 
 ```
 /plugin marketplace add Vobank/claude-code-autopilot
