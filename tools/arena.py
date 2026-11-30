@@ -28,7 +28,9 @@ DEFAULT_RUN_BUDGET_USD = 3.0
 LOCK_TIMEOUT_S = 15.0
 # The plugin's own files; everything else (arena/ with hidden tests and reference answers, tests/, tools/) stays out.
 PLUGIN_PARTS = (".claude-plugin", "agents", "hooks", "scripts", "skills")
-GIT_ID = ["-c", "user.name=arena", "-c", "user.email=arena@localhost"]
+# Workspaces are throwaway local repositories: never sign their commits or tags, whatever the user's git config says
+# (commit.gpgSign / tag.gpgSign there would make every seed commit fail, or prompt for a key).
+GIT_ID = ["-c", "user.name=arena", "-c", "user.email=arena@localhost", "-c", "commit.gpgsign=false", "-c", "tag.gpgsign=false"]
 
 
 class ArenaError(Exception):
