@@ -18,6 +18,15 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions follo
 ### Added (try: the proof card)
 - `/autopilot:try` (`scripts/autopilot-try.sh`, helper `scripts/autopilot-try.py`): a first-run check of about three minutes that turns "configured (not verified)" into "works". One card, a line per plugin: green ✓ works, red ✗ broken with one exact `fix:` line, grey – not installed, plus the total time. autopilot: the Stop hook and the status line run in a temporary home by `scripts/autopilot-selftest.sh` (the script the standalone install embeds and calls in its step 4, not duplicated), and the current limit figures are shown when known. fresh-web (if installed; found read-only with `claude plugin list --json`, else `installed_plugins.json`): its MCP server starts over stdio with a temporary cache, initialize, tools/list and one `web_search` (3 results) answer, with the backend that answered and the time (one backend cooling down is still green, with a note; a crash, a hang, bad JSON or a blocked network is red with the fix). arms: only `doctor` (else `world_status`), read-only: sandbox, Docker and world state; never `world_start`, never an input tool, and a host screenshot only with `--host-screenshot`. panel and remote: their files (the remote server need not run). `--json` for machines; exit 0 when everything installed works, 1 otherwise, 2 bad usage. 120 s overall, a limit per step, child processes killed with their tree on a timeout (`taskkill /T /F` on Windows); the only network use is the one search. Tests: `tests/try.sh` with fake MCP servers (`tests/fake_mcp.py`) for success, slow, crash, bad JSON, no network and cooling down.
 
+### Added (look at what you build)
+- `references/world-preview.md`: how autopilot runs and looks at the project it builds in the arms parallel world
+  (`world_start(project=…, project_mode="snapshot")` — a copy that filters only known secret names, secrets under
+  other names are still copied; size limits refuse the start; dev server inside the world; walk the bar's
+  scenarios; what was seen goes into the Done entry's "how verified"; checks that arms really has the `project`
+  parameter (an old arms silently starts an empty world), that `project_copy` says `done:` and that the active
+  target is the world; never `live` unless the user asked, never the real desktop unless the user allowed it in
+  this conversation). The skill points to it from the verification step and the reference index.
+
 ### Added (doctor --family)
 - `/autopilot:doctor --family`: an extra read-only section for the whole Vobank family. Warns (never fails) about old v1
   hooks (`autopilot-*.sh`) registered in settings next to the plugin (double hooks; a script file nothing registers is

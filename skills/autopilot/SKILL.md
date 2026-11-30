@@ -46,6 +46,7 @@ Reference files next to this one (read them when the step says so — not all at
 - `references/templates.md` — templates for the log, `docs/architecture.md`, ADRs, micro-designs.
 - `references/stack-defaults.md` — modern project scaffolds and tooling per ecosystem; read when
   starting a new project or adding missing tooling (walking skeleton).
+- `references/world-preview.md` — run and look at the project in the arms parallel world (UI milestones).
 - `references/standalone-setup.md` — hook and status-line scripts for installs without the plugin.
 - `references/uninstall.md` — complete removal.
 
@@ -438,7 +439,9 @@ Repeat without end:
    Companion plugins, when installed, make this concrete: **fresh-web** (`web_search`, `web_read`,
    `web_research`) for current docs, versions and best-in-class examples; **arms** (`screenshot`,
    `click`, …) to look at and click through a desktop or web UI — in its parallel world only, never
-   the user's real desktop unless they allowed it in this conversation.
+   the user's real desktop unless they allowed it in this conversation. To run and look at THIS project
+   there (snapshot copy — arms filters only known secret names, dev server inside the world), follow
+   `references/world-preview.md`.
 4. Mark it in the log: what was done, how it was verified, estimate vs. actual time; tick the bar
    criteria it satisfies, then prove them: plugin install —
    `bash "${CLAUDE_PLUGIN_ROOT}/scripts/autopilot-verify-bar.sh" "<project root>"` (with isolation add
