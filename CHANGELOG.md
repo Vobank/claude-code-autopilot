@@ -4,6 +4,23 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions follo
 
 ## [Unreleased]
 
+### Added (sure start)
+- Sure start: an explicit autopilot command at the start of the user's own prompt (`/autopilot`, `/autopilot:autopilot`,
+  "enable autopilot", «включи автопилот», …) is recognised by a new UserPromptSubmit hook (`scripts/autopilot-start-intent.sh`),
+  not left to the model's reading of the skill. Measured in Arena (27.11): with a small goal the model often decided
+  that autopilot was "not needed" and never started, even after `/autopilot:autopilot`. The hook records the command
+  per session in `<config>/autopilot-pending/<session id>` (with the deadline from "for 3 hours" / «на 3 часа»); if that
+  turn ends without a flag, the Stop hook holds it at most twice with the start instruction; a valid reason not to start
+  (limits, model, no shell, another live session, foreign state) is recorded with `echo declined >> …` and releases at
+  once. Deliberately narrow: plain language counts only when the whole first sentence of the prompt is the command
+  (plus an optional duration), and the phrase later in the text, quoted, in a bug report or feature description,
+  negated, in a question, `/autopilot stop|off|status|…` (also «стоп», «выключи», «статус») or other `/autopilot:*`
+  skills never count; a missed command leaves the decision to the skill as before, and a false one costs one short
+  hold, because the model may decline when the prompt was not a request to start. A deadline counts only right after
+  the command, never inside the goal. The next prompt that is not a command forgets it;
+  nothing is recorded while a run is already on in the project, and a whole-question argument ("/autopilot status?") or a
+  zero duration never counts. Plugin installs only.
+
 ### Added (doctor --family)
 - `/autopilot:doctor --family`: an extra read-only section for the whole Vobank family. Warns (never fails) about old v1
   hooks (`autopilot-*.sh`) registered in settings next to the plugin (double hooks; a script file nothing registers is

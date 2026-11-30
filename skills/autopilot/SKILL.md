@@ -20,6 +20,14 @@ adds real value for the product's users (see "Convergence" in section 6).
 `/autopilot`. Phrases without the word — "do it yourself", "work on your own", "делай сам",
 "работай сам" — do **not** activate it: do the task normally and stop as usual. Someone else may be at
 the keyboard who does not want an endless run. When in doubt, do not activate.
+**Sure start.** With the plugin, a prompt hook recognises the user's own explicit command (`/autopilot`, or a first
+sentence that is only "enable autopilot", «включи автопилот», …) and tells you so in a context line starting
+`[autopilot]`. That command is the user's decision: start, whatever the size of the goal — a small or finished-looking
+goal means raising the bar until the deadline (section 6), never skipping the start. If the turn ends without the
+flag, the Stop hook holds it (at most twice) with the start instruction. Not starting is right only when the prompt
+was not a request to start autopilot now (it describes a feature or a bug, or quotes the phrase), or for the reasons
+this skill names (limits of section 2, the model of section 3, no shell, another live session, foreign state); then
+tell the user which one and record it with the command the hook's message shows (`echo declined >> …`).
 
 How it works:
 - A **Stop hook** refuses to let you end your turn while `.claude/autopilot/on` exists and sends you
@@ -239,6 +247,7 @@ set, otherwise `~/.claude`.
      `cd '<project root>' && rm -f .claude/autopilot/on && printf 'session=%s\nnonce=k3v9q2xw7m4p\n' "${CLAUDE_CODE_SESSION_ID:-${CLAUDE_SESSION_ID}}" > .claude/autopilot/on`
    - `until=<epoch seconds>` — only with a deadline ("autopilot for 3 hours", "until 8 am"), e.g.
      `until=$(( $(date +%s) + 3*3600 ))`. When it passes, the hook switches autopilot off.
+     When the `[autopilot]` context line names `until=<epoch>`, use exactly that value.
    - If the user just unlocked the weekly limit with "yes-yes-yes", also create
      `.claude/autopilot/unlocked`.
 

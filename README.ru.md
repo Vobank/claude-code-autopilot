@@ -356,7 +356,8 @@ flight_recorder=1
   (новый коммит либо любой изменённый или неотслеживаемый файл, изменённый после предыдущей остановки —
   повторная правка того же файла считается); одна правка лога не считается.
 - **Ограниченная область.** Хук никогда не втягивает другую сессию в автопилот; он удерживает только
-  сессию-владельца. Если у флага нет владельца (id сессии был недоступен — например, навык загружен в claude.ai), хук
+  сессию-владельца — и не больше двух раз ход, в котором ваш собственный промпт был явной командой автопилота,
+  но который закончился без запуска («надёжный старт»). Если у флага нет владельца (id сессии был недоступен — например, навык загружен в claude.ai), хук
   привязывает только ту сессию, чья собственная команда записала случайный nonce флага (прочитать флаг недостаточно). Он читает
   несколько небольших файлов состояния, никогда не выполняет их содержимое и не обращается к сети.
   См. [SECURITY.md](SECURITY.md).
@@ -400,7 +401,7 @@ flight_recorder=1
 (или удалите `statusLine`, если такого файла нет); в каждом проекте, где есть
 `.claude/autopilot/block-cap-set`, удалите `CLAUDE_CODE_STOP_HOOK_BLOCK_CAP` из `.claude/settings.local.json`
 этого проекта; удалите
-`~/.claude/hooks/autopilot-*`, `~/.claude/autopilot-usage`, `~/.claude/autopilot.conf`, `~/.claude/autopilot-remote.json`, `~/.claude/autopilot-remote/`. Состояние
+`~/.claude/hooks/autopilot-*`, `~/.claude/autopilot-usage`, `~/.claude/autopilot.conf`, `~/.claude/autopilot-remote.json`, `~/.claude/autopilot-remote/`, `~/.claude/autopilot-pending/`. Состояние
 проектов (`.claude/autopilot/`, теги `autopilot-start-*`, ветки `autopilot/*`) не трогается, пока вы
 не попросите его удалить.
 
@@ -413,7 +414,7 @@ skills/status, skills/stop         /autopilot:status и /autopilot:stop
 skills/doctor                      /autopilot:doctor (запускает scripts/autopilot-doctor.sh)
 skills/lessons                     /autopilot:lessons (уроки на одобрении, команда approve)
 agents/                            architect, reviewer, scout, saboteur
-hooks/hooks.json                   регистрирует Stop-хук в установках плагина
+hooks/hooks.json                   регистрирует хуки плагина (Stop, надёжный старт, …) в установках плагина
 scripts/                           исходники хука, строки состояния, doctor, отчёта для проверки, worktree и канареек
 tests/run.sh                       набор тестов (Linux, macOS, Git Bash)
 evals/                             поведенческие evals для `claude plugin eval`
