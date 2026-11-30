@@ -12,6 +12,11 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions follo
   decided (two test mistakes fixed, the prompt clarified in three places). `semver` and `cron` are now listed in the
   task tables of the Arena README and report templates.
 
+### Changed (round value)
+- Skill: "Every round must pay for itself" — after the bar is met and before the deadline, a round must deliver a
+  whole user-visible increment, never one test or comment per round and commit; otherwise run the Convergence review.
+  Arena (27.11) measured the failure it prevents: ~18 M tokens and 25 commits after the bar with no score change.
+
 ### Fixed (taint guard)
 - The taint guard now covers claude-arms: every arms tool marks the session tainted (actions and `wait` return a
   screenshot), and while tainted every acting arms tool (click, type_text, press_keys, run_recipe, set_target, drag, scroll,
