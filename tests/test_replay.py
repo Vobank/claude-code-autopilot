@@ -25,7 +25,7 @@ HAS_GIT = shutil.which("git") is not None
 def git(repo: str, *args: str) -> str:
     env = dict(os.environ, GIT_AUTHOR_NAME="Jane Q Secret", GIT_AUTHOR_EMAIL="jane@example.org",
                GIT_COMMITTER_NAME="Jane Q Secret", GIT_COMMITTER_EMAIL="jane@example.org")
-    return subprocess.run(["git", "-c", "commit.gpgsign=false", "-c", "core.autocrlf=false", "-C", repo, *args],
+    return subprocess.run(["git", "-c", "commit.gpgsign=false", "-c", "tag.gpgsign=false", "-c", "core.autocrlf=false", "-C", repo, *args],
                           check=True, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, env=env).stdout.decode().strip()
 
 

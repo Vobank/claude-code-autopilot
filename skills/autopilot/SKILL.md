@@ -125,7 +125,9 @@ set, otherwise `~/.claude`.
      has uncommitted changes to **tracked** files, commit them there (`git add -u`) as "State before
      autopilot" — their work is preserved as the first commit of this branch, and their own branch is
      untouched; never commit untracked files — list them under "Waiting for you", they may be secrets
-     or scratch files; (3) tag `autopilot-start-YYYYMMDD-HHMM` — everything can be rolled back to it
+     or scratch files; (3) tag `autopilot-start-YYYYMMDD-HHMM` with
+     `git -c tag.gpgsign=false tag autopilot-start-YYYYMMDD-HHMM` (a lightweight local marker; with `tag.gpgSign=true`
+     in the user's git config a plain `git tag` fails) — everything can be rolled back to it
      at once; (4) write `.claude/autopilot/run` (`rm -f` it first, never write through a link) with
      `tag=autopilot-start-YYYYMMDD-HHMM` and `mode=branch` (the branch and the tag always share the same
      `YYYYMMDD-HHMM`). **Continuing a run** is valid only when `.claude/autopilot/run` says `mode=branch`
