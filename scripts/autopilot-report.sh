@@ -458,6 +458,7 @@ if [ -f "$cfgdir/autopilot.conf" ] && [ -f "$lib" ]; then
   if [ -n "$sched" ]; then
     # shellcheck source=autopilot-schedule.sh
     . "$lib"
+    sched_ctx "$cfgdir" "$now" "${fr:-0}"
     sched_pick "$now" "${wr:-0}"
     T_rule="Schedule rule"; [ "$lang" = ru ] && T_rule="Правило расписания"
     if [ -n "$SCH_BAD" ]; then limits="${limits:+$limits · }$T_rule: ✗ $SCH_BAD"

@@ -15,9 +15,17 @@
 # Read-only view for the skill:  bash autopilot-schedule.sh --show <autopilot.conf>
 #
 # Grammar (whitespace-separated words, first valid matching line wins; the window, if any, comes FIRST):
-#   schedule = [WINDOW] [five<=N] [week<=N] [burn] [only] [expires YYYY-MM-DD]
+#   schedule = [WINDOW] [CONDITION...] [five<=N] [week<=N] [burn] [only] [expires YYYY-MM-DD]
 #   WINDOW   always (default) | until HH:MM | after HH:MM | HH:MM-HH:MM (may wrap midnight)
 #            | date YYYY-MM-DD | week-last <N>m|h|d   (the last N before the weekly limit resets)
+#   CONDITION (each at most once, any order after the window; ALL named conditions must hold for the line to match)
+#            present | away          the user is nearby: <config>/autopilot-present holds an expiry epoch, present =
+#                                    the file exists and now < that epoch (away = not present; garbage = away)
+#            alone                   no other consumer of the subscription seen in the current 5-hour window (the hook's
+#                                    detector writes <config>/autopilot-other, see the README)
+#            five-last <N>m|h|d      the current 5-hour window resets within N
+#            five-resets-by HH:MM    the current 5-hour window resets at or before HH:MM today (local)
+#            The five-* conditions are false while the 5-hour reset is unknown (no usage data).
 #   Times are local 24 h. five<=N / week<=N: this rule's threshold (stop when usage reaches N%, N = 0..100, 0 = no
 #   limit), replacing five_hour_limit / weekly_limit; a cap the rule does not name keeps the conf value. An
 #   explicit week<=N also applies on free days and in the last 24 h before the reset. Each word at most once.
@@ -42,7 +50,8 @@ sched_dt() {   # sched_dt YYYY-MM-DD -> R as the integer YYYYMMDD ("" = invalid)
 sched_pick() {   # sched_pick <now> <weekly reset epoch or 0>; reads $sched
   SCH_RULE=""; SCH_5=""; SCH_W=""; SCH_ONLY=0; SCH_BURN=0; SCH_BAD=""
   [ -n "${sched:-}" ] || return 0
-  local now="$1" wr="${2:-0}" t="" tod=0 day=0 tv=1 hit=0 li=0 first ln txt w wa wb ok c5 cw burn only ex
+  local now="$1" wr="${2:-0}" t="" tod=0 day=0 tv=1 hit=0 li=0 first ln txt w wa wb ok c5 cw burn only ex cp ca fl fb midn
+  local fr="${SCH_FR:-0}" pres="${SCH_PRES:-0}" oth="${SCH_OTH:-0}"   # context from sched_ctx (defaults: unknown reset, away, alone)
   local redur='^([0-9]{1,5})([mhd])$' recap='^[0-9]{1,3}$' rerng='^([0-9]{1,2}:[0-9]{2})-([0-9]{1,2}:[0-9]{2})$'
   local retm='^[0-9]{2} [0-9]{2} [0-9]{8}$'
   if printf '%(%H)T' 0 >/dev/null 2>&1; then printf -v t '%(%H %M %Y%m%d)T' "$now"
@@ -58,13 +67,13 @@ sched_pick() {   # sched_pick <now> <weekly reset epoch or 0>; reads $sched
   fi
   if [[ $t =~ $retm ]]; then
     set -f; set -- $t; set +f
-    tod=$((10#$1 * 60 + 10#$2)); day=$((10#$3))
+    tod=$((10#$1 * 60 + 10#$2)); day=$((10#$3)); midn=$((now - tod * 60 - now % 60))   # local midnight (whole-minute zones)
   else tv=0; fi   # no clock: nothing can match (the conf thresholds apply), but every line is still checked
   while IFS= read -r ln; do
     [ -n "$ln" ] || continue
     li=$((li + 1))
     set -f; set -- $ln; set +f
-    txt="$*"; w=always; wa=0; wb=0; ok=1; c5=""; cw=""; burn=0; only=0; ex=0; first=1
+    txt="$*"; w=always; wa=0; wb=0; ok=1; c5=""; cw=""; burn=0; only=0; ex=0; first=1; cp=""; ca=0; fl=""; fb=""
     while [ $# -gt 0 ] && [ "$ok" = 1 ]; do
       case "$1" in
         always)   [ "$first" = 1 ] || ok=0; w=always ;;
@@ -86,7 +95,17 @@ sched_pick() {   # sched_pick <now> <weekly reset epoch or 0>; reads $sched
         week\<=*) [ -z "$cw" ] || ok=0; cw="${1#*<=}"; if [[ $cw =~ $recap ]] && [ $((10#$cw)) -le 100 ]; then cw=$((10#$cw)); else ok=0; fi ;;
         burn)     [ "$burn" = 0 ] || ok=0; burn=1 ;;
         only)     [ "$only" = 0 ] || ok=0; only=1 ;;
-        *)        if [[ $1 =~ $rerng ]] && [ "$first" = 1 ]; then
+        present|away) [ -z "$cp" ] || ok=0; cp="$1" ;;
+        alone)    [ "$ca" = 0 ] || ok=0; ca=1 ;;
+        five-last) [ -z "$fl" ] && [ $# -ge 2 ] || { ok=0; break; }
+                   if [[ $2 =~ $redur ]]; then
+                     fl=$((10#${BASH_REMATCH[1]})); case "${BASH_REMATCH[2]}" in m) fl=$((fl * 60)) ;; h) fl=$((fl * 3600)) ;; *) fl=$((fl * 86400)) ;; esac
+                   else ok=0; fi
+                   shift ;;
+        five-resets-by) [ -z "$fb" ] && [ $# -ge 2 ] || { ok=0; break; }
+                   sched_tm "$2"; fb="$R"; [ -n "$fb" ] || ok=0
+                   shift ;;
+        *)      if [[ $1 =~ $rerng ]] && [ "$first" = 1 ]; then
                     wb="${BASH_REMATCH[2]}"; sched_tm "${BASH_REMATCH[1]}"; wa="$R"; sched_tm "$wb"
                     if [ -n "$wa" ] && [ -n "$R" ]; then w=range; wb="$R"; else ok=0; fi
                   else ok=0; fi ;;
@@ -107,8 +126,25 @@ sched_pick() {   # sched_pick <now> <weekly reset epoch or 0>; reads $sched
       date)      [ "$day" = "$wa" ] || continue ;;
       week-last) [ "$wr" -gt "$now" ] && [ $((wr - now)) -le "$wa" ] || continue ;;
     esac
+    case "$cp" in present) [ "$pres" = 1 ] || continue ;; away) [ "$pres" = 1 ] && continue ;; esac
+    [ "$ca" = 0 ] || [ "$oth" = 0 ] || continue
+    [ -z "$fl" ] || { [ "$fr" -gt "$now" ] && [ $((fr - now)) -le "$fl" ]; } || continue
+    [ -z "$fb" ] || { [ "$fr" -gt "$now" ] && [ "$fr" -le $((midn + fb * 60)) ]; } || continue
     hit=1; SCH_RULE="$txt"; SCH_5="$c5"; SCH_W="$cw"; SCH_ONLY="$only"; SCH_BURN="$burn"   # keep reading: later lines are still checked
   done <<< "$sched"
+  return 0
+}
+sched_ctx() {   # sched_ctx <config dir> <now> <5-hour reset epoch or 0>: fills SCH_FR, SCH_PRES, SCH_OTH for sched_pick (builtins only)
+  local pe="" oe="" re='^[0-9]{1,12}$'
+  SCH_FR="$3"; SCH_PRES=0; SCH_OTH=0
+  if [ -f "$1/autopilot-present" ]; then
+    read -r pe < "$1/autopilot-present" || :   # an expiry epoch; anything else = the user is away
+    if [[ $pe =~ $re ]] && [ "$2" -lt $((10#$pe)) ]; then SCH_PRES=1; fi
+  fi
+  if [ "$3" -gt 0 ] && [ -f "$1/autopilot-other" ]; then   # "<five_reset>" of the window in which another consumer was seen
+    read -r oe < "$1/autopilot-other" || :
+    if [[ $oe =~ $re ]]; then oe=$((10#$oe)); if [ $((oe - $3)) -lt 1800 ] && [ $(($3 - oe)) -lt 1800 ]; then SCH_OTH=1; fi; fi
+  fi
   return 0
 }
 sched_eff() {   # applies the picked rule to the caller's lim5 / limw (percent, 0 = off)
@@ -126,7 +162,7 @@ sched_eff() {   # applies the picked rule to the caller's lim5 / limw (percent, 
 if [ "${BASH_SOURCE[0]}" = "$0" ]; then
   [ "${1:-}" = "--show" ] && [ -n "${2:-}" ] || { echo "usage: autopilot-schedule.sh --show <autopilot.conf>" >&2; exit 2; }
   conf="$2"; cdir="."; case "$conf" in */*) cdir="${conf%/*}" ;; esac
-  nl=$'\n'; cr=$'\r'; bom=$'\xef\xbb\xbf'; sched=""; lim5=70; limw=70; seen=" "; wr=0
+  nl=$'\n'; cr=$'\r'; bom=$'\xef\xbb\xbf'; sched=""; lim5=70; limw=70; seen=" "; wr=0; fr=0
   if [ -f "$conf" ]; then
     while IFS= read -r ln || [ -n "$ln" ]; do
       ln="${ln#"$bom"}"; ln="${ln%%#*}"
@@ -145,12 +181,14 @@ if [ "${BASH_SOURCE[0]}" = "$0" ]; then
   fi
   if [ -f "$cdir/autopilot-usage" ]; then
     while IFS= read -r ln || [ -n "$ln" ]; do
-      ln="${ln%"$cr"}"; case "$ln" in week_reset=*) wr="${ln#*=}"; wr="${wr%%.*}" ;; esac
+      ln="${ln%"$cr"}"; case "$ln" in week_reset=*) wr="${ln#*=}"; wr="${wr%%.*}" ;; five_reset=*) fr="${ln#*=}"; fr="${fr%%.*}" ;; esac
     done < "$cdir/autopilot-usage"
     case "$wr" in ''|*[!0-9]*) wr=0 ;; esac
+    case "$fr" in ''|*[!0-9]*) fr=0 ;; esac
   fi
   now="${EPOCHSECONDS:-}"; [ -n "$now" ] || now="$(date +%s)"
   case "${AUTOPILOT_TEST_NOW:-}" in ''|*[!0-9]*) ;; *) if [ "${AUTOPILOT_TEST:-}" = 1 ]; then now="$AUTOPILOT_TEST_NOW"; fi ;; esac
+  sched_ctx "$cdir" "$now" "$fr"
   sched_pick "$now" "$wr"
   if [ -n "$SCH_BAD" ]; then echo "invalid: $SCH_BAD; the autopilot hook switches autopilot off until autopilot.conf is fixed"; exit 1; fi
   sched_eff

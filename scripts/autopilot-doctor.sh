@@ -307,12 +307,22 @@ if [ -f "$conf" ]; then
         case "$lc" in worktree) isov=worktree ;; branch|'') ;;
           *) warn "autopilot.conf line $i: isolation=$v is neither worktree nor branch, so branch is used" "isolation=worktree runs autopilot in its own git worktree next to the project; isolation=branch (the default) works in the project folder" ;;
         esac ;;
+      five_hour_action)
+        lc="$(printf '%s' "$v" | tr 'A-Z' 'a-z')"
+        case "$lc" in pause|off) ;;
+          *) warn "autopilot.conf line $i: five_hour_action=$v is neither pause nor off, so off is used" "five_hour_action=off (the default) switches autopilot off at the 5-hour threshold; pause keeps it on and waits for the window reset" ;;
+        esac ;;
       flight_recorder)
         case "$v" in 0|1) ;;
           *) warn "autopilot.conf line $i: flight_recorder=$v is neither 0 nor 1" "flight_recorder=1 (the default) records one line per stop in .claude/autopilot/flight.jsonl for tools/replay.py; 0 switches it off" ;;
         esac ;;
+      daily_budget)
+        n="${v%%[.,]*}"
+        if [[ $v =~ $redigits ]]; then :
+        elif [[ $n =~ $redigits ]] && [[ ${v#"$n"} =~ ^[.,][0-9]*$ ]]; then warn "autopilot.conf line $i: daily_budget=$v is read as $((10#$n))" "write a whole number"
+        else fail "autopilot.conf line $i: daily_budget=\"$v\" is not a number, so the budget is off" "write the points of the weekly limit per day, e.g. daily_budget=7 (0 = off)"; fi ;;
       block_cap_set_by_autopilot) ;;
-      *) warn "autopilot.conf line $i: unknown key \"$k\" is ignored (a typo?)" "known keys: five_hour_limit weekly_limit weekly_free_days idle_limit stale_minutes lang isolation flight_recorder" ;;
+      *) warn "autopilot.conf line $i: unknown key \"$k\" is ignored (a typo?)" "known keys: five_hour_limit weekly_limit weekly_free_days idle_limit stale_minutes lang isolation flight_recorder daily_budget five_hour_action schedule" ;;
     esac
   done < "$conf"
   if [ -n "$sched" ]; then

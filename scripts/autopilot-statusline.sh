@@ -95,13 +95,15 @@ if [ -n "$sched" ] && [ -f "$lib" ]; then
   . "$lib"
   tnow="${EPOCHSECONDS:-}"; [ -n "$tnow" ] || tnow="$(date +%s)"
   case "${AUTOPILOT_TEST_NOW:-}" in ''|*[!0-9]*) ;; *) if [ "${AUTOPILOT_TEST:-}" = 1 ]; then tnow="$AUTOPILOT_TEST_NOW"; fi ;; esac
-  twr=0
+  twr=0; tfr=0
   if [ -f "$u" ]; then
     while IFS= read -r ln || [ -n "$ln" ]; do
-      case "$ln" in week_reset=*) twr="${ln#*=}"; twr="${twr%%.*}"; twr="${twr%"$cr"}" ;; esac
+      case "$ln" in week_reset=*) twr="${ln#*=}"; twr="${twr%%.*}"; twr="${twr%"$cr"}" ;; five_reset=*) tfr="${ln#*=}"; tfr="${tfr%%.*}"; tfr="${tfr%"$cr"}" ;; esac
     done < "$u"
     case "$twr" in ''|*[!0-9]*) twr=0 ;; esac
+    case "$tfr" in ''|*[!0-9]*) tfr=0 ;; esac
   fi
+  sched_ctx "$cfgdir" "$tnow" "$tfr"
   sched_pick "$tnow" "$twr"
   if [ -n "$SCH_BAD" ]; then rule="⏱ ✗ $SCH_BAD"; elif [ -n "$SCH_RULE" ]; then rule="⏱ $SCH_RULE"; fi
 fi
