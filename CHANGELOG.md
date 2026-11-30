@@ -9,6 +9,12 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions follo
   screenshot), and while tainted every acting arms tool (click, type_text, press_keys, run_recipe, set_target, drag, scroll,
   click_element, ...) asks, saying "on your REAL desktop" for host targets; read-only arms tools do not ask.
 
+### Added (installer)
+- `install/install.sh` (macOS, Linux, Git Bash) and `install/install.ps1` (Windows PowerShell 5.1 and 7), with the same behaviour: a guided installer for the whole Vobank family (autopilot, autopilot-panel, autopilot-remote, fresh-web, arms). Interactive checklist (arrow keys, numbered fallback), presets Recommended / Everything / Custom, preflight with a fix per finding (Claude Code and version, git, Python 3.9+, Git Bash, Windows Sandbox only reported, never enabled), marketplace added once, installed plugins updated instead of reinstalled, `--yes --plugins`, `--dry-run`, `--uninstall`, `--lang en|ru|de|uk` (default from the OS locale), NO_COLOR and non-TTY aware, documented exit codes. Runs only `claude plugin ...`; no admin rights, never touches `~/.claude`, downloads nothing. Tests in `tests/installer.sh` with a fake `claude`.
+- `install/install.cmd`: double-click launcher for Windows (written by the project's author): runs `install.ps1` from its own folder with the execution policy bypassed for that run only, passes options through, explains each exit code in plain words and keeps the window open.
+- `install/uninstall.cmd`: the same double-click launcher for removing plugins: runs `install.ps1 --uninstall` from its own folder, always keeps the plugins' saved options and data (refuses `--purge` in any spelling), passes other options through, explains each exit code and keeps the window open.
+- `install/README.uk.md`: the installer README in Ukrainian; the installer itself speaks Ukrainian (`--lang uk`, or a Ukrainian OS locale).
+
 ### Added (doctor --family)
 - `/autopilot:doctor --family`: an extra read-only section for the whole Vobank family. Warns (never fails) about old v1
   hooks (`autopilot-*.sh`) registered in settings next to the plugin (double hooks; a script file nothing registers is

@@ -49,7 +49,21 @@
 
 ## Установка
 
-В Claude Code:
+**Установщик с подсказками** (проверяет систему, даёт выбрать плагины, есть пробный запуск; [подробнее](install/README.md)).
+Скачайте, прочитайте, запустите:
+
+```bash
+curl -fsSLO https://raw.githubusercontent.com/Vobank/claude-code-autopilot/main/install/install.sh && bash install.sh
+```
+
+```powershell
+Invoke-WebRequest https://raw.githubusercontent.com/Vobank/claude-code-autopilot/main/install/install.ps1 -OutFile install.ps1; powershell -ExecutionPolicy Bypass -File .\install.ps1
+```
+
+Он выполняет только команды `claude plugin ...` из списка ниже, не требует прав администратора и сам ничего не скачивает.
+`--dry-run` печатает команды, не выполняя их, `--yes --plugins autopilot,fresh-web` отключает вопросы.
+
+**Или вручную.** В Claude Code:
 
 ```
 /plugin marketplace add Vobank/claude-code-autopilot
