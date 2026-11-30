@@ -74,7 +74,9 @@ From a shell: `claude plugin marketplace add Vobank/claude-code-autopilot && cla
 
 ### Try it
 
-Open any project in Claude Code and type:
+**After installing, run `/autopilot:try`.** In about three minutes it turns "configured" into "works": one card with a green ✓ / red ✗ / grey – per plugin and, for each red one, the exact fix. It runs the Stop hook and the status line in a temporary home, and for what you installed: fresh-web answers one small real search (the only network use), arms reports its sandbox, Docker and world state (read-only: it never starts the world or touches the mouse, keyboard or screen), the panel and the phone server are checked as files. Exit code 0 when everything installed works (`--json` for scripts; `--host-screenshot` adds one screenshot of the real desktop for arms, only if you ask).
+
+Then open any project in Claude Code and type:
 
 ```
 enable autopilot for 1 hour
@@ -159,6 +161,7 @@ agents, log): [docs/how-it-works.md](docs/how-it-works.md).
 | Esc → `how much is left?` · `/autopilot:status` | Readiness %, hours left as a range, main remaining blocks, what waits for you, limits. Work continues |
 | Esc → `stop` · `/autopilot:stop` | Saves, commits, and summarises: what was done, decisions to review, what waits for you. Also writes a review packet, `.claude/autopilot/report.md`: goal, readiness, commits since the start tag with diff totals, tests, decisions, limits, wall time and a ready-to-paste PR description |
 | `/autopilot:lessons` | Lists the lessons waiting for your approval and prints the command you run yourself to approve or reject them. Changes nothing |
+| `/autopilot:try` | The first-run proof card: runs the hook and status line in a temporary home, and a real read-only check of fresh-web (one search), arms (its doctor), the panel and the phone server, if installed: ✓ works / ✗ broken with the exact fix / – not installed, with the total time. `--json` for machines. Changes nothing |
 | `/autopilot:doctor` | Checks the installation (hook registered once, status line and limit data, block cap, git and rollback tag, foreign state, `autopilot.conf` errors, a flag left by a dead session) and shows a fix for each problem. Changes nothing. `/autopilot:doctor --family` adds a read-only look at the rest of the Vobank family: old v1 hooks registered next to the plugin (double hooks), Python 3.9+, Chrome/Edge for fresh-web, the Windows Sandbox feature for arms, and whether fresh-web and arms are configured, not verified connected (warnings only, each with a one-line fix) |
 | `roll everything back` | Shows what would be lost, then (after you confirm) resets to the `autopilot-start-…` tag — only on the run's own `autopilot/…` branch, never on yours. Your own branch is untouched until you merge the `autopilot/…` branch. With `isolation=worktree` nothing is reset: your checkout was never changed, so rolling back means discarding the run (`git worktree remove`, `git branch -D`) — or, once you like it, merging it and removing the worktree |
 | `remove autopilot completely` | Removes the hook, restores your status line, deletes its files |
@@ -558,6 +561,7 @@ skills/autopilot/SKILL.md          the skill
 skills/autopilot/references/       playbook, gates, review, templates, standalone setup (scripts embedded)
 skills/status, skills/stop         /autopilot:status and /autopilot:stop
 skills/doctor                      /autopilot:doctor (runs scripts/autopilot-doctor.sh)
+skills/try                         /autopilot:try (runs scripts/autopilot-try.sh; MCP helper autopilot-try.py)
 skills/lessons                     /autopilot:lessons (lists pending lessons, prints the approve command)
 agents/                            architect, reviewer, scout, saboteur
 hooks/hooks.json                   registers the Stop hook and the taint guard in plugin installs
