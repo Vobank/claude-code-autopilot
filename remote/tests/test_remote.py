@@ -34,7 +34,10 @@ def signed(method, path, body=b"", token=TOKEN, ts=None, nonce=None):
     nonce = nonce or secrets.token_hex(16)
     canonical = "\n".join([method, path, ts, nonce, hashlib.sha256(body).hexdigest()])
     sig = hmac.new(token.encode(), canonical.encode(), hashlib.sha256).hexdigest()
-    return {"X-AR-Time": ts, "X-AR-Nonce": nonce, "X-AR-Sig": sig}
+    h = {"X-AR-Time": ts, "X-AR-Nonce": nonce, "X-AR-Sig": sig}
+    if method != "GET":
+        h["X-AR-Body"] = hashlib.sha256(body).hexdigest()
+    return h
 
 
 class ServerCase(unittest.TestCase):
@@ -129,7 +132,7 @@ class StaticAndAuth(ServerCase):
         evil = json.dumps({"id": self.project.id, "text": "rm -rf everything"}).encode()
         conn = http.client.HTTPConnection("127.0.0.1", self.port, timeout=5)
         conn.request("POST", "/api/message", body=evil, headers=dict(h, **{"Content-Type": "application/json"}))
-        self.assertEqual(conn.getresponse().status, 401)
+        self.assertIn(conn.getresponse().status, (400, 401))   # the signed hash is of the other body
         conn.close()
         h2 = signed("GET", "/api/status")
         conn = http.client.HTTPConnection("127.0.0.1", self.port, timeout=5)
@@ -719,8 +722,9 @@ class JsSigning(unittest.TestCase):
                              capture_output=True, text=True, encoding="utf-8", timeout=30)
         h = json.loads(out.stdout)
         remote = ar.Remote([], TOKEN)
-        self.assertTrue(remote.verify("POST", "/api/message", h, body.encode("utf-8"), time.time()))
-        self.assertFalse(remote.verify("POST", "/api/message", h, body.encode("utf-8"), time.time()))   # replay
+        self.assertTrue(remote.verify("POST", "/api/message", h, h["X-AR-Body"], time.time()))
+        self.assertEqual(h["X-AR-Body"], hashlib.sha256(body.encode("utf-8")).hexdigest())
+        self.assertFalse(remote.verify("POST", "/api/message", h, h["X-AR-Body"], time.time()))   # replay
 
 
 def run_node(script, *args):
@@ -784,6 +788,298 @@ process.stdout.write(JSON.stringify({ hidden: els.err.hidden, text: els.err.text
             app))
         self.assertEqual(missing, [])
         self.assertIn("stopWait", app.read_text(encoding="utf-8").split("function updateCard", 1)[1])
+
+
+class SignedReplies(ServerCase):
+    """Replies carry X-AR-Reply-Sig over the request's nonce, the status and the body hash."""
+
+    def test_every_api_reply_is_signed_over_nonce_status_and_body(self):
+        nonce = secrets.token_hex(16)
+        conn = http.client.HTTPConnection("127.0.0.1", self.port, timeout=5)
+        conn.request("GET", "/api/status", headers=signed("GET", "/api/status", b"", nonce=nonce))
+        res = conn.getresponse()
+        body = res.read()
+        conn.close()
+        sig = res.getheader("X-AR-Reply-Sig")
+        self.assertEqual(sig, ar.reply_signature(TOKEN, nonce, 200, body))
+        self.assertNotEqual(sig, ar.reply_signature(TOKEN, nonce, 200, body.replace(b"Ship the API", b"Fake")))
+        self.assertNotEqual(sig, ar.reply_signature(TOKEN, secrets.token_hex(16), 200, body))   # tied to one request
+        self.assertNotEqual(sig, ar.reply_signature(TOKEN, nonce, 500, body))
+        self.assertIn("X-AR-Reply-Sig", res.getheader("Access-Control-Expose-Headers"))   # the Android app reads it cross-origin
+
+    def test_errors_are_signed_too_and_static_files_are_not(self):
+        nonce = secrets.token_hex(16)
+        status, _, h = self.req("GET", "/api/log?id=nope", nonce=nonce)
+        self.assertEqual(status, 404)
+        self.assertTrue(h.get("X-AR-Reply-Sig"))
+        self.assertNotIn("X-AR-Reply-Sig", self.req("GET", "/", sign=False)[2])
+        self.assertNotIn("X-AR-Reply-Sig", self.req("GET", "/api/status", sign=False)[2])   # no nonce, nothing to sign over
+
+    @unittest.skipUnless(shutil.which("node"), "node not available")
+    def test_phone_accepts_the_servers_signature_and_rejects_a_rewritten_reply(self):
+        nonce = secrets.token_hex(16)
+        body = json.dumps({"projects": [{"waiting": ["Publish"]}], "note": "привет"}, ensure_ascii=False).encode("utf-8")
+        sig = ar.reply_signature(TOKEN, nonce, 200, body)
+        script = ("const S=require(process.argv[1]);const [tok,n,st,hexbody,sig]=process.argv.slice(2);"
+                  "const b=Uint8Array.from(Buffer.from(hexbody,'hex'));"
+                  "process.stdout.write(JSON.stringify([S.verifyReply(tok,n,Number(st),b,sig),"
+                  "S.verifyReply(tok,n,Number(st),Buffer.from('{\"fake\":1}'),sig),"
+                  "S.verifyReply(tok,n,500,b,sig),S.verifyReply('x'.repeat(43),n,Number(st),b,sig),"
+                  "S.verifyReply(tok,n,Number(st),b,null),S.verifyReply(tok,n,Number(st),b,'')]))")
+        out = run_node(script, HERE.parent / "web" / "sign.js", TOKEN, nonce, 200, body.hex(), sig)
+        self.assertEqual(json.loads(out), [True, False, False, False, False, False])
+
+    @unittest.skipUnless(shutil.which("node"), "node not available")
+    def test_old_server_without_signature_is_reported_as_out_of_date_not_tampering(self):
+        script = ("const S=require(process.argv[1]);const e=s=>new TextEncoder().encode(s);"
+                  "process.stdout.write(JSON.stringify([S.serverPredatesReplySigs(e('{}')),"
+                  "S.serverPredatesReplySigs(e(JSON.stringify({version:'0.1.3'}))),"
+                  "S.serverPredatesReplySigs(e(JSON.stringify({version:'0.2.0'}))),"
+                  "S.serverPredatesReplySigs(e(JSON.stringify({version:'0.10.0'}))),S.serverPredatesReplySigs(e('not json')),"
+                  "S.equal('ab','ab'),S.equal('ab','ac'),S.equal('ab','abc')]))")
+        out = run_node(script, HERE.parent / "web" / "sign.js")
+        self.assertEqual(json.loads(out), [True, True, False, False, True, True, False, False])
+        api = (HERE.parent / "web" / "app.js").read_text(encoding="utf-8").split("async function api(", 1)[1].split("// ----", 1)[0]
+        self.assertIn("'outdated'", api)
+        self.assertLess(api.index("'outdated'"), api.index("JSON.parse"))   # still refused before anything is parsed
+
+    def test_app_checks_replies_before_rendering(self):
+        src = (HERE.parent / "web" / "app.js").read_text(encoding="utf-8")
+        api = src.split("async function api(", 1)[1].split("// ----", 1)[0]
+        self.assertIn("verifyReply", api)
+        self.assertLess(api.index("verifyReply"), api.index("JSON.parse"))   # verified first, parsed after
+        self.assertIn("unauthentic", src.split("function handleError", 1)[1])
+
+
+class UnsignedBodyFlood(ServerCase):
+    """An unsigned POST is refused from its headers, before its body is read; slow unsigned ones cannot lock the phone out."""
+
+    def test_unsigned_post_gets_401_without_sending_its_body(self):
+        s = socket.create_connection(("127.0.0.1", self.port))
+        s.settimeout(3)
+        s.sendall(b"POST /api/message HTTP/1.1\r\nHost: x\r\nContent-Type: application/json\r\nContent-Length: 16000\r\n\r\n{")
+        data = s.recv(200)
+        self.assertIn(b" 401 ", data.split(b"\r\n")[0])
+        while s.recv(1000):   # then the server closes
+            pass
+        s.close()
+
+    def test_signed_post_with_a_slow_body_is_cut(self):
+        saved = ar.BODY_DEADLINE
+        ar.BODY_DEADLINE = 1
+        self.addCleanup(lambda: setattr(ar, "BODY_DEADLINE", saved))
+        body = json.dumps({"id": self.project.id, "text": "x"}).encode()
+        h = signed("POST", "/api/message", body)
+        s = socket.create_connection(("127.0.0.1", self.port))
+        s.settimeout(5)
+        head = "POST /api/message HTTP/1.1\r\nHost: x\r\nContent-Type: application/json\r\nContent-Length: %d\r\n" % len(body)
+        head += "".join("%s: %s\r\n" % kv for kv in h.items()) + "\r\n"
+        s.sendall(head.encode() + body[:3])
+        start = time.time()
+        self.assertEqual(s.recv(100), b"")
+        self.assertLess(time.time() - start, 4)
+        s.close()
+
+    def test_dos_probe_scenario_phone_still_served(self):
+        saved = ar.EVICT_AFTER
+        ar.EVICT_AFTER = 0.3
+        self.addCleanup(lambda: setattr(ar, "EVICT_AFTER", saved))
+        self.httpd.shutdown()
+        self.httpd.server_close()
+        self.httpd = ar.serve([self.project], TOKEN, "127.0.0.1", 0)
+        self.port = self.httpd.server_address[1]
+        threading.Thread(target=self.httpd.serve_forever, daemon=True).start()
+        socks = []
+        self.turn_on()
+        for n in range(36):   # six source addresses, as in the reviewer's probe
+            s = socket.socket()
+            try:
+                s.bind(("127.0.0.%d" % (2 + n // 6), 0))
+            except OSError:
+                s.close()
+                self.skipTest("cannot bind extra loopback addresses")
+            s.connect(("127.0.0.1", self.port))
+            s.sendall(b"POST /api/message HTTP/1.1\r\nHost: x\r\nContent-Type: application/json\r\n"
+                      b"Content-Length: 16000\r\n\r\n{")
+            socks.append(s)
+        time.sleep(0.6)
+        self.assertEqual(self.req("GET", "/api/status")[0], 200)
+        self.assertEqual(self.req("POST", "/api/stop", {"id": self.project.id})[0], 200)
+        for s in socks:
+            s.close()
+
+    def test_evictable_regardless_of_phase(self):
+        f = type("F", (), {"shutdown": lambda self, how: None})()
+        self.assertTrue(self.httpd._take(f, "10.1.1.1"))
+        self.httpd.mark(f, headers=True)
+        self.assertIs(self.httpd._evictable(None, time.time() + 100), f)
+        self.httpd._give(f)
+
+
+class ConnectionFlood(ServerCase):
+    """A few addresses holding idle connections must not lock the phone out."""
+
+    def _restart(self, **consts):
+        self.httpd.shutdown()
+        self.httpd.server_close()
+        saved = {k: getattr(ar, k) for k in consts}
+        for k, v in consts.items():
+            setattr(ar, k, v)
+        self.addCleanup(lambda: [setattr(ar, k, v) for k, v in saved.items()])
+        self.httpd = ar.serve([self.project], TOKEN, "127.0.0.1", 0)
+        self.port = self.httpd.server_address[1]
+        threading.Thread(target=self.httpd.serve_forever, daemon=True).start()
+
+    def _wait(self, cond, seconds=4):
+        end = time.time() + seconds
+        while time.time() < end:
+            if cond():
+                return True
+            time.sleep(0.05)
+        return cond()
+
+    def test_recycled_silent_sockets_on_the_phones_address_do_not_lock_it_out(self):
+        """An attacker behind the phone's address replaces its silent sockets faster than EVICT_AFTER."""
+        self._restart(EVICT_AFTER=0.5, MAX_UNAUTH_PER_ADDRESS=6, HEADER_DEADLINE=30, REQUEST_TIMEOUT=30,
+                      REQUEST_DEADLINE=60)
+        socks = []
+        stop = threading.Event()
+
+        def recycle():
+            while not stop.is_set():
+                for s in socks:
+                    s.close()
+                del socks[:]
+                for _ in range(6):
+                    s = socket.create_connection(("127.0.0.1", self.port))
+                    socks.append(s)
+                stop.wait(0.2)   # well inside EVICT_AFTER, so none of them is ever old enough
+
+        t = threading.Thread(target=recycle, daemon=True)
+        t.start()
+        time.sleep(0.4)
+        ok = 0
+        for _ in range(20):
+            try:
+                ok += self.req("GET", "/api/status")[0] == 200
+            except OSError:
+                pass
+            time.sleep(0.07)
+        stop.set()
+        t.join()
+        for s in socks:
+            s.close()
+        self.assertGreaterEqual(ok, 18)
+
+    def test_connection_without_headers_is_cut_early_but_a_normal_one_is_served(self):
+        self._restart(HEADER_DEADLINE=1, REQUEST_TIMEOUT=10, REQUEST_DEADLINE=20)
+        s = socket.create_connection(("127.0.0.1", self.port))
+        s.settimeout(4)
+        s.sendall(b"GET /api/status HTTP/1.1\r\nHost: x\r\n")   # headers never finish
+        start = time.time()
+        self.assertEqual(s.recv(1), b"")
+        self.assertLess(time.time() - start, 3)   # long before the 10 s idle timeout
+        s.close()
+        self.assertEqual(self.req("GET", "/api/status")[0], 200)
+
+    def test_full_server_drops_a_silent_connection_for_a_newcomer_and_never_a_busy_one(self):
+        self._restart(MAX_CONNECTIONS=3, EVICT_AFTER=0.3, HEADER_DEADLINE=30, REQUEST_TIMEOUT=30, REQUEST_DEADLINE=60,
+                      MAX_PER_ADDRESS=8, MAX_UNAUTH_PER_ADDRESS=8)
+        idle = [socket.create_connection(("127.0.0.1", self.port)) for _ in range(3)]
+        self.assertTrue(self._wait(lambda: len(self.httpd.conns) == 3))
+        time.sleep(0.5)                                  # past EVICT_AFTER
+        self.assertEqual(self.req("GET", "/api/status")[0], 200)   # the phone gets in although all 3 slots were taken
+        closed = 0
+        for s in idle:
+            s.settimeout(0.5)
+            try:
+                closed += s.recv(1) == b""
+            except (socket.timeout, OSError):
+                pass
+        self.assertGreaterEqual(closed, 1)
+        for s in idle:
+            s.close()
+
+    def test_paired_connections_are_not_evicted_and_fresh_ones_are_not_either(self):
+        self._restart(MAX_CONNECTIONS=2, EVICT_AFTER=60, HEADER_DEADLINE=30, REQUEST_TIMEOUT=30, REQUEST_DEADLINE=60)
+        idle = [socket.create_connection(("127.0.0.1", self.port)) for _ in range(2)]
+        self.assertTrue(self._wait(lambda: len(self.httpd.conns) == 2))
+        extra = socket.create_connection(("127.0.0.1", self.port))
+        extra.settimeout(3)
+        self.assertEqual(extra.recv(1), b"")   # nobody has been silent for EVICT_AFTER: the newcomer is refused
+        extra.close()
+        with self.httpd.count_lock:
+            for c in self.httpd.conns.values():
+                c["authed"] = True
+        self.assertIsNone(self.httpd._evictable(None, time.time() + 1000))   # a signed connection is never a victim
+        for s in idle:
+            s.close()
+
+    def test_one_address_cannot_hold_many_unauthenticated_slots(self):
+        self._restart(MAX_UNAUTH_PER_ADDRESS=2, MAX_PER_ADDRESS=8, EVICT_AFTER=60, HEADER_DEADLINE=30,
+                      REQUEST_TIMEOUT=30, REQUEST_DEADLINE=60)
+        idle = [socket.create_connection(("127.0.0.1", self.port)) for _ in range(2)]
+        self.assertTrue(self._wait(lambda: len(self.httpd.conns) == 2))
+        time.sleep(0.05)
+        fresh = socket.create_connection(("127.0.0.1", self.port))
+        self.assertTrue(self._wait(lambda: len(self.httpd.conns) == 2))   # cap kept: one went for the newcomer
+        idle[0].settimeout(3)
+        self.assertEqual(idle[0].recv(1), b"")   # the address's OLDEST unsigned socket is dropped at once,
+        fresh.settimeout(0.3)                    # however young (EVICT_AFTER only protects other addresses)
+        with self.assertRaises(socket.timeout):
+            fresh.recv(1)                        # the newcomer stays open
+        fresh.close()
+        self.assertEqual(self.req("GET", "/api/status")[0], 200)
+        for s in idle:
+            s.close()
+
+    def test_four_addresses_with_idle_connections_do_not_fill_the_server(self):
+        # The audit's case: 4 IPs x 8 idle connections = 32 slots. Simulated with fake addresses.
+        self._restart(EVICT_AFTER=0.1, HEADER_DEADLINE=30, REQUEST_TIMEOUT=30, REQUEST_DEADLINE=60)
+        srv = self.httpd
+        socks = []
+
+        class Fake:
+            def shutdown(self, how):
+                self.cut = True
+
+        taken = 0
+        for ip in ("10.0.0.1", "10.0.0.2", "10.0.0.3", "10.0.0.4"):
+            for _ in range(8):
+                f = Fake()
+                socks.append(f)
+                taken += srv._take(f, ip)
+        self.assertLessEqual(taken, ar.MAX_CONNECTIONS)
+        self.assertLessEqual(sum(1 for c in srv.conns.values() if c["addr"] == "10.0.0.1"), ar.MAX_UNAUTH_PER_ADDRESS)
+        time.sleep(0.2)
+        phone = Fake()
+        self.assertTrue(srv._take(phone, "192.168.1.50"))   # the real phone still gets a slot
+        self.assertTrue(any(getattr(f, "cut", False) for f in socks) or len(srv.conns) <= ar.MAX_CONNECTIONS)
+        srv._give(phone)
+        for f in socks:
+            srv._give(f)
+
+
+@unittest.skipUnless(shutil.which("node"), "node not available")
+class WebPolish(unittest.TestCase):
+    def test_every_language_has_every_string_and_offline_banner_exists(self):
+        app = HERE.parent / "web" / "app.js"
+        gaps = json.loads(run_node(
+            "const s=require('fs').readFileSync(process.argv[1],'utf8');"
+            "const I=eval('('+s.slice(s.indexOf('const I18N = {')+13, s.indexOf('\\n};', s.indexOf('const I18N = {'))+2)+')');"
+            "const en=Object.keys(I.en);"
+            "process.stdout.write(JSON.stringify(Object.entries(I).map(([k,o])=>[k,en.filter(x=>!o[x])]).filter(([,m])=>m.length)))",
+            app))
+        self.assertEqual(gaps, [])
+        html = (HERE.parent / "web" / "index.html").read_text(encoding="utf-8")
+        for needle in ('id="retryBtn"', 'id="offline"', 'role="alert"'):
+            self.assertIn(needle, html)
+        src = app.read_text(encoding="utf-8")
+        for needle in ("lastOk", "retryIn", "delivered", "aria-label"):
+            self.assertIn(needle, src)
+        css = (HERE.parent / "web" / "style.css").read_text(encoding="utf-8")
+        self.assertIn("prefers-reduced-motion", css)
+        self.assertNotIn("white-space: nowrap;", css.split("button {", 1)[1].split("}", 1)[0])
 
 
 class StopWaiting(ServerCase):
@@ -1137,7 +1433,7 @@ const doc = Object.assign(fake('document'), { createElement: fake, documentEleme
 const store = { getItem: () => '', setItem() {}, removeItem() {} };
 const sandbox = { document: doc, navigator: { languages: [process.argv[2]] }, localStorage: store, sessionStorage: store,
   location: { protocol: 'http:', search: '', hash: '', pathname: '/' }, history: { replaceState() {} },
-  window: { addEventListener() {}, isSecureContext: false }, setTimeout: () => 0, clearTimeout() {},
+  window: { addEventListener() {}, isSecureContext: false }, setTimeout: () => 0, clearTimeout() {}, setInterval: () => 0, clearInterval() {},
   URLSearchParams, URL, JSON, Promise, Math, Date, String, Map, encodeURIComponent, ArSign: { headers: () => ({}) } };
 vm.createContext(sandbox);
 vm.runInContext(fs.readFileSync(process.argv[1], 'utf8'), sandbox);
