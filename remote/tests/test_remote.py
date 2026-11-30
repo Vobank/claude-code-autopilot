@@ -938,6 +938,39 @@ class ConnectionFlood(ServerCase):
             time.sleep(0.05)
         return cond()
 
+    def test_recycled_silent_sockets_on_the_phones_address_do_not_lock_it_out(self):
+        """An attacker behind the phone's address replaces its silent sockets faster than EVICT_AFTER."""
+        self._restart(EVICT_AFTER=0.5, MAX_UNAUTH_PER_ADDRESS=6, HEADER_DEADLINE=30, REQUEST_TIMEOUT=30,
+                      REQUEST_DEADLINE=60)
+        socks = []
+        stop = threading.Event()
+
+        def recycle():
+            while not stop.is_set():
+                for s in socks:
+                    s.close()
+                del socks[:]
+                for _ in range(6):
+                    s = socket.create_connection(("127.0.0.1", self.port))
+                    socks.append(s)
+                stop.wait(0.2)   # well inside EVICT_AFTER, so none of them is ever old enough
+
+        t = threading.Thread(target=recycle, daemon=True)
+        t.start()
+        time.sleep(0.4)
+        ok = 0
+        for _ in range(20):
+            try:
+                ok += self.req("GET", "/api/status")[0] == 200
+            except OSError:
+                pass
+            time.sleep(0.07)
+        stop.set()
+        t.join()
+        for s in socks:
+            s.close()
+        self.assertGreaterEqual(ok, 18)
+
     def test_connection_without_headers_is_cut_early_but_a_normal_one_is_served(self):
         self._restart(HEADER_DEADLINE=1, REQUEST_TIMEOUT=10, REQUEST_DEADLINE=20)
         s = socket.create_connection(("127.0.0.1", self.port))
@@ -983,16 +1016,20 @@ class ConnectionFlood(ServerCase):
             s.close()
 
     def test_one_address_cannot_hold_many_unauthenticated_slots(self):
-        self._restart(MAX_UNAUTH_PER_ADDRESS=2, MAX_PER_ADDRESS=8, EVICT_AFTER=0.3, HEADER_DEADLINE=30,
+        self._restart(MAX_UNAUTH_PER_ADDRESS=2, MAX_PER_ADDRESS=8, EVICT_AFTER=60, HEADER_DEADLINE=30,
                       REQUEST_TIMEOUT=30, REQUEST_DEADLINE=60)
         idle = [socket.create_connection(("127.0.0.1", self.port)) for _ in range(2)]
         self.assertTrue(self._wait(lambda: len(self.httpd.conns) == 2))
+        time.sleep(0.05)
         fresh = socket.create_connection(("127.0.0.1", self.port))
-        fresh.settimeout(3)
-        self.assertEqual(fresh.recv(1), b"")   # still fresh, cap reached: refused
+        self.assertTrue(self._wait(lambda: len(self.httpd.conns) == 2))   # cap kept: one went for the newcomer
+        idle[0].settimeout(3)
+        self.assertEqual(idle[0].recv(1), b"")   # the address's OLDEST unsigned socket is dropped at once,
+        fresh.settimeout(0.3)                    # however young (EVICT_AFTER only protects other addresses)
+        with self.assertRaises(socket.timeout):
+            fresh.recv(1)                        # the newcomer stays open
         fresh.close()
-        time.sleep(0.5)
-        self.assertEqual(self.req("GET", "/api/status")[0], 200)   # an old silent one of its own makes room
+        self.assertEqual(self.req("GET", "/api/status")[0], 200)
         for s in idle:
             s.close()
 
