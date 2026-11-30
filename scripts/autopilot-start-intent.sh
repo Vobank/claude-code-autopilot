@@ -1,0 +1,197 @@
+#!/usr/bin/env bash
+# claude-code-autopilot — UserPromptSubmit hook: a deterministic start of autopilot.
+# https://github.com/Vobank/claude-code-autopilot
+#
+# Why: whether autopilot starts used to depend on the model reading the skill. Measured (Arena, 27.11): with a
+# small, finite goal the model often decided by itself that "autopilot is not needed" and never wrote the flag,
+# even after the user's own /autopilot command. The user's explicit command is the decision; the model only
+# carries it out. This hook recognises the command in the user's own prompt and records it; the Stop hook then
+# holds the turn (at most twice) until the run has really started or the model records that it declined.
+#
+# Input:  UserPromptSubmit JSON on stdin (session_id, cwd, prompt, ...).
+# Output: nothing, or (only on an explicit command) one context line for the model on stdout. Always exits 0.
+# Writes: only on an explicit command: <config>/autopilot-pending/<session id> (session=, at=, until=, root=),
+#         <config> = $CLAUDE_CONFIG_DIR or ~/.claude. Nothing in the project: a cloned repository cannot plant or
+#         redirect it, and a prompt in another session cannot touch this session's file.
+# Recognised (the first 300 bytes of the prompt; Cyrillic letters take two bytes each):
+#   1. /autopilot, /autopilot:autopilot at the start (leading spaces/new lines allowed), typed or as Claude Code expands it
+#      (<command-message>… <command-name>/autopilot:autopilot</command-name> <command-args>…), with any goal after it
+#      — but not when its first argument switches off or asks, as a whole word (stop, off, disable, pause, cancel,
+#      halt, quit, exit, kill, abort, turn/switch off, optionally after "please"; status, help, end only as the whole
+#      argument; стоп, выкл, выключ…, отключ…, останов…, заверш…, законч…, хватит, пауза, статус, вимкн…, зупини…,
+#      optionally after «пожалуйста»), and never while a run is on in this project (then nothing is recorded: an
+#      argument the off-words miss must not come back as "start autopilot" when that run ends). A new line right
+#      after the command is fine. An argument that is a whole question ("status?", «сколько ещё осталось?») is not a
+#      start; nor is a zero duration ("for 0 hours").
+#   2. Plain language only when the WHOLE first sentence of the prompt is the command (an optional leading
+#      greeting/filler word and "please"; an optional duration; then the end of the prompt, "." or "!", or a new
+#      line): "enable|turn on|switch on|start|launch|activate (the) autopilot", "aktiviere (den) Autopilot",
+#      «включи|включай|запусти|запускай автопилот», «работай в автопилоте», «используй навык автопилот»,
+#      «увімкни|запусти автопілот» (Cyrillic: lower case, capitalised or all caps). So "Enable autopilot. Goal: …"
+#      counts, while "Enable autopilot on the drone…", "Enable autopilot, nothing happens", «Включи автопилотный
+#      режим…» or «Включи автопилот, доведи проект» do not (the last one is then left to the skill).
+#   Everything else is left to the skill on purpose (the phrase later in the text, quoted, a question, negated,
+#   other languages, typos): a missed command only means the skill decides as before. A false one costs one short
+#   hold: the hold message tells the model to record "declined" when the prompt was not a request to start now.
+# A prompt of this session that is not a command removes the session's record, so a command from an earlier turn
+# (interrupted with Esc, superseded, or not started because another session's run was on) never holds a later one.
+# Deadline: only right after the command — "/autopilot for 3 hours …", "Enable autopilot for the next 90 min",
+# «Включи автопилот на 3 часа» -> until=<epoch> (at most 7 days). A duration inside the goal is not a deadline.
+# Cost: runs on every prompt of every session. Builtins only on the hot path (no fork unless a command matched);
+# keeps at most 256 KiB of input and reads the rest through without keeping it (Claude Code counts an unread
+# stdin as a failed hook); a longer input is never a command. Parsing is bytewise (LC_ALL=C). No non-ASCII regex
+# under nocasematch (bash 5.3 on Cygwin exits silently on one), so Cyrillic is matched by case patterns or by
+# regexes evaluated with nocasematch off.
+# Compat: bash 3.2+ (macOS), Git Bash on Windows.
+
+LC_ALL=C
+drain() { [ -t 0 ] && return 0; local x; if [ "${BASH_VERSINFO[0]:-3}" -ge 4 ]; then while IFS= read -r -N 262144 x; do :; done; else cat >/dev/null 2>&1; fi; }
+input=""; whole=1
+if [ ! -t 0 ]; then
+  if [ "${BASH_VERSINFO[0]:-3}" -ge 4 ]; then IFS= read -r -N 262144 input && { whole=0; drain; }
+  else IFS= read -r -d '' -n 262144 input && { whole=0; drain; }; fi
+fi
+hd="${input:0:8192}"
+re='"session_id"[[:space:]]*:[[:space:]]*"([A-Za-z0-9_-]{1,128})"'; sid=""; [[ $hd =~ $re ]] && sid="${BASH_REMATCH[1]}"
+[ -n "$sid" ] || exit 0
+cfg="${CLAUDE_CONFIG_DIR:-$HOME/.claude}"; pd="$cfg/autopilot-pending"; pf="$pd/$sid"
+miss() {   # not a command: forget an earlier command of this session (builtin test; rm only when there is one)
+  if [ -e "$pf" ] || [ -L "$pf" ]; then rm -f "$pf" 2>/dev/null; fi
+  exit 0
+}
+[ "$whole" = 1 ] || miss   # an input over 256 KiB is never a command, but it is a new prompt
+case "$hd" in *'"prompt"'*) ;; *) miss ;; esac
+# the start of the prompt value, without needing its closing quote (a long pasted goal may run past 8 KiB);
+# a new line ends a sentence (". "), other escapes become spaces
+rest="${hd#*\"prompt\"}"; re='^[[:space:]]*:[[:space:]]*"'; [[ $rest =~ $re ]] || miss
+rest="${rest:${#BASH_REMATCH[0]}}"; rest="${rest:0:700}"
+re='^((\\.|[^"\\])*)'; [[ $rest =~ $re ]]; p="${BASH_REMATCH[1]}"
+p="${p//\\r\\n/. }"; p="${p//\\n/. }"; p="${p//\\r/ }"; p="${p//\\t/ }"; p="${p//\\\"/\"}"; p="${p//\\\\/\\}"
+p="${p#"${p%%[![:space:].]*}"}"; p="${p:0:300}"   # (a leading new line became ". ")
+[ -n "$p" ] || miss
+
+hit=0; after=""   # after: the text right after the command (where a deadline may follow)
+# Off-words: the first argument switches autopilot off or asks about it. Whole words only ("end-to-end tests",
+# "status bar", «стопка задач», «выкладка» are goals); status/help/end only as the whole argument.
+offen='^[[:space:].]*((please|pls),?[[:space:]]+)?((stop|off|disable|pause|cancel|halt|quit|exit|kill|abort|turn[[:space:]]+off|switch[[:space:]]+off)([[:space:]]|[.!?,;:]|$)|(status|help|end)[[:space:].!?]*$)'
+offru() {   # offru <text>: does it start with a Russian/Ukrainian off-word? (case patterns, no regex)
+  local t="${1#"${1%%[![:space:].]*}"}"
+  case "$t" in "пожалуйста"[[:space:],]*|"Пожалуйста"[[:space:],]*|"будь ласка"[[:space:],]*|"Будь ласка"[[:space:],]*)
+    case "$t" in "будь"*|"Будь"*) t="${t#* }" ;; esac; t="${t#* }"; t="${t#"${t%%[![:space:],]*}"}" ;; esac
+  case "$t" in
+    "стоп"|"стоп "*|"стоп."*|"стоп!"*|"стоп,"*|"стоп?"*|"Стоп"|"Стоп "*|"Стоп."*|"Стоп!"*|"Стоп,"*|"Стоп?"*|\
+    "СТОП"|"СТОП "*|"СТОП."*|"СТОП!"*|"СТОП,"*|"прекрати"*|"Прекрати"*|"ПРЕКРАТИ"*|"отмена"*|"Отмена"*|"ОТМЕНА"*|\
+    "статус"|"статус."*|"статус?"*|"Статус"|"Статус."*|"Статус?"*|"СТАТУС"*|"пауза"|"пауза "*|"пауза."*|"Пауза"|"Пауза "*|"Пауза."*|\
+    "выкл"|"выкл "*|"выкл."*|"Выкл"|"Выкл "*|"Выкл."*|"выключ"*|"Выключ"*|"ВЫКЛЮЧ"*|"отключ"*|"Отключ"*|"ОТКЛЮЧ"*|\
+    "останов"*|"Останов"*|"ОСТАНОВ"*|"заверш"*|"Заверш"*|"ЗАВЕРШ"*|"законч"*|"Законч"*|"хватит"*|"Хватит"*|"ХВАТИТ"*|\
+    "вимкн"*|"Вимкн"*|"ВИМКН"*|"зупини"*|"Зупини"*) return 0 ;;
+  esac
+  return 1
+}
+asks() {   # asks <text>: is the whole argument a question ("/autopilot status?", «/autopilot сколько ещё осталось?»)?
+  local t="${1%"${1##*[![:space:].]}"}"   # trailing spaces and the ". " a new line became
+  case "$t" in *'?') return 0 ;; esac
+  return 1
+}
+# 1. the slash command, typed or expanded by Claude Code (a new line after it became ". ")
+shopt -s nocasematch
+re='^/(autopilot:)?autopilot([[:space:].]|$)'
+if [[ $p =~ $re ]]; then
+  after="${p:${#BASH_REMATCH[0]}}"; after=" $after"
+  if [[ $after =~ $offen ]]; then shopt -u nocasematch; miss; fi
+  shopt -u nocasematch; offru "$after" && miss; asks "$after" && miss; shopt -s nocasematch
+  hit=1
+fi
+case "$p" in
+  "<command-"*)
+    re='<command-name>/?(autopilot:)?autopilot</command-name>'
+    if [[ $p =~ $re ]]; then
+      after=""; are='<command-args>([^<]*)'; [[ $p =~ $are ]] && after=" ${BASH_REMATCH[1]}"
+      if [[ $after =~ $offen ]]; then shopt -u nocasematch; miss; fi
+      shopt -u nocasematch; offru "$after" && miss; asks "$after" && miss; shopt -s nocasematch
+      hit=1
+    fi ;;
+esac
+# 2. plain language: the whole first sentence is the command (+ optional duration)
+dur_en='([[:space:]]+(for|fuer)[[:space:]]+(the[[:space:]]+next[[:space:]]+)?[0-9]{1,6}[[:space:]]*(hours|hour|hrs|hr|h|stunden|stunde|minutes|minute|mins|min|minuten))?'
+send='[[:space:]]*([.!]+([[:space:]]|$)|$)'
+if [ "$hit" = 0 ]; then
+  case "$p" in *'?'*) shopt -u nocasematch; miss ;; esac
+  lead='^((ok|okay|now|please|so|then|hi|hello|hey|alright|yes|go|bitte|jetzt|also)[,!.]?[[:space:]]+)?(please[[:space:]]+|bitte[[:space:]]+)?'
+  re="${lead}((enable|turn on|switch on|start|launch|activate)[[:space:]]+(the[[:space:]]+)?autopilot|aktiviere[[:space:]]+(den[[:space:]]+)?autopilot)"
+  if [[ $p =~ $re ]]; then
+    after="${p:${#BASH_REMATCH[0]}}"
+    re="^${dur_en}${send}"; [[ $after =~ $re ]] && hit=1
+  fi
+fi
+shopt -u nocasematch
+if [ "$hit" = 0 ]; then
+  q="$p"
+  case "$q" in   # one leading greeting or filler word
+    "Привет"[[:space:][:punct:]]*|"привет"[[:space:][:punct:]]*|"Ну "*|"ну "*|"Так "*|"так "*|"Теперь"[[:space:][:punct:]]*|\
+    "теперь"[[:space:][:punct:]]*|"Давай"[[:space:][:punct:]]*|"давай"[[:space:][:punct:]]*|"Пожалуйста"[[:space:][:punct:]]*|\
+    "пожалуйста"[[:space:][:punct:]]*|"Слушай"[[:space:][:punct:]]*|"слушай"[[:space:][:punct:]]*|"Окей"[[:space:][:punct:]]*|\
+    "окей"[[:space:][:punct:]]*|"Ок "*|"ок "*|"Ок,"*|"ок,"*|"Привіт"[[:space:][:punct:]]*|"привіт"[[:space:][:punct:]]*)
+      q="${q#* }"; q="${q#"${q%%[![:space:][:punct:]]*}"}" ;;
+  esac
+  ph=""
+  for x in "включи автопилот" "Включи автопилот" "ВКЛЮЧИ АВТОПИЛОТ" "включай автопилот" "Включай автопилот" \
+           "ВКЛЮЧАЙ АВТОПИЛОТ" "запусти автопилот" "Запусти автопилот" "ЗАПУСТИ АВТОПИЛОТ" "запускай автопилот" \
+           "Запускай автопилот" "работай в автопилоте" "Работай в автопилоте" "используй навык автопилот" \
+           "Используй навык автопилот" "увімкни автопілот" "Увімкни автопілот" "УВІМКНИ АВТОПІЛОТ" \
+           "запусти автопілот" "Запусти автопілот"; do
+    case "$q" in "$x"*) ph="$x"; break ;; esac
+  done
+  if [ -n "$ph" ]; then
+    after="${q:${#ph}}"
+    # non-ASCII regex, evaluated with nocasematch OFF (see the header)
+    re='^([[:space:]]+(на|НА|На)[[:space:]]+[0-9]{1,6}[[:space:]]*(часов|часа|час|ч|ЧАСОВ|ЧАСА|ЧАС|годин|години|годину|минуты|минуту|минут|мин|МИНУТ|МИН|хвилин|хвилини|хвилину|хв))?[[:space:]]*([.!]+([[:space:]]|$)|$)'
+    [[ $after =~ $re ]] && hit=1
+  fi
+fi
+[ "$hit" = 1 ] || miss
+
+# Deadline: only right after the command
+now="${EPOCHSECONDS:-}"; [ -n "$now" ] || now="$(date +%s)"
+until=""; n=""; mul=0
+shopt -s nocasematch
+re='^[[:space:]]+(for|fuer)[[:space:]]+(the[[:space:]]+next[[:space:]]+)?([0-9]{1,6})[[:space:]]*(hours|hour|hrs|hr|h|stunden|stunde|minutes|minute|mins|min|minuten)([^[:alnum:]]|$)'
+if [[ $after =~ $re ]]; then
+  n="${BASH_REMATCH[3]}"
+  case "${BASH_REMATCH[4]}" in h|hr|hrs|hour|hours|stunde|stunden) mul=3600 ;; *) mul=60 ;; esac
+fi
+shopt -u nocasematch
+if [ -z "$n" ]; then
+  re='^[[:space:]]+(на|НА|На)[[:space:]]+([0-9]{1,6})[[:space:]]*(часов|часа|час|ч|ЧАСОВ|ЧАСА|ЧАС|годин|години|годину|минуты|минуту|минут|мин|МИНУТ|МИН|хвилин|хвилини|хвилину|хв)([[:space:][:punct:]]|$)'
+  if [[ $after =~ $re ]]; then
+    n="${BASH_REMATCH[2]}"
+    case "${BASH_REMATCH[3]}" in часов|часа|час|ч|ЧАСОВ|ЧАСА|ЧАС|годин|години|годину) mul=3600 ;; *) mul=60 ;; esac
+  fi
+fi
+if [ -n "$n" ]; then
+  n="${n#"${n%%[!0]*}"}"; n="${n:-0}"
+  s=$((n * mul)); [ "$s" -gt 604800 ] && s=604800
+  [ "$s" -gt 0 ] || miss   # "for 0 hours" is no request for an (endless) run
+  until=$((now + s))
+fi
+
+# Record it (atomically; never through a link)
+re='"cwd"[[:space:]]*:[[:space:]]*"([^"]*)"'; cwd=""; [[ $hd =~ $re ]] && cwd="${BASH_REMATCH[1]//\\\\//}"
+root="${CLAUDE_PROJECT_DIR:-${cwd:-$PWD}}"
+# A run is already on in this project (this session's or another's): nothing to start; an argument the off-words
+# missed ("/autopilot wrap up") must never come back as "start autopilot" once that run ends.
+{ [ -e "$root/.claude/autopilot/on" ] || [ -L "$root/.claude/autopilot/on" ]; } && miss
+[ -L "$pd" ] && exit 0
+mkdir -p "$pd" 2>/dev/null || exit 0
+find "$pd" -maxdepth 1 -type f -mmin +1440 -delete 2>/dev/null   # other sessions' leftovers, a day old
+tmp="$pd/.$sid.$$"
+rm -f "$tmp" 2>/dev/null
+printf 'session=%s\nat=%s\nuntil=%s\nroot=%s\nblocks=0\n' "$sid" "$now" "$until" "$root" > "$tmp" 2>/dev/null || exit 0
+mv -f "$tmp" "$pf" 2>/dev/null || { rm -f "$tmp"; exit 0; }
+
+msg="[autopilot] The user's own prompt looks like an explicit autopilot command (recognised by the plugin, not by you). If it is one, start autopilot now with the start steps of the autopilot skill. The user decided: a small, finite or already-finished-looking goal is NOT a reason to skip the start or to switch off early - raise the bar until the deadline instead (Convergence, section 6). Valid reasons not to start are only those the skill names (limits, model, no shell, another live session, foreign state) - or that the prompt was not a request to start autopilot now (it describes a feature or a bug, or quotes the phrase)."
+[ -n "$until" ] && msg="$msg Deadline from the command: write until=$until into the flag."
+qpf="${pf//\'/\'\\\'\'}"   # single-quoted for the shell command below ('  ->  '\'')
+msg="$msg If you do not start, tell the user why in one line and record it in the Bash tool: echo declined >> '$qpf' (if you cannot run commands, just say so)."
+printf '%s\n' "$msg"
+exit 0

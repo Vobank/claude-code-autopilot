@@ -2640,6 +2640,8 @@ for s in skills/*/SKILL.md; do
   [ "$nm" = "$dir" ] && ok "skill $dir: name matches folder" || bad "skill $dir name" "got '$nm'"
 done
 
+# shellcheck source=tests/start-intent.sh
+. "$REPO/tests/start-intent.sh"
 # shellcheck source=tests/lessons.sh
 . "$REPO/tests/lessons.sh"
 

@@ -377,7 +377,7 @@ See `scripts/autopilot-lessons.sh`.
   means a log entry **and**, in git projects, an actual change to the project's files since the last
   stop (a new commit, or any changed or untracked file modified since the previous stop — editing the
   same file again counts); editing only the log does not count.
-- **Scoped.** The hook never pulls another session into autopilot; it holds only the owning session.
+- **Scoped.** The hook never pulls another session into autopilot; it holds only the owning session — and, at most twice, a turn whose own prompt was your explicit autopilot command but which ended without starting (sure start).
   If the flag has no owner (no session id was available, e.g. the skill was uploaded to claude.ai), it binds only a session
   whose own tool call wrote the flag's random nonce (reading the flag is not enough). It reads a few small state files, never executes
   their content and never touches the network. See [SECURITY.md](SECURITY.md).
@@ -420,7 +420,7 @@ Say `remove autopilot completely` (the steps live in
 `~/.claude/settings.json`; restore `statusLine` from `~/.claude/hooks/autopilot-statusline-orig.sh` (or
 delete `statusLine` if that file does not exist); in each project where `.claude/autopilot/block-cap-set`
 exists, remove `CLAUDE_CODE_STOP_HOOK_BLOCK_CAP` from that project's `.claude/settings.local.json`; delete
-`~/.claude/hooks/autopilot-*`, `~/.claude/autopilot-usage`, `~/.claude/autopilot.conf`, `~/.claude/autopilot-remote.json`, `~/.claude/autopilot-remote/`. Project state
+`~/.claude/hooks/autopilot-*`, `~/.claude/autopilot-usage`, `~/.claude/autopilot.conf`, `~/.claude/autopilot-remote.json`, `~/.claude/autopilot-remote/`, `~/.claude/autopilot-pending/`. Project state
 (`.claude/autopilot/`, `autopilot-start-*` tags, `autopilot/*` branches) is left alone unless you ask
 for it to be deleted.
 
@@ -433,7 +433,7 @@ skills/status, skills/stop         /autopilot:status and /autopilot:stop
 skills/doctor                      /autopilot:doctor (runs scripts/autopilot-doctor.sh)
 skills/lessons                     /autopilot:lessons (lists pending lessons, prints the approve command)
 agents/                            architect, reviewer, scout, saboteur
-hooks/hooks.json                   registers the Stop hook in plugin installs
+hooks/hooks.json                   registers the plugin's hooks (Stop, sure start, …) in plugin installs
 scripts/                           hook, status-line, doctor, review-packet, worktree and canary sources
 tests/run.sh                       test suite (Linux, macOS, Git Bash)
 evals/                             behavioural evals for `claude plugin eval`
