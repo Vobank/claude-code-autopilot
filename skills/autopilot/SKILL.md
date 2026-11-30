@@ -78,19 +78,28 @@ set, otherwise `~/.claude`.
    section 5 (discover, bar, architecture before code, slices, Definition of Done) as far as your
    tools allow.
 
-2. **Another session?** If `.claude/autopilot/on` already exists, read only its `session=` and
-   `until=` lines (`grep -E '^(session|until)=' .claude/autopilot/on` — never print the whole flag).
+2. **Another session?** If `.claude/autopilot/on` already exists, read only its `session=`, `until=`
+   and `mode=` lines (`grep -E '^(session|until|mode)=' .claude/autopilot/on` — never print the whole flag).
    It belongs to another session if it has a `session=` id that is not yours (`$CLAUDE_CODE_SESSION_ID`
    in the Bash tool, `${CLAUDE_SESSION_ID}` where substituted),
    or no valid `session=` line but `.claude/autopilot/log.md` was modified within `stale_minutes`
    (from `~/.claude/autopilot.conf`, default 30) by a run you did not start. Check whether that session
    is alive: its transcript `~/.claude/projects/*/<that id>.jsonl` (or, without an id, the log) modified
    within the last `stale_minutes` (e.g. `find ~/.claude/projects -name '<id>.jsonl' -mmin -30`).
+   Alive too, however old its transcript: a run **paused** by the 5-hour limit —
+   `.claude/autopilot/.paused` holds two numbers `<window reset epoch> <threshold>` and that reset is
+   still ahead (later than `date +%s`) by at most 5 hours: it resumes by itself after the reset — and a
+   **task waiting for its user** — `mode=task` in the flag, `.claude/autopilot/task.md` says
+   `status=waiting` or `status=blocked` (or `.claude/autopilot/task-pending` exists), `task-state` has
+   no reason after `ended=`, and the wait began under 12 hours ago (`wait_at=` in
+   `.claude/autopilot/task-state`; when it is 0 or missing, `task.md` modified within 12 hours).
    Alive — another session is running autopilot here: tell the user, do not start, do not touch its
    files; if the user then confirms that session is closed (it crashed, the terminal was closed), treat
    it as not alive. Not alive (stale flag after a crash, a closed terminal or `/clear`) and `stale_minutes` is not
    0 — the user's explicit command is your mandate to take the run over: continue with the steps below,
-   which rewrite the flag. (The hook itself never takes a run over from another session.)
+   which rewrite the flag. A task flag (`mode=task`) is not continued that way: say that the old task
+   is left behind (its files stay), then start your own project run with the steps below.
+   (The hook itself never takes a run over from another session.)
 
 3. **Limits.** Check section 2: autopilot may not be allowed right now, or may need the "yes-yes-yes"
    unlock first.

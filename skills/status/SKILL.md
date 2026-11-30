@@ -12,6 +12,19 @@ Answer in the user's language, briefly and honestly. This command never stops au
 (`$CLAUDE_CONFIG_DIR` when it is set, otherwise `~/.claude`). Use that expression in commands, never a
 literal `~/.claude`.
 
+**A task?** First look at the flag with the **Grep tool** (not the shell: during a task the task gate turns the
+shell off): pattern `^(session|mode)=`, path `<project root>/.claude/autopilot/on`, output mode content. If it shows
+`mode=task`, this is a task (`/autopilot:task`), not a project run: skip steps 1–4 and report the task from its files,
+read with the **Read tool** (they are in the project folder, which a task may read; change none of them):
+`.claude/autopilot/task.md` (goal, `status=`, the Checklist with its open `- [ ]` and resolved items, Findings),
+`.claude/autopilot/task-state` (hook-owned: `started=` epoch, `waited=` seconds not counted, `wait_at=` when the
+current wait began, `ended=` the reason once the task is over), `.claude/autopilot/task-count` (actions counted by the
+gate) and `.claude/autopilot/task-snap` (the budget fixed at the start: `time=` seconds, `steps=`, `limit=` percent of
+the 5-hour window, `strict=`). Report: whose task (this session's or another's), the state (running, waiting for the
+user and since when, ended and why), the checklist progress, actions used of `steps=`, and — in the task's own session
+— the time and limit share the Stop hook's last "TASK MODE" message stated. Then, in the task's own session, go on
+with the task (or keep waiting, if it waits for the user); in any other session end your turn.
+
 **Whose run is it?** Read only the flag's `session=` and `until=` lines
 (`grep -E '^(session|until)=' .claude/autopilot/on` — never print the whole flag: its nonce is private to
 the session that started the run). The run is **this session's own** when `.claude/autopilot/on` exists

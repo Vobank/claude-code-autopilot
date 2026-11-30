@@ -1,12 +1,17 @@
-# claude-code-autopilot — task mode branch of the Stop hook. SOURCED by autopilot-stop.sh (never run alone) when the
+# claude-code-autopilot v2.1.0 — task mode branch of the Stop hook. SOURCED by autopilot-stop.sh (never run alone) when the
 # flag says mode=task, after ownership is settled and before the generic stop/deadline/limit rules; it always ends in
 # block or exit, so nothing of the project-mode logic applies to a task.
-# Needs from the hook: d now flag stopf stopreq deadline root cfgdir cr bom lim5 limw free unl idlemax phone, and the
-# functions digits off flight block. Reads (bounded, never through a link): task.md (through autopilot-task-lib.sh),
+# Needs from the hook: d now flag stopf stopreq deadline root cfgdir conf cr bom lim5 limw free unl idlemax phone sched
+# dbud five_hour_action active, and the functions digits off flight block hm sched_ctx sched_pick sched_eff alonetrack
+# daybase dbover fivecap (the personal limit policy of autopilot.conf applies to a task as to a project run).
+# Reads (bounded, never through a link): task.md (through autopilot-task-lib.sh),
 # task-count, task-actions.log and task-world-open (the gate's), task-pending, task-report.md, <config>/autopilot-usage.
-# Writes: task-state (hook-owned: started, five_start, ended, waited, send-backs, ...), the report skeleton at the end.
-# Order: (1) the report phase of a task that already ended; (2) stop / deadline / time / actions / task limit share /
-# the 5-hour and weekly thresholds — budgets and limits FIRST; (3) status: stopped, done (open items sent back at most
+# Writes: task-state (hook-owned: started, five_start, ended, waited, send-backs, ...), the report skeleton at the end;
+# through the policy helpers <config>/autopilot-daybase (daily_budget) and autopilot-lastseen/-other (schedule "alone").
+# Order: (1) the report phase of a task that already ended; (2) stop / deadline / a schedule= line that does not parse /
+# daily_budget / time / actions / task limit share / the 5-hour threshold (five_hour_action=pause: the task ends "paused
+# by limits" instead of waiting hours for the reset) / the weekly threshold — the thresholds after the schedule rule and
+# the 5-hour cap file — budgets and limits FIRST; (3) status: stopped, done (open items sent back at most
 # twice), waiting|blocked|a pending confirmation (the turn may end, flag and gate stay; waiting time is not counted),
 # unknown status (continues, capped); (4) no progress (task.md and the action count unchanged for idle_limit stops);
 # (5) otherwise block with "continue the task". Ending = state ended=<why>, report skeleton written, Claude told to fill
@@ -42,13 +47,30 @@ sq "$tdir/autopilot-task-report.sh"; t_q1="$R"; sq "$root"; t_q2="$R"
 t_ref="Task state: $tk. Report: $rep (a skeleton is already there: bash $t_q1 $t_q2 --force rebuilds it)."
 
 # Usage file: the 5-hour and weekly figures (written by the status line; may be missing or old).
-t_fp=""; t_fr=0; t_wp=""; t_wr=0; t_u="$cfgdir/autopilot-usage"
+t_fp=""; t_fr=0; t_wp=""; t_wr=0; t_u="$cfgdir/autopilot-usage"; t_fpr=""; t_wpr=""; t_hasu=0
 if [ -f "$t_u" ] && [ ! -L "$t_u" ]; then
+  t_hasu=1
   while IFS= read -r t_ln || [ -n "$t_ln" ]; do
+    t_ln="${t_ln%"$cr"}"
     case "$t_ln" in five_pct=*) t_fp="${t_ln#*=}" ;; five_reset=*) t_fr="${t_ln#*=}" ;; week_pct=*) t_wp="${t_ln#*=}" ;; week_reset=*) t_wr="${t_ln#*=}" ;; esac
   done < "$t_u"
-  digits "${t_fp%%[.,]*}"; t_fp="$R"; digits "$t_fr"; t_fr="${R:-0}"; digits "${t_wp%%[.,]*}"; t_wp="$R"; digits "$t_wr"; t_wr="${R:-0}"
+  t_fpr="${t_fp//[[:space:]]/}"; t_wpr="${t_wp//[[:space:]]/}"   # as written: tenths of a point matter to the daily budget
+  digits "${t_fp%%[.,]*}"; t_fp="$R"; digits "${t_fr%%[.,]*}"; t_fr="${R:-0}"; digits "${t_wp%%[.,]*}"; t_wp="$R"; digits "${t_wr%%[.,]*}"; t_wr="${R:-0}"
 fi
+# The personal limit policy of autopilot.conf, through the Stop hook's own functions (defined before this file is
+# sourced): schedule= rules (sched_ctx, sched_pick, sched_eff: the matching rule replaces the 5-hour and weekly thresholds;
+# a line that does not parse ends the task, as it switches a project run off), the one-day 5-hour cap file (fivecap, the
+# highest precedence) and daily_budget (daybase, dbover: a hard cap that no rule lifts). Evaluated in (2) below.
+SCH_BAD=""; SCH_W=""; SCH_RULE=""
+if [ "$t_hasu" = 1 ]; then
+  case "$sched" in *alone*) alonetrack "$t_fpr" "$t_fr" ;; esac
+  daybase "$t_wpr" "$t_wr"
+fi
+if [ -n "$sched" ]; then
+  sched_ctx "$cfgdir" "$now" "$t_fr"; sched_pick "$now" "$t_wr"
+  [ -n "$SCH_BAD" ] || sched_eff
+fi
+fivecap "$t_fr"
 # started, five_start: written by autopilot-task-start.sh when the task starts. Fallback (a flag from an older start): the
 # first task stop records them (task.md's started= only if it is a plausible epoch of
 # the last 3 hours); malformed values are ignored. five_start: the 5-hour share when the task was first seen.
@@ -105,12 +127,24 @@ fi
 # (2) budgets and limits first
 if [ -n "$stopreq" ] || { [ -f "$stopf" ] && [ ! -L "$stopf" ]; }; then t_end stop "The user pressed Stop"; fi
 if [ -n "$deadline" ] && [ "$now" -ge "$deadline" ]; then t_end deadline "The autopilot deadline has passed"; fi
+[ -n "$SCH_BAD" ] && t_end schedule "Autopilot's limit schedule cannot be read ($SCH_BAD in $conf; fix it, see the schedule section of the README), so autopilot is off"
+if [ "$dbud" -gt 0 ] && dbover "$t_wpr" "$t_wr"; then
+  t_end daily "The daily budget of the weekly limit (${dbud}%) is used up (today the weekly limit grew by $((DBU / 10)).$((DBU % 10)) points)"
+fi
 [ "$t_el" -ge "$t_tmax" ] && t_end time "The task time budget ($((t_tmax / 60)) min) is spent"
 [ "$t_cnt" -ge "$t_smax" ] && t_end actions "The task action budget ($t_smax actions) is spent"
 [ "$t_used" -ge "$t_lmax" ] && t_end limit "The task limit budget ($t_lmax% of the 5-hour window) is spent"
-if [ "$lim5" -gt 0 ] && [ -n "$t_fp" ] && [ "$now" -lt "$t_fr" ] && [ "$t_fp" -ge "$lim5" ]; then t_end limit5 "The 5-hour limit is ${t_fp}% used (threshold ${lim5}%)"; fi
-if [ "$limw" -gt 0 ] && [ -n "$t_wp" ] && [ "$now" -lt "$t_wr" ] && [ "$t_wp" -ge "$limw" ] && [ $((t_wr - now)) -gt 86400 ] && { [ ! -f "$unl" ] || [ -L "$unl" ]; }; then
-  case "$free" in *" $(date +%u) "*) ;; *) t_end limitw "The weekly limit is ${t_wp}% used (threshold ${limw}%)" ;; esac
+if [ "$lim5" -gt 0 ] && [ -n "$t_fp" ] && [ "$now" -lt "$t_fr" ] && [ "$t_fp" -ge "$lim5" ]; then
+  # five_hour_action=pause holds a project run until the window resets (hours); a task is short: it ends, paused by limits
+  if [ "$five_hour_action" = pause ] && [ "$t_fr" -le $((now + 18600)) ]; then
+    t_end paused "The 5-hour limit is ${t_fp}% used (threshold ${lim5}%): paused by limits until the window resets at $(hm "$t_fr"); a task does not wait that long (tell the user they can start it again after that)"
+  fi
+  t_end limit5 "The 5-hour limit is ${t_fp}% used (threshold ${lim5}%)"
+fi
+# the weekly rule: as for a project run, an explicit week<=N of the schedule beats the free days and the last day
+if [ "$limw" -gt 0 ] && [ -n "$t_wp" ] && [ "$now" -lt "$t_wr" ] && [ "$t_wp" -ge "$limw" ] && { [ -n "$SCH_W" ] || [ $((t_wr - now)) -gt 86400 ]; } && { [ ! -f "$unl" ] || [ -L "$unl" ]; }; then
+  t_fd=" "; [ -n "$SCH_W" ] || t_fd="$free"
+  case "$t_fd" in *" $(date +%u) "*) ;; *) t_end limitw "The weekly limit is ${t_wp}% used (threshold ${limw}%)" ;; esac
 fi
 
 # (3) status
