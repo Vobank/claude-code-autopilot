@@ -1,8 +1,11 @@
 #!/usr/bin/env python3
 """claude-code-autopilot run receipt (python stdlib only).
 
-  autopilot-receipt.py gate   [--project DIR] -- <command...>   run a gate, append its output hash to the receipt log
-  autopilot-receipt.py review [--project DIR] --round N --verdict TEXT [--commit SHA]
+  autopilot-receipt.py gate   [--project DIR] [--in WORKTREE] -- <command...>   run a gate, append its output hash
+  autopilot-receipt.py review [--project DIR] [--in WORKTREE] --round N --verdict TEXT [--commit SHA]
+
+--in (isolation=worktree): the gate runs in WORKTREE and the commit is WORKTREE's HEAD, while the log stays in the
+project's own state folder (<project>/.claude/autopilot), where the review packet reads it.
   autopilot-receipt.py build  --repo DIR --base REV --ref REV --flight FILE --out FILE
 
 The receipt log (<project>/.claude/autopilot/receipt-log.jsonl, append-only, separate from the Stop hook's flight.jsonl,
@@ -171,6 +174,7 @@ def main(argv):
     for n in ("gate", "review"):
         p = sub.add_parser(n)
         p.add_argument("--project", default=os.environ.get("CLAUDE_PROJECT_DIR") or os.getcwd())
+        p.add_argument("--in", dest="work", default="")
         p.add_argument("--commit", default="")
         if n == "gate":
             p.add_argument("cmd", nargs=argparse.REMAINDER)
@@ -188,10 +192,14 @@ def main(argv):
             print("receipt: %s" % ex, file=sys.stderr)
             return 1
     flight = os.path.join(a.project, ".claude", "autopilot", "receipt-log.jsonl")
+    work = a.work or a.project
+    if not os.path.isdir(work):
+        print("receipt: --in %s is not a folder" % work, file=sys.stderr)
+        return 2
     commit = a.commit
     if not commit:
         try:
-            commit = git(a.project, "rev-parse", "HEAD")
+            commit = git(work, "rev-parse", "HEAD")
         except RuntimeError:
             commit = ""
     if a.op == "review":
@@ -209,13 +217,13 @@ def main(argv):
         return 2
     text = " ".join(cmd) if len(cmd) > 1 else cmd[0]
     argv2 = shell_argv(text)
-    r = subprocess.run(argv2 or text, shell=argv2 is None, cwd=a.project,
+    r = subprocess.run(argv2 or text, shell=argv2 is None, cwd=work,
                        stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
     sys.stdout.buffer.write(r.stdout)
     sys.stdout.buffer.flush()
     try:
         append(flight, {"type": "gate", "commit": commit, "cmd": text, "exit": r.returncode,
-                        "output_sha256": hashlib.sha256(r.stdout).hexdigest(), "dirty": dirty(a.project)})
+                        "output_sha256": hashlib.sha256(r.stdout).hexdigest(), "dirty": dirty(work)})
     except OSError as ex:
         print("receipt: gate result not recorded: %s" % ex, file=sys.stderr)
         return 1

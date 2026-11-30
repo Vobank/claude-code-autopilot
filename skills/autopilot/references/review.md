@@ -61,8 +61,8 @@ scratch directory, follow the README from zero as a new user, and work through t
   continue. If this is the second review in a row with only nits and no such criterion exists, the
   product has converged: switch autopilot off and report (SKILL.md, section 6, "Convergence").
 - **A nits-only verdict counts toward convergence only from a canary round in which the reviewer
-  reported every canary** (below). So from the first nits-only review on, run every strict review as a
-  canary round. A plain nits-only review raises the bar as above but starts no convergence count.
+  reported every canary** (below). So the strict review that would confirm convergence (the one after
+  a nits-only round) runs as a canary round. A plain nits-only review raises the bar as above but starts no convergence count.
 
 ## Canary round
 
