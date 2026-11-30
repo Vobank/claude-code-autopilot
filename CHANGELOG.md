@@ -4,6 +4,60 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions follo
 
 ## [Unreleased]
 
+### Added (task mode, P1)
+- `/autopilot:task <goal>` ("autopilot, task: <goal>" / «автопилот, задание: <goal>», explicit commands only): one finite
+  job in the arms parallel world (plus fresh-web for reading), ended by a report. New sibling skill `skills/task`.
+  Options `--time` (units s/sec/m/min/h/hr/d, decimals allowed, bare number = minutes), `--steps-max`, `--budget` (% of
+  the 5-hour window), `--strict`; defaults 30 min / 200 arms actions / 10 %. The design history (review rounds 2-11) is
+  in `docs/design/operator-mode.md`.
+- Start: only the user's own prompt starts (or restarts) a task. The UserPromptSubmit hook
+  (`scripts/autopilot-task-confirm.sh`) writes a one-shot, session-bound start token in `$CLAUDE_PROJECT_DIR/.claude/
+  autopilot` that records the user's strict mode (credential words in the prompt or `--strict`) and budget options;
+  `scripts/autopilot-task-start.sh` requires and consumes it, ORs strict in, takes the smaller of each budget (an omitted
+  argument takes the user's value), removes a stray `stop`, and writes the flag (`mode=task`), the frozen `task-snap`
+  (task.md can only make it stricter) and `task-state` (`started`, `five_start`).
+- State: `.claude/autopilot/task.md` (goal, status running|waiting|done|stopped, budget, `## Checklist`, findings;
+  header keys count only before the first heading). Hook-owned: `task-state`, `task-snap`, `task-count`,
+  `task-actions.log` (typed text hidden), `task-world`, `task-world-own`, `task-world-why`, `task-world-open`,
+  `task-host`, `task-pending`, `task-confirm`,
+  `task-start-token`.
+- Stop hook: `scripts/autopilot-stop.sh` sources `scripts/autopilot-task-stop.sh` for `mode=task` (a standalone install
+  without it switches the task off once with a note). Budgets and limits first (Stop, deadline, time, actions, limit
+  share, the 5-hour and weekly thresholds), then status (`done` with open items sent back twice at most; `waiting`,
+  `blocked` or a pending confirmation lets the turn end with flag and gate kept, waiting time not counted), unknown status
+  capped, no progress ends the task. Ending writes a report skeleton (`scripts/autopilot-task-report.sh`: end state,
+  times, counts from the hooks' records; Result, steps, findings, could not do, ignored on-screen instructions, next
+  steps), asks Claude to call `world_stop` and fill in every TODO, and keeps the flag until no TODO is left (two reminders
+  at most); then, once, it reminds Claude to call `world_stop` (unless the user asked to keep the world) when the gate
+  allowed a `world_start` after the last `world_stop` (the gate's `task-world-open` marker).
+- Gate `scripts/autopilot-task-gate.sh` (PreToolUse matcher `"*"`, PostToolUse for `world_start`/`world_status`/
+  `set_target`), active only for the owner of a task flag; outside a task it reads its input through and exits (about
+  0.05 s). Default deny: allowed are the known arms tools, fresh-web's five read tools, Read/Glob inside the project
+  folder minus secret files and credential folders (Grep: one such file), the todo tools, ToolSearch, AskUserQuestion,
+  Skill only for `autopilot:task`, Write/Edit only `task.md` and `task-report.md`, and Bash only the start and report
+  helpers in the skill's exact form. Everything else is denied with a reason: other MCP tools and connectors, WebFetch,
+  WebSearch, Agent, Monitor, SendMessage, PushNotification, NotebookEdit, Artifact, scheduling, worktree and plan-mode
+  tools, PowerShell, any other shell command, unknown tools. Network and device paths (`//host`, `\\host`, `\\?\`,
+  `file:`) are refused before any filesystem call. Whatever a task can read may leave through the web or the world.
+- arms in a task: never the host (`set_target` only `world`, no `on_host`, no host-pointing environment, acting stops
+  after a result shows the host); acting only after a `world_start` result in this task shows a running Windows Sandbox
+  world this task launched (arms' note "parallel world ready", or "already running" after this task's own earlier start
+  through the same arms server at the same world address, e.g. a retry after "starting"): a world that was already open
+  (kept from an earlier task, maybe signed in; opened by hand or by another session) is refused with "call world_stop,
+  then world_start", and a remote world (`ARMS_WORLD_URL`: VM, PC or Linux container, where `world_stop` only
+  disconnects) or a world with a project folder mapped (`ARMS_WORLD_PROJECT`) is refused; the result is read only after
+  the call's own input (text there cannot pose as arms' result); acting only through the arms server that started the
+  world; the skill starts every task with `world_stop`, then `world_start`; `world_start` only with an empty input
+  (no `project` or other arguments); no recipes; no clicks or drags by
+  coordinates; `click_element` only by `id` or `index` with `expected_name`; `world_stop` always allowed (logged, not
+  counted) and it ends the task's world record (acting needs a new `world_start`); time and action budgets enforced
+  in-turn; actions counted under a lock and logged.
+- Tripwire (best effort, not a lock): a `click_element` whose expected name holds an outward verb or stem (en, de, fr,
+  es, pt, it, pl, ru, uk; tokenised, Unicode punctuation separates) pauses. Strict mode pauses every `click_element`, all
+  typing and every key except navigation; outside strict mode keys and typing are not checked. A pause shows the gate's
+  own step summary and a code; only the user's own message `confirm <code>` («подтверждаю <code>») in the owner session
+  lets that exact step through once within 10 minutes; prompts with a `source` (scheduler fires) never confirm.
+
 ### Added (doctor --family)
 - `/autopilot:doctor --family`: an extra read-only section for the whole Vobank family. Warns (never fails) about old v1
   hooks (`autopilot-*.sh`) registered in settings next to the plugin (double hooks; a script file nothing registers is
