@@ -204,6 +204,13 @@
 [строгое ревью](skills/autopilot/references/review.md) ·
 [шаблоны](skills/autopilot/references/templates.md).
 
+## Результаты Arena
+
+<!-- ARENA:TABLE -->
+
+Одна и та же модель строит три небольших проекта с autopilot и без него; результат оценивают скрытые тесты.
+Полный метод, ограничения и шаги воспроизведения: [docs/arena-report.ru.md](docs/arena-report.ru.md).
+
 ## Квитанция прогона
 
 Рядом с `report.md` отчёт пишет `.claude/autopilot/receipt.json`: цепочку хэшей по коммитам прогона (sha, sha дерева,

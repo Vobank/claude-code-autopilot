@@ -61,6 +61,13 @@ Die Auslösephrasen bleiben Englisch (die russische Variante `включи ав�
 
 Alles steht in `.claude/autopilot/log.md`; das Log übersteht die Kontextkomprimierung, der nächste Lauf macht dort weiter.
 
+## Arena-Ergebnisse
+
+<!-- ARENA:TABLE -->
+
+Dasselbe Modell baut drei kleine Projekte mit und ohne Autopilot; versteckte Tests bewerten das Ergebnis.
+Vollständige Methode, Einschränkungen und Reproduktion: [docs/arena-report.de.md](docs/arena-report.de.md).
+
 ## Abo-Limits
 
 | Situation | Verhalten |

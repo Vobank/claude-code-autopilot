@@ -207,6 +207,13 @@ The full method lives in [`skills/autopilot/references/`](skills/autopilot/refer
 [strict review](skills/autopilot/references/review.md) ·
 [templates](skills/autopilot/references/templates.md).
 
+## Arena results
+
+<!-- ARENA:TABLE -->
+
+The same model builds three small projects with and without autopilot; hidden tests score the result.
+Full method, limitations and reproduction steps: [docs/arena-report.md](docs/arena-report.md).
+
 ## Run receipt
 
 Next to `report.md` the report writes `.claude/autopilot/receipt.json`: a hash chain over the run's commits (sha, tree
