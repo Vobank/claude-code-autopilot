@@ -13,6 +13,12 @@
         "hooks": [
           { "type": "command", "command": "bash \"${CLAUDE_PLUGIN_ROOT}/scripts/autopilot-taint.sh\" mark", "timeout": 10 }
         ]
+      },
+      {
+        "matcher": "mcp__arms__world_start|mcp__arms__world_status|mcp__arms__set_target|mcp__plugin_arms_arms__world_start|mcp__plugin_arms_arms__world_status|mcp__plugin_arms_arms__set_target",
+        "hooks": [
+          { "type": "command", "command": "bash \"${CLAUDE_PLUGIN_ROOT}/scripts/autopilot-task-gate.sh\" post", "timeout": 10 }
+        ]
       }
     ],
     "PreToolUse": [
@@ -21,12 +27,23 @@
         "hooks": [
           { "type": "command", "command": "bash \"${CLAUDE_PLUGIN_ROOT}/scripts/autopilot-taint.sh\" check", "timeout": 10 }
         ]
+      },
+      {
+        "matcher": "*",
+        "hooks": [
+          { "type": "command", "command": "bash \"${CLAUDE_PLUGIN_ROOT}/scripts/autopilot-task-gate.sh\"", "timeout": 10 }
+        ]
       }
     ],
     "UserPromptSubmit": [
       {
         "hooks": [
           { "type": "command", "command": "bash \"${CLAUDE_PLUGIN_ROOT}/scripts/autopilot-taint.sh\" clear", "timeout": 10 }
+        ]
+      },
+      {
+        "hooks": [
+          { "type": "command", "command": "bash \"${CLAUDE_PLUGIN_ROOT}/scripts/autopilot-task-confirm.sh\"", "timeout": 10 }
         ]
       }
     ]
