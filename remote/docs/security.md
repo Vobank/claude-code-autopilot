@@ -29,10 +29,7 @@ Back to the [Autopilot Remote README](../README.md).
   about 10 s after every (re)start all requests are refused: nothing signed before the start can be replayed. Phones whose clock is
   further ahead correct themselves from the signed 401.
 - **Replies are signed too.** Every `/api/` reply carries `X-AR-Reply-Sig` = HMAC-SHA256(token,
-  `reply
-NONCE
-STATUS
-SHA256hex(BODY)`) over the nonce of the request it answers. The app verifies it
+  `reply\nNONCE\nSTATUS\nSHA256hex(BODY)`) over the nonce of the request it answers. The app verifies it
   before rendering anything and otherwise shows "reply not authentic" (a Wi-Fi man in the middle can no longer plant
   a fake "Waiting for you" item or rewrite the log). A reply is tied to one request, so it cannot be replayed to another.
   **This protects the Android app only**, whose web shell is bundled in the app. In a browser the shell itself

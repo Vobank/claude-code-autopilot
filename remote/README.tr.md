@@ -6,6 +6,8 @@
 
 - **Android uygulaması** (APK, [GitHub Releases](https://github.com/Vobank/claude-code-autopilot/releases) sayfasında) veya **herhangi bir telefon tarayıcısı** (ana ekrana eklenebilir; iPhone'da ana ekran simgesinin kendi depolaması vardır, bu yüzden eşleştirme bağlantısını bir kez ona yapıştırın).
 - **Bulut yok, hesap yok:** bilgisayarınızdaki küçük bir sunucu (Python 3.9+, yalnızca standart kütüphane) uygulamayı sunar ve yalnızca eşleştirilmiş telefonlara yanıt verir.
+- **Çevrimdışı duyarlı:** Bilgisayara ulaşılamadığında uygulama son verileri tutar, en son ne zaman güncellendiğini söyler, giderek uzayan aralıklarla yeniden dener (Yeniden dene düğmesi hemen dener) ve gönderdiğiniz mesaj Claude alana kadar «sırada», sonra «iletildi» görünür.
+- Bilgisayarın her yanıtı da imzalıdır; doğrulamayı geçemeyen yanıt gösterilmez («yanıt özgün değil»).
 - **12 dilde** arayüz, açık ve koyu tema.
 
 ## Kurulum

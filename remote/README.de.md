@@ -6,6 +6,8 @@ Sieh, was [autopilot](../README.md) gerade tut, und steuere es vom Handy: aktuel
 
 - **Android-App** (APK von [GitHub Releases](https://github.com/Vobank/claude-code-autopilot/releases)) oder **jeder Handy-Browser** (lässt sich zum Startbildschirm hinzufügen; auf dem iPhone hat das Startbildschirm-Symbol einen eigenen Speicher, füge den Kopplungslink dort einmal ein).
 - **Keine Cloud, kein Konto:** Ein kleiner Server auf deinem Computer (Python 3.9+, nur Standardbibliothek) liefert die App aus und antwortet nur gekoppelten Handys.
+- **Offline-fähig:** Ist der Computer nicht erreichbar, behält die App die letzten Daten, zeigt, wann sie zuletzt aktualisiert wurden, versucht es mit wachsenden Pausen erneut (die Schaltfläche „Erneut versuchen“ sofort), und eine gesendete Nachricht steht auf „in Warteschlange“, bis Claude sie hat, dann „zugestellt“.
+- Auch jede Antwort des Computers ist signiert; eine Antwort, die die Prüfung nicht besteht, wird nicht angezeigt („Antwort nicht authentisch“).
 - Oberfläche in **12 Sprachen**, helles und dunkles Design.
 
 ## Installation

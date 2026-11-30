@@ -6,6 +6,8 @@ Mira qué está haciendo [autopilot](../README.md) y contrólalo desde el móvil
 
 - **App Android** (APK en [GitHub Releases](https://github.com/Vobank/claude-code-autopilot/releases)) o **cualquier navegador del móvil** (se puede añadir a la pantalla de inicio; en iPhone el icono de inicio tiene su propio almacenamiento, así que pega el enlace de emparejamiento en él una vez).
 - **Sin nube, sin cuenta:** un pequeño servidor en tu ordenador (Python 3.9+, solo biblioteca estándar) sirve la app y responde únicamente a móviles emparejados.
+- **Consciente de la conexión:** si no se puede llegar al ordenador, la app conserva los últimos datos, indica cuándo se actualizaron por última vez, reintenta con pausas crecientes (el botón Reintentar lo hace al instante) y un mensaje enviado figura como «en cola» hasta que Claude lo recibe, y luego como «entregado».
+- Cada respuesta del ordenador también va firmada; una respuesta que no pasa la comprobación no se muestra («respuesta no auténtica»).
 - Interfaz en **12 idiomas**, tema claro y oscuro.
 
 ## Instalación
