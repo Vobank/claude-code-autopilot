@@ -270,6 +270,7 @@ checks never run from the Stop hook or the status line.
 | 5-hour limit ≥ 70% | Does not start. Crossed during work: finishes or reverts the current change, commits, tells you the reset time |
 | Weekly limit ≥ 70% | Asks first; only the reply `yes-yes-yes` (`да-да-да`; case, spaces and hyphens don't matter) unlocks it, for one run |
 | Sunday, or the weekly reset is < 24 h away | Weekly rule does not apply |
+| `five_hour_action=pause` | At the 5-hour threshold autopilot stays ON: one block "PAUSED until HH:MM", then silence until the window resets, unless you raise the threshold (a reset more than 5 h 10 min ahead gets the usual OFF instead) (`.claude/autopilot/.paused`); the weekly limit and `daily_budget` are checked first and still switch it off |
 | No limit data (API-key login, first seconds of a session) | Limit rules inactive; autopilot says so at start |
 
 With `schedule=` lines in `autopilot.conf` the thresholds can differ by time of day (see "Limits as a schedule" under Configuration).
@@ -297,6 +298,10 @@ lang=en
 isolation=branch
 # record one line per stop in .claude/autopilot/flight.jsonl (for tools/replay.py); 0 disables
 flight_recorder=1
+# points of the WEEKLY limit autopilot may use per calendar day (local time); 0 = off (see "Personal limit policy")
+daily_budget=0
+# at the 5-hour threshold: off = switch autopilot off; pause = stay ON, pause until the window resets
+five_hour_action=off
 ```
 
 `#` starts a comment anywhere on a line, so inline comments after a value are fine too.
@@ -313,7 +318,7 @@ schedule=date 2026-11-23 only          # that day: no limits at all
 ```
 
 Grammar, words separated by spaces; the window, if any, must be the FIRST word, the others follow in any order, each at most once:
-`[WINDOW] [five<=N] [week<=N] [burn] [only] [expires YYYY-MM-DD]`
+`[WINDOW] [CONDITION...] [five<=N] [week<=N] [burn] [only] [expires YYYY-MM-DD]` (conditions: see "Personal limit policy" below)
 
 | Word | Meaning |
 |---|---|
@@ -326,6 +331,37 @@ Grammar, words separated by spaces; the window, if any, must be the FIRST word, 
 | `expires YYYY-MM-DD` | The rule is ignored after that day (inclusive) |
 
 **A `schedule=` line that does not parse is an error, never a skipped line** (a typo, `five<=150`, `five <= 50` with spaces, `22:00-06.00`, the same cap twice, an unknown word, a window that is not the first word): the hook switches autopilot OFF at its next stop and says "schedule line N does not parse: ...; fix autopilot.conf", `/autopilot:doctor` reports it as FAIL and the status line shows `⏱ ✗`. Skipping it silently could leave a looser limit than you wrote. Without a working `date` on a very old bash no rule matches, so the thresholds above apply. To see what applies now: `bash scripts/autopilot-schedule.sh --show ~/.claude/autopilot.conf` (the skill uses it before it starts). The status line (`⏱ <rule>`) and the review packet show the rule that is active; they need `scripts/autopilot-schedule.sh` next to them (the plugin has it). The hook only reads these lines, it never runs them. Tests set a fake clock with `AUTOPILOT_TEST_NOW` (epoch seconds), honoured only together with `AUTOPILOT_TEST=1`; do not set either yourself.
+
+### Personal limit policy
+
+Rule conditions that need a little state, plus a daily budget of the weekly limit. Everything is optional and off unless you write it.
+
+`daily_budget=N` (a key, not a schedule word; 0 or absent = off): the autopilot may use at most N points of the WEEKLY limit per calendar day (local time). The hook keeps `autopilot-daybase` ("YYYY-MM-DD week_pct week_reset") in the config folder, the day's first stop sets the baseline, a new day or a new week (`week_reset` moved) starts a new one, and when `week_pct` has grown by N or more (compared in tenths of a point) autopilot is switched OFF with "daily budget of the weekly limit (N%) used up — continuing tomorrow" and when the new budget opens (tomorrow at 00:00, or at the weekly reset if that comes first). A malformed `autopilot-daybase` is replaced by a fresh baseline, and a week figure lower than the baseline within the same week never moves it down (usage only grows; a lower figure is a stale writer of the usage file, e.g. two sessions alternating). It is a hard cap above everything else: `burn`/`only` schedule lines and the `yes-yes-yes` unlock do not lift it. When it cannot be enforced (no limit data, malformed or past-reset weekly figures, no usable clock, an unwritable `autopilot-daybase`) every hook reason says so instead of staying silent. If the baseline file cannot be written, the budget is not enforced (it fails open, deliberately) and every stop says so.
+
+Conditions usable in `schedule=` lines (after the window, any order, each at most once; ALL the named ones must hold for the line to match; first matching line wins as before):
+
+| Word | Meaning |
+|---|---|
+| `present` / `away` | `present`: the file `autopilot-present` in the config folder holds an expiry time (epoch seconds) and now is before it. `away` is the opposite; a missing, expired or garbage file means away. You (or a launcher) write it, for example `echo $(( $(date +%s) + 7200 )) > ~/.claude/autopilot-present` |
+| `alone` | No other consumer of your subscription was noticed in the current 5-hour window. The limits are shared by the whole subscription (other computers, other sessions), so the hook guesses: every stop writes `autopilot-lastseen` ("time five_pct five_reset"), and in the same window it writes `autopilot-other` ("five_reset", valid only for that window) when either at least 10 minutes passed since the last stop, that turn was not a continuation after this hook's own block (`stop_hook_active` is not true), and the 5-hour usage grew by 2 or more points; or less than 2 minutes passed and it grew by 15 or more points. The files are written only while a schedule line uses `alone` |
+| `five-last 30m` / `1h` | The current 5-hour window resets within that time (false while the reset is unknown) |
+| `five-resets-by HH:MM` | The current 5-hour window resets at or before HH:MM today, local time (false while the reset is unknown) |
+
+One-day override, highest precedence over the schedule and `five_hour_limit`: the file `autopilot-five-cap` in the config folder with one line `A T B E` (epoch seconds for T and E): cap A% while the 5-hour window resets at or before T, B% after that, and the file is ignored once now is E or later. A malformed file, or a cap over 100, is ignored. It is meant for a single day, so write E.
+
+An example, a complete policy: at most 7 points of the week per day; at night (02:00-06:30) up to 90% of the 5-hour window while nobody else uses the subscription, also until 07:10 when the window resets by then; up to 90% in the last 30 minutes of a window, up to 75% in the last hour if alone; otherwise 70% with you nearby and 60% without you:
+
+```ini
+daily_budget=7
+schedule= 02:00-06:30 alone five<=90
+schedule= 02:00-07:10 alone five-resets-by 07:10 five<=90
+schedule= five-last 30m five<=90
+schedule= five-last 60m alone five<=75
+schedule= present five<=70
+schedule= five<=60
+```
+
+The status line and `--show` use the same conditions (presence and the other-consumer mark are read from the files above). The hook's reason names only the threshold that was reached, not the rule.
 
 ## Lessons across projects
 

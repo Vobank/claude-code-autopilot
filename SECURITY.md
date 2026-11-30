@@ -11,7 +11,7 @@
   expression: the flag's random nonce must sit inside one Bash, PowerShell or Write tool call; each
   transcript line is first cut at every `"type":"` marker so a match cannot run into a neighbouring block). It
   never reads other sessions' transcripts. (`~/.claude` is `$CLAUDE_CONFIG_DIR` when that is set.) Writes:
-  inside `<project>/.claude/autopilot/` (`on`, `.stamp`, `.idle`, `.progress`, `.offnote`; temporary files come
+  inside `<project>/.claude/autopilot/` (`on`, `.stamp`, `.idle`, `.progress`, `.paused`, `.offnote`; temporary files come
   from `mktemp`: `.on.XXXXXX`, `.status.XXXXXX`, `.offnote.XXXXXX`; it deletes `stop`, `unlocked` and those
   files when a run ends; a linked service file is replaced, never written through), and in
   `~/.claude/autopilot-remote/inbox/<this session id>/` — for the session that owns the run, or for any
