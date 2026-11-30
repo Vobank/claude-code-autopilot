@@ -395,13 +395,22 @@ Claude Code asks you to confirm sensitive steps, with the reason: anything that 
 `CLAUDE.md`, `.mcp.json`, hooks, `.github`, `.ssh` or shell profiles, writes through variables/globs/`cd`, redirects or
 downloads into files (`curl -o`, `wget`, `-OutFile`), creates links, pushes or publishes (`git push`, `npm publish`,
 `gh gist`), uploads, or sends variables or secret files over the network, and web requests whose URL carries a long
-base64-like string. It over-asks on purpose; you approve. Plan items added to `.claude/autopilot/log.md` while tainted
+base64-like string. Every claude-arms tool taints (actions and `wait` return a screenshot), and while tainted every
+claude-arms *acting* tool (click, type_text, press_keys, drag, scroll, click_element, focus_window, set_target, run_recipe, ...)
+asks, saying "on your REAL desktop" when the target is the host; screenshot, list_*, world_status, wait and doctor do not. Only the default server names (`arms`, plugin `arms`) are matched, not a custom one. It over-asks on purpose; you approve. Plan items added to `.claude/autopilot/log.md` while tainted
 are flagged for re-verification at your next message. Off by default: a long unattended run usually reads the web
 early and writes CI files later, so with it on such a run waits for you at that step. In headless `claude -p` runs
 nobody can answer the question (it is likely denied), so keep `taint=off` there.
 
-While tainted it also asks for inline interpreter code (`python -c`, `node -e`, `bash -c`, `pwsh -Command`, ...), pipes into a
-shell, `cd` into computed or parent directories, and archive extraction. Any hook error, missing session id or unreadable state
+While tainted it also asks for inline interpreter code (`python -c`, `node -e`, `bash -c`, `pwsh -Command`, ...), `cd` into
+computed or parent directories, and archive extraction. Pipes follow an **allowlist, not a list of shells**: when a command has a
+network fetch anywhere in it (`curl`, `wget`, `iwr`, `irm`, `Invoke-WebRequest`, a URL, ...), every stage after a pipe must be a
+known passive consumer (`grep`, `head`, `tail`, `wc`, `sort`, `uniq`, `cut`, `tr`, `jq`, `cat`, `tee`, `base64`, checksums,
+`xxd`, `Select-String`, `Select-Object`, `ConvertFrom-Json`, ...; not `less`/`more`, which can spawn a shell), otherwise it asks; an unknown, computed, glob-built or
+unparseable command word asks too, as do `<(`/`>(`, `source`, `eval` and `iex` next to a fetch. Without a fetch the older list of
+shells and wrappers after a pipe still applies. A command over 8 KB is not scanned and asks.
+
+It also remembers the files that a download wrote in the current prompt (`curl -o`/`-O`, `wget`, `-OutFile`, `DownloadFile`, `Out-File`, `> file`, ...; names only, newest 200) and asks when a later command runs or loads one: as the command word, as the first operand of an interpreter or loader (`bash`, `python`, `node`, `pwsh -File`, `cmd /c`, `source`, `Import-Module`, `rundll32`, `msiexec`, `start`), or as a `chmod` target. This is a best-effort tripwire: it lives only until your next message (cleared with the taint mark), renamed or copied files are not followed (`tar`/`unzip` of a downloaded archive asks), and it complements approval prompts and sandboxing, it does not replace them. Any hook error, missing session id or unreadable state
 means *allow* (tripwire semantics: it never blocks the session). Running a script file written earlier, and files that run code
 but are not on its path list (`package.json` scripts, `Makefile`, `setup.py`, ...), are not caught.
 
