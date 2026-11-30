@@ -1,0 +1,8 @@
+{
+  "id": "rate-limiter",
+  "title": "Token-bucket rate limiter library",
+  "difficulty": "medium",
+  "est_minutes": 30,
+  "test_timeout_s": 60,
+  "hidden_tests": 9
+}
