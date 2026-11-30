@@ -34,7 +34,7 @@ How it works:
   archive), `unlocked` (weekly-limit unlock), `stop` (Stop pressed in the panel or the phone app), `run`
   (the run's identity: its start tag and isolation mode, start step 4), `worktree` (the run's own git
   worktree with `isolation=worktree`), `canary/` and `canary.tsv` (canary review rounds), `bar-status` (results of the bar's `check:` commands), service files
-  `.stamp`, `.idle`, `.progress`.
+  `.stamp`, `.idle`, `.progress`, `.paused` (`five_hour_action=pause`: the 5-hour window the pause was announced for).
 - Thresholds are configurable in `~/.claude/autopilot.conf` (section 2).
 - The hook is a safety net, not a substitute: never end the work on your own initiative.
 
@@ -218,7 +218,7 @@ set, otherwise `~/.claude`.
 
 6. **Flag.** In the project root (the directory Claude Code was started in — your initial working
    directory):
-   `mkdir -p .claude/autopilot && rm -f .claude/autopilot/.stamp .claude/autopilot/.idle .claude/autopilot/.progress .claude/autopilot/stop`,
+   `mkdir -p .claude/autopilot && rm -f .claude/autopilot/.stamp .claude/autopilot/.idle .claude/autopilot/.progress .claude/autopilot/.paused .claude/autopilot/stop`,
    also remove `.claude/autopilot/unlocked` unless the user has just unlocked the weekly limit, then
    write `.claude/autopilot/on` with one `key=value` per line:
    - `session=<your session id>` — so the hook holds only this session. The Bash tool has it in
@@ -267,7 +267,9 @@ Defaults: 70% for both limits, free day — Sunday. The user can change them in
 a log entry plus a real change to the project — before autopilot switches off; 0 disables),
 `stale_minutes` (when another session's run counts as abandoned, start step 2; 0 — never take over),
 `lang` (the language of the panel labels, one of 12 codes, `en` by default; the status line supports `en` and `ru`),
-`isolation` (`branch` by default; `worktree` — work in a git worktree of its own, start step 4).
+`isolation` (`branch` by default; `worktree` — work in a git worktree of its own, start step 4),
+`five_hour_action` (`off` by default: the 5-hour threshold switches autopilot off; `pause`: it stays ON and pauses until the
+window resets, see "Threshold crossed during work" below; any other value counts as `off`).
 
 See everything at once (the expression honours `CLAUDE_CONFIG_DIR`):
 `cfg="${CLAUDE_CONFIG_DIR:-$HOME/.claude}"; cat "$cfg/autopilot-usage" "$cfg/autopilot.conf" 2>/dev/null; date +%s; date +%u`.
@@ -304,6 +306,14 @@ parse: do not start autopilot (the hook would switch it off at once), tell the u
   items: bring the current change to a working state or revert it, commit, write in the log where
   you stopped. Then: for the 5-hour limit — the summary from section 9 and the reset time; for the
   weekly one — the summary and the same "yes-yes-yes" question.
+- **5-hour threshold with `five_hour_action=pause`** — the hook does not switch autopilot off: the flag stays and it
+  blocks once with "PAUSED until HH:MM" (the weekly limit and the daily budget are checked first and still switch off).
+  Start nothing new, bring the change to a working state (or revert it), note in the log where you stopped, schedule ONE
+  one-shot wake-up at the reset time + 2 minutes with the CronCreate tool (non-recurring, prompt "continue autopilot: the
+  5-hour window has reset"; with no such tool, tell the user you continue after the reset as soon as they send any
+  message), tell the user briefly and end the turn. The hook then stays silent for the rest of that window
+  (`.claude/autopilot/.paused` holds the window's reset time and the threshold); the pause holds until the window resets (a reset more than 5 h 10 min ahead is not a real window: no pause, the usual OFF) unless
+  the user raises the threshold; after the reset work continues as normal.
 
 ## 3. Token economy
 
