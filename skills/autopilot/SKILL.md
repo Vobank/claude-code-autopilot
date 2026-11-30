@@ -20,6 +20,8 @@ adds real value for the product's users (see "Convergence" in section 6).
 `/autopilot`. Phrases without the word — "do it yourself", "work on your own", "делай сам",
 "работай сам" — do **not** activate it: do the task normally and stop as usual. Someone else may be at
 the keyboard who does not want an endless run. When in doubt, do not activate.
+**Task, not project:** "autopilot, task: <goal>" / «автопилот, задание: …» is one finite job — follow the
+`autopilot:task` skill (its own flag, budgets and report), not this one.
 
 How it works:
 - A **Stop hook** refuses to let you end your turn while `.claude/autopilot/on` exists and sends you

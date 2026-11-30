@@ -3,6 +3,8 @@
 Use this only when autopilot was installed as a bare skill (claude.ai upload, a copied
 `~/.claude/skills/autopilot` folder, or a project `.claude/skills/autopilot`). With the plugin the
 Stop hook is registered automatically and only the status-line script needs copying.
+Task mode (`/autopilot:task`) is not available standalone: it needs the plugin's task gate, start helper and
+`autopilot-task-stop.sh`. The standalone Stop hook below switches a task flag off once with a note.
 
 1. Compare `~/.claude/hooks/autopilot-stop.sh`, `~/.claude/hooks/autopilot-statusline.sh` and
    `~/.claude/hooks/autopilot-settle.sh` (run by the Stopping section) with the scripts below. If a file is missing or differs, write it again exactly.
@@ -177,7 +179,7 @@ clock
 # Stop button). Legacy v1: empty, or a bare
 # deadline number.
 readflag() {
-  owner=""; deadline=""; nonce=""; stopreq=""; local kv=0 legacy="" ln i=0
+  owner=""; deadline=""; nonce=""; stopreq=""; fmode=""; local kv=0 legacy="" ln i=0
   # Bounded: at most 16 chunks of 256 characters, so a huge or garbage flag cannot stall every stop.
   while [ "$i" -lt 16 ] && { IFS= read -r -n 256 ln || [ -n "$ln" ]; }; do
     i=$((i + 1)); ln="${ln%"$cr"}"; ln="${ln#"$bom"}"
@@ -186,6 +188,7 @@ readflag() {
       session=*) [ -z "$owner" ] && owner="${ln#session=}" ;;
       nonce=*)   nonce="${ln#nonce=}" ;;
       until=*)   deadline="${ln#until=}" ;;
+      mode=*)    fmode="${ln#mode=}"; fmode="${fmode//[[:space:]]/}" ;;   # task: a task's flag (scripts/autopilot-task-stop.sh)
     esac
     case "$ln" in *=*) kv=1 ;; *) legacy="$legacy$ln" ;; esac
   done < "$flag"
@@ -292,6 +295,7 @@ claim() {   # bind the flag to this session: under a lock, re-validated, rewritt
   tmp="$(mktemp "$d/.on.XXXXXX" 2>/dev/null)" || { rmdir "$lock" 2>/dev/null; exit 0; }
   printf 'session=%s\n' "$sid" > "$tmp"
   if [ -n "$deadline" ]; then printf 'until=%s\n' "$deadline" >> "$tmp"; fi
+  [ "$fmode" = task ] && printf 'mode=task\n' >> "$tmp"
   if [ -n "$nonce" ]; then printf 'nonce=%s\n' "$nonce" >> "$tmp"; fi   # the run file's flag= stamp refers to it
   if [ ! -f "$flag" ]; then rm -f "$tmp"; rmdir "$lock" 2>/dev/null; exit 0; fi   # stopped meanwhile
   mv -f "$tmp" "$flag"
@@ -626,6 +630,14 @@ if [ "$wtuse" = 1 ]; then
   if [ "$rmode" = worktree ] && [ "$isolation" != worktree ]; then
     wtnote="$wtnote Note: isolation was switched off in autopilot.conf mid-run (that file is global); that applies from the next run — this run stays in its own worktree."
   fi
+fi
+
+# Task mode (flag mode=task): its own finish rules and reason, in a sourced file that always ends in block or exit; nothing
+# below applies to a task. Without that file (a standalone install copies only this hook) a task cannot run: switch off
+# once with a note instead of falling into the project rules.
+if [ "$fmode" = task ]; then
+  [ -f "${BASH_SOURCE[0]%/*}/autopilot-task-stop.sh" ] && . "${BASH_SOURCE[0]%/*}/autopilot-task-stop.sh"
+  offblock "Task mode needs scripts/autopilot-task-stop.sh next to this Stop hook and it is missing (a standalone install has only the project hook), so the task flag is now OFF. Tell the user in one line that task mode (/autopilot:task) needs the plugin install; do no more task work."
 fi
 
 # Stop requested from the autopilot panel: a regular `stop` file (older panels appended stop=1 to the flag).
