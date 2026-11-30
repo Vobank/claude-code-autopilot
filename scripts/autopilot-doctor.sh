@@ -604,7 +604,7 @@ else
       if [ -n "$any" ]; then
         warn "git: branch $br does not contain the run's rollback tag ($any is on another branch)" "switch back to the run's autopilot/... branch (git switch) before continuing or rolling back"
       else
-        fail "git: a run exists but there is no autopilot-start-* tag: nothing to roll back to in one step" "tag the last commit before the run: git tag autopilot-start-YYYYMMDD-HHMM <commit> (see git log)"
+        fail "git: a run exists but there is no autopilot-start-* tag: nothing to roll back to in one step" "tag the last commit before the run: git -c tag.gpgsign=false tag autopilot-start-YYYYMMDD-HHMM <commit> (see git log)"
       fi
     fi
   else
