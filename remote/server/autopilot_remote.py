@@ -73,7 +73,12 @@ AUTH_MAX_FAILURES = 20       # failed signatures per client address per window b
 MAX_CONNECTIONS = 32         # concurrent connections
 REQUEST_TIMEOUT = 15         # seconds a connection may stay idle
 REQUEST_DEADLINE = 30        # seconds a whole connection may last (slow senders are cut off)
+HEADER_DEADLINE = 5          # seconds a new connection has to deliver its request line and headers
+BODY_DEADLINE = 5            # seconds an authenticated request has to deliver its (at most MAX_BODY) body
+EMPTY_SHA = hashlib.sha256(b"").hexdigest()
+EVICT_AFTER = 2              # a connection still without headers after this long may be dropped for a newcomer
 MAX_PER_ADDRESS = 8          # concurrent connections from one address
+MAX_UNAUTH_PER_ADDRESS = 6   # of those, at most this many that have not (yet) shown a valid signature
 STARTED = time.time()        # requests signed before this start are refused (nonces are kept in memory)
 ORPHAN_AGE = 7 * 86400       # an inbox untouched this long, of a session that owns no watched run, is removed
 CLEAN_EVERY = 3600           # seconds between two inbox clean-ups (one runs at start, then on a status poll)
@@ -108,7 +113,8 @@ SECURITY_HEADERS = {
 CORS_HEADERS = {
     "Access-Control-Allow-Origin": "*",
     "Access-Control-Allow-Methods": "GET, POST",
-    "Access-Control-Allow-Headers": "Content-Type, X-AR-Time, X-AR-Nonce, X-AR-Sig",
+    "Access-Control-Allow-Headers": "Content-Type, X-AR-Time, X-AR-Nonce, X-AR-Sig, X-AR-Body",
+    "Access-Control-Expose-Headers": "X-AR-Reply-Sig",
     "Access-Control-Max-Age": "600",
 }
 CSP = ("default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'self'; "
@@ -688,6 +694,13 @@ def _printable(text: str) -> str:
 
 
 # ------------------------------------------------------------------------------------------- server
+def reply_signature(token: str, nonce: str, status: int, body: bytes) -> str:
+    """HMAC over the request's nonce, the reply's status and the hash of its body: the phone checks it before
+    it shows anything, so a listener on the Wi-Fi cannot rewrite a reply (the nonce ties it to one request)."""
+    msg = f"reply\n{nonce}\n{int(status)}\n{hashlib.sha256(body).hexdigest()}"
+    return hmac.new(token.encode("utf-8"), msg.encode("utf-8"), hashlib.sha256).hexdigest()
+
+
 class ApiError(Exception):
     """An error the app shows: *message* in English for logs and old apps, *code* for its translations."""
 
@@ -699,7 +712,11 @@ class ApiError(Exception):
 
 
 def signature(token: str, method: str, path: str, ts: str, nonce: str, body: bytes) -> str:
-    canonical = "\n".join([method.upper(), path, ts, nonce, hashlib.sha256(body).hexdigest()])
+    return signature_h(token, method, path, ts, nonce, hashlib.sha256(body).hexdigest())
+
+
+def signature_h(token: str, method: str, path: str, ts: str, nonce: str, body_sha: str) -> str:
+    canonical = "\n".join([method.upper(), path, ts, nonce, body_sha])
     return hmac.new(token.encode("utf-8"), canonical.encode("utf-8"), hashlib.sha256).hexdigest()
 
 
@@ -741,7 +758,9 @@ class Remote:
         return {"version": __version__, "now": now, "limits": usage,
                 "projects": [self.projects[i].status(now) for i in self.order]}
 
-    def verify(self, method: str, path: str, headers: Any, body: bytes, now: float) -> bool:
+    def verify(self, method: str, path: str, headers: Any, body_sha: str, now: float) -> bool:
+        """Check a request's signature from its headers alone: `body_sha` is the body's SHA-256 (hex) that the
+        signature covers, so a connection is judged before its body is read."""
         ts, nonce, sig = (headers.get(h, "") or "" for h in ("X-AR-Time", "X-AR-Nonce", "X-AR-Sig"))
         if not (re.fullmatch(r"\d{1,12}", ts) and re.fullmatch(r"[0-9a-f]{32}", nonce)
                 and re.fullmatch(r"[0-9a-f]{64}", sig)):
@@ -751,7 +770,7 @@ class Remote:
             return False   # too old, or from the future (a phone clock ahead corrects itself from the signed 401)
         if t <= STARTED + FUTURE_SKEW:
             return False   # could have been signed before this server started: its nonces were never seen here
-        if not hmac.compare_digest(sig, signature(self.token, method, path, ts, nonce, body)):
+        if not hmac.compare_digest(sig, signature_h(self.token, method, path, ts, nonce, body_sha)):
             return False
         with self.lock:   # each nonce once: a recorded request cannot be replayed
             for k in [k for k, t in self.nonces.items() if now - t > 2 * SIG_WINDOW]:
@@ -763,7 +782,7 @@ class Remote:
                 self.nonces.popitem(last=False)
         return True
 
-    def signed_while_starting(self, method: str, path: str, headers: Any, body: bytes, now: float) -> bool:
+    def signed_while_starting(self, method: str, path: str, headers: Any, body_sha: str, now: float) -> bool:
         """A correctly signed request refused only because the server has just (re)started: not a pairing problem."""
         ts, nonce, sig = (headers.get(h, "") or "" for h in ("X-AR-Time", "X-AR-Nonce", "X-AR-Sig"))
         if not (re.fullmatch(r"\d{1,12}", ts) and re.fullmatch(r"[0-9a-f]{32}", nonce)
@@ -771,7 +790,7 @@ class Remote:
             return False
         t = int(ts)
         return (now - SIG_WINDOW <= t <= now + FUTURE_SKEW and t <= STARTED + FUTURE_SKEW
-                and hmac.compare_digest(sig, signature(self.token, method, path, ts, nonce, body)))
+                and hmac.compare_digest(sig, signature_h(self.token, method, path, ts, nonce, body_sha)))
 
     def throttled(self, addr: str, now: float) -> bool:
         with self.lock:
@@ -788,8 +807,11 @@ class Remote:
 
 
 class BoundedServer(ThreadingHTTPServer):
-    """At most MAX_CONNECTIONS connections at a time and MAX_PER_ADDRESS per client address; every connection
-    is cut off REQUEST_DEADLINE seconds after it opened, however slowly it trickles bytes."""
+    """At most MAX_CONNECTIONS connections at a time and MAX_PER_ADDRESS per client address (at most
+    MAX_UNAUTH_PER_ADDRESS of them without a valid signature). A new connection must deliver its headers within
+    HEADER_DEADLINE seconds; when the server is full a silent unsigned connection is dropped to make room, a paired
+    phone's never is. Every connection is cut off REQUEST_DEADLINE seconds after it opened, however slowly it
+    trickles bytes."""
     daemon_threads = True
     # On Windows SO_REUSEADDR lets a second server bind the same port while the first keeps answering, so a
     # restart with --new-token would silently not revoke anything. Ask for the port exclusively there.
@@ -802,53 +824,102 @@ class BoundedServer(ThreadingHTTPServer):
 
     def __init__(self, *args: Any, **kwargs: Any) -> None:
         super().__init__(*args, **kwargs)
-        self.slots = threading.BoundedSemaphore(MAX_CONNECTIONS)
-        self.per_address: Dict[str, int] = {}
+        self.conns: Dict[Any, Dict[str, Any]] = {}   # open connection -> {addr, t, headers, authed}
         self.count_lock = threading.Lock()
 
-    def _take(self, addr: str) -> bool:
-        with self.count_lock:
-            if self.per_address.get(addr, 0) >= MAX_PER_ADDRESS:
-                return False
-            if not self.slots.acquire(blocking=False):
-                return False
-            self.per_address[addr] = self.per_address.get(addr, 0) + 1
-            return True
+    @staticmethod
+    def _cut(request: Any) -> None:
+        try:
+            request.shutdown(socket.SHUT_RDWR)
+        except OSError:
+            pass
 
-    def _give(self, addr: str) -> None:
+    def _evictable(self, addr: Optional[str], now: float, grace: Optional[float] = None) -> Optional[Any]:
+        """The oldest connection that has not shown a valid signature, whatever phase it is in (of `addr` only,
+        when given). Signatures are checked as soon as the headers arrive, before any body, so an unsigned
+        connection is only ever a slowloris; a paired phone's connection is never chosen.
+        Caller holds count_lock."""
+        grace = EVICT_AFTER if grace is None else grace
+        best, best_t = None, 0.0
+        for req, c in self.conns.items():
+            if c["authed"] or (addr is not None and c["addr"] != addr):
+                continue
+            if now - c["t"] < grace:
+                continue   # a slow but honest phone gets a moment
+            if best is None or c["t"] < best_t:
+                best, best_t = req, c["t"]
+        return best
+
+    def _take(self, request: Any, addr: str) -> bool:
+        now = time.time()
+        victims: List[Any] = []
         with self.count_lock:
-            n = self.per_address.get(addr, 1) - 1
-            if n > 0:
-                self.per_address[addr] = n
-            else:
-                self.per_address.pop(addr, None)
-            self.slots.release()
+            mine = [c for c in self.conns.values() if c["addr"] == addr]
+            if len(mine) >= MAX_PER_ADDRESS:
+                return False
+            if sum(1 for c in mine if not c["authed"]) >= MAX_UNAUTH_PER_ADDRESS:
+                # one address cannot hold many unauthenticated slots; its oldest goes at once, whatever its age,
+                # or a source sharing the phone's address (NAT, forwarder) could recycle sockets and lock it out
+                v = self._evictable(addr, now, 0.0)
+                if v is None:
+                    return False
+                victims.append(v)
+                self.conns.pop(v, None)
+            if len(self.conns) >= MAX_CONNECTIONS:
+                v = self._evictable(None, now)   # full: a silent connection makes room, a paired phone never does
+                if v is None:
+                    return False
+                victims.append(v)
+                self.conns.pop(v, None)
+            self.conns[request] = {"addr": addr, "t": now, "headers": False, "authed": False}
+        for v in victims:
+            self._cut(v)
+        return True
+
+    def handle_error(self, request: Any, client_address: Any) -> None:
+        if isinstance(sys.exc_info()[1], OSError):
+            return   # a connection we cut (deadline, eviction) or the peer dropped: not worth a traceback
+        super().handle_error(request, client_address)
+
+    def mark(self, request: Any, headers: bool = False, authed: bool = False) -> None:
+        with self.count_lock:
+            c = self.conns.get(request)
+            if c:
+                c["headers"] = c["headers"] or headers
+                c["authed"] = c["authed"] or authed
+
+    def _give(self, request: Any) -> None:
+        with self.count_lock:
+            self.conns.pop(request, None)
 
     def process_request(self, request: Any, client_address: Any) -> None:
-        addr = client_address[0]
-        if not self._take(addr):
+        if not self._take(request, client_address[0]):
             self.shutdown_request(request)
             return
         try:
             super().process_request(request, client_address)
         except Exception:
-            self._give(addr)
+            self._give(request)
             raise
 
     def process_request_thread(self, request: Any, client_address: Any) -> None:
-        def cut() -> None:
-            try:
-                request.shutdown(socket.SHUT_RDWR)
-            except OSError:
-                pass
-        watchdog = threading.Timer(REQUEST_DEADLINE, cut)
-        watchdog.daemon = True
-        watchdog.start()
+        def cut_silent() -> None:   # no complete request line and headers yet: a slowloris, not a phone
+            with self.count_lock:
+                c = self.conns.get(request)
+                silent = bool(c) and not c["headers"]
+            if silent:
+                self._cut(request)
+        header_dog = threading.Timer(HEADER_DEADLINE, cut_silent)
+        watchdog = threading.Timer(REQUEST_DEADLINE, lambda: self._cut(request))
+        for dog in (header_dog, watchdog):
+            dog.daemon = True
+            dog.start()
         try:
             super().process_request_thread(request, client_address)
         finally:
+            header_dog.cancel()
             watchdog.cancel()
-            self._give(client_address[0])
+            self._give(request)
 
 
 def make_handler(remote: Remote):
@@ -878,6 +949,9 @@ def make_handler(remote: Remote):
             for k, v in SECURITY_HEADERS.items():
                 self.send_header(k, v)
             if self.path.startswith("/api/"):
+                nonce = self.headers.get("X-AR-Nonce", "") or ""
+                if re.fullmatch(r"[0-9a-f]{32}", nonce):
+                    self.send_header("X-AR-Reply-Sig", reply_signature(remote.token, nonce, int(status), body))
                 # The Android app runs the web app from its own files and calls this API cross-origin. Every
                 # API call needs a signature and there are no cookies, so a wildcard origin grants nothing.
                 for k, v in CORS_HEADERS.items():
@@ -895,20 +969,55 @@ def make_handler(remote: Remote):
             # `code` lets the app show the error in its own language; `error` stays for logs and old apps.
             self._json(status, {"error": message, "code": code} if code else {"error": message})
 
-        def _read_body(self) -> bytes:
+        def _body_length(self) -> int:
             raw = self.headers.get("Content-Length", "0") or "0"
             if not re.fullmatch(r"\d{1,9}", raw.strip()):
                 raise ApiError(HTTPStatus.BAD_REQUEST, "bad Content-Length")
             length = int(raw)
             if length > MAX_BODY:
                 raise ApiError(HTTPStatus.REQUEST_ENTITY_TOO_LARGE, "request too large")
-            return self.rfile.read(length) if length else b""
+            return length
 
-        def _authorized(self, body: bytes) -> bool:
+        def _read_body(self, length: int, body_sha: str) -> bytes:
+            """Read an authenticated body within BODY_DEADLINE seconds in total, and check it is the signed one."""
+            if not length:
+                body = b""
+            else:
+                dog = threading.Timer(BODY_DEADLINE, lambda: BoundedServer._cut(self.request))
+                dog.daemon = True
+                dog.start()
+                try:
+                    body = self.rfile.read(length)
+                finally:
+                    dog.cancel()
+                if len(body) != length:
+                    raise ApiError(HTTPStatus.BAD_REQUEST, "incomplete body")
+            if not hmac.compare_digest(hashlib.sha256(body).hexdigest(), body_sha):
+                raise ApiError(HTTPStatus.BAD_REQUEST, "body does not match X-AR-Body")
+            return body
+
+        def parse_request(self) -> bool:
+            ok = super().parse_request()
+            mark = getattr(self.server, "mark", None)
+            if mark:
+                mark(self.request, headers=True)   # the request line and headers arrived in time
+            return ok
+
+        def _authorized(self, body_sha: str) -> bool:
+            """Judge the request from its headers; on failure answer and close without reading any body."""
             now = time.time()
-            if remote.verify(self.command, self.path, self.headers, body, now):
+            ok = self._judge(body_sha, now)
+            if not ok:
+                self.close_connection = True
+            return ok
+
+        def _judge(self, body_sha: str, now: float) -> bool:
+            if remote.verify(self.command, self.path, self.headers, body_sha, now):
+                mark = getattr(self.server, "mark", None)
+                if mark:
+                    mark(self.request, authed=True)   # a paired phone: never dropped for a newcomer
                 return True   # a valid signature is never throttled: only an attacker's guesses are
-            if remote.signed_while_starting(self.command, self.path, self.headers, body, now):
+            if remote.signed_while_starting(self.command, self.path, self.headers, body_sha, now):
                 self._send(HTTPStatus.SERVICE_UNAVAILABLE,
                            json.dumps({"error": "the server has just started; try again in a few seconds",
                                        "code": "just_started"}).encode(),
@@ -957,7 +1066,7 @@ def make_handler(remote: Remote):
                     return self._static(url.path)
                 if url.path not in ("/api/status", "/api/log", "/api/decisions"):
                     return self._error(HTTPStatus.NOT_FOUND, "not found")
-                if not self._authorized(b""):
+                if not self._authorized(EMPTY_SHA):
                     return
                 if url.path == "/api/status":
                     return self._json(HTTPStatus.OK, remote.status())
@@ -978,9 +1087,15 @@ def make_handler(remote: Remote):
                     return self._error(HTTPStatus.NOT_FOUND, "not found")
                 if url.path == "/api/shutdown" and self.client_address[0] not in ("127.0.0.1", "::1"):
                     return self._error(HTTPStatus.NOT_FOUND, "not found")   # `--stop` on this computer only
-                body = self._read_body()
-                if not self._authorized(body):
+                length = self._body_length()
+                # The signature covers the body's hash, which a client sends in X-AR-Body: it is checked now,
+                # before the body is read, so an unsigned connection never gets to hold a slot with a slow body.
+                body_sha = (self.headers.get("X-AR-Body", "") or "").lower()
+                if not re.fullmatch(r"[0-9a-f]{64}", body_sha):
+                    body_sha = ""   # never verifies: answered 401 below
+                if not self._authorized(body_sha):
                     return
+                body = self._read_body(length, body_sha)
                 data = self._json_body(body, self.headers.get("Content-Type", ""))
                 if url.path == "/api/shutdown":
                     self._json(HTTPStatus.OK, {"ok": True})
@@ -1032,7 +1147,8 @@ def stop_running(port: int, token: str, deadline_s: float = FUTURE_SKEW + 5) -> 
         ts, nonce = str(int(time.time())), secrets.token_hex(16)
         req = Request(f"http://127.0.0.1:{port}/api/shutdown", data=body, method="POST", headers={
             "Content-Type": "application/json", "X-AR-Time": ts, "X-AR-Nonce": nonce,
-            "X-AR-Sig": signature(token, "POST", "/api/shutdown", ts, nonce, body)})
+            "X-AR-Sig": signature(token, "POST", "/api/shutdown", ts, nonce, body),
+            "X-AR-Body": hashlib.sha256(body).hexdigest()})
         try:
             with urlopen(req, timeout=5) as resp:
                 return "stopped" if resp.status == 200 else f"unexpected answer {resp.status}"
