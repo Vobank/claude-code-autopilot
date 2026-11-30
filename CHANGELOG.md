@@ -15,6 +15,41 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions follo
   connected)". Text taken from files is printed without control characters. An unknown flag is an error.
   One-line fix per finding. Without the flag the report is unchanged.
 
+### Added (five_hour_action)
+- `five_hour_action=off|pause` in `autopilot.conf` (default `off` = unchanged). With `pause` the 5-hour threshold no longer
+  switches autopilot off: it is decided after the weekly and `daily_budget` rules (they still switch off and win), the first
+  stop in a window writes `.claude/autopilot/.paused` ("<reset> <threshold>", the reset bounded to 5 h ahead; removed on every switch-off) and blocks once
+  with "PAUSED until HH:MM" and a one-shot wake-up at the reset + 2 min (CronCreate); later stops in the same window exit
+  silently whatever five_pct shows (no spinning count; `.paused` = "<reset> <threshold>", the reset bounded to 5 h ahead), unless the threshold is raised; after the reset everything is normal. A marker that cannot be written fails closed (OFF); a linked `autopilot-daybase` is named as a link in the daily-budget note; an
+  invalid value counts as `off`. A `five_reset` more than 5 h 10 min ahead is not a real window: no pause, the normal OFF at the threshold. Flight recorder: a `pause` event. Doctor knows the key. SKILL section 2, README (en, ru).
+
+### Fixed (personal limit policy, review)
+- `autopilot-daybase` and `autopilot-lastseen` are written atomically (temp file in the same folder + `mv -f`); a pre-existing link is replaced, never written through. The "tomorrow at 00:00" wording can be an hour off on a DST change day.
+- `daily_budget` now says "NOT enforced" when `autopilot-daybase` cannot be written, and the stale-data note survives when
+  both `five_hour_limit` and `weekly_limit` are 0 but `daily_budget` is set.
+- A lower `week_pct` within the same `week_reset` no longer moves the daily baseline down (two sessions writing
+  `autopilot-usage` alternately reset it); a new week still starts a new baseline.
+
+### Added (personal limit policy)
+- `daily_budget=N` in `autopilot.conf`: at most N points of the weekly limit per calendar day (local time; a hard cap that `burn`/`only` lines and the unlock do not lift; a note in every reason when it cannot be enforced; a lower week figure never moves the baseline down) State file
+  `autopilot-daybase`; a new day or week starts a new baseline; when the week's usage grew by N (compared in tenths) autopilot
+  is switched OFF with "daily budget of the weekly limit (N%) used up — continuing tomorrow" and when the budget reopens.
+- New `schedule=` conditions: `present` / `away` (file `autopilot-present` = expiry epoch), `alone` (no other consumer seen
+  in the current 5-hour window: the hook's detector writes `autopilot-lastseen` and `autopilot-other`, only while a line
+  uses `alone`), `five-last <N>m|h|d`, `five-resets-by HH:MM`. After the window, any order, each at most once; a line
+  that does not parse still fails closed. `sched_ctx` in the schedule library feeds them (hook, status line, report, `--show`).
+- One-day override file `autopilot-five-cap` (`A T B E`: cap A while the 5-hour window resets by T, else B, ignored after E),
+  highest precedence; malformed = ignored. Doctor knows `daily_budget`. README (en, ru): "Personal limit policy" with a
+  complete example. Tests: the scenarios of a hand-written v1 policy, ported.
+
+### Added (limit schedule)
+- `schedule=` lines in `autopilot.conf`: thresholds by local time window (`until`, `after`, `HH:MM-HH:MM`), `date`,
+  or `week-last <N>m|h|d` before the weekly reset, with `five<=N` / `week<=N` caps, `only`, `burn` (weekly limit off and
+  the reason tells Claude to parallelise, since unused weekly quota expires) and `expires YYYY-MM-DD`. First matching
+  line wins; EVERY line is checked and one that does not parse switches autopilot off (hook), is a FAIL in the doctor and is flagged on the status line, never skipped; caps are 0..100, the window is the first word, an explicit `week<=N` also holds on free days and in the last 24 h; `bash scripts/autopilot-schedule.sh --show <conf>` prints what applies now (the skill's start gate uses it); without `schedule=` lines behaviour is unchanged. The grammar lives
+  in `scripts/autopilot-schedule.sh` (the hook carries a byte-identical copy, compared by a test). The status line
+  (`⏱ rule`) and the review packet show the active rule. Tests use a fake clock, `AUTOPILOT_TEST_NOW`, honoured only with `AUTOPILOT_TEST=1`.
+
 Next release: autopilot 2.1.0 (the Stop hook's behaviour changed), autopilot-panel 0.2.0.
 ### Added
 - Decisions inbox in `autopilot-remote`: the log template numbers every "Decisions to review" entry (`- D-7: <choice> — <why> (<where>)`, ids never reused; `[approved]` / `[vetoed]` markers and indented `- Why:` / `- Veto:` lines). The server parses that section (headings in 12 languages, else any `D-n` bullet; bounded: 256 KB read, 50 items, 400 characters, control and bidi characters removed) and serves it at `GET /api/decisions?id=<project>` (signed like every call); `/api/status` adds `decisions_open`, `decisions_total` and `decisions_rev`. The phone app lists them per project with **Approve**, **Veto** (confirmation, optional "what to do instead") and **Explain** (optional question), in all 12 languages. `POST /api/decisions` (`{"id", "decision": "D-7", "action": "approve|veto|explain", "note"}`) queues one ordinary inbox message — `veto D-7: <note> (<what is asked>)` — built only from the checked action, an id that exists in the log and the user's note (never log text); a repeated tap while the same request waits writes nothing. The Stop hook delivers it like any phone message; the autopilot skill (section 4, "Decisions from the phone") says how to act: approve → mark it, veto → revert or re-plan that slice with a normal commit and mark it `[vetoed]`, explain → write `- Why:` lines under it, no code change.

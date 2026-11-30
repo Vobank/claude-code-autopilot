@@ -2641,7 +2641,478 @@ for s in skills/*/SKILL.md; do
 done
 
 # shellcheck source=tests/lessons.sh
-. "$REPO/tests/lessons.sh"
+n_keep=$n; . "$REPO/tests/lessons.sh"; n=$n_keep   # lessons.sh reuses the variable n: keep the case counter, or later cases reuse (and inherit the stale files of) earlier case folders
+
+echo
+echo "Limit schedule (schedule= lines, fake clock)"
+# Fake clock: AUTOPILOT_TEST_NOW (epoch) in UTC. 2026-11-23 18:00 UTC; usage files carry the fake time.
+export TZ=UTC
+T0="$(date -u -d '2026-11-23 18:00' +%s 2>/dev/null || date -u -j -f '%Y-%m-%d %H:%M' '2026-11-23 18:00' +%s)"
+# sched_case <seconds after 18:00> <five%> <five resets in s> <week%> <week resets in s> <conf text>
+sched_case() {
+  new_case; export AUTOPILOT_TEST=1 AUTOPILOT_TEST_NOW=$((T0 + $1))
+  printf 'five_pct=%s\nfive_reset=%s\nweek_pct=%s\nweek_reset=%s\nupdated=%s\n' "$2" $((AUTOPILOT_TEST_NOW + $3)) "$4" $((AUTOPILOT_TEST_NOW + $5)) "$AUTOPILOT_TEST_NOW" > "$H/.claude/autopilot-usage"
+  printf '%b' "$6" > "$H/.claude/autopilot.conf"
+}
+sched_case 0 80 3600 10 432000 'schedule=until 18:40 five<=90\n'; hook
+expect "until 18:40 five<=90 at 18:00: 80% is below the rule's 90 (default 70 would stop)" continue "$ON"
+sched_case 3000 80 3600 10 432000 'schedule=until 18:40 five<=90\n'; hook
+expect "the same rule at 18:50: out of the window, the default 70 stops" off "(threshold 70%)"
+sched_case 0 91 3600 10 432000 'schedule=until 18:40 five<=90\n'; hook
+expect "inside the window the rule's cap is enforced (91 >= 90)" off "(threshold 90%)"
+sched_case 3600 76 3600 10 432000 'schedule=until 18:40 five<=90\nschedule=after 18:40 five<=75\n'; hook
+expect "two rules: at 19:00 the second one applies (76 >= 75)" off "(threshold 75%)"
+sched_case 3600 74 3600 10 432000 'schedule=after 18:40 five<=75\n'; hook
+expect "after 18:40 five<=75 at 19:00: 74% continues" continue "$ON"
+sched_case 0 80 3600 10 432000 'schedule = 18:00-19:00 five<=90  # a range\n'; hook
+expect "HH:MM-HH:MM window with spaces and a comment" continue "$ON"
+sched_case 28800 80 3600 10 432000 'schedule=22:00-06:00 five<=90\n'; hook
+expect "a window that wraps midnight matches at 02:00" continue "$ON"
+sched_case 0 80 3600 10 432000 'schedule=until 17:00 five<=90\nschedule=five<=95\n'; hook
+expect "no window = always (first matching line wins)" continue "$ON"
+sched_case 0 10 3600 80 259200 'schedule=week-last 20m burn\n'; hook
+expect "week-last 20m burn with the reset 3 days away: not in the window, weekly 80% stops" off "weekly limit is 80%"
+sched_case 0 10 3600 80 1200 'schedule=week-last 30m burn\n'; hook
+expect "week-last 30m burn, reset in 20 min: continues and says to parallelise" continue "Burn mode"
+case "$OUT" in *"18:20"*"parallel"*) ok "burn note names the reset time and parallel work" ;; *) bad "burn note" "$OUT" ;; esac
+sched_case 0 10 3600 80 172800 'schedule=week-last 3d burn\n'; hook
+expect "burn switches the weekly limit off (80% would stop at 70)" continue "Burn mode"
+sched_case 0 10 3600 80 172800 'schedule=week-last 3d burn week<=90\n'; hook
+expect "burn with week<=90 keeps that cap (80 < 90)" continue "Burn mode"
+sched_case 0 10 3600 95 172800 'schedule=week-last 3d burn week<=90\n'; hook
+expect "burn with week<=90 stops at 95" off "(threshold 90%)"
+sched_case 0 99 3600 99 432000 'schedule=date 2026-11-23 only\n'; hook
+expect "date <today> only, no caps: all limits off that day" continue "$ON"
+sched_case 0 99 3600 10 432000 'schedule=date 2026-11-24 only\n'; hook
+expect "date <another day> only: not today, defaults stop" off "(threshold 70%)"
+sched_case 0 80 3600 10 432000 'schedule=date 2026-11-23 five<=90\n'; hook
+expect "date without only: unnamed caps keep the defaults, named one overrides" continue "$ON"
+sched_case 0 80 3600 80 432000 'schedule=date 2026-11-23 five<=90\n'; hook
+expect "date without only: the weekly default 70 still applies" off "weekly limit is 80%"
+sched_case 0 80 3600 10 432000 'schedule=until 19:00 five<=90 expires 2026-11-22\n'; hook
+expect "expires yesterday: rule is ignored" off "(threshold 70%)"
+sched_case 0 80 3600 10 432000 'schedule=until 19:00 five<=90 expires 2026-11-23\n'; hook
+expect "expires today: still valid on its last day" continue "$ON"
+for bad_line in 'until 25:00 five<=90' 'until' 'five<=abc' 'five<=90 until 19:00 after 17:00' 'sometime five<=90' 'week-last 20x burn' 'date 2026-13-01' \
+    'five<=150' 'five <= 50' '22:00-06.00 five<=30' 'five<=50 five<=60' 'week<=1 week<=2' 'burn burn' 'only only' \
+    'until 19:00 expires 2026-12-01 expires 2026-12-02' 'five<=90 until 19:00' 'five<=90 always'; do
+  sched_case 0 10 3600 10 432000 "schedule=$bad_line\n"; hook   # usage is low: only the bad line can switch autopilot off
+  expect "bad line «$bad_line» switches autopilot off and names itself" off "schedule line 1 does not parse: $bad_line; fix"
+done
+sched_case 0 10 3600 10 432000 'schedule=until 19:00 five<=90\nschedule=five<=abc\n'; hook
+expect "a bad line AFTER a matching one is not skipped: autopilot off, line 2 named" off "schedule line 2 does not parse: five<=abc"
+sched_case 0 10 3600 10 432000 '# c\nschedule=until 19:00 five<=90\n\nschedule=oops\n'; hook
+expect "a bad line off even with the usage far below every threshold" off "fix"
+sched_case 0 10 3600 10 432000 'schedule=five<=100\nschedule=always week<=0 only\nschedule=until 19:00 five<=0\n'; hook
+expect "caps 0 and 100 are valid" continue "$ON"
+# explicit week<=N beats the built-in exemptions: last 24 h before the reset, free days
+sched_case 0 10 3600 80 43200 'schedule=week-last 1d week<=50\n'; hook
+expect "explicit week<=50 is enforced in the last 24 h before the weekly reset" off "(threshold 50%)"
+sched_case 0 10 3600 80 43200 'schedule=week-last 1d five<=90\n'; hook
+expect "no explicit week cap: the last-24 h exemption still applies" continue "$ON"
+sched_case 0 10 3600 80 432000 'schedule=always week<=50\n'; DAYDIR="$SUN" hook
+expect "explicit week<=50 is enforced on a free day (Sunday)" off "(threshold 50%)"
+sched_case 0 10 3600 80 432000 'schedule=always five<=90\n'; DAYDIR="$SUN" hook
+expect "without an explicit week cap the free day still exempts" continue "$ON"
+# the window must be the first word
+sched_case 0 80 3600 10 432000 'schedule=five<=90 until 19:00\n'; hook
+expect "window after a cap is invalid" off "does not parse"
+sched_case 0 80 3600 10 432000 '\xef\xbb\xbfschedule=until 19:00 five<=90\r\n'; hook
+expect "BOM and CRLF in autopilot.conf" continue "$ON"
+sched_case 0 80 3600 10 432000 'schedule=until 19:00 five<=$(touch '"$C"'/pwned)\n'; hook
+[ ! -e "$C/pwned" ] && ok "schedule content is never executed" || bad "schedule injection" "command ran"
+# no schedule lines: nothing changes (also with the fake clock set); no extra note
+sched_case 0 80 3600 10 432000 'five_hour_limit=70\n'; hook
+expect "no schedule lines: plain thresholds as before" off "(threshold 70%)"
+sched_case 0 10 3600 10 432000 'idle_limit=6\n'; hook
+case "$OUT" in *Burn*|*schedule*) bad "no schedule: output" "$OUT" ;; *) ok "no schedule lines: no schedule text in the reason" ;; esac
+# the hook's copy of the grammar is the library's
+blk() { sed -n '/^# >>> schedule/,/^# <<< schedule/p' "$1"; }
+[ -n "$(blk "$HOOK")" ] && [ "$(blk "$HOOK")" = "$(blk "$REPO/scripts/autopilot-schedule.sh")" ] && ok "hook's schedule block is identical to scripts/autopilot-schedule.sh" || bad "schedule block drift" "hook and library differ"
+# status line and report show the active rule
+sched_case 0 10 3600 10 432000 'schedule=until 18:40 five<=90\n'
+line "{\"rate_limits\":{\"five_hour\":{\"used_percentage\":7,\"resets_at\":$((AUTOPILOT_TEST_NOW + 60))}}}"
+[ "$OUT" = "5h: 7% · ⏱ until 18:40 five<=90" ] && ok "status line shows the active rule" || bad "status line rule" "output: $OUT"
+export AUTOPILOT_TEST_NOW=$((T0 + 3000))
+line "{\"rate_limits\":{\"five_hour\":{\"used_percentage\":7,\"resets_at\":$((AUTOPILOT_TEST_NOW + 60))}}}"
+[ "$OUT" = "5h: 7%" ] && ok "status line: no rule outside its window" || bad "status line outside" "output: $OUT"
+if [ "$HASGIT" = 1 ]; then
+  rep_case; export AUTOPILOT_TEST_NOW=$T0
+  printf 'five_pct=7\nfive_reset=%s\nweek_pct=7\nweek_reset=%s\nupdated=%s\n' $((T0 + 3600)) $((T0 + 432000)) "$T0" > "$H/.claude/autopilot-usage"
+  printf 'schedule=until 18:40 five<=90\n' > "$H/.claude/autopilot.conf"; rep
+  grep -q 'Schedule rule: until 18:40 five<=90' "$A/report.md" 2>/dev/null && ok "report shows the active rule" || bad "report rule" "$(grep -i -A2 limits "$A/report.md" 2>&1 | head -4)"
+fi
+# AUTOPILOT_TEST_NOW is a test hook: honoured only when it is all digits AND AUTOPILOT_TEST=1
+sched_case 0 80 3600 10 432000 'schedule=date 2026-11-23 five<=90\n'; usage 80 3600 10 432000   # real clock in the usage data
+( unset AUTOPILOT_TEST; export AUTOPILOT_TEST_NOW=$T0; hook; expect "AUTOPILOT_TEST_NOW without AUTOPILOT_TEST=1 is ignored by the hook (real date: the rule does not match)" off "(threshold 70%)" )
+sched_case 0 80 3600 10 432000 'schedule=date 2026-11-23 five<=90\n'; usage 80 3600 10 432000
+( export AUTOPILOT_TEST=1 AUTOPILOT_TEST_NOW="${T0}x"; hook; expect "a non-numeric AUTOPILOT_TEST_NOW is ignored even with AUTOPILOT_TEST=1" off "(threshold 70%)" )
+sched_case 0 10 3600 10 432000 'schedule=date 2026-11-23 five<=90\n'   # the real day is another one
+( unset AUTOPILOT_TEST; line "{\"rate_limits\":{\"five_hour\":{\"used_percentage\":7,\"resets_at\":$((T0 + 60))}}}"
+  [ "$OUT" = "5h: 7%" ] && ok "status line ignores AUTOPILOT_TEST_NOW without AUTOPILOT_TEST=1" || bad "status line fake clock" "output: $OUT" )
+for f in scripts/autopilot-stop.sh scripts/autopilot-statusline.sh scripts/autopilot-report.sh scripts/autopilot-schedule.sh; do
+  grep -q 'AUTOPILOT_TEST:-}" = 1' "$REPO/$f" && ok "$f checks AUTOPILOT_TEST=1 next to AUTOPILOT_TEST_NOW" || bad "$f fake clock guard" "no AUTOPILOT_TEST=1 check"
+done
+# --show: what applies now (the skill's start gate uses it)
+SCHED="$REPO/scripts/autopilot-schedule.sh"
+show() { OUT="$(AUTOPILOT_TEST=1 AUTOPILOT_TEST_NOW=$((T0 + ${1:-0})) bash "$SCHED" --show "$H/.claude/autopilot.conf" 2>&1)"; CODE=$?; }
+sched_case 0 10 3600 10 432000 'five_hour_limit=60\nschedule=until 18:40 five<=90 week<=40\n'; show
+case "$OUT" in *"rule=until 18:40 five<=90 week<=40"*"five_limit=90"*"week_limit=40"*"week_explicit=1"*) [ "$CODE" = 0 ] && ok "--show prints the active rule and its effective thresholds" || bad "--show exit" "$CODE" ;; *) bad "--show active rule" "$OUT" ;; esac
+show 3000
+case "$OUT" in *"rule=none"*"five_limit=60"*"week_limit=70"*"week_explicit=0"*) ok "--show outside the window: the conf's own thresholds (five_hour_limit=60)" ;; *) bad "--show no rule" "$OUT" ;; esac
+sched_case 0 10 3600 10 432000 'schedule=date 2026-11-23 only\n'; show
+case "$OUT" in *"five_limit=0"*"week_limit=0"*) ok "--show: only = both limits off" ;; *) bad "--show only" "$OUT" ;; esac
+sched_case 0 10 3600 10 1200 'schedule=week-last 30m burn\n'; show
+case "$OUT" in *"week_limit=0"*"burn=1"*) ok "--show reads the weekly reset from the usage file next to the conf (week-last, burn)" ;; *) bad "--show week-last" "$OUT" ;; esac
+sched_case 0 10 3600 10 432000 'schedule=until 19:00 five<=90\nschedule=five<=101\n'; show
+case "$OUT" in *"invalid: schedule line 2 does not parse: five<=101"*) [ "$CODE" = 1 ] && ok "--show: an invalid line is reported, exit 1" || bad "--show invalid exit" "$CODE" ;; *) bad "--show invalid" "$OUT" ;; esac
+OUT="$(bash "$SCHED" 2>&1)"; CODE=$?; [ "$CODE" = 2 ] && ok "autopilot-schedule.sh without --show <conf> prints usage, exit 2" || bad "schedule usage" "$CODE $OUT"
+# the library, directly: validation of every line, no clock, one date process per run
+dcount="$ROOT/dcount"; : > "$dcount"
+res="$( . "$SCHED"; printf() { return 1; }
+  date() { echo x >> "$dcount"; if [ "$1" = -r ]; then command date -u -d "@$2" "$3"; else return 1; fi; }
+  sched='until 23:59 five<=10'; sched_pick "$T0" 0; sched_pick "$T0" 0; echo "$SCH_RULE" )"
+[ "$(wc -l < "$dcount" | tr -d ' ')" = 3 ] && [ "$res" = "until 23:59 five<=10" ] && ok "BSD-style date: the working form is remembered (3 date calls for 2 evaluations, not 4)" || bad "date forks" "calls=$(wc -l < "$dcount") rule=[$res]"
+res="$( . "$SCHED"; printf() { return 1; }; date() { return 1; }; sched='until 23:59 five<=10'; sched_pick "$T0" 0; echo "r=[$SCH_RULE] b=[$SCH_BAD]" )"
+[ "$res" = "r=[] b=[]" ] && ok "no working date: no rule matches (conf thresholds apply), nothing flagged" || bad "no date" "$res"
+res="$( . "$SCHED"; printf() { return 1; }; date() { return 1; }; sched=$'always five<=10\nnonsense'; sched_pick "$T0" 0; echo "b=[$SCH_BAD]" )"
+[ "$res" = "b=[schedule line 2 does not parse: nonsense]" ] && ok "no working date: lines are still validated" || bad "no date validation" "$res"
+res="$( . "$SCHED"; for good in 'always five<=90' 'until 19:00 five<=100 week<=0 burn only expires 2026-12-31' '22:00-06:00' 'week-last 3d burn' 'date 2026-11-23 only'; do sched="$good"; sched_pick "$T0" 0; [ -z "$SCH_BAD" ] || echo "REJECTED $good"; done )"
+[ -z "$res" ] && ok "valid lines (caps 0 and 100, all words once) are accepted" || bad "valid lines" "$res"
+res="$( . "$SCHED"; sched=$'until 19:00 five<=90\nnonsense'; sched_pick "$T0" 0; echo "[$SCH_BAD] [$SCH_RULE]" )"
+[ "$res" = "[schedule line 2 does not parse: nonsense] []" ] && ok "SCH_BAD names the line; no rule applies" || bad "SCH_BAD" "$res"
+# status line: invalid line shown; week-last uses the usage file like the hook; one conf read
+sched_case 0 10 3600 10 432000 'schedule=five<=abc\n'
+line "{\"rate_limits\":{\"five_hour\":{\"used_percentage\":7,\"resets_at\":$((AUTOPILOT_TEST_NOW + 60))}}}"
+case "$OUT" in *"⏱ ✗ schedule line 1 does not parse: five<=abc"*) ok "status line shows an invalid schedule line" ;; *) bad "status line invalid" "$OUT" ;; esac
+sched_case 0 10 3600 10 1200 'schedule=week-last 30m burn\n'
+line '{}'
+[ "$OUT" = "⏱ week-last 30m burn" ] && ok "status line: week-last uses the weekly reset from the usage file (as the hook does), even when the input has no week window" || bad "status line week-last" "output: $OUT"
+grep -q '\$(< "\$cfgdir/autopilot.conf")' "$REPO/scripts/autopilot-statusline.sh" && bad "status line conf read" "still reads the conf with \$(< file)" || ok "status line reads the conf once, in its loop (no \$(< file) subshell)"
+# doctor: FAIL for an invalid schedule line, OK for good ones
+if [ "$HASGIT" = 1 ]; then
+  doc_case; printf 'schedule=until 18:40 five<=90\nschedule=after 18:40 five<=75 week<=60\n' >> "$CFG/autopilot.conf"; doc
+  dexpect "doctor: valid schedule= lines are not a problem" 0 ""
+  case "$OUT" in *"unknown key"*) bad "doctor schedule key" "schedule= reported as unknown: $OUT" ;; *) ok "doctor knows the schedule= key" ;; esac
+  doc_case; printf 'schedule=until 18:40 five<=90\nschedule=five <= 50\n' >> "$CFG/autopilot.conf"; doc
+  dexpect "doctor: a schedule line that does not parse is a FAIL naming the line" 1 "schedule line 2 does not parse: five <= 50"
+  case "$OUT" in *"switches autopilot OFF"*) ok "doctor says what the hook will do" ;; *) bad "doctor consequence" "$OUT" ;; esac
+fi
+# the skill's start gate uses the schedule-aware thresholds
+grep -q 'autopilot-schedule.sh" --show' "$SKILL" && grep -q 'week_explicit' "$SKILL" && ok "SKILL section 2 reads the effective thresholds with autopilot-schedule.sh --show" || bad "SKILL schedule" "no --show call / week_explicit"
+# README: the examples parse, the Configuration block stays the first ini block, wording matches the behaviour
+for readme in README.md README.ru.md; do
+  new_case; awk '/^### (Limits as a schedule|Лимиты по расписанию)$/ {h=1} h && /^```ini$/ {on=1; next} on && /^```$/ {exit} on { sub(/[ \t]+#.*$/, ""); print }' "$readme" > "$H/.claude/autopilot.conf"
+  [ -s "$H/.claude/autopilot.conf" ] && show && [ "$CODE" = 0 ] && ok "$readme: every schedule example parses" || bad "$readme schedule examples" "$OUT"
+  awk '/^```ini$/ {getline; print; exit}' "$readme" | grep -q '^schedule' && bad "$readme first ini block" "the schedule example comes first" || ok "$readme: the first ini block is the Configuration block, not the schedule example" || bad "$readme first ini block" "$(awk '/^```ini$/ {getline; print; exit}' "$readme")"
+done
+grep -q 'ignored, so a typo never loosens' README.md && bad "README schedule wording" "still claims a typo is ignored" || ok "README no longer claims a bad schedule line is ignored"
+grep -q 'does not parse' README.md && grep -q 'does not parse' README.ru.md && ok "README and README.ru describe the invalid-line behaviour" || bad "README invalid line" "missing"
+grep -q -- '--show' README.md && grep -q -- '--show' README.ru.md && grep -q 'week<=N. is also enforced on free days' README.md && ok "README and README.ru document --show and the explicit-week exemption rule" || bad "README --show / exemptions" "missing"
+
+echo
+echo "Personal limit policy (daily_budget, present/away/alone/five-last/five-resets-by, autopilot-five-cap; fake clock)"
+# Ported from a hand-written v1 hook's policy tests: the same scenarios against the plugin hook with the policy below.
+export TZ=UTC AUTOPILOT_TEST=1
+POLICY='daily_budget=7\nschedule= 02:00-06:30 alone five<=90\nschedule= 02:00-07:10 alone five-resets-by 07:10 five<=90\nschedule= five-last 30m five<=90\nschedule= five-last 60m alone five<=75\nschedule= present five<=70\nschedule= five<=60\n'
+ep() { date -u -d "$1" +%s 2>/dev/null || date -u -j -f '%Y-%m-%d %H:%M' "$1" +%s; }
+PC="" # the config dir of the current scenario
+pfresh() {   # a project with autopilot on (owner session pa1), the policy conf, the user nearby until far in the future
+  new_case; printf 'session=pa1\n' > "$A/on"; SID=pa1; ACTIVE=false; PC="$H/.claude"
+  printf '%b' "$POLICY" > "$PC/autopilot.conf"; ep '2026-12-31 00:00' > "$PC/autopilot-present"
+}
+paway() { rm -f "$PC/autopilot-present"; }
+pusage() { printf 'five_pct=%s\nfive_reset=%s\nweek_pct=%s\nweek_reset=%s\nupdated=%s\n' "$1" "$2" "$3" "$4" "${AUTOPILOT_TEST_NOW:-0}" > "$PC/autopilot-usage"; }
+prun() {   # prun <now epoch> [stop_hook_active]
+  rm -f "$A/.stamp" "$A/.idle"; [ -f "$A/on" ] || printf 'session=pa1\n' > "$A/on"
+  export AUTOPILOT_TEST_NOW="$1"; ACTIVE="${2:-false}"; hook
+}
+pfile() {   # pfile <name> <file> <expected content>
+  if [ "$(cat "$2" 2>/dev/null)" = "$3" ]; then ok "$1"; else bad "$1" "'$(cat "$2" 2>/dev/null)' != '$3'"; fi
+}
+pnofile() { if [ ! -f "$2" ]; then ok "$1"; else bad "$1" "$2 exists: $(cat "$2")"; fi; }
+D=2026-11-25   # a Wednesday
+N=$(ep "$D 12:00"); FR=$(ep "$D 15:00"); WR=$(ep "2026-11-28 18:00")
+
+# --- daily budget of the weekly limit ---
+pfresh; pusage 10 $FR 20 $WR; prun "$(ep "$D 10:00")"
+expect "daily budget: first stop of the day continues" continue "$ON"
+pfile "daily budget: baseline written" "$PC/autopilot-daybase" "$D 20 $WR"
+pusage 10 $FR 26.9 $WR; prun "$(ep "$D 11:00")"
+expect "daily budget: +6.9 points continues" continue "$ON"
+pfile "daily budget: baseline kept within the day" "$PC/autopilot-daybase" "$D 20 $WR"
+pusage 10 $FR 27 $WR; prun "$(ep "$D 11:30")"
+expect "daily budget: +7 points switches off, says continuing tomorrow" off "daily budget of the weekly limit (7%) used up — continuing tomorrow"
+case "$OUT" in *"grew by 7.0 points (from 20% to 27%)"*"opens tomorrow at 00:00"*) ok "daily budget: message names the amount and when the budget reopens" ;; *) bad "daily budget message" "$OUT" ;; esac
+prun "$(ep "2026-11-26 09:00")"
+expect "daily budget: a new day starts a new baseline" continue "$ON"
+pfile "daily budget: baseline of the new day" "$PC/autopilot-daybase" "2026-11-26 27 $WR"
+WR2=$(ep "2026-12-05 18:00")
+pusage 10 $FR 1 $WR2; prun "$(ep "2026-11-26 10:00")"
+expect "daily budget: a new week (week_reset changed) starts a new baseline" continue "$ON"
+pfile "daily budget: baseline of the new week" "$PC/autopilot-daybase" "2026-11-26 1 $WR2"
+pusage 10 $FR 8.2 $WR2; prun "$(ep "2026-11-26 11:00")"
+expect "daily budget: +7.2 in the new week switches off" off "daily budget of the weekly limit (7%)"
+pfresh; printf '%s 10 %s\n' "$D" "$(ep "$D 22:00")" > "$PC/autopilot-daybase"; pusage 10 $FR 17 "$(ep "$D 22:00")"; prun "$(ep "$D 20:00")"
+expect "daily budget: the week resets before midnight, the message says when" off "when the weekly limit resets"
+pfresh; printf '%s 10 %s\n' "$D" "$WR" > "$PC/autopilot-daybase"; pusage 10 $FR 16.9 $WR; prun "$N"
+expect "daily budget: +6.9 continues" continue "$ON"
+pfresh; printf 'garbage\n' > "$PC/autopilot-daybase"; pusage 10 $FR 60 $WR; prun "$N"
+expect "daily budget: a malformed baseline file is replaced by a new baseline" continue "$ON"
+pfile "daily budget: ... written afresh" "$PC/autopilot-daybase" "$D 60 $WR"
+pfresh; printf 'schedule=five<=60\n' > "$PC/autopilot.conf"; pusage 10 $FR 60 $WR; prun "$N"
+pnofile "no daily_budget: no baseline file is written" "$PC/autopilot-daybase"
+pfresh; printf 'daily_budget=0\n' > "$PC/autopilot.conf"; pusage 10 $FR 60 $WR; prun "$N"
+pnofile "daily_budget=0: off, nothing written" "$PC/autopilot-daybase"
+pnofile "no 'alone' in the schedule: no lastseen file is written" "$PC/autopilot-lastseen"
+# review fixes: a lower week figure never moves the baseline down (the week only grows: a stale writer of the usage
+# file, e.g. two sessions alternating); an unenforceable budget is said, not silent
+pfresh; printf '%s 30 %s\n' "$D" "$WR" > "$PC/autopilot-daybase"; pusage 10 $FR 25 $WR; prun "$N"
+pfile "daily budget: a week figure below the baseline (same week_reset) keeps the baseline" "$PC/autopilot-daybase" "$D 30 $WR"
+pusage 10 $FR 37 $WR; prun "$(ep "$D 13:00")"
+expect "daily budget: ... so +7 from the kept baseline switches off" off "daily budget of the weekly limit (7%)"
+pfresh; pusage 10 $FR 40 $WR; prun "$N"; pusage 10 $FR 33 $WR; prun "$((N + 60))"; pusage 10 $FR 40 $WR; prun "$((N + 120))"; pusage 10 $FR 33 $WR; prun "$((N + 180))"
+pfile "daily budget: two writers alternating 40/33 do not reset the baseline" "$PC/autopilot-daybase" "$D 40 $WR"
+pusage 10 $FR 47 $WR; prun "$((N + 240))"
+expect "daily budget: ... and the real +7 is still caught" off "daily budget of the weekly limit (7%)"
+pfresh; mkdir "$PC/autopilot-daybase"; pusage 10 $FR 20 $WR; prun "$N"
+case "$OUT" in *"daily_budget=7 is NOT enforced"*"cannot be written"*) ok "daily budget: baseline file cannot be written — said, not silent" ;; *) bad "daily budget unwritable note" "$OUT" ;; esac
+pfresh; printf 'daily_budget=7\nfive_hour_limit=0\nweekly_limit=0\n' > "$PC/autopilot.conf"; printf 'five_pct=10\nfive_reset=%s\nweek_pct=20\nweek_reset=%s\nupdated=%s\n' "$FR" "$WR" "$((N - 3600))" > "$PC/autopilot-usage"; prun "$N"
+case "$OUT" in *"last refreshed 60 min ago"*) ok "daily budget: stale data with both limits at 0 still gets the staleness note" ;; *) bad "daily budget stale note, limits 0" "$OUT" ;; esac
+pfresh; printf 'five_hour_limit=0\nweekly_limit=0\n' > "$PC/autopilot.conf"; printf 'five_pct=10\nfive_reset=%s\nweek_pct=20\nweek_reset=%s\nupdated=%s\n' "$FR" "$WR" "$((N - 3600))" > "$PC/autopilot-usage"; prun "$N"
+case "$OUT" in *"last refreshed"*) bad "no note without any rule" "$OUT" ;; *) ok "stale data with every rule disabled: still no note" ;; esac
+pfresh; pusage 10 $FR 20 0; prun "$N"
+case "$OUT" in *"daily_budget=7 is NOT enforced"*) ok "daily budget: no week reset in the data — the reason says it is not enforced" ;; *) bad "daily budget unenforced note" "$OUT" ;; esac
+pfresh; pusage 10 $FR 20 "$(ep "$D 11:00")"; prun "$N"
+case "$OUT" in *"daily_budget=7 is NOT enforced"*) ok "daily budget: weekly figures past their reset — said" ;; *) bad "daily budget stale note" "$OUT" ;; esac
+pfresh; rm -f "$PC/autopilot-usage"; prun "$N"
+case "$OUT" in *"daily_budget=7 is NOT enforced"*) ok "daily budget: no limit data at all — said" ;; *) bad "daily budget no-data note" "$OUT" ;; esac
+pfresh; pusage 10 $FR 20 $WR; prun "$N"
+case "$OUT" in *"NOT enforced"*) bad "daily budget: no false note" "$OUT" ;; *) ok "daily budget: enforceable — no note" ;; esac
+
+# --- 5-hour cap: presence ---
+pfresh; pusage 69 $FR 5 $WR; prun "$N"; expect "nearby 69% continues" continue "$ON"
+pfresh; pusage 70 $FR 5 $WR; prun "$N"; expect "nearby 70% switches off at threshold 70" off "(threshold 70%)"
+case "$OUT" in *"resets at 15:00"*) ok "off message names the reset time" ;; *) bad "reset time" "$OUT" ;; esac
+pfresh; paway; pusage 59 $FR 5 $WR; prun "$N"; expect "away 59% continues" continue "$ON"
+pfresh; paway; pusage 60 $FR 5 $WR; prun "$N"; expect "away 60% switches off at threshold 60" off "(threshold 60%)"
+pfresh; echo "$N" > "$PC/autopilot-present"; pusage 60 $FR 5 $WR; prun "$N"; expect "presence expired (now = expiry): threshold 60" off "(threshold 60%)"
+pfresh; echo "$((N + 1))" > "$PC/autopilot-present"; pusage 60 $FR 5 $WR; prun "$N"; expect "presence valid for one more second: threshold 70" continue "$ON"
+pfresh; echo junk > "$PC/autopilot-present"; pusage 60 $FR 5 $WR; prun "$N"; expect "a garbage presence file counts as away" off "(threshold 60%)"
+
+# --- other consumer: growth while the session was idle ---
+pfresh; pusage 50 $FR 5 $WR; prun $((N - 900))
+pfile "lastseen written at every stop" "$PC/autopilot-lastseen" "$((N - 900)) 50 $FR"
+pusage 52 $FR 5 $WR; prun "$N"
+pfile "idle 15 min and +2 points: another consumer is flagged for this window" "$PC/autopilot-other" "$FR"
+expect "  52% is under the cap: continues" continue "$ON"
+pusage 65 $FR 5 $WR; prun $((N + 60)); expect "flagged window, user nearby: 65% continues (the flag only gates 'alone' rules)" continue "$ON"
+pfresh; pusage 50 $FR 5 $WR; prun $((N - 900)); pusage 51.9 $FR 5 $WR; prun "$N"
+pnofile "idle +1.9 points: no flag" "$PC/autopilot-other"
+pfresh; pusage 50 $FR 5 $WR; prun $((N - 540)); pusage 58 $FR 5 $WR; prun "$N"
+pnofile "9 min gap, +8: no flag" "$PC/autopilot-other"
+pfresh; pusage 50 $FR 5 $WR; prun $((N - 1800)); pusage 65 $FR 5 $WR; prun "$N" true
+pnofile "30 min gap but stop_hook_active=true (one long working turn): no flag" "$PC/autopilot-other"
+expect "  65% continues (cap 70)" continue "$ON"
+pfresh; pusage 50 $FR 5 $WR; prun $((N - 1800)); pusage 55 $FR 5 $WR; prun "$N" false
+pfile "30 min gap, stop_hook_active=false: flag" "$PC/autopilot-other" "$FR"
+FRold=$((FR - 18000))
+pfresh; pusage 50 $FRold 5 $WR; prun $((N - 3 * 3600)); pusage 20 $FR 5 $WR; prun "$N"
+pnofile "a different window: no flag" "$PC/autopilot-other"
+
+# --- other consumer: fast growth ---
+pfresh; pusage 40 $FR 5 $WR; prun $((N - 60)); pusage 55 $FR 5 $WR; prun "$N"
+pfile "+15 points in 60 s: flag" "$PC/autopilot-other" "$FR"
+pfresh; pusage 40 $FR 5 $WR; prun $((N - 60)); pusage 54 $FR 5 $WR; prun "$N"
+pnofile "+14 points in 60 s: no flag" "$PC/autopilot-other"
+NN=$(ep "$D 03:00"); FRn=$(ep "$D 06:00")
+pfresh; pusage 60 $FRn 5 $WR; prun $((NN - 60)); pusage 75 $FRn 5 $WR; prun "$NN"
+expect "night, +15 in one stop: flagged, the 'alone' rules do not apply, threshold 70" off "(threshold 70%)"
+pfresh; pusage 40 $FR 5 $WR; prun $((N - 150)); pusage 58 $FR 5 $WR; prun "$N"
+pnofile "+18 in 150 s: no flag" "$PC/autopilot-other"
+
+# --- the flag expires with its window ---
+pfresh; echo "$((FRn - 18000))" > "$PC/autopilot-other"; pusage 89 $FRn 5 $WR; prun "$NN"
+expect "night, a flag of an old window is ignored: 89% continues (cap 90)" continue "$ON"
+pfresh; printf 'junk\n' > "$PC/autopilot-other"; pusage 89 $FRn 5 $WR; prun "$NN"
+expect "a garbage flag file is ignored (alone)" continue "$ON"
+
+# --- night 02:00-06:30 ---
+pfresh; pusage 89 $FRn 5 $WR; prun "$NN"; expect "03:00 89% continues (cap 90)" continue "$ON"
+pfresh; pusage 90 $FRn 5 $WR; prun "$NN"; expect "03:00 90% switches off at 90" off "(threshold 90%)"
+pfresh; paway; pusage 89 $FRn 5 $WR; prun "$NN"; expect "night, away, alone: 89% continues (cap 90)" continue "$ON"
+pfresh; pusage 71 $FRn 5 $WR; echo "$FRn" > "$PC/autopilot-other"; prun "$NN"; expect "night + other consumer, nearby: 71% switches off at 70" off "(threshold 70%)"
+pfresh; paway; pusage 61 $FRn 5 $WR; echo "$FRn" > "$PC/autopilot-other"; prun "$NN"; expect "night + other consumer, away: 61% switches off at 60" off "(threshold 60%)"
+pfresh; pusage 89 "$(ep "$D 08:00")" 5 $WR; prun "$(ep "$D 06:29")"; expect "06:29 89% continues" continue "$ON"
+pfresh; pusage 90 "$(ep "$D 08:00")" 5 $WR; prun "$(ep "$D 06:30")"; expect "06:30 (window to 08:00) 90% switches off at 70" off "(threshold 70%)"
+pfresh; pusage 71 "$(ep "$D 04:00")" 5 $WR; prun "$(ep "$D 01:59")"; expect "01:59, window ends 04:00: the night rule starts at 02:00, threshold 70" off "(threshold 70%)"
+
+# --- window resets at or before 07:10 ---
+NM=$(ep "$D 06:45")
+pfresh; pusage 89 "$(ep "$D 07:00")" 5 $WR; prun "$NM"; expect "06:45, resets 07:00, 89% continues" continue "$ON"
+pfresh; pusage 90 "$(ep "$D 07:10")" 5 $WR; prun "$NM"; expect "06:45, resets 07:10, 90% switches off at 90" off "(threshold 90%)"
+pfresh; pusage 89 "$(ep "$D 07:10")" 5 $WR; prun "$NM"; expect "06:45, resets 07:10, 89% continues" continue "$ON"
+pfresh; pusage 90 "$(ep "$D 08:00")" 5 $WR; prun "$NM"; expect "06:45, resets 08:00, 90% switches off at 70 (present)" off "(threshold 70%)"
+pfresh; pusage 89 "$(ep "$D 07:11")" 5 $WR; prun "$NM"; expect "06:45, resets 07:11 (26 min left): the end-of-window 90 applies" continue "$ON"
+pfresh; pusage 89 "$(ep "$D 07:00")" 5 $WR; ep "$D 07:00" > "$PC/autopilot-other"; prun "$NM"; expect "early window + other consumer, 15 min left: 89% continues (end-of-window 90)" continue "$ON"
+pfresh; pusage 90 "$(ep "$D 07:00")" 5 $WR; ep "$D 07:00" > "$PC/autopilot-other"; prun "$NM"; expect "early window + other consumer: 90% switches off at 90" off "(threshold 90%)"
+pfresh; pusage 90 "$(ep "2026-11-26 07:00")" 5 $WR; prun "$(ep "$D 23:00")"; expect "23:00, window ends 07:00 tomorrow: not today, threshold 70" off "(threshold 70%)"
+
+# --- end of window: <= 30 min -> 90; <= 60 min and alone -> 75 ---
+pfresh; pusage 89 $((N + 1800)) 5 $WR; prun "$N"; expect "30 min left, 89% continues" continue "$ON"
+pfresh; pusage 90 $((N + 1800)) 5 $WR; prun "$N"; expect "30 min left, 90% switches off at 90" off "(threshold 90%)"
+pfresh; paway; echo "$((N + 1200))" > "$PC/autopilot-other"; pusage 89 $((N + 1200)) 5 $WR; prun "$N"; expect "20 min left, away + other consumer: 89% continues (90 regardless)" continue "$ON"
+pfresh; paway; pusage 74 $((N + 1860)) 5 $WR; prun "$N"; expect "31 min left, away, alone: 74% continues (75)" continue "$ON"
+pfresh; paway; pusage 75 $((N + 3600)) 5 $WR; prun "$N"; expect "60 min left, away, alone: 75% switches off at 75" off "(threshold 75%)"
+pfresh; paway; pusage 74 $((N + 3600)) 5 $WR; prun "$N"; expect "exactly 60 min left, 74% continues" continue "$ON"
+pfresh; paway; pusage 60 $((N + 3660)) 5 $WR; prun "$N"; expect "61 min left, away: threshold 60" off "(threshold 60%)"
+pfresh; paway; echo "$((N + 2700))" > "$PC/autopilot-other"; pusage 60 $((N + 2700)) 5 $WR; prun "$N"; expect "45 min left + other consumer, away: threshold 60" off "(threshold 60%)"
+pfresh; echo "$((N + 2700))" > "$PC/autopilot-other"; pusage 69 $((N + 2700)) 5 $WR; prun "$N"; expect "45 min left + other consumer, nearby 69% continues (70)" continue "$ON"
+pfresh; pusage 90 "$(ep "$D 03:20")" 5 $WR; prun "$NN"; expect "the night rule is first: 20 min left at 03:00, 90% switches off at 90" off "(threshold 90%)"
+pfresh; pusage 80 $((N + 1200)) 5 $WR; echo "75 $((N + 1200)) 75 $(ep "2026-11-26 00:00")" > "$PC/autopilot-five-cap"; prun "$N"; expect "cap file beats end-of-window: 80% switches off at 75" off "(threshold 75%)"
+
+# --- one-day cap file (autopilot-five-cap = "A T B E") ---
+CT=$FR; CE=$(ep "2026-11-26 00:00")
+pfresh; pusage 85 $FR 5 $WR; echo "90 $CT 75 $CE" > "$PC/autopilot-five-cap"; prun "$N"; expect "cap file, window up to T: 85% continues (cap 90)" continue "$ON"
+pfresh; pusage 85 $FR 5 $WR; echo "90 $CT 75 $CE" > "$PC/autopilot-five-cap"; paway; prun "$N"; expect "cap file beats away" continue "$ON"
+pfresh; pusage 90 $FR 5 $WR; echo "90 $CT 75 $CE" > "$PC/autopilot-five-cap"; prun "$N"; expect "cap file: 90% switches off" off "5-hour limit is 90% used (threshold 90%)"
+pfresh; pusage 75 $((FR + 18000)) 5 $WR; echo "90 $CT 75 $CE" > "$PC/autopilot-five-cap"; prun "$N"; expect "cap file, later window: cap B (75)" off "(threshold 75%)"
+pfresh; pusage 80 $FRn 5 $WR; echo "75 $FRn 75 $CE" > "$PC/autopilot-five-cap"; prun "$NN"; expect "cap file beats the night 90" off "(threshold 75%)"
+pfresh; pusage 75 $FR 5 $WR; echo "90 $CT 75 $((N - 1))" > "$PC/autopilot-five-cap"; prun "$N"; expect "expired cap file: the schedule applies (70)" off "(threshold 70%)"
+pfresh; pusage 89 $FRn 5 $WR; echo "75 $FRn 75 $((NN - 1))" > "$PC/autopilot-five-cap"; prun "$NN"; expect "expired cap file at night: 90 applies" continue "$ON"
+pfresh; pusage 85 $FR 5 $WR; echo "oops" > "$PC/autopilot-five-cap"; prun "$N"; expect "malformed cap file is ignored (threshold 70)" off "(threshold 70%)"
+pfresh; pusage 85 $FR 5 $WR; echo "190 $CT 75 $CE" > "$PC/autopilot-five-cap"; prun "$N"; expect "cap file with a cap over 100 is ignored" off "(threshold 70%)"
+
+# --- weekly rule stays ---
+pfresh; pusage 10 $FR 75 $WR; prun "$N"; expect "week 75%, Wednesday: weekly limit switches off" off "The weekly limit is 75% used (threshold 70%)"
+pfresh; pusage 10 $FR 75 $WR; DAYDIR="$SUN" prun "$(ep "2026-11-29 12:00")"; expect "week 75%, Sunday: free day" continue "$ON"
+pfresh; pusage 10 $FR 75 $WR; touch "$A/unlocked"; prun "$N"; expect "week 75% unlocked: continues" continue "$ON"
+
+# --- other paths unchanged ---
+pfresh; pusage 10 $FR 5 $WR; printf 'session=pa1\nuntil=%s\n' $((N - 1)) > "$A/on"; prun "$N"; expect "deadline passed: switches off" off "deadline has passed"
+pfresh; prun "$N"; expect "no usage file: continues, the 5-hour conditions are false" continue "$ON"
+pfresh; rm -f "$A/on"; export AUTOPILOT_TEST_NOW="$N"; hook; expect "autopilot off: silent" release
+pnofile "autopilot off: no state written" "$PC/autopilot-lastseen"
+
+# --- real clock (no fake clock) ---
+pfresh; RR=$(date +%s); pusage 10 $((RR + 3600)) 5 $((RR + 500000))
+unset AUTOPILOT_TEST_NOW AUTOPILOT_TEST; hook; export AUTOPILOT_TEST=1
+expect "real clock: continues" continue "$ON"
+read -r lt _ < "$PC/autopilot-lastseen"; [ $((lt - RR)) -ge 0 ] && [ $((lt - RR)) -le 10 ] && ok "real clock: lastseen carries the real epoch" || bad "real clock epoch" "$lt vs $RR"
+pfile "real clock: baseline date" "$PC/autopilot-daybase" "$(date +%F) 5 $((RR + 500000))"
+
+# --- five_hour_action=pause: the 5-hour threshold pauses instead of switching off ---
+pause_fresh() { pfresh; printf 'five_hour_action=pause\n' > "$PC/autopilot.conf"; }
+pause_fresh; pusage 70 $FR 5 $WR; prun "$N"
+expect "pause: first hit keeps the flag, says PAUSED until the reset" continue "PAUSED until 15:00"
+case "$OUT" in *"autopilot stays ON"*"wake-up at 15:02"*"CronCreate"*"continue autopilot: the 5-hour window has reset"*"will not hold you again"*) ok "pause: the reason names the wake time (reset + 2 min), the tool and the prompt" ;; *) bad "pause message" "$OUT" ;; esac
+pfile "pause: .paused holds the window's reset epoch and the threshold" "$A/.paused" "$FR 70"
+prun "$((N + 60))"; expect "pause: a later stop in the same window is silent" release
+[ -f "$A/on" ] && [ ! -e "$A/.stamp" ] && [ ! -e "$A/.idle" ] && ok "pause: ... keeps the flag, no spinning counter" || bad "pause silent state" "$(ls -A "$A")"
+pfile "pause: ... and keeps the marker" "$A/.paused" "$FR 70"
+for i in 1 2 3 4 5 6 7 8; do prun "$((N + 120 + i))"; done
+expect "pause: many silent stops never switch autopilot off for spinning" release
+[ -f "$A/on" ] && ok "pause: flag still there after eight more stops" || bad "pause spinning" "flag gone"
+FRn2=$((FR + 18000))
+pusage 20 $FRn2 5 $WR; prun "$((FR + 60))"; expect "pause: after the reset (below the threshold) everything is normal" continue "$ON"
+pusage 70 $FRn2 5 $WR; prun "$((FR + 120))"; expect "pause: the next window hitting the threshold pauses again" continue "PAUSED until 20:00"
+pfile "pause: marker moved to the new window" "$A/.paused" "$FRn2 70"
+pause_fresh; pusage 70 $FR 5 $WR; prun "$N"; pusage 20 $FR 5 $WR; prun "$((N + 60))"; expect "pause: a lower five_pct in the same window (stale or alternating writer) stays paused" release
+[ -f "$A/on" ] && ok "pause: ... flag kept" || bad "pause lower pct" "flag gone"
+pusage 70 $((FR + 1)) 5 $WR; prun "$((N + 120))"; expect "pause: five_reset jitter (+1 s) does not re-announce" release
+rm -f "$PC/autopilot-usage"; prun "$((N + 180))"; expect "pause: no usable limit data while paused stays paused" release
+pusage 20 $FR 70 $WR; prun "$((N + 240))"; expect "pause: the weekly limit still wins while paused" off "weekly limit is 70% used"
+pause_fresh; pusage 70 $FR 5 $WR; prun "$N"; printf 'session=pa1\nuntil=%s\n' "$((N + 30))" > "$A/on"; prun "$((N + 60))"
+expect "pause: the deadline still switches off while paused" off "deadline has passed"
+pause_fresh; pusage 70 $FR 5 $WR; prun "$N"; echo "90 $FR 75 $((N + 100000))" > "$PC/autopilot-five-cap"; pusage 80 $FR 5 $WR; prun "$((N + 60))"
+expect "pause: a raised threshold (cap file 90) resumes normal evaluation: 80% continues" continue "$ON"
+pusage 90 $FR 5 $WR; prun "$((N + 120))"; expect "pause: ... and re-pauses when the new threshold is reached" continue "PAUSED until 15:00"
+pfile "pause: ... the marker holds the new threshold" "$A/.paused" "$FR 90"
+prun "$((N + 180))"; expect "pause: ... and then holds again" release
+pause_fresh; echo "$FR" > "$A/.paused"; pusage 20 $FR 5 $WR; prun "$N"; expect "pause: a legacy one-field marker is re-evaluated normally (below the threshold)" continue "$ON"
+pusage 70 $FR 5 $WR; prun "$((N + 60))"; expect "pause: ... and pauses at the threshold, rewriting the marker" continue "PAUSED until 15:00"
+pfile "pause: ... legacy marker rewritten" "$A/.paused" "$FR 70"
+pause_fresh; pusage 70 9999999999 5 $WR; prun "$N"
+expect "pause: a forged far-future five_reset gives no pause (normal OFF)" off "(threshold 70%)"
+pnofile "pause: ... and no marker is written" "$A/.paused"
+pause_fresh; echo "9999999999 70" > "$A/.paused"; pusage 20 $FR 5 $WR; prun "$N"
+expect "pause: a forged far-future marker is ignored (normal evaluation)" continue "$ON"
+pause_fresh; pusage 70 $((N + 18500)) 5 $WR; prun "$N"
+expect "pause: a reset 5 h 8 min ahead still pauses" continue "PAUSED until"
+pfile "pause: ... the stored reset is bounded to now + 5 h" "$A/.paused" "$((N + 18000)) 70"
+# state files are written atomically and never through a link: a pre-existing link is replaced, its target left intact
+for sf in daybase lastseen; do
+  pfresh; echo precious > "$C/target-$sf"
+  if mklink "$C/target-$sf" "$PC/autopilot-$sf"; then
+    pusage 10 $FR 20 $WR; prun "$N"
+    [ ! -L "$PC/autopilot-$sf" ] && [ -f "$PC/autopilot-$sf" ] && [ "$(cat "$C/target-$sf")" = precious ] && ok "autopilot-$sf: a pre-existing link is replaced, the target is intact" || bad "autopilot-$sf link" "$(ls -lA "$PC" | grep $sf)"
+    case "$OUT" in *"NOT enforced"*) bad "autopilot-$sf link: no false note" "$OUT" ;; *) ok "autopilot-$sf: replaced link, the budget is enforceable (no note)" ;; esac
+  fi
+done
+pfresh; pusage 10 $FR 20 $WR; prun "$N"; [ -z "$(ls -A "$PC" | grep '^\.autopilot-')" ] && ok "state files: no temp files left behind" || bad "state temp files" "$(ls -A "$PC")"
+pause_fresh; pusage 70 $FR 5 $WR; prun "$N"; pusage 80 $FR 5 $WR; prun "$((N + 30))"; printf 'stop\n' > "$A/stop"; prun "$((N + 60))"
+pnofile "pause: switching off removes .paused" "$A/.paused"
+pause_fresh; printf 'five_hour_action=pause\ndaily_budget=7\n' > "$PC/autopilot.conf"; pusage 70 $FR 27 $WR; printf '%s 20 %s\n' "$D" "$WR" > "$PC/autopilot-daybase"; prun "$N"
+expect "pause: the daily budget wins over the pause" off "daily budget of the weekly limit (7%)"
+pnofile "pause: ... no .paused written" "$A/.paused"
+pause_fresh; printf 'five_hour_action=pause\nweekly_free_days=\n' > "$PC/autopilot.conf"; pusage 70 $FR 70 $WR; prun "$N"
+expect "pause: the weekly limit wins over the pause" off "weekly limit is 70% used"
+pnofile "pause: ... no .paused written (weekly)" "$A/.paused"
+pause_fresh; printf 'five_hour_action=off\n' > "$PC/autopilot.conf"; pusage 70 $FR 5 $WR; prun "$N"
+expect "five_hour_action=off: unchanged, switches off" off "(threshold 70%)"
+pnofile "five_hour_action=off: no .paused" "$A/.paused"
+for bad_val in 'sleep' '' 'pauses'; do
+  pause_fresh; printf 'five_hour_action=%s\n' "$bad_val" > "$PC/autopilot.conf"; pusage 70 $FR 5 $WR; prun "$N"
+  expect "five_hour_action='$bad_val' is not valid: fails closed, switches off as before" off "(threshold 70%)"
+done
+pause_fresh; printf 'five_hour_action= Pause \n' > "$PC/autopilot.conf"; pusage 70 $FR 5 $WR; prun "$N"
+expect "five_hour_action: case and spaces do not matter" continue "PAUSED until 15:00"
+pause_fresh; echo "90 $FR 75 $((N + 100000))" > "$PC/autopilot-five-cap"; pusage 85 $FR 5 $WR; prun "$N"; expect "pause + cap file 90: 85% continues normally" continue "$ON"
+pusage 90 $FR 5 $WR; prun "$((N + 60))"; expect "pause + cap file 90: 90% pauses (the cap's threshold applies)" continue "PAUSED until 15:00"
+pause_fresh; echo "$((N - 100)) 70" > "$A/.paused"; pusage 70 $FR 5 $WR; prun "$N"; expect "pause: a marker of an earlier window does not silence" continue "PAUSED until 15:00"
+pause_fresh; mklink "$C/elsewhere" "$A/.paused" && { echo "$FR" > "$C/elsewhere"; rm -f "$C/elsewhere"; pusage 70 $FR 5 $WR; prun "$N"
+  expect "pause: a linked marker is replaced, never trusted" continue "PAUSED until 15:00"
+  [ ! -L "$A/.paused" ] && [ "$(cat "$A/.paused")" = "$FR 70" ] && [ ! -e "$C/elsewhere" ] && ok "pause: nothing is written through a linked marker" || bad "pause link" "$(ls -lA "$A" "$C")"; }
+pause_fresh; mkdir "$A/.paused"; pusage 70 $FR 5 $WR; prun "$N"
+expect "pause: a marker that cannot be written fails closed (OFF)" off "pause marker"
+if [ "$HASGIT" = 1 ]; then
+  doc_case; printf 'five_hour_action=pause\n' >> "$CFG/autopilot.conf"; doc
+  case "$OUT" in *five_hour_action*) bad "doctor five_hour_action" "valid value reported: $OUT" ;; *) ok "doctor: five_hour_action=pause is a known key and a valid value" ;; esac
+  doc_case; printf 'five_hour_action=sleep\n' >> "$CFG/autopilot.conf"; doc
+  case "$OUT" in *"five_hour_action=sleep is neither pause nor off"*) ok "doctor: a bad five_hour_action is named" ;; *) bad "doctor bad five_hour_action" "$OUT" ;; esac
+fi
+
+# --- grammar of the new conditions ---
+for bad_line in 'present away five<=50' 'present present' 'alone alone' 'five-last five<=50' 'five-last 30 five<=50' 'five-last 30m five-last 40m' \
+    'five-resets-by 25:00' 'five-resets-by' 'five-resets-by 07:10 five-resets-by 08:00' 'present until 19:00' 'alone 02:00-06:30' 'five-last 5x'; do
+  pfresh; printf 'schedule=%s\n' "$bad_line" > "$PC/autopilot.conf"; pusage 10 $FR 5 $WR; prun "$N"
+  expect "bad condition line «$bad_line» switches autopilot off and names itself" off "schedule line 1 does not parse: $bad_line; fix"
+done
+res="$( . "$REPO/scripts/autopilot-schedule.sh"; for good in 'alone present five-last 1h five-resets-by 07:10 five<=60' 'until 19:00 away alone' 'five-last 2d' 'present' 'week-last 1d alone away five-last 10m'; do sched="$good"; sched_pick "$N" 0; [ -z "$SCH_BAD" ] || echo "REJECTED $good"; done )"
+[ -z "$res" ] && ok "valid condition lines are accepted (any order after the window)" || bad "valid condition lines" "$res"
+res="$( . "$REPO/scripts/autopilot-schedule.sh"; sched=$'present five<=70\nfive<=60'; SCH_PRES=1; sched_pick "$N" 0; a="$SCH_5"; SCH_PRES=0; sched_pick "$N" 0; echo "$a/$SCH_5" )"
+[ "$res" = "70/60" ] && ok "library: present/away picks by SCH_PRES (first match wins)" || bad "library presence" "$res"
+# --show reads the presence and the other-consumer files next to the conf and the 5-hour reset from the usage file
+pfresh; pusage 10 $((N + 600)) 5 $WR; show $((N - T0))
+case "$OUT" in *"rule=five-last 30m five<=90"*"five_limit=90"*) ok "--show: five-last matches from the usage file's five_reset" ;; *) bad "--show five-last" "$OUT" ;; esac
+pusage 10 $((N - 600)) 5 $WR; show $((N - T0))   # the window already reset (stale usage file): never "the last 30 min"
+case "$OUT" in *"five-last"*) bad "--show five-last stale" "$OUT" ;; *"five_limit=70"*) ok "--show: five-last / five-resets-by never match a window that has already reset" ;; *) bad "--show five-last stale" "$OUT" ;; esac
+echo "$((N + 600))" > "$PC/autopilot-other"; printf 'schedule=five-last 60m alone five<=75\nschedule=five<=60\n' > "$PC/autopilot.conf"; pusage 10 $((N + 3000)) 5 $WR; show $((N - T0))
+case "$OUT" in *"five_limit=75"*) ok "--show: alone" ;; *) bad "--show alone" "$OUT" ;; esac
+echo "$((N + 3000))" > "$PC/autopilot-other"; show $((N - T0))
+case "$OUT" in *"rule=five<=60"*"five_limit=60"*) ok "--show: another consumer in the window: the alone rule is skipped" ;; *) bad "--show other" "$OUT" ;; esac
+# the user's policy as documented in the README parses and is the one tested above
+for readme in README.md README.ru.md; do
+  new_case; awk '/^### (Personal limit policy|Личная политика лимитов)$/ {h=1} h && /^```ini$/ {on=1; next} on && /^```$/ {exit} on { sub(/[ \t]+#.*$/, ""); print }' "$readme" > "$H/.claude/autopilot.conf"
+  [ -s "$H/.claude/autopilot.conf" ] && [ "$(grep -c '^schedule' "$H/.claude/autopilot.conf")" = 6 ] && grep -q '^daily_budget=7$' "$H/.claude/autopilot.conf" && show && [ "$CODE" = 0 ] && ok "$readme: the personal-policy example parses (daily_budget=7 + 6 schedule lines)" || bad "$readme personal policy example" "$OUT"
+done
+if [ "$HASGIT" = 1 ]; then
+  doc_case; printf 'daily_budget=7\n' >> "$CFG/autopilot.conf"; doc
+  case "$OUT" in *daily_budget*) bad "doctor daily_budget" "valid value reported: $OUT" ;; *) ok "doctor: daily_budget=7 is a known key and a valid value" ;; esac
+  doc_case; printf 'daily_budget=lots\n' >> "$CFG/autopilot.conf"; doc
+  dexpect "doctor: daily_budget=lots is a FAIL" 1 "daily_budget=\"lots\" is not a number"
+fi
+unset AUTOPILOT_TEST_NOW AUTOPILOT_TEST TZ
 
 echo
 echo "Passed: $pass, failed: $fails"

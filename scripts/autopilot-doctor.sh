@@ -27,7 +27,7 @@
 # Compat: bash 3.2+ (macOS), GNU and BSD userlands, Git Bash on Windows.
 
 version=2.1.0
-tab=$'\t'; cr=$'\r'; bom=$'\xef\xbb\xbf'
+tab=$'\t'; cr=$'\r'; nl=$'\n'; bom=$'\xef\xbb\xbf'
 cfgdir="${CLAUDE_CONFIG_DIR:-$HOME/.claude}"
 family=0; arg1=""
 for a in "$@"; do case "$a" in --family) family=1 ;; -*) echo "autopilot-doctor: unknown option (usage: autopilot-doctor.sh [--family] [project dir])" >&2; exit 2 ;; *) [ -n "$arg1" ] || arg1="$a" ;; esac; done
@@ -267,13 +267,14 @@ fi
 stale=30; isov=branch   # isov: the isolation the hook applies
 conf="$cfgdir/autopilot.conf"
 if [ -f "$conf" ]; then
-  i=0; seen=" "; bad0=$fails; warn0=$warns; redigits='^[0-9]+$'; refrac='^[0-9]*$'
+  sched=""; i=0; seen=" "; bad0=$fails; warn0=$warns; redigits='^[0-9]+$'; refrac='^[0-9]*$'
   while [ "$i" -lt 500 ] && { IFS= read -r ln || [ -n "$ln" ]; }; do
     i=$((i + 1)); ln="${ln%"$cr"}"; [ "$i" = 1 ] && ln="${ln#"$bom"}"
     ln="${ln%%#*}"; t="${ln#"${ln%%[![:space:]]*}"}"; t="${t%"${t##*[![:space:]]}"}"; [ -z "$t" ] && continue
     case "$ln" in *=*) ;; *) fail "autopilot.conf line $i is not key=value: \"${t:0:60}\"" "write it as key=value (# starts a comment) or delete it"; continue ;; esac
     k="${ln%%=*}"; k="${k//[[:space:]]/}"; v="${ln#*=}"
     v="${v#"${v%%[![:space:]]*}"}"; v="${v%"${v##*[![:space:]]}"}"
+    if [ "$k" = schedule ]; then [ -z "$v" ] || sched="$sched$v$nl"; continue; fi   # many lines are allowed; checked below by the schedule library
     case "$seen" in *" $k "*) warn "autopilot.conf line $i sets $k again: the first value wins, this one is ignored" "delete one of them"; continue ;; esac
     seen="$seen$k "
     case "$k" in
@@ -306,14 +307,33 @@ if [ -f "$conf" ]; then
         case "$lc" in worktree) isov=worktree ;; branch|'') ;;
           *) warn "autopilot.conf line $i: isolation=$v is neither worktree nor branch, so branch is used" "isolation=worktree runs autopilot in its own git worktree next to the project; isolation=branch (the default) works in the project folder" ;;
         esac ;;
+      five_hour_action)
+        lc="$(printf '%s' "$v" | tr 'A-Z' 'a-z')"
+        case "$lc" in pause|off) ;;
+          *) warn "autopilot.conf line $i: five_hour_action=$v is neither pause nor off, so off is used" "five_hour_action=off (the default) switches autopilot off at the 5-hour threshold; pause keeps it on and waits for the window reset" ;;
+        esac ;;
       flight_recorder)
         case "$v" in 0|1) ;;
           *) warn "autopilot.conf line $i: flight_recorder=$v is neither 0 nor 1" "flight_recorder=1 (the default) records one line per stop in .claude/autopilot/flight.jsonl for tools/replay.py; 0 switches it off" ;;
         esac ;;
+      daily_budget)
+        n="${v%%[.,]*}"
+        if [[ $v =~ $redigits ]]; then :
+        elif [[ $n =~ $redigits ]] && [[ ${v#"$n"} =~ ^[.,][0-9]*$ ]]; then warn "autopilot.conf line $i: daily_budget=$v is read as $((10#$n))" "write a whole number"
+        else fail "autopilot.conf line $i: daily_budget=\"$v\" is not a number, so the budget is off" "write the points of the weekly limit per day, e.g. daily_budget=7 (0 = off)"; fi ;;
       block_cap_set_by_autopilot) ;;
-      *) warn "autopilot.conf line $i: unknown key \"$k\" is ignored (a typo?)" "known keys: five_hour_limit weekly_limit weekly_free_days idle_limit stale_minutes lang isolation flight_recorder" ;;
+      *) warn "autopilot.conf line $i: unknown key \"$k\" is ignored (a typo?)" "known keys: five_hour_limit weekly_limit weekly_free_days idle_limit stale_minutes lang isolation flight_recorder daily_budget five_hour_action schedule" ;;
     esac
   done < "$conf"
+  if [ -n "$sched" ]; then
+    slib="${BASH_SOURCE[0]%/*}/autopilot-schedule.sh"
+    if [ -f "$slib" ]; then
+      # shellcheck source=autopilot-schedule.sh
+      . "$slib"; snow="${EPOCHSECONDS:-}"; [ -n "$snow" ] || snow="$(date +%s)"
+      sched_pick "$snow" 0
+      [ -z "$SCH_BAD" ] || fail "autopilot.conf: $SCH_BAD, so the Stop hook switches autopilot OFF at its next stop (a schedule line is never skipped or guessed: that could loosen your limits)" "fix or delete that schedule= line (grammar: the schedule section of the README); check with: bash $slib --show $conf"
+    else warn "autopilot.conf has schedule= lines but autopilot-schedule.sh is not next to the doctor, so they are not checked here" "reinstall the plugin"; fi
+  fi
   [ "$fails" = "$bad0" ] && [ "$warns" = "$warn0" ] && ok "autopilot.conf parses cleanly"
 else
   ok "no autopilot.conf (defaults: 70% limits, Sunday free, idle_limit 6, stale_minutes 30)"
