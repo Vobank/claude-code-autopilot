@@ -154,12 +154,12 @@ someone else at your keyboard cannot trigger an endless run by accident.
 
 Switch the permission mode with Shift+Tab so autopilot does not sit waiting for approvals.
 
-**Oscillation detector.** Now and then (every 5th stop that made progress, or after a commit whose message says
-"review") the hook runs `scripts/autopilot-churn.sh`, which scans the run's commits since its start tag for code that
+**Oscillation detector.** Now and then (every 5th stop that made progress, on a HEAD not analysed yet) the hook
+runs `scripts/autopilot-churn.sh`, which scans the run's commits since its start tag for code that
 keeps flipping: the same lines or region rewritten back and forth in 3+ different commits. If it finds some, the next
-reason carries one line of advice — "the same code keeps flipping (file:lines) — stop patching: write adversarial tests
+reason carries one line of advice (up to 2 spots) — "the same code keeps flipping (file:lines) — stop patching: write adversarial tests
 first, replace general rules with explicit lists, or redesign". A single big refactor or plain appends never count. You
-can run it by hand: `bash scripts/autopilot-churn.sh [--repo DIR] [--tag TAG] [--min 3] [--top 3]`; it is read-only,
+can run it by hand: `bash scripts/autopilot-churn.sh [--repo DIR] [--tag TAG] [--min 3] [--top 3]` (the hook uses `--top 2`); it is read-only,
 bounded and always exits 0.
 
 **From your phone.** The main way is the [autopilot-remote](remote/README.md) plugin: install it with
@@ -201,6 +201,12 @@ timeline, the readiness curve, commits per slice with diff stats, the limit burn
 absolute paths, your user name, e-mail addresses and commit authors unless you pass `--include-paths`; commit
 subjects, relative file names and the project folder name stay, so read the page before you share it.
 
+**Where `tools/` and `scripts/` are.** Paths like `tools/replay.py` or `scripts/autopilot-receipt.py` in this README
+are relative to the plugin's folder. After `/plugin install` it is
+`~/.claude/plugins/cache/vobank/autopilot/<version>/` (or under `$CLAUDE_CONFIG_DIR`); find it with
+`ls -d ~/.claude/plugins/cache/vobank/autopilot/*/`, or run them from a clone of this repository. Inside a run the
+skill uses `${CLAUDE_PLUGIN_ROOT}` and needs none of this.
+
 The full method lives in [`skills/autopilot/references/`](skills/autopilot/references/):
 [engineering playbook](skills/autopilot/references/engineering.md) ·
 [quality gates](skills/autopilot/references/quality-gates.md) ·
@@ -212,8 +218,8 @@ The full method lives in [`skills/autopilot/references/`](skills/autopilot/refer
 Next to `report.md` the report writes `.claude/autopilot/receipt.json`: a hash chain over the run's commits (sha, tree
 sha, the gates and reviewer rounds recorded for each; `hash = sha256(prev_hash + canonical entry JSON)`). Gates and
 reviews get into it only if recorded: `python scripts/autopilot-receipt.py gate -- npm test` runs a gate and stores the
-sha256 of its output in `.claude/autopilot/receipt-log.jsonl`; `... review --round 1 --verdict approved` stores a verdict.
-That log is the receipt's own append-only file; the Stop hook's `flight.jsonl` is rotated and trimmed, so the receipt
+sha256 of its output in `.claude/autopilot/receipt-log.jsonl`; `... review --round 1 --verdict approved` stores a verdict. The autopilot records these itself during a run; with `isolation=worktree` it adds
+`--in <worktree>` (the gate runs there, at the worktree's HEAD; the log stays in the project). That log is the receipt's own append-only file; the Stop hook's `flight.jsonl` is rotated and trimmed, so the receipt
 never reads it.
 
 `python tools/verify.py receipt.json --repo .` re-checks the chain and the trees and **runs nothing**. Replaying the
@@ -230,7 +236,7 @@ the receipt is still written unsigned and a "signing requested ... NOT signed" m
 ### Reviewer canary
 
 "The reviewer found only nits" is worth something only if that reviewer would have caught a real bug. So
-once reviews come back nits-only, each one is a **canary round**: the `saboteur` agent plants 1–2
+once a review comes back nits-only, the next one (the round that would confirm convergence) is a **canary round**: the `saboteur` agent plants 1–2
 realistic bugs into a throwaway copy of the run's HEAD (`scripts/autopilot-canary.sh` makes a scratch
 worktree on an `autopilot-canary/<id>` branch, never your checkout or the run's branch, and exports it
 without history), records them in a sealed file kept outside the project (not in the reviewer's brief, and the copy has
@@ -289,7 +295,7 @@ weekly_free_days=7
 # stop attempts without progress before autopilot switches off; 0 disables
 idle_limit=6
 # an owner session whose transcript is silent this long counts as gone, so a new explicit
-# "enable autopilot" may take the run over; 0 = never
+# "enable autopilot" may take the run over; 0 = never (read by the skill, not the hook)
 stale_minutes=30
 # label language: the panel takes en ru zh-CN es pt-BR de fr ja ko tr pl uk (aliases zh, pt); the status line only en or ru
 lang=en
@@ -514,6 +520,8 @@ claude plugin validate . # plugin and marketplace manifests
 See [CONTRIBUTING.md](CONTRIBUTING.md). Releases: bump the version in `.claude-plugin/plugin.json`,
 `SKILL.md`, the script headers and `CHANGELOG.md` (the tests check they agree), then
 `git tag vX.Y.Z && git push --tags` — CI tests and publishes `autopilot.zip`.
+
+How this family was built, by whom, and what broke along the way: [docs/how-it-was-built.md](docs/how-it-was-built.md).
 
 ## License
 

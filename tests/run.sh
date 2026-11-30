@@ -2428,6 +2428,26 @@ PYEOF
 ' > "$A/flight.jsonl"; rm -f "$RC"; rep
   "$PY" -c 'import json,sys; e=json.load(open(sys.argv[1]))["entries"]; assert e[1]["gates"] and e[0]["reviews"]' "$RC"     && ok "receipt: built from receipt-log.jsonl, survives flight.jsonl rotation" || bad "receipt log" "gates lost"
   [ -f "$A/receipt-log.jsonl" ] && ok "receipt: helper writes receipt-log.jsonl" || bad "receipt log file" "missing"
+  # isolation=worktree: --in runs the gate in the worktree, at its HEAD, and keeps the log in the project's state folder
+  RW="$C/rcpt-wt"; rm -rf "$RW"
+  if git -C "$P" worktree add -q -b rcpt-wt-branch "$RW" HEAD 2>/dev/null; then
+    echo wt > "$RW/wt-only.txt"; git -C "$RW" add wt-only.txt; git -C "$RW" -c user.name=t -c user.email=t@t commit -qm wt
+    wh="$(git -C "$RW" rev-parse HEAD)"; before="$(wc -l < "$A/receipt-log.jsonl")"
+    "$PY" -I "$RCP" gate --project "$P" --in "$RW" -- "cat wt-only.txt" >/dev/null 2>&1; gc=$?
+    "$PY" -I "$RCP" review --project "$P" --in "$RW" --round 3 --verdict "nits only" >/dev/null 2>&1
+    "$PY" -I - "$A/receipt-log.jsonl" "$before" "$wh" <<'PYEOF' && [ "$gc" = 0 ] && [ ! -e "$RW/.claude/autopilot/receipt-log.jsonl" ] \
+      && ok "receipt: --in runs the gate in the worktree at its HEAD, log stays in the project" || bad "receipt --in" "rc=$gc"
+import json, sys, hashlib
+rows = [json.loads(l) for l in open(sys.argv[1]).read().splitlines()[int(sys.argv[2]):]]
+assert [r["type"] for r in rows] == ["gate", "review"], rows
+assert all(r["commit"] == sys.argv[3] for r in rows), rows
+assert rows[0]["output_sha256"] == hashlib.sha256(b"wt\n").hexdigest() and rows[0]["dirty"] is False, rows
+PYEOF
+    "$PY" -I "$RCP" gate --project "$P" --in "$C/no-such-dir" -- "true" >/dev/null 2>&1; gc=$?
+    [ "$gc" = 2 ] && ok "receipt: a missing --in folder is refused (exit 2)" || bad "receipt --in missing" "rc=$gc"
+    head -n "$before" "$A/receipt-log.jsonl" > "$C/rlog.tmp" && mv -f "$C/rlog.tmp" "$A/receipt-log.jsonl"   # later cases count orphans
+    git -C "$P" worktree remove --force "$RW" 2>/dev/null; git -C "$P" branch -qD rcpt-wt-branch 2>/dev/null
+  else bad "receipt --in" "git worktree add failed"; fi
   OUT="$("$PY" "$VER" "$RC" --repo "$P" --replay all 2>&1)"; CODE=$?
   [ "$CODE" = 2 ] && case "$OUT" in *"arbitrary"*"--run-commands"*) true ;; *) false ;; esac     && ok "verify: --replay alone refuses to run recorded commands" || bad "verify replay refusal" "$CODE $OUT"
   OUT="$("$PY" "$VER" "$RC" --repo "$P" --replay all --run-commands 2>&1)"; CODE=$?
