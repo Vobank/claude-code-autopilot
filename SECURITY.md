@@ -13,7 +13,12 @@
   never reads other sessions' transcripts. (`~/.claude` is `$CLAUDE_CONFIG_DIR` when that is set.) Writes:
   inside `<project>/.claude/autopilot/` (`on`, `.stamp`, `.idle`, `.progress`, `.paused`, `.offnote`; temporary files come
   from `mktemp`: `.on.XXXXXX`, `.status.XXXXXX`, `.offnote.XXXXXX`; it deletes `stop`, `unlocked` and those
-  files when a run ends; a linked service file is replaced, never written through), and in
+  files when a run ends; a linked service file is replaced, never written through), in the config
+  folder (`~/.claude/autopilot-daybase`, `autopilot-lastseen` and `autopilot-other`: the `daily_budget=` baseline
+  and the "someone else uses the subscription" markers, each a one-line file written through a temporary file and a rename,
+  a linked one replaced; the hook only reads `autopilot-present` and `autopilot-five-cap`, which are yours), for a task
+  (`mode=task` flag) in the project's `.claude/autopilot/`: `task-state` and, at the end, the report skeleton
+  `task-report.md` (see "Task gate" below), and in
   `~/.claude/autopilot-remote/inbox/<this session id>/` — for the session that owns the run, or for any
   session once no run is on: it reads the phone app's `*.msg` files, renames delivered ones to `*.sent`, and
   deletes `*.sent` (and, once autopilot is off, `*.msg`) there; a linked inbox or message file is ignored.
@@ -48,9 +53,13 @@
     claude-arms (`mcp__arms__*`, `mcp__plugin_arms_arms__*`): every arms tool taints (screen text is untrusted input; actions
     and `wait` return a screenshot), and while tainted every acting tool (everything except screenshot, list_windows,
     list_elements, world_status, wait, list_recipes, doctor) asks, naming the action and "on your REAL desktop" when the input
-    targets the host (`set_target host`, `on_host: true`) or host control is enabled in the environment.
+    targets the host (`set_target host`, `on_host: true`) or host control is enabled in the environment. During the
+    owner's own task (see "Task gate") the guard does not ask for arms tools aimed at the parallel world: the task gate
+    already denies everything else, and host actions are denied there outright.
   - *Protected*: the taint record directory cannot be touched (rm, redirects, Edit, Write) without a question.
-  - *Clear*: UserPromptSubmit deletes the session's record (a human has looked), even with the guard off.
+  - *Clear*: UserPromptSubmit deletes the session's record, even with the guard off, but only for the user's own
+    prompt. A prompt that carries a `source` field (a scheduler fire: `/loop`, a scheduled wakeup, a cron job, which the
+    model can arrange) does not clear it.
   - *The log*: `.claude/autopilot/log.md` is the plan the skill re-reads, so edits to it are allowed while tainted
     but remembered (`<id>.logmod`). On the next prompt the clear emits `additionalContext`: "the log was modified
     while tainted at <time> - re-verify plan items added then". The autopilot skill marks such items
@@ -86,6 +95,54 @@
   Headless: in `claude -p` there is nobody to answer an `ask`; Claude Code treats it as not allowed unless a
   permission prompt tool or allow rule decides, so a tainted unattended run is likely to have those steps denied and
   stall or abort. Keep `taint=off` (the default) for unattended headless runs, or accept that they stop there.
+- The **task gate** ("Task gate"; task mode, plugin installs only; scripts `autopilot-task-gate.sh`,
+  `autopilot-task-confirm.sh`, `autopilot-task-start.sh`, `autopilot-task-stop.sh`, `autopilot-task-report.sh`, shared
+  reader `autopilot-task-lib.sh`). Task mode (`/autopilot:task <goal>`) does one job and finishes with a report. Its
+  promise: the task acts only in a fresh parallel world (claude-arms, a Windows Sandbox) that holds none of your accounts,
+  and actions on your real computer are impossible. Unlike the taint guard it is not opt-in and it **denies**. Threat
+  model: a cooperating model that is accidentally talked into something by a page or a window, or that overreaches. It
+  is not a defence against an adversary who controls the model. What each part does:
+  - *Gate* (`autopilot-task-gate.sh`: PreToolUse for **every** tool, matcher `*`, and PostToolUse of arms'
+    `world_start`/`world_status`/`set_target`): in every session it costs one flag check (builtins, no fork) and acts only
+    for the owner session of a flag with `mode=task`. Then it is **default-deny**: allowed are the known arms tools
+    (default server names `arms`, plugin `arms`), the known fresh-web tools, the todo list, ToolSearch, AskUserQuestion,
+    Skill only for `autopilot:task`, Read/Glob inside the project folder (never secret files or credential folders, no
+    links or network paths), Grep on one such file, Write/Edit only `.claude/autopilot/task.md` and `task-report.md`, and
+    Bash only for the start and report helpers in the exact form the skill emits. Every other tool, built-in or MCP
+    (claude.ai connectors, your browser, computer-use, WebFetch, WebSearch, Agent, scheduling tools, ...), every other
+    Bash command and every PowerShell command is denied with a reason. For arms it denies the host (`set_target` other
+    than `world`, `on_host`, `ARMS_TARGET=host`), any world that is not shown to be a Windows Sandbox this task launched (a
+    remote world through `ARMS_WORLD_URL`, an already open world and a world with a mapped project folder are refused),
+    clicks and drags by coordinates, recipes, and acting once the time or the action budget is spent, the status is
+    waiting, blocked or stopped, or a confirmation is pending. Every arms action is counted (under a lock file) and logged
+    in `task-actions.log`; typed text is not logged.
+  - *Tripwire and strict mode*: a `click_element` whose element name holds an outward or irreversible verb is paused; in
+    strict mode (the goal names credentials, or `--strict`) every `click_element`, all typing and all keys except
+    navigation keys are paused. A pause writes `task-pending` and denies. This is name matching on text that arms returns:
+    best effort, not a lock. Outside strict mode typed text and keys are not checked.
+  - *Confirm and start token* (`autopilot-task-confirm.sh`, UserPromptSubmit, every session, builtins only): the **only**
+    writer of `task-confirm` and `task-start-token`. Your own message `confirm <code>` lets one exact paused step through
+    once, for 10 minutes. Your own `/autopilot:task <goal>` writes the one-shot start token (10 minutes, in the project
+    folder the hooks watch) that the start helper needs for every start and restart, so text on a screen or a page cannot
+    restart a task to reset its budget. A prompt with a `source` field (scheduler fire) never counts as yours.
+    Consequence: typing `/autopilot:task ...` or `autopilot, task: ...` writes `.claude/autopilot/task-start-token`
+    in that project even when no task starts.
+  - *Start* (`autopilot-task-start.sh`): consumes the token; refuses a linked state folder, the home folder or a
+    filesystem root as the project, another session's task and a project-mode run; writes the flag (`mode=task`),
+    `task-snap` (strict, time, actions, limit share: fixed at start, `task.md` can only make them stricter) and
+    `task-state`. Each budget is the smaller of what you typed and what the model passes.
+  - *Stop and report* (`autopilot-task-stop.sh`, sourced by the Stop hook; `autopilot-task-report.sh`): decides to
+    continue, end or wait; writes `task-state` (hook-owned: times, end reason, reminders) and the report skeleton
+    `task-report.md` from the hooks' own records, not from the model's claims. The task ends only when the report has no
+    `TODO` left.
+  - *Honest limits.* It trusts arms' result text: whether a world is a sandbox, which target is active and which
+    element a click hits come from what the arms server reports, so a compromised or replaced arms server defeats it. It
+    sees only the task's own session: another session or process on your computer is not gated. The sandbox is the
+    boundary, not the gate: whatever the task can read in the project folder or type into the world can leave through the
+    web or the world. Verb matching on element names misses unlabelled or oddly named controls, and outside strict mode a
+    step that looks harmless (typing, a key) is not checked. It cannot stop you from approving a paused step. Like the
+    taint guard it fails open: a hook error or unreadable input ends in *allow*, not a block. Task
+    mode needs the plugin install; a standalone hook switches a task off with a note.
 - The **panel** (`autopilot-panel`, optional second plugin) reads the project's
   `.claude/autopilot/{on,log.md,unlocked,stop}`, `~/.claude/autopilot-usage` and `~/.claude/autopilot.conf`.
   It writes `~/.claude/autopilot.conf` (threshold buttons; comments and other lines are kept) and

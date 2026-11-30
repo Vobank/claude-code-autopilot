@@ -44,21 +44,32 @@
   в `"1000"` (только для этого проекта), а также `statusLine`, если общие настройки проекта задают свою.
   Claude Code может спросить разрешение. Общий `.claude/settings.json` проекта никогда не редактируется.
   Полный список и удаление: [Удаление](#удаление).
+- **Хуки на каждый вызов.** Плагин регистрирует хуки, которые срабатывают на каждый вызов инструмента и на каждое
+  сообщение (шлюз заданий, хук подтверждения заданий и защита от заражения рядом с Stop-хуком). Они дешёвые и
+  локальные: без задания и при `taint=off` каждый лишь проверяет файл и выходит, ничего никуда не отправляется. Если
+  набрать `/autopilot:task ...` или «автопилот, задание: ...», в проекте записывается одноразовый
+  `.claude/autopilot/task-start-token` (живёт 10 минут), даже если задание не началось.
 - **Первый запуск.** Настройка лимита блокировок действует только в новых сессиях, поэтому самый первый
   прогон может закончиться примерно через 8 кругов: введите `claude --continue`, и он продолжится.
 
 ## Установка
 
 **Установщик с подсказками** (проверяет систему, даёт выбрать плагины, есть пробный запуск; [подробнее](install/README.md)).
-Скачайте, прочитайте, запустите:
+Скачайте, прочитайте, затем запустите:
 
 ```bash
-curl -fsSLO https://raw.githubusercontent.com/Vobank/claude-code-autopilot/main/install/install.sh && bash install.sh
+curl -fsSLO https://raw.githubusercontent.com/Vobank/claude-code-autopilot/main/install/install.sh
+# прочитайте install.sh, затем:
+bash install.sh
 ```
 
 ```powershell
-Invoke-WebRequest https://raw.githubusercontent.com/Vobank/claude-code-autopilot/main/install/install.ps1 -OutFile install.ps1; powershell -ExecutionPolicy Bypass -File .\install.ps1
+Invoke-WebRequest https://raw.githubusercontent.com/Vobank/claude-code-autopilot/main/install/install.ps1 -OutFile install.ps1
+# прочитайте install.ps1, затем:
+powershell -ExecutionPolicy Bypass -File .\install.ps1
 ```
+
+(Чтобы пропустить чтение, соедините две строки блока через `&&` / `;`: скрипт запустится сразу после загрузки.)
 
 Он выполняет только команды `claude plugin ...` из списка ниже, не требует прав администратора и сам ничего не скачивает.
 `--dry-run` печатает команды, не выполняя их, `--yes --plugins autopilot,fresh-web` отключает вопросы.
@@ -74,7 +85,7 @@ Invoke-WebRequest https://raw.githubusercontent.com/Vobank/claude-code-autopilot
 
 ### Попробуйте
 
-**После установки запустите `/autopilot:try`.** Примерно за три минуты «настроено» превращается в «работает»: одна карточка с зелёным ✓ / красным ✗ / серым – на каждый плагин и для каждого красного точная команда исправления. Запускает хук Stop и строку состояния во временном домашнем каталоге, а для установленного: fresh-web делает один небольшой настоящий поиск (единственное обращение к сети), arms сообщает про песочницу, Docker и состояние мира (только чтение: мир не запускается, мышь, клавиатура и экран не трогаются), панель и телефонный сервер проверяются как файлы. Код выхода 0, когда всё установленное работает (`--json` для скриптов; `--host-screenshot` добавляет для arms один снимок настоящего рабочего стола, только по вашей просьбе).
+**После установки перезапустите Claude Code и запустите `/autopilot:try`.** Не дольше чем за 120 секунд (общий предел команды) «настроено» превращается в «работает»: одна карточка с зелёным ✓ / красным ✗ / серым – на каждый плагин и для каждого красного точная команда исправления. Запускает хук Stop и строку состояния во временном домашнем каталоге, а для установленного: fresh-web делает один небольшой настоящий поиск (единственное обращение к сети), arms сообщает про песочницу, Docker и состояние мира (только чтение: мир не запускается, мышь, клавиатура и экран не трогаются), панель и телефонный сервер проверяются как файлы. Код выхода 0, когда всё установленное работает (`--json` для скриптов; `--host-screenshot` добавляет для arms один снимок настоящего рабочего стола, только по вашей просьбе).
 
 Затем откройте любой проект в Claude Code и введите:
 
@@ -197,6 +208,11 @@ Invoke-WebRequest https://raw.githubusercontent.com/Vobank/claude-code-autopilot
 отчётом. Тот же Stop-хук, плюс [claude-arms](https://github.com/Vobank/claude-arms) (экран, мышь и клавиатура в
 параллельном мире) и [fresh-web](https://github.com/Vobank/fresh-web) (чтение сети).
 
+**Требования, сразу:** режиму заданий нужен claude-arms с миром **Windows Sandbox** (Windows Pro или Enterprise, с
+включённой функцией Windows Sandbox; `ARMS_WORLD_URL` не задан). Шлюз принимает только песочницу, которую запустило само
+задание; любой другой мир (виртуальная машина, другой ПК или контейнер через `ARMS_WORLD_URL`) отклоняется, и задание
+ждёт и говорит вам об этом. Без arms и Windows Sandbox заданию негде действовать.
+
 Запуск: `/autopilot:task <цель>` или фраза «автопилот, задание: <цель>» / "autopilot, task: <goal>" (запускает только явная
 команда). По умолчанию 30 минут, 200 действий arms, 10 % окна 5-часового лимита; на задание меняется ключами
 `--time 45m`, `--steps-max 100`, `--budget 5%`.
@@ -261,6 +277,11 @@ sign in, pass, pwd, pin, api key, 2fa, mfa, otp, one-time code, «code» ряд�
 противника; граница — мир, в котором нет вашей личности. Режиму задания нужна установка плагином (отдельный хук
 выключает задание с пояснением).
 
+Задание также соблюдает обычные лимиты Stop-хука: пороги 5-часового и недельного окон, `daily_budget` и пороги
+действующего правила `schedule=`. `/autopilot:status` и `/autopilot:stop` работают и с заданием: status показывает
+его, stop завершает и собирает отчёт. Задание на паузе или в ожидании вашего ответа считается живым (его не считают
+законченным или брошенным, пока вы не ответите или не пройдёт 12 часов).
+
 Задание заканчивается само, когда чеклист (`.claude/autopilot/task.md`) выполнен, исчерпан бюджет времени, действий,
 лимита или обычные 5-часовой/недельный пороги, несколько остановок подряд ничего не меняется, или вы сказали «стоп».
 Тогда хук пишет заготовку отчёта `.claude/autopilot/task-report.md` из собственных записей (итог, время, число действий),
@@ -312,14 +333,14 @@ Claude дописывает рассказ (результат, что сдел�
 [инженерный справочник](skills/autopilot/references/engineering.md) ·
 [проверки качества](skills/autopilot/references/quality-gates.md) ·
 [строгое ревью](skills/autopilot/references/review.md) ·
-[шаблоны](skills/autopilot/references/templates.md).
+[шаблоны](skills/autopilot/references/templates.md) ·
+[смотрим на то, что строим (мир arms)](skills/autopilot/references/world-preview.md).
 
 ## Результаты Arena
 
 <!-- ARENA:TABLE -->
 
-Одна и та же модель строит три небольших проекта с autopilot и без него; результат оценивают скрытые тесты.
-Полный метод, ограничения и шаги воспроизведения: [docs/arena-report.ru.md](docs/arena-report.ru.md).
+Arena - бенчмарк autopilot против обычного Claude Code на 5 задачах; результаты опубликуем после первого полного прогона: [arena/README.md](arena/README.md). Метод и ограничения: [docs/arena-report.ru.md](docs/arena-report.ru.md).
 
 ## Квитанция прогона
 
@@ -548,20 +569,22 @@ schedule= five<=60
 ### Защита от заражения (по желанию)
 
 Веб-страница или окно на экране может содержать инструкции, адресованные Claude (prompt injection). С `taint=on` в
-`autopilot.conf` чтение веб-содержимого (WebFetch, WebSearch, [fresh-web](https://github.com/Vobank/fresh-web)) или
-текста с экрана ([claude-arms](https://github.com/Vobank/claude-arms) `screenshot`, `list_elements`, `list_windows`)
-помечает сессию *заражённой*. Заражает любой инструмент claude-arms (действия и `wait` возвращают снимок экрана), а в
+`autopilot.conf` чтение веб-содержимого (WebFetch, WebSearch, [fresh-web](https://github.com/Vobank/fresh-web),
+claude-in-chrome, встроенный браузер или команда Bash/PowerShell `curl`, `wget`, `Invoke-WebRequest`, `gh issue view`,
+`gh pr view`) или текста с экрана ([claude-arms](https://github.com/Vobank/claude-arms) `screenshot`, `list_elements`,
+`list_windows`, computer-use) помечает сессию *заражённой*. Заражает любой инструмент claude-arms (действия и `wait` возвращают снимок экрана), а в
 заражённой сессии любое *действие* claude-arms (click, type_text, press_keys, drag, scroll, click_element, set_target,
-run_recipe, ...) требует подтверждения, с пометкой «на вашем НАСТОЯЩЕМ рабочем столе», если цель - хост. До вашего следующего сообщения Claude Code просит подтвердить каждый опасный шаг и
+run_recipe, ...) требует подтверждения, с пометкой «на вашем НАСТОЯЩЕМ рабочем столе», если цель - хост. До вашего следующего сообщения (именно вашего: срабатывание планировщика — отложенное пробуждение, `/loop`, cron, которое модель может устроить сама, не считается) Claude Code просит подтвердить каждый опасный шаг и
 объясняет почему: запись в `.claude/`, `CLAUDE.md`, `.mcp.json`, `settings*.json`, хуки, файлы CI
 (`.github/workflows/` и подобные), конфиг git, `~/.ssh` или профили оболочки, а также команды `git config`,
 `git push`, `ssh`/`scp` и отправку данных через curl, wget или `Invoke-WebRequest`. Конвейеры проверяются по белому списку,
 а не по списку оболочек: если в команде есть сетевая загрузка (`curl`, `wget`, `iwr`, `irm`, URL, ...), каждая стадия после `|`
 должна быть известным пассивным потребителем (`grep`, `head`, `tail`, `wc`, `sort`, `jq`, `cat`, `tee`, `base64`, `Select-String`,
 ...), иначе запрос подтверждения; неизвестное, вычисляемое или не разбираемое имя команды тоже спрашивает, как и `<(`, `source`,
-`eval`, `iex` рядом с загрузкой. Команда длиннее 8 КБ не сканируется и спрашивает. Ещё запоминаются имена файлов, скачанных в текущем запросе (`curl -o`/`-O`, `wget`, `-OutFile`, `Out-File`, `> файл`, ...), и подтверждение запрашивается, когда следующая команда запускает или загружает такой файл (имя команды, первый операнд `bash`/`python`/`node`/`pwsh -File`/`cmd /c`/`source`/`Import-Module`/`rundll32`/`msiexec`/`start`, цель `chmod`). Это лишь страховка: память живёт до вашего следующего сообщения, переименованные или скопированные файлы не отслеживаются (`tar`/`unzip` скачанного архива спрашивают), и она дополняет подтверждения и песочницу, а не заменяет их. Всё остальное работает как прежде.
+`eval`, `iex` рядом с загрузкой. Команда длиннее 8 КБ не сканируется и спрашивает. В заражённой сессии также спрашивают код интерпретатора в командной строке (`python -c`, `node -e`, `bash -c`, `pwsh -Command`, ...), `cd` в вычисляемые или родительские каталоги и распаковка архивов. Ещё запоминаются имена файлов, скачанных в текущем запросе (`curl -o`/`-O`, `wget`, `-OutFile`, `Out-File`, `> файл`, ...), и подтверждение запрашивается, когда следующая команда запускает или загружает такой файл (имя команды, первый операнд `bash`/`python`/`node`/`pwsh -File`/`cmd /c`/`source`/`Import-Module`/`rundll32`/`msiexec`/`start`, цель `chmod`). Это лишь страховка: память живёт до вашего следующего сообщения, переименованные или скопированные файлы не отслеживаются (`tar`/`unzip` скачанного архива спрашивают), и она дополняет подтверждения и песочницу, а не заменяет их. Всё остальное работает как прежде.
 По умолчанию выключено: долгий прогон без присмотра обычно читает веб в начале (сравнение с аналогами), а файлы CI
-создаёт позже, и с защитой он будет ждать вас на этом шаге. Это растяжка (сопоставление путей и команд по шаблонам), а
+создаёт позже, и с защитой он будет ждать вас на этом шаге. В безголовых запусках `claude -p` отвечать на вопрос некому
+(скорее всего, шаг будет отклонён), поэтому держите там `taint=off`. Это растяжка (сопоставление путей и команд по шаблонам), а
 не песочница; работает только при установке плагином.
 
 ## Ограничения
@@ -603,7 +626,11 @@ run_recipe, ...) требует подтверждения, с пометкой 
 (или удалите `statusLine`, если такого файла нет); в каждом проекте, где есть
 `.claude/autopilot/block-cap-set`, удалите `CLAUDE_CODE_STOP_HOOK_BLOCK_CAP` из `.claude/settings.local.json`
 этого проекта; удалите
-`~/.claude/hooks/autopilot-*`, `~/.claude/autopilot-usage`, `~/.claude/autopilot.conf`, `~/.claude/autopilot-remote.json`, `~/.claude/autopilot-remote/`. Состояние
+`~/.claude/hooks/autopilot-*`, `~/.claude/autopilot-usage`, `~/.claude/autopilot.conf`, `~/.claude/autopilot-remote.json`, `~/.claude/autopilot-remote/`,
+`~/.claude/autopilot-taint/` (записи заражения), `~/.claude/autopilot-daybase`, `~/.claude/autopilot-lastseen`, `~/.claude/autopilot-other`
+(метки, которые пишет Stop-хук), `~/.claude/autopilot-present` и `~/.claude/autopilot-five-cap` (только если вы их создавали),
+`~/.claude/autopilot/` (одобренные и ожидающие уроки), `~/.claude/autopilot-canary/` (запечатанные файлы канарейки ревьюера; обычно
+удаляются после каждого раунда). `~/.claude` - это `$CLAUDE_CONFIG_DIR`, если он задан. Состояние
 проектов (`.claude/autopilot/`, теги `autopilot-start-*`, ветки `autopilot/*`) не трогается, пока вы
 не попросите его удалить.
 
@@ -616,9 +643,12 @@ skills/status, skills/stop         /autopilot:status и /autopilot:stop
 skills/doctor                      /autopilot:doctor (запускает scripts/autopilot-doctor.sh)
 skills/try                         /autopilot:try (запускает scripts/autopilot-try.sh; помощник autopilot-try.py)
 skills/lessons                     /autopilot:lessons (уроки на одобрении, команда approve)
+skills/task                        /autopilot:task (режим задания: одно дело в мире arms, затем отчёт)
 agents/                            architect, reviewer, scout, saboteur
-hooks/hooks.json                   регистрирует Stop-хук и защиту от заражения в установках плагина
-scripts/                           исходники хука, защиты от заражения, строки состояния, doctor, отчёта для проверки, worktree и канареек
+hooks/hooks.json                   регистрирует Stop-хук, защиту от заражения (Pre/Post/UserPromptSubmit), шлюз заданий
+                                   (PreToolUse на каждый инструмент, PostToolUse на вызовы мира arms) и task-confirm (UserPromptSubmit)
+scripts/                           исходники хука, защиты от заражения, строки состояния, doctor, отчёта для проверки, worktree и канареек;
+                                   autopilot-task-{gate,confirm,start,stop,report,lib}.sh (режим задания); autopilot-try.sh
 tests/run.sh                       набор тестов (Linux, macOS, Git Bash)
 evals/                             поведенческие evals для `claude plugin eval`
 tools/build.sh, tools/package.sh   встраивают скрипты в навык; собирают autopilot.zip

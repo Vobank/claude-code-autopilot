@@ -44,21 +44,32 @@ Autopilot is on. To stop: Esc, then "stop". To ask how much is left: Esc and ask
   and `statusLine` too when the project's shared settings define their own. Claude Code may ask your
   permission. A project's shared `.claude/settings.json` is never edited. Full list and uninstall:
   [Uninstall](#uninstall).
+- **Hooks on every call.** The plugin registers hooks that run on every tool call and on every prompt (the task
+  gate, the task-confirm hook and the taint guard, next to the Stop hook). They are cheap and local: with no task and
+  `taint=off` each one only checks a file and exits, and nothing is sent anywhere. Typing `/autopilot:task ...` or
+  "autopilot, task: ..." writes a one-shot `.claude/autopilot/task-start-token` in that project even when no task
+  starts (it expires after 10 minutes).
 - **First run.** The block-cap setting only applies to new sessions, so the very first run may stop after
   about 8 rounds: type `claude --continue` and it carries on.
 
 ## Install
 
 **Guided installer** (checks your system, lets you pick plugins, dry-run available; [details](install/README.md)).
-Download it, read it, run it:
+Download it, read it, then run it:
 
 ```bash
-curl -fsSLO https://raw.githubusercontent.com/Vobank/claude-code-autopilot/main/install/install.sh && bash install.sh
+curl -fsSLO https://raw.githubusercontent.com/Vobank/claude-code-autopilot/main/install/install.sh
+# read install.sh, then:
+bash install.sh
 ```
 
 ```powershell
-Invoke-WebRequest https://raw.githubusercontent.com/Vobank/claude-code-autopilot/main/install/install.ps1 -OutFile install.ps1; powershell -ExecutionPolicy Bypass -File .\install.ps1
+Invoke-WebRequest https://raw.githubusercontent.com/Vobank/claude-code-autopilot/main/install/install.ps1 -OutFile install.ps1
+# read install.ps1, then:
+powershell -ExecutionPolicy Bypass -File .\install.ps1
 ```
+
+(To skip the reading step, join the two lines of either block with `&&` / `;`: the script then runs straight after the download.)
 
 It only runs the `claude plugin ...` commands below, needs no admin rights and downloads nothing itself.
 `--dry-run` prints the commands without running them, `--yes --plugins autopilot,fresh-web` skips the questions.
@@ -74,7 +85,7 @@ From a shell: `claude plugin marketplace add Vobank/claude-code-autopilot && cla
 
 ### Try it
 
-**After installing, run `/autopilot:try`.** In about three minutes it turns "configured" into "works": one card with a green ✓ / red ✗ / grey – per plugin and, for each red one, the exact fix. It runs the Stop hook and the status line in a temporary home, and for what you installed: fresh-web answers one small real search (the only network use), arms reports its sandbox, Docker and world state (read-only: it never starts the world or touches the mouse, keyboard or screen), the panel and the phone server are checked as files. Exit code 0 when everything installed works (`--json` for scripts; `--host-screenshot` adds one screenshot of the real desktop for arms, only if you ask).
+**After installing, restart Claude Code and run `/autopilot:try`.** Within 120 seconds at most (the command's overall limit) it turns "configured" into "works": one card with a green ✓ / red ✗ / grey – per plugin and, for each red one, the exact fix. It runs the Stop hook and the status line in a temporary home, and for what you installed: fresh-web answers one small real search (the only network use), arms reports its sandbox, Docker and world state (read-only: it never starts the world or touches the mouse, keyboard or screen), the panel and the phone server are checked as files. Exit code 0 when everything installed works (`--json` for scripts; `--host-screenshot` adds one screenshot of the real desktop for arms, only if you ask).
 
 Then open any project in Claude Code and type:
 
@@ -193,6 +204,11 @@ Project mode works on a codebase until you say "stop". **Task mode** does one jo
 It uses the same Stop hook, plus [claude-arms](https://github.com/Vobank/claude-arms) (screen, mouse and keyboard in a
 parallel world) and [fresh-web](https://github.com/Vobank/fresh-web) (reading the web).
 
+**Requirements, up front:** task mode needs claude-arms with its **Windows Sandbox** world (Windows Pro or Enterprise,
+with the Windows Sandbox feature on; `ARMS_WORLD_URL` unset). The task gate accepts only a sandbox world that this task
+launched itself; any other kind of world (a VM, another PC or a container reached through `ARMS_WORLD_URL`) is refused,
+and then the task waits and tells you so. Without arms and Windows Sandbox there is nothing a task can act in.
+
 Start it with `/autopilot:task <goal>`, or say "autopilot, task: <goal>" / «автопилот, задание: <цель>» (only an explicit
 command starts it). Defaults: 30 minutes, 200 arms actions, 10 % of the 5-hour limit window; change them per task with
 `--time 45m`, `--steps-max 100`, `--budget 5%`.
@@ -253,6 +269,11 @@ checks stop accidents and injected steps of a cooperating model, not a determine
 none of your identity, is the boundary. Task mode needs the plugin install (a standalone hook switches a task off with a
 note).
 
+A task also honours the usual limits of the Stop hook: the 5-hour and weekly thresholds, `daily_budget` and the thresholds
+of the `schedule=` rule that is active. `/autopilot:status` and `/autopilot:stop` handle a task too: status shows it,
+stop ends it and builds the report. A task that is paused or waiting for you counts as alive (it is not treated as
+finished or abandoned until you answer or 12 hours pass).
+
 The task ends by itself when its checklist (`.claude/autopilot/task.md`) is done, the time, action, limit or the usual
 5-hour/weekly budget is spent, nothing changes for several stops, or you say "stop". The hook then writes a report skeleton
 `.claude/autopilot/task-report.md` from its own records (end state, times, action counts), Claude fills in the narrative
@@ -309,8 +330,7 @@ The full method lives in [`skills/autopilot/references/`](skills/autopilot/refer
 
 <!-- ARENA:TABLE -->
 
-The same model builds three small projects with and without autopilot; hidden tests score the result.
-Full method, limitations and reproduction steps: [docs/arena-report.md](docs/arena-report.md).
+Arena is a benchmark of autopilot against plain Claude Code on 5 tasks; results will be published after the first full run: [arena/README.md](arena/README.md). Method and limitations: [docs/arena-report.md](docs/arena-report.md).
 
 ## Run receipt
 
@@ -559,7 +579,8 @@ A web page or a window on screen can carry instructions meant for Claude (prompt
 `autopilot.conf`, reading web content (WebFetch, WebSearch, [fresh-web](https://github.com/Vobank/fresh-web),
 claude-in-chrome, the built-in browser, or a Bash/PowerShell `curl`, `wget`, `Invoke-WebRequest`, `gh issue view`,
 `gh pr view`) or screen content ([claude-arms](https://github.com/Vobank/claude-arms) `screenshot`,
-`list_elements`, `list_windows`, computer-use) marks the session *tainted*. Until you send your next message,
+`list_elements`, `list_windows`, computer-use) marks the session *tainted*. Until you send your next message (your own: a scheduled wake-up, `/loop` or cron prompt the model
+can arrange does not count),
 Claude Code asks you to confirm sensitive steps, with the reason: anything that mentions `.claude`, `settings`,
 `CLAUDE.md`, `.mcp.json`, hooks, `.github`, `.ssh` or shell profiles, writes through variables/globs/`cd`, redirects or
 downloads into files (`curl -o`, `wget`, `-OutFile`), creates links, pushes or publishes (`git push`, `npm publish`,
@@ -625,7 +646,11 @@ Say `remove autopilot completely` (the steps live in
 `~/.claude/settings.json`; restore `statusLine` from `~/.claude/hooks/autopilot-statusline-orig.sh` (or
 delete `statusLine` if that file does not exist); in each project where `.claude/autopilot/block-cap-set`
 exists, remove `CLAUDE_CODE_STOP_HOOK_BLOCK_CAP` from that project's `.claude/settings.local.json`; delete
-`~/.claude/hooks/autopilot-*`, `~/.claude/autopilot-usage`, `~/.claude/autopilot.conf`, `~/.claude/autopilot-remote.json`, `~/.claude/autopilot-remote/`. Project state
+`~/.claude/hooks/autopilot-*`, `~/.claude/autopilot-usage`, `~/.claude/autopilot.conf`, `~/.claude/autopilot-remote.json`, `~/.claude/autopilot-remote/`,
+`~/.claude/autopilot-taint/` (taint records), `~/.claude/autopilot-daybase`, `~/.claude/autopilot-lastseen`, `~/.claude/autopilot-other`
+(markers the Stop hook writes), `~/.claude/autopilot-present` and `~/.claude/autopilot-five-cap` (only if you made them),
+`~/.claude/autopilot/` (approved and pending lessons), `~/.claude/autopilot-canary/` (sealed reviewer-canary files; normally removed
+after each round). Everything under `~/.claude` is `$CLAUDE_CONFIG_DIR` when that is set. Project state
 (`.claude/autopilot/`, `autopilot-start-*` tags, `autopilot/*` branches) is left alone unless you ask
 for it to be deleted.
 
@@ -638,9 +663,12 @@ skills/status, skills/stop         /autopilot:status and /autopilot:stop
 skills/doctor                      /autopilot:doctor (runs scripts/autopilot-doctor.sh)
 skills/try                         /autopilot:try (runs scripts/autopilot-try.sh; MCP helper autopilot-try.py)
 skills/lessons                     /autopilot:lessons (lists pending lessons, prints the approve command)
+skills/task                        /autopilot:task (task mode: one job in the arms world, then a report)
 agents/                            architect, reviewer, scout, saboteur
-hooks/hooks.json                   registers the Stop hook and the taint guard in plugin installs
-scripts/                           hook, taint guard, status-line, doctor, review-packet, worktree and canary sources
+hooks/hooks.json                   registers the Stop hook, the taint guard (Pre/Post/UserPromptSubmit), the task gate
+                                   (PreToolUse on every tool, PostToolUse on arms world calls) and task-confirm (UserPromptSubmit)
+scripts/                           hook, taint guard, status-line, doctor, review-packet, worktree and canary sources;
+                                   autopilot-task-{gate,confirm,start,stop,report,lib}.sh (task mode); autopilot-try.sh
 tests/run.sh                       test suite (Linux, macOS, Git Bash)
 evals/                             behavioural evals for `claude plugin eval`
 tools/build.sh, tools/package.sh   embed scripts into the skill; build autopilot.zip

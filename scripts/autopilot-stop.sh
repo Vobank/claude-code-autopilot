@@ -706,25 +706,8 @@ if [ "$wtuse" = 1 ]; then
   fi
 fi
 
-# Task mode (flag mode=task): its own finish rules and reason, in a sourced file that always ends in block or exit; nothing
-# below applies to a task. Without that file (a standalone install copies only this hook) a task cannot run: switch off
-# once with a note instead of falling into the project rules.
-if [ "$fmode" = task ]; then
-  [ -f "${BASH_SOURCE[0]%/*}/autopilot-task-stop.sh" ] && . "${BASH_SOURCE[0]%/*}/autopilot-task-stop.sh"
-  offblock "Task mode needs scripts/autopilot-task-stop.sh next to this Stop hook and it is missing (a standalone install has only the project hook), so the task flag is now OFF. Tell the user in one line that task mode (/autopilot:task) needs the plugin install; do no more task work."
-fi
-
-# Stop requested from the autopilot panel: a regular `stop` file (older panels appended stop=1 to the flag).
-# Only the owner session gets here.
-if [ -n "$stopreq" ] || { [ -f "$stopf" ] && [ ! -L "$stopf" ]; }; then
-  offblock "The user pressed Stop (autopilot panel or phone app) and autopilot is now OFF. Start nothing new: bring the current change to a working state or revert it, commit, update $logref and give the user the summary from section 9 (Stopping) of the autopilot skill, in their language."
-fi
-
-# Deadline.
-if [ -n "$deadline" ] && [ "$now" -ge "$deadline" ]; then
-  offblock "The autopilot deadline has passed and autopilot is now OFF. Finish the current step, update $logref and give the user the summary from section 9 (Stopping) of the autopilot skill, in their language."
-fi
-
+# --- limit policy helpers: defined before the task branch, which applies the same personal limit policy (schedule=,
+# autopilot-five-cap, daily_budget) through them ---
 hm() { date -d "@$1" +%H:%M 2>/dev/null || date -r "$1" +%H:%M 2>/dev/null; }
 # Subscription limits, written by the status line (autopilot-statusline.sh) and the autopilot panel. Claude
 # Code hands them only to those, so they can be missing or old (no status line, panel closed): the hook then
@@ -804,6 +787,13 @@ daybase() {   # daybase <week_pct as written> <week reset epoch>
   # lower figure is a stale writer of autopilot-usage (two sessions alternating); a real new week changes week_reset (above).
   dbbase="$bp"
 }
+dbover() {   # dbover <week_pct as written> <week reset epoch>: 0 when today's growth DBU (tenths of a point) reached daily_budget
+  local wpt bpt
+  DBU=0
+  [ -n "$dbbase" ] && [ "$now" -lt "$2" ] && [[ $1 =~ $repct ]] || return 1
+  tenths wpt "$1"; tenths bpt "$dbbase"; DBU=$((wpt - bpt))
+  [ "$DBU" -ge $((dbud * 10)) ]
+}
 # One-day 5-hour cap file (the user's override, the highest precedence): autopilot-five-cap = "A T B E": cap A while the
 # window resets at or before T, B after that; ignored once now >= E (all epochs; caps 0..100). Malformed or linked: ignored.
 fivecap() {   # fivecap <five reset epoch>: sets lim5
@@ -814,6 +804,25 @@ fivecap() {   # fivecap <five reset epoch>: sets lim5
   [ $((10#$ca)) -le 100 ] && [ $((10#$cb)) -le 100 ] && [ "$now" -lt $((10#$ce)) ] || return 0
   if [ "$1" -le $((10#$ct)) ]; then lim5=$((10#$ca)); else lim5=$((10#$cb)); fi
 }
+# Task mode (flag mode=task): its own finish rules and reason, in a sourced file that always ends in block or exit; nothing
+# below applies to a task. Without that file (a standalone install copies only this hook) a task cannot run: switch off
+# once with a note instead of falling into the project rules.
+if [ "$fmode" = task ]; then
+  [ -f "${BASH_SOURCE[0]%/*}/autopilot-task-stop.sh" ] && . "${BASH_SOURCE[0]%/*}/autopilot-task-stop.sh"
+  offblock "Task mode needs scripts/autopilot-task-stop.sh next to this Stop hook and it is missing (a standalone install has only the project hook), so the task flag is now OFF. Tell the user in one line that task mode (/autopilot:task) needs the plugin install; do no more task work."
+fi
+
+# Stop requested from the autopilot panel: a regular `stop` file (older panels appended stop=1 to the flag).
+# Only the owner session gets here.
+if [ -n "$stopreq" ] || { [ -f "$stopf" ] && [ ! -L "$stopf" ]; }; then
+  offblock "The user pressed Stop (autopilot panel or phone app) and autopilot is now OFF. Start nothing new: bring the current change to a working state or revert it, commit, update $logref and give the user the summary from section 9 (Stopping) of the autopilot skill, in their language."
+fi
+
+# Deadline.
+if [ -n "$deadline" ] && [ "$now" -ge "$deadline" ]; then
+  offblock "The autopilot deadline has passed and autopilot is now OFF. Finish the current step, update $logref and give the user the summary from section 9 (Stopping) of the autopilot skill, in their language."
+fi
+
 # five_hour_action=pause: .paused = "<five_reset> <threshold at pause time>", valid while now < that reset (pvr > 0; pvl = the
 # threshold). A one-field (legacy) or malformed marker is not valid: normal evaluation. A linked marker is never the hook's own.
 pvr=0; pvl=0
@@ -863,12 +872,10 @@ if [ -f "$u" ]; then
   elif [ "$dbud" -gt 0 ] && { [ -z "$dbbase" ] || [ "$now" -ge "$wr" ] || ! [[ $wpr =~ $repct ]]; }; then
     dbnote=" Note: daily_budget=${dbud} is NOT enforced at this stop: the weekly figures in $u are missing, malformed or past their reset (or there is no usable clock); if this persists, mention it under 'Waiting for you'."
   fi
-  if [ -n "$dbbase" ] && [ "$now" -lt "$wr" ] && [[ $wpr =~ $repct ]]; then   # daily budget (daily_budget=N): points of the weekly limit used today
-    tenths wpt "$wpr"; tenths bpt "$dbbase"; du=$((wpt - bpt))
-    if [ "$du" -ge $((dbud * 10)) ]; then
-      if [ "$wr" -lt $((dbmidn + 86400)) ]; then when="at $(hm "$wr"), when the weekly limit resets"; else when="tomorrow at 00:00"; fi
-      offblock "The daily budget of the weekly limit (${dbud}%) is used up: today the weekly limit grew by $((du / 10)).$((du % 10)) points (from ${dbbase}% to ${wpr}%) and autopilot is now OFF. Start nothing new: bring the current change to a working state or revert it, commit, note in $logref where you stopped, and give the user the summary from section 9 (Stopping) of the autopilot skill, in their language. Tell them: 'daily budget of the weekly limit (${dbud}%) used up — continuing tomorrow'; the new daily budget opens $when, and then they can say 'enable autopilot' again."
-    fi
+  if dbover "$wpr" "$wr"; then   # daily budget (daily_budget=N): points of the weekly limit used today
+    du="$DBU"
+    if [ "$wr" -lt $((dbmidn + 86400)) ]; then when="at $(hm "$wr"), when the weekly limit resets"; else when="tomorrow at 00:00"; fi
+    offblock "The daily budget of the weekly limit (${dbud}%) is used up: today the weekly limit grew by $((du / 10)).$((du % 10)) points (from ${dbbase}% to ${wpr}%) and autopilot is now OFF. Start nothing new: bring the current change to a working state or revert it, commit, note in $logref where you stopped, and give the user the summary from section 9 (Stopping) of the autopilot skill, in their language. Tell them: 'daily budget of the weekly limit (${dbud}%) used up — continuing tomorrow'; the new daily budget opens $when, and then they can say 'enable autopilot' again."
   fi
   # An announced pause holds until its window resets, whatever five_pct says now (a stale or alternating writer), unless the
   # threshold was raised (then lim5 > pvl: normal evaluation, and a new pause at the new threshold if it is reached).

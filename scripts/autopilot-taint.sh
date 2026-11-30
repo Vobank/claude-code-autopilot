@@ -16,10 +16,15 @@
 #                              is tainted, a sensitive action gets
 #                              {"hookSpecificOutput":{"permissionDecision":"ask",...}} with the reason; every arms ACTING tool asks
 #                              (not screenshot, list_*, world_status, wait, doctor), saying world or REAL desktop; anything else
-#                              prints nothing (the normal permission flow applies).
+#                              prints nothing (the normal permission flow applies). During this session's own task
+#                              (/autopilot:task: a mode=task flag it owns or that is not bound yet, which the task gate
+#                              enforces) arms actions aimed at the world, world_stop, and the task helpers in the exact
+#                              form the gate allows do not ask; everything else asks as usual.
 #   autopilot-taint.sh clear   UserPromptSubmit: a human sent a message, so this session's record is deleted. Prints nothing,
 #                              except when .claude/autopilot/log.md was modified while tainted: then additionalContext asks the
-#                              model to re-verify the plan items added then. Works even with taint off.
+#                              model to re-verify the plan items added then. Works even with taint off. A prompt with a
+#                              `source` field (a scheduler fire: ScheduleWakeup, CronCreate, /loop, which the model can
+#                              arrange) is not a human's and clears nothing.
 #
 # While tainted, a Bash/PowerShell command asks if it mentions (any case, any surrounding characters) a sensitive name
 # fragment (.claude, settings, CLAUDE.md, .mcp.json, hooks, .github, .ssh, git config files, shell profiles, the taint
@@ -257,7 +262,15 @@ case "$mode" in
 # --------------------------------------------------------------------------------------------------------------------
 clear)
   anyrecord || exit 0
-  readin; sidof; [ -n "$sid" ] || exit 0
+  readin
+  # Only a HUMAN prompt clears. Claude Code adds `source` (schedule_wakeup, loop_wakeup, cron, ...) when the prompt is a
+  # scheduler fire (ScheduleWakeup, CronCreate, /loop), which the model can arrange while tainted: such a prompt keeps the
+  # record. The same two tests as autopilot-task-confirm.sh: any string source, or a non-string one (unknown: not the user).
+  sflat="${input//$cr/}"; sflat="${sflat//$nl/ }"
+  re='"source"[[:space:]]*:[[:space:]]*"[^"]'; [[ $sflat =~ $re ]] && exit 0          # a scheduler fire, not the user
+  re='"source"[[:space:]]*:[[:space:]]*[^"[:space:]]'; [[ $sflat =~ $re ]] && exit 0   # a non-string source: unknown, not the user
+  sflat=""
+  sidof; [ -n "$sid" ] || exit 0
   f="$tdir/$sid"; lm="$f.logmod"; lwhen=""
   if [ -f "$lm" ] && [ ! -L "$lm" ]; then   # the log was edited while tainted: say so once, with the time
     while IFS= read -r -n 200 ln || [ -n "$ln" ]; do case "$ln" in when=*) lwhen="${ln#when=}" ;; esac; done < "$lm"
@@ -349,6 +362,23 @@ f="$tdir/$sid"
 jstr tool_name; tool="$R"
 hit=""    # what makes it sensitive, in words
 logw=0    # 1: the call writes .claude/autopilot/log.md (allowed, but remembered for the next clear)
+# intask=1: this session runs a task (/autopilot:task) — the project's flag says mode=task and this session owns it or it is
+# not bound yet — exactly when scripts/autopilot-task-gate.sh gates this session: world only, strict confirmation, no host
+# shell. A task's world screenshots taint at once, so asking about every world action (and the task's own helpers) would
+# make a task unusable under taint=on; the gate decides those. Everything else still asks.
+intask=0
+case "$tool" in Bash|mcp__arms__*|mcp__plugin_arms_arms__*)
+  troot="${CLAUDE_PROJECT_DIR:-$PWD}"; troot="${troot//"$bs"//}"; tflag="$troot/.claude/autopilot/on"
+  if [ -f "$tflag" ] && [ ! -L "$tflag" ] && [ ! -L "$troot/.claude/autopilot" ] && [ ! -L "$troot/.claude" ]; then
+    towner=""; tmode=""; i=0
+    while [ "$i" -lt 16 ] && { IFS= read -r -n 256 ln || [ -n "$ln" ]; }; do
+      i=$((i + 1)); ln="${ln%"$cr"}"; ln="${ln#"$bom"}"
+      case "$ln" in session=*) [ -z "$towner" ] && towner="${ln#session=}" ;; mode=*) tmode="${ln#mode=}" ;; esac
+    done < "$tflag"
+    tmode="${tmode//[[:space:]]/}"
+    [ "$tmode" = task ] && { [ -z "$towner" ] || [ "$towner" = "$sid" ]; } && intask=1
+  fi ;;
+esac
 
 pathhit() {   # pathhit <path> -> R: why writing this path is sensitive, "" if it is not; sets logw for the log
   local p c out="" IFS=/ ; local -a parts
@@ -847,7 +877,14 @@ case "$tool" in
   NotebookEdit)         jstr notebook_path; target="$R"; pathhit "$target"; [ -n "$R" ] && hit="a write to $R (${target})" ;;
   Bash|PowerShell)
     if [ "${#input}" -gt 200000 ]; then hit="a very long command (${#input} characters, too long to check)"   # no slow parse: ask
-    else nlkeep=1; jstr command; nlkeep=0; cmdhit "$R"; hit="$R"; fi ;;
+    else
+      nlkeep=1; jstr command; nlkeep=0; cmd="$R"; thelp=0
+      # the caller's own task: its helpers (exact form, this plugin's own scripts; the gate's own test) do not ask
+      if [ "$intask" = 1 ] && [ "$tool" = Bash ] && [ -f "${BASH_SOURCE[0]%/*}/autopilot-task-lib.sh" ]; then
+        . "${BASH_SOURCE[0]%/*}/autopilot-task-lib.sh"; tk_helper_cmd "$cmd" && thelp=1
+      fi
+      if [ "$thelp" = 1 ]; then hit=""; else cmdhit "$cmd"; hit="$R"; fi
+    fi ;;
   WebFetch|mcp__fresh-web__*|mcp__plugin_fresh-web_fresh-web__*) urlhit; hit="$R" ;;
   mcp__arms__*|mcp__plugin_arms_arms__*)   # claude-arms: every ACTING tool asks; the read-only ones pass
     act="${tool##*arms__}"
@@ -866,7 +903,13 @@ case "$tool" in
           world_start) hit="arms starts the parallel world ($where)" ;;
           world_stop) hit="arms stops the parallel world ($where)" ;;
           *) hit="a computer-control action (arms $act) $where" ;;
-        esac ;;
+        esac
+        # The caller's own task: the task gate allows only the world (it refuses the host, coordinates, recipes, and makes
+        # strict and outward steps wait for the user's own "confirm <code>"): no second question for world actions, and
+        # world_stop (closing the world) never asks. A call aimed at the host still asks (and the gate refuses it).
+        if [ "$intask" = 1 ]; then
+          case "$where" in *REAL*) [ "$act" = world_stop ] && hit="" ;; *) hit="" ;; esac
+        fi ;;
     esac ;;
   *) exit 0 ;;
 esac
