@@ -5,7 +5,7 @@ Use this only when autopilot was installed as a bare skill (claude.ai upload, a 
 Stop hook is registered automatically and only the status-line script needs copying.
 
 1. Compare `~/.claude/hooks/autopilot-stop.sh`, `~/.claude/hooks/autopilot-statusline.sh` and
-   `~/.claude/hooks/autopilot-settle.sh` (run by the Stopping section) with the scripts below. If a file is missing or differs, write it again exactly.
+   `~/.claude/hooks/autopilot-settle.sh` (run by the Stopping section) and `~/.claude/hooks/autopilot-selftest.sh` (step 4) with the scripts below. If a file is missing or differs, write it again exactly.
 2. In `~/.claude/settings.json` (carefully, overwriting nothing; create it if missing) `hooks.Stop`
    must contain exactly one command running `autopilot-stop.sh`. If there is none, add this entry next
    to whatever is already there:
@@ -24,13 +24,11 @@ Stop hook is registered automatically and only the status-line script needs copy
    into the command instead of `$HOME/.claude`.)
 
 3. Configure the status line and the block cap as described in SKILL.md, section 1, step 5.
-4. Test both scripts in a temporary directory so real data is not touched. The first command must
-   print JSON with `"decision":"block"`, the second `5h: 12%`:
+4. Test both scripts in a temporary directory so real data is not touched (the self-test script is below;
+   write it to `~/.claude/hooks/autopilot-selftest.sh` like the others). It must print `selftest ok`:
 
    ```bash
-   T=$(mktemp -d); mkdir -p "$T/.claude/autopilot"; printf 'session=t\n' > "$T/.claude/autopilot/on"
-   echo '{"session_id":"t"}' | HOME="$T" CLAUDE_CONFIG_DIR="$T/.claude" CLAUDE_PROJECT_DIR="$T" bash ~/.claude/hooks/autopilot-stop.sh
-   echo '{"rate_limits":{"five_hour":{"used_percentage":12,"resets_at":9999999999}}}' | HOME="$T" CLAUDE_CONFIG_DIR="$T/.claude" bash ~/.claude/hooks/autopilot-statusline.sh
+   bash ~/.claude/hooks/autopilot-selftest.sh
    ```
 
 5. **The run's identity, by hand.** Without the plugin there is no `autopilot-worktree.sh`, so at start
@@ -964,3 +962,27 @@ settle "$p/.claude/autopilot"
 exit 0
 ```
 <!-- end: scripts/autopilot-settle.sh -->
+
+## `~/.claude/hooks/autopilot-selftest.sh`
+
+<!-- begin: scripts/autopilot-selftest.sh -->
+```bash
+#!/usr/bin/env bash
+# claude-code-autopilot v2.1.0 — self-test: runs the Stop hook and the status-line script in a temporary home.
+# Usage:  bash autopilot-selftest.sh [scripts folder]   (default: the folder this script is in)
+# Output: one line, "selftest ok: ..." (exit 0) or "selftest FAIL: ..." (exit 1). Writes only in a temporary
+#         directory it removes; never reads or writes the real config or any project. Paths may contain spaces.
+d="${1:-$(cd "$(dirname "$0")" 2>/dev/null && pwd)}"
+for f in autopilot-stop.sh autopilot-statusline.sh; do
+  [ -f "$d/$f" ] || { echo "selftest FAIL: $d/$f is missing"; exit 1; }
+done
+T="$(mktemp -d 2>/dev/null)" || { echo "selftest FAIL: cannot create a temporary directory"; exit 1; }
+trap 'rm -rf "$T"' EXIT
+mkdir -p "$T/.claude/autopilot"; printf 'session=t\n' > "$T/.claude/autopilot/on"
+hook="$(echo '{"session_id":"t"}' | HOME="$T" CLAUDE_CONFIG_DIR="$T/.claude" CLAUDE_PROJECT_DIR="$T" bash "$d/autopilot-stop.sh" 2>&1)"
+line="$(echo '{"rate_limits":{"five_hour":{"used_percentage":12,"resets_at":9999999999}}}' | HOME="$T" CLAUDE_CONFIG_DIR="$T/.claude" bash "$d/autopilot-statusline.sh" 2>&1)"
+case "$hook" in *'"decision":"block"'*) ;; *) echo "selftest FAIL: the Stop hook did not block a held run: ${hook:0:120}" | tr '\n\r' '  '; echo; exit 1 ;; esac
+case "$line" in *'5h: 12%'*) ;; *) echo "selftest FAIL: the status line printed no limit figures: ${line:0:120}" | tr '\n\r' '  '; echo; exit 1 ;; esac
+echo "selftest ok: Stop hook holds a run (decision: block), status line shows 5h: 12%"
+```
+<!-- end: scripts/autopilot-selftest.sh -->
