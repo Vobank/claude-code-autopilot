@@ -40,10 +40,17 @@ if [ -n "$fp$wp" ]; then
   fi
 fi
 
-lang=""
+lang=""; sched=""   # one read of the conf serves both: lang= (first line wins) and the schedule= lines
 if [ -f "$cfgdir/autopilot.conf" ]; then
+  langset=0
   while IFS= read -r ln || [ -n "$ln" ]; do
-    ln="${ln#"$bom"}"; ln="${ln%%#*}"; ln="${ln//[[:space:]]/}"; case "$ln" in lang=*) lang="${ln#lang=}"; break ;; esac
+    ln="${ln#"$bom"}"; ln="${ln%%#*}"
+    case "$ln" in *=*) ;; *) continue ;; esac
+    k="${ln%%=*}"; k="${k//[[:space:]]/}"; v="${ln#*=}"
+    case "$k" in
+      lang)     if [ "$langset" = 0 ]; then langset=1; lang="${v//[[:space:]]/}"; fi ;;
+      schedule) v="${v//$cr/}"; v="${v#"${v%%[![:space:]]*}"}"; if [ -n "$v" ]; then sched="$sched$v$nl"; fi ;;
+    esac
   done < "$cfgdir/autopilot.conf"
 fi
 case "$lang" in ru|RU|Ru|rU) lang=ru ;; esac   # the panel matches case-insensitively too
@@ -79,6 +86,28 @@ if [ -n "$proj" ] && [ -f "$proj/.claude/autopilot/on" ] && [ ! -L "$proj/.claud
     esac
   fi
 fi
+
+# Active schedule= rule (autopilot-schedule.sh next to this script; without it no rule is shown). The weekly reset
+# comes from the usage file, like the hook's, so both pick the same rule. A line that does not parse is shown as such.
+rule=""; lib="${BASH_SOURCE[0]%/*}/autopilot-schedule.sh"
+if [ -n "$sched" ] && [ -f "$lib" ]; then
+  # shellcheck source=autopilot-schedule.sh
+  . "$lib"
+  tnow="${EPOCHSECONDS:-}"; [ -n "$tnow" ] || tnow="$(date +%s)"
+  case "${AUTOPILOT_TEST_NOW:-}" in ''|*[!0-9]*) ;; *) if [ "${AUTOPILOT_TEST:-}" = 1 ]; then tnow="$AUTOPILOT_TEST_NOW"; fi ;; esac
+  twr=0; tfr=0
+  if [ -f "$u" ]; then
+    while IFS= read -r ln || [ -n "$ln" ]; do
+      case "$ln" in week_reset=*) twr="${ln#*=}"; twr="${twr%%.*}"; twr="${twr%"$cr"}" ;; five_reset=*) tfr="${ln#*=}"; tfr="${tfr%%.*}"; tfr="${tfr%"$cr"}" ;; esac
+    done < "$u"
+    case "$twr" in ''|*[!0-9]*) twr=0 ;; esac
+    case "$tfr" in ''|*[!0-9]*) tfr=0 ;; esac
+  fi
+  sched_ctx "$cfgdir" "$tnow" "$tfr"
+  sched_pick "$tnow" "$twr"
+  if [ -n "$SCH_BAD" ]; then rule="⏱ ✗ $SCH_BAD"; elif [ -n "$SCH_RULE" ]; then rule="⏱ $SCH_RULE"; fi
+fi
+[ -n "$rule" ] && mark="${mark:+$mark · }$rule"
 
 orig="$cfgdir/hooks/autopilot-statusline-orig.sh"
 if [ -f "$orig" ] && [ -z "${AUTOPILOT_STATUSLINE:-}" ]; then

@@ -34,7 +34,7 @@ How it works:
   archive), `unlocked` (weekly-limit unlock), `stop` (Stop pressed in the panel or the phone app), `run`
   (the run's identity: its start tag and isolation mode, start step 4), `worktree` (the run's own git
   worktree with `isolation=worktree`), `canary/` and `canary.tsv` (canary review rounds), `bar-status` (results of the bar's `check:` commands), service files
-  `.stamp`, `.idle`, `.progress`.
+  `.stamp`, `.idle`, `.progress`, `.paused` (`five_hour_action=pause`: the 5-hour window the pause was announced for).
 - Thresholds are configurable in `~/.claude/autopilot.conf` (section 2).
 - The hook is a safety net, not a substitute: never end the work on your own initiative.
 
@@ -218,7 +218,7 @@ set, otherwise `~/.claude`.
 
 6. **Flag.** In the project root (the directory Claude Code was started in — your initial working
    directory):
-   `mkdir -p .claude/autopilot && rm -f .claude/autopilot/.stamp .claude/autopilot/.idle .claude/autopilot/.progress .claude/autopilot/stop`,
+   `mkdir -p .claude/autopilot && rm -f .claude/autopilot/.stamp .claude/autopilot/.idle .claude/autopilot/.progress .claude/autopilot/.paused .claude/autopilot/stop`,
    also remove `.claude/autopilot/unlocked` unless the user has just unlocked the weekly limit, then
    write `.claude/autopilot/on` with one `key=value` per line:
    - `session=<your session id>` — so the hook holds only this session. The Bash tool has it in
@@ -267,7 +267,9 @@ Defaults: 70% for both limits, free day — Sunday. The user can change them in
 a log entry plus a real change to the project — before autopilot switches off; 0 disables),
 `stale_minutes` (when another session's run counts as abandoned, start step 2; 0 — never take over),
 `lang` (the language of the panel labels, one of 12 codes, `en` by default; the status line supports `en` and `ru`),
-`isolation` (`branch` by default; `worktree` — work in a git worktree of its own, start step 4).
+`isolation` (`branch` by default; `worktree` — work in a git worktree of its own, start step 4),
+`five_hour_action` (`off` by default: the 5-hour threshold switches autopilot off; `pause`: it stays ON and pauses until the
+window resets, see "Threshold crossed during work" below; any other value counts as `off`).
 
 See everything at once (the expression honours `CLAUDE_CONFIG_DIR`):
 `cfg="${CLAUDE_CONFIG_DIR:-$HOME/.claude}"; cat "$cfg/autopilot-usage" "$cfg/autopilot.conf" 2>/dev/null; date +%s; date +%u`.
@@ -275,11 +277,24 @@ See everything at once (the expression honours `CLAUDE_CONFIG_DIR`):
 out of date (the hook says so in its reason).
 Human-readable reset time: `date -d @N '+%d.%m %H:%M'` (macOS: `date -r N '+%d.%m %H:%M'`).
 
+`schedule=` lines in `autopilot.conf` (grammar in the README) change both thresholds by time of day, date
+or distance to the weekly reset, so the plain 70% above may not be what applies now. Before the checks below run
+`cfg="${CLAUDE_CONFIG_DIR:-$HOME/.claude}"; bash "${CLAUDE_PLUGIN_ROOT}/scripts/autopilot-schedule.sh" --show "$cfg/autopilot.conf"`
+(read-only; a standalone install has no such script: read the `schedule=` lines yourself, apply the README grammar to the current local time, and where in doubt take the stricter number). It prints
+`five_limit=` and `week_limit=` (percent, 0 = that limit is off): in this section use THESE numbers instead of the
+defaults and the `five_hour_limit` / `weekly_limit` values, in the checks and in what you say to the user. `rule=`
+names the active rule, `burn=1` means the weekly quota expires at the reset (say so, and plan parallel work).
+`week_explicit=1`: the rule's own `week<=N` also applies on free days and in the last 24 hours before the reset,
+so the exceptions below do not apply to the weekly limit. If it prints `invalid: ...` a schedule line does not
+parse: do not start autopilot (the hook would switch it off at once), tell the user which line, and say to fix it
+(`/autopilot:doctor` shows it too). If the script is missing or fails for another reason, use the plain thresholds.
+
+(Thresholds below = the effective ones from `--show`.)
 - **5-hour limit at the threshold** — do not start autopilot. Say how much is used and when it
   resets. You may work in normal mode: do the task and stop. This rule always applies, even after
   "yes-yes-yes".
 - **Weekly limit at the threshold** — do not start without permission. Exceptions: today is a free
-  day (Sunday by default) or the weekly reset is less than 24 hours away. Ask in one message:
+  day (Sunday by default) or the weekly reset is less than 24 hours away. (Not with `week_explicit=1`.) Ask in one message:
   "The weekly limit is N% used and resets DD.MM at HH:MM. Autopilot may eat the rest of the week.
   To start anyway, reply "yes-yes-yes"." (In Russian: «да-да-да».)
   - Reply "yes-yes-yes" / «да-да-да» (case, spaces and hyphens do not matter) — start autopilot and
@@ -291,6 +306,14 @@ Human-readable reset time: `date -d @N '+%d.%m %H:%M'` (macOS: `date -r N '+%d.%
   items: bring the current change to a working state or revert it, commit, write in the log where
   you stopped. Then: for the 5-hour limit — the summary from section 9 and the reset time; for the
   weekly one — the summary and the same "yes-yes-yes" question.
+- **5-hour threshold with `five_hour_action=pause`** — the hook does not switch autopilot off: the flag stays and it
+  blocks once with "PAUSED until HH:MM" (the weekly limit and the daily budget are checked first and still switch off).
+  Start nothing new, bring the change to a working state (or revert it), note in the log where you stopped, schedule ONE
+  one-shot wake-up at the reset time + 2 minutes with the CronCreate tool (non-recurring, prompt "continue autopilot: the
+  5-hour window has reset"; with no such tool, tell the user you continue after the reset as soon as they send any
+  message), tell the user briefly and end the turn. The hook then stays silent for the rest of that window
+  (`.claude/autopilot/.paused` holds the window's reset time and the threshold); the pause holds until the window resets (a reset more than 5 h 10 min ahead is not a real window: no pause, the usual OFF) unless
+  the user raises the threshold; after the reset work continues as normal.
 
 ## 3. Token economy
 
