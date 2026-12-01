@@ -4691,6 +4691,13 @@ o="$o$(gall allow PowerShell 'Remove-Item * -Recurse -Force -Exclude .git,.claud
 [ -z "$o" ] && ok "guard: round-4 false denies are allowed (extglob, -Exclude/-Include/-Filter/-WhatIf, grep -v | xargs, find -path/-empty, separators inside -c scripts, reassigned and loop variables, <<\\EOF, <# #>, { } blocks, \$( ), git rm --cached)" || bad "guard r4 false deny" "denied:$o"
 o="$(gall deny Bash 'git rm -f .claude/autopilot/on' 'git clean -fdx .claude' 'find .claude -type f -delete' 'echo ${#x}; rm -f .claude/autopilot/on')"
 [ -z "$o" ] && ok "guard: git rm / git clean naming the flag or .claude, find .claude -type f -delete, a removal after \${#x} are denied" || bad "guard git/find" "allowed:$o"
+# review 5: clustered dry-run flags, folders-only globs and env -C are allowed; the plain forms stay denied
+o="$(gall allow Bash 'git clean -dn .claude' 'git clean -ndx -- .claude/worktrees .claude' 'git rm -rn .claude' 'git clean -e .claude -fd' \
+  'rm -rf .claude/autopilot/*/' 'env -C /tmp/fx rm -rf .claude')"
+[ -z "$o" ] && ok "guard: git -dn/-ndx/-rn dry runs, a folders-only glob (.claude/autopilot/*/) and env -C are allowed" || bad "guard r5 false deny" "denied:$o"
+o="$(gall deny Bash 'git rm -rf .claude' 'git rm --force .claude/autopilot/on' 'rm -rf .claude/autopilot/*' 'rm -rf .claude/autopilot/' \
+  'rm -rf .claude/*/' 'env FOO=1 rm -rf .claude')"
+[ -z "$o" ] && ok "guard: git rm -rf/--force, .claude/autopilot/*, .claude/*/ and env FOO=1 rm stay denied" || bad "guard r5 deny" "allowed:$o"
 # MED5: absolute paths outside this project are never guarded; mv only by its sources
 o="$(gall allow Bash 'rm -rf /tmp/autopilot-test/.claude' 'rm -f \"/c/Users/x/proj/.claude/autopilot/on\"' 'rm -rf ~/.claude' \
   'mv tmp.flag .claude/autopilot/on' 'mv /tmp/new.md .claude/autopilot/' 'mv -t .claude/autopilot /tmp/new.md')"
