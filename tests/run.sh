@@ -4719,6 +4719,8 @@ o="$(gall deny Bash 'git rm -rf .claude' 'git rm --force .claude/autopilot/on' '
 # review 6: env -C changes the directory of its own command only
 o="$(gall deny Bash 'env -C sub ls .claude; rm -f .claude/autopilot/on' 'env -C fx rm -rf .claude && rm -rf .claude/autopilot')"
 [ -z "$o" ] && ok "guard: env -C does not hide the commands after it" || bad "guard r6 env -C" "allowed:$o"
+o="$(gall allow Bash 'env -C /x true > .claude/autopilot/stop; rm -f .claude/autopilot/on' 'env -C/x rm -rf .claude')"
+[ -z "$o" ] && ok "guard: env -C keeps its redirections (a stop write counts) and takes -C/dir glued" || bad "guard r7 env -C" "denied:$o"
 gone="$(awk '/Another session.s task, gone/ {f=1} f && /end your turn/ {print; exit} f' skills/stop/SKILL.md)"
 case "$gone" in *"touch '<project root>/.claude/autopilot/stop' && rm -f '<project root>/.claude/autopilot/on'"*) ok "stop skill: clearing a gone session's task records the stop before deleting the flag" ;; *) bad "stop skill gone task" "no touch of the stop file" ;; esac
 # MED5: absolute paths outside this project are never guarded; mv only by its sources
