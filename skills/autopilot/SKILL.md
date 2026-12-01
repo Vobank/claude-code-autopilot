@@ -595,7 +595,9 @@ When the user asks to stop:
 
 1. First record the user's request: `touch '<project root>/.claude/autopilot/stop'` — the plugin's flag guard (a
    PreToolUse hook; standalone installs have none, write the file all the same) refuses removing the flag without it
-   (or a passed deadline); never create it unless the user asked to stop. Then settle the run file while the flag still exists (afterwards an earlier run's leftover could not be
+   (or a passed deadline); never create it unless the user asked to stop. It counts only after the user's own stop in
+   this session (their prompt: stop, «стоп», /autopilot stop, /autopilot:stop — the prompt hook records it), or the
+   panel's/phone's `stop=1`: a stop file you write on your own is ignored and removed, and the run goes on. Then settle the run file while the flag still exists (afterwards an earlier run's leftover could not be
    told from this run's), with the settle script — the same code the Stop hook runs when it switches
    autopilot off itself. Pass the absolute project root (the hook's messages show it), whatever directory
    your shell is in — with isolation it is often inside the run's worktree. Plugin install:
