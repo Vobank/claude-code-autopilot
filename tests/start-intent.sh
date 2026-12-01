@@ -182,6 +182,40 @@ want_miss "zero duration (English)"             'enable autopilot for 0 hours'
 want_miss "zero duration (Russian)"             'Включи автопилот на 0 минут'
 want_miss "greeting only as a whole word"       'Приветствие включи автопилот.'
 want_hit  "a question inside a longer goal still counts" '/autopilot why is the build slow? fix it'
+# review round 5: Russian off-words with punctuation and in all caps, «пожалуйста,» without a space
+for w in 'Пауза!' 'пауза, потом продолжим' 'ВЫКЛ' 'ПАУЗА' 'Статус!' 'СТАТУС.' 'ЗАКОНЧИ' 'Пожалуйста,стоп' \
+         'ПОЖАЛУЙСТА, СТОП' 'Хватит!' 'отмени запуск' 'Прекрати.' 'ЗУПИНИ' 'будь ласка, зупини'; do
+  want_miss "/autopilot $w" "/autopilot $w"
+done
+want_hit  "goal: статус проекта"                '/autopilot статус проекта довести до релиза'
+want_hit  "goal: паузы в плеере"                '/autopilot паузы в плеере'
+want_hit  "goal: стопка задач (again, after the rewrite)" '/autopilot стопка задач'
+want_hit  "all caps: РАБОТАЙ В АВТОПИЛОТЕ"      'РАБОТАЙ В АВТОПИЛОТЕ'
+want_hit  "all caps: ИСПОЛЬЗУЙ НАВЫК АВТОПИЛОТ" 'ИСПОЛЬЗУЙ НАВЫК АВТОПИЛОТ.'
+want_hit  "greeting «Ну,»"                       'Ну, включи автопилот'
+want_hit  "greeting «Так,»"                      'Так, запусти автопилот на 2 часа.'
+# review round 6: more off-words, a sign right after the word, a dot glued to the command, units in caps, "für"
+for w in 'enough' 'deactivate' 'turn it off' 'shut down' 'shut it down' 'стой' 'Стой!' 'stop…' 'Стоп…' \
+         '«стоп»' '- stop' '\"stop\"'; do
+  want_miss "/autopilot $w" "/autopilot $w"
+done
+want_miss "expanded form: Стоп…"                 '<command-message>autopilot</command-message>\n<command-name>/autopilot</command-name>\n<command-args>Стоп…</command-args>'
+want_miss "a file name is not the command"      '/autopilot.sh fails on Windows, fix it'
+want_miss "a file name is not the command (md)" '/autopilot.md is outdated'
+want_hit  "goal: stop-motion"                   '/autopilot stop-motion preview for the editor'
+want_hit  "goal: enough tests"                  '/autopilot enough tests for the parser'
+want_hit  "goal: стойка регистрации"            '/autopilot стойка регистрации'
+want_hit  "caps unit: НА 5 МИНУТЫ"              'ЗАПУСТИ АВТОПИЛОТ НА 5 МИНУТЫ'
+want_hit  "caps unit: НА 2 ГОДИНИ"              'УВІМКНИ АВТОПІЛОТ НА 2 ГОДИНИ'
+want_hit  "capitalised unit: на 2 Часа"         'Включи автопилот на 2 Часа'
+want_hit  "German für"                          'Bitte aktiviere den Autopilot für 2 Stunden'
+new_case; rm -f "$A/on"; SID=s16
+t=$(date +%s); intent 'Включи автопилот на 2 Ч'; u="$(untilof)"
+near "$u" "$t" 7200 && ok "на 2 Ч -> until now+2 h" || bad "until 2 Ч" "got '$u'"
+rm -f "$(PEND)"
+t=$(date +%s); intent 'Bitte aktiviere den Autopilot für 90 Minuten'; u="$(untilof)"
+near "$u" "$t" 5400 && ok "für 90 Minuten -> until now+90 min" || bad "until für" "got '$u'"
+rm -f "$(PEND)"
 # a decline written from PowerShell is UTF-16 (NUL bytes between letters): still a decline
 new_case; rm -f "$A/on"; SID=s14
 intent 'Enable autopilot'; hook

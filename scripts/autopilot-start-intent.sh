@@ -16,13 +16,15 @@
 # Recognised (the first 300 bytes of the prompt; Cyrillic letters take two bytes each):
 #   1. /autopilot, /autopilot:autopilot at the start (leading spaces/new lines allowed), typed or as Claude Code expands it
 #      (<command-message>… <command-name>/autopilot:autopilot</command-name> <command-args>…), with any goal after it
-#      — but not when its first argument switches off or asks, as a whole word (stop, off, disable, pause, cancel,
-#      halt, quit, exit, kill, abort, turn/switch off, optionally after "please"; status, help, end only as the whole
-#      argument; стоп, выкл, выключ…, отключ…, останов…, заверш…, законч…, хватит, пауза, статус, вимкн…, зупини…,
-#      optionally after «пожалуйста»), and never while a run is on in this project (then nothing is recorded: an
-#      argument the off-words miss must not come back as "start autopilot" when that run ends). A new line right
-#      after the command is fine. An argument that is a whole question ("status?", «сколько ещё осталось?») is not a
-#      start; nor is a zero duration ("for 0 hours").
+#      — but not when its first argument switches off or asks, as a whole word (stop, off, disable, deactivate, pause, cancel,
+#      halt, quit, exit, kill, abort, turn/switch (it) off, shut (it) down, optionally after "please"; status, help, end, enough only as the whole
+#      argument; стоп, стой, пауза, выкл, отмена, хватит, выключ…, отключ…, останов…, заверш…, законч…, прекрат…, отмени…,
+#      вимкн…, зупини…, lower case, capitalised or all caps, followed by punctuation or not; статус only as the
+#      whole argument; optionally after «пожалуйста»/«будь ласка»), and never while a run is on in this project
+#      (then nothing is recorded: an argument the off-words miss must not come back as "start autopilot" when that
+#      run ends). A new line right after the command is fine. An argument that ends with "?" ("status?",
+#      «сколько ещё осталось?») is not a start; nor is a zero duration ("for 0 hours"), nor a
+#      name glued to the command ("/autopilot.sh fails"). An off-word ends at any sign, also "…" or "»".
 #   2. Plain language only when the WHOLE first sentence of the prompt is the command (an optional leading
 #      greeting/filler word and "please"; an optional duration; then the end of the prompt, "." or "!", or a new
 #      line): "enable|turn on|switch on|start|launch|activate (the) autopilot", "aktiviere (den) Autopilot",
@@ -68,34 +70,49 @@ rest="${rest:${#BASH_REMATCH[0]}}"; rest="${rest:0:700}"
 re='^((\\.|[^"\\])*)'; [[ $rest =~ $re ]]; p="${BASH_REMATCH[1]}"
 p="${p//\\r\\n/. }"; p="${p//\\n/. }"; p="${p//\\r/ }"; p="${p//\\t/ }"; p="${p//\\\"/\"}"; p="${p//\\\\/\\}"
 p="${p#"${p%%[![:space:].]*}"}"; p="${p:0:300}"   # (a leading new line became ". ")
+p="${p//für/fuer}"; p="${p//Für/Fuer}"; p="${p//FÜR/FUER}"   # German "für" without a non-ASCII regex
 [ -n "$p" ] || miss
 
 hit=0; after=""   # after: the text right after the command (where a deadline may follow)
 # Off-words: the first argument switches autopilot off or asks about it. Whole words only ("end-to-end tests",
 # "status bar", «стопка задач», «выкладка» are goals); status/help/end only as the whole argument.
-offen='^[[:space:].]*((please|pls),?[[:space:]]+)?((stop|off|disable|pause|cancel|halt|quit|exit|kill|abort|turn[[:space:]]+off|switch[[:space:]]+off)([[:space:]]|[.!?,;:]|$)|(status|help|end)[[:space:].!?]*$)'
+# A word ends at anything but a letter, digit, "_" or "-" (so "stop…", "stop»" end it; "stop-motion" does not).
+offen='^[[:space:].'\''"(-]*((please|pls),?[[:space:]]+)?((stop|off|disable|deactivate|pause|cancel|halt|quit|exit|kill|abort|(turn|switch)[[:space:]]+(it[[:space:]]+)?off|shut[[:space:]]+(it[[:space:]]+)?down)([^[:alnum:]_-]|$)|(status|help|end|enough)[[:space:].!?]*$)'
 offru() {   # offru <text>: does it start with a Russian/Ukrainian off-word? (case patterns, no regex)
-  local t="${1#"${1%%[![:space:].]*}"}"
-  case "$t" in "пожалуйста"[[:space:],]*|"Пожалуйста"[[:space:],]*|"будь ласка"[[:space:],]*|"Будь ласка"[[:space:],]*)
-    case "$t" in "будь"*|"Будь"*) t="${t#* }" ;; esac; t="${t#* }"; t="${t#"${t%%[![:space:],]*}"}" ;; esac
+  # Cyrillic has no case folding here (bytewise), so each word is listed lower case, capitalised and all caps.
+  local t="${1#"${1%%[![:space:].]*}"}" w e
+  case "$t" in "«"*) t="${t#«}" ;; '"'*|"- "*|"-"*) t="${t#[\"-]}"; t="${t#"${t%%[![:space:]]*}"}" ;; esac
+  for w in "пожалуйста" "Пожалуйста" "ПОЖАЛУЙСТА" "будь ласка" "Будь ласка" "БУДЬ ЛАСКА"; do
+    case "$t" in "$w"[[:space:][:punct:]]*) t="${t#"$w"}"; t="${t#"${t%%[![:space:][:punct:]]*}"}"; break ;; esac
+  done
+  # whole words: followed by the end, a space, punctuation or a non-Cyrillic sign («Пауза!», «пауза, потом…»,
+  # «ВЫКЛ», «Стоп…», «стоп»»; UTF-8 lead bytes \xc2 « » and \xe2 … — never start a Cyrillic letter)
+  for w in стоп Стоп СТОП стой Стой СТОЙ пауза Пауза ПАУЗА выкл Выкл ВЫКЛ отмена Отмена ОТМЕНА хватит Хватит ХВАТИТ; do
+    case "$t" in "$w"|"$w"[[:space:][:punct:]]*|"$w"$'\xc2'*|"$w"$'\xe2'*) return 0 ;; esac
+  done
+  # English off-words followed by such a sign ("stop…", "Stop»"): the off-word regex cannot see non-ASCII bytes
+  for w in stop Stop STOP off Off OFF disable Disable pause Pause PAUSE cancel Cancel quit Quit exit Exit enough Enough; do
+    case "$t" in "$w"$'\xc2'*|"$w"$'\xe2'*) return 0 ;; esac
+  done
+  # «статус» only as the whole argument («Статус!», «статус?»), like "status": «статус проекта» is a goal
+  e="${t%"${t##*[![:space:][:punct:]]}"}"
+  case "$e" in статус|Статус|СТАТУС) return 0 ;; esac
+  # stems: every form of the verb (выключи, выключай, отключить, остановись, заверши, закончи, прекрати, отмени…)
   case "$t" in
-    "стоп"|"стоп "*|"стоп."*|"стоп!"*|"стоп,"*|"стоп?"*|"Стоп"|"Стоп "*|"Стоп."*|"Стоп!"*|"Стоп,"*|"Стоп?"*|\
-    "СТОП"|"СТОП "*|"СТОП."*|"СТОП!"*|"СТОП,"*|"прекрати"*|"Прекрати"*|"ПРЕКРАТИ"*|"отмена"*|"Отмена"*|"ОТМЕНА"*|\
-    "статус"|"статус."*|"статус?"*|"Статус"|"Статус."*|"Статус?"*|"СТАТУС"*|"пауза"|"пауза "*|"пауза."*|"Пауза"|"Пауза "*|"Пауза."*|\
-    "выкл"|"выкл "*|"выкл."*|"Выкл"|"Выкл "*|"Выкл."*|"выключ"*|"Выключ"*|"ВЫКЛЮЧ"*|"отключ"*|"Отключ"*|"ОТКЛЮЧ"*|\
-    "останов"*|"Останов"*|"ОСТАНОВ"*|"заверш"*|"Заверш"*|"ЗАВЕРШ"*|"законч"*|"Законч"*|"хватит"*|"Хватит"*|"ХВАТИТ"*|\
-    "вимкн"*|"Вимкн"*|"ВИМКН"*|"зупини"*|"Зупини"*) return 0 ;;
+    выключ*|Выключ*|ВЫКЛЮЧ*|отключ*|Отключ*|ОТКЛЮЧ*|останов*|Останов*|ОСТАНОВ*|заверш*|Заверш*|ЗАВЕРШ*|\
+    законч*|Законч*|ЗАКОНЧ*|прекрат*|Прекрат*|ПРЕКРАТ*|отмени*|Отмени*|ОТМЕНИ*|\
+    вимкн*|Вимкн*|ВИМКН*|зупини*|Зупини*|ЗУПИНИ*) return 0 ;;
   esac
   return 1
 }
-asks() {   # asks <text>: is the whole argument a question ("/autopilot status?", «/autopilot сколько ещё осталось?»)?
+asks() {   # asks <text>: does the argument end with "?" ("/autopilot status?", «/autopilot сколько ещё осталось?»)?
   local t="${1%"${1##*[![:space:].]}"}"   # trailing spaces and the ". " a new line became
   case "$t" in *'?') return 0 ;; esac
   return 1
 }
 # 1. the slash command, typed or expanded by Claude Code (a new line after it became ". ")
 shopt -s nocasematch
-re='^/(autopilot:)?autopilot([[:space:].]|$)'
+re='^/(autopilot:)?autopilot([[:space:]]|\.([[:space:]]|$)|$)'   # "/autopilot.sh …" is not the command
 if [[ $p =~ $re ]]; then
   after="${p:${#BASH_REMATCH[0]}}"; after=" $after"
   if [[ $after =~ $offen ]]; then shopt -u nocasematch; miss; fi
@@ -125,10 +142,14 @@ if [ "$hit" = 0 ]; then
   fi
 fi
 shopt -u nocasematch
+# Russian/Ukrainian duration units, lower case, capitalised and all caps (no case folding for Cyrillic here)
+ru_h='часов|часа|час|ч|Часов|Часа|Час|Ч|ЧАСОВ|ЧАСА|ЧАС|годин|години|годину|Годин|Години|Годину|ГОДИН|ГОДИНИ|ГОДИНУ'
+ru_m='минуты|минуту|минут|мин|Минуты|Минуту|Минут|Мин|МИНУТЫ|МИНУТУ|МИНУТ|МИН|хвилин|хвилини|хвилину|хв|Хвилин|Хвилини|Хвилину|Хв|ХВИЛИН|ХВИЛИНИ|ХВИЛИНУ|ХВ'
 if [ "$hit" = 0 ]; then
   q="$p"
   case "$q" in   # one leading greeting or filler word
-    "Привет"[[:space:][:punct:]]*|"привет"[[:space:][:punct:]]*|"Ну "*|"ну "*|"Так "*|"так "*|"Теперь"[[:space:][:punct:]]*|\
+    "Привет"[[:space:][:punct:]]*|"привет"[[:space:][:punct:]]*|"Ну "*|"ну "*|"Ну, "*|"ну, "*|"Так "*|"так "*|"Так, "*|\
+    "так, "*|"Теперь"[[:space:][:punct:]]*|\
     "теперь"[[:space:][:punct:]]*|"Давай"[[:space:][:punct:]]*|"давай"[[:space:][:punct:]]*|"Пожалуйста"[[:space:][:punct:]]*|\
     "пожалуйста"[[:space:][:punct:]]*|"Слушай"[[:space:][:punct:]]*|"слушай"[[:space:][:punct:]]*|"Окей"[[:space:][:punct:]]*|\
     "окей"[[:space:][:punct:]]*|"Ок "*|"ок "*|"Ок,"*|"ок,"*|"Привіт"[[:space:][:punct:]]*|"привіт"[[:space:][:punct:]]*)
@@ -137,15 +158,16 @@ if [ "$hit" = 0 ]; then
   ph=""
   for x in "включи автопилот" "Включи автопилот" "ВКЛЮЧИ АВТОПИЛОТ" "включай автопилот" "Включай автопилот" \
            "ВКЛЮЧАЙ АВТОПИЛОТ" "запусти автопилот" "Запусти автопилот" "ЗАПУСТИ АВТОПИЛОТ" "запускай автопилот" \
-           "Запускай автопилот" "работай в автопилоте" "Работай в автопилоте" "используй навык автопилот" \
-           "Используй навык автопилот" "увімкни автопілот" "Увімкни автопілот" "УВІМКНИ АВТОПІЛОТ" \
-           "запусти автопілот" "Запусти автопілот"; do
+           "Запускай автопилот" "ЗАПУСКАЙ АВТОПИЛОТ" "работай в автопилоте" "Работай в автопилоте" \
+           "РАБОТАЙ В АВТОПИЛОТЕ" "используй навык автопилот" "Используй навык автопилот" \
+           "ИСПОЛЬЗУЙ НАВЫК АВТОПИЛОТ" "увімкни автопілот" "Увімкни автопілот" "УВІМКНИ АВТОПІЛОТ" \
+           "запусти автопілот" "Запусти автопілот" "ЗАПУСТИ АВТОПІЛОТ"; do
     case "$q" in "$x"*) ph="$x"; break ;; esac
   done
   if [ -n "$ph" ]; then
     after="${q:${#ph}}"
     # non-ASCII regex, evaluated with nocasematch OFF (see the header)
-    re='^([[:space:]]+(на|НА|На)[[:space:]]+[0-9]{1,6}[[:space:]]*(часов|часа|час|ч|ЧАСОВ|ЧАСА|ЧАС|годин|години|годину|минуты|минуту|минут|мин|МИНУТ|МИН|хвилин|хвилини|хвилину|хв))?[[:space:]]*([.!]+([[:space:]]|$)|$)'
+    re="^([[:space:]]+(на|НА|На)[[:space:]]+[0-9]{1,6}[[:space:]]*(${ru_h}|${ru_m}))?[[:space:]]*([.!]+([[:space:]]|\$)|\$)"
     [[ $after =~ $re ]] && hit=1
   fi
 fi
@@ -162,10 +184,10 @@ if [[ $after =~ $re ]]; then
 fi
 shopt -u nocasematch
 if [ -z "$n" ]; then
-  re='^[[:space:]]+(на|НА|На)[[:space:]]+([0-9]{1,6})[[:space:]]*(часов|часа|час|ч|ЧАСОВ|ЧАСА|ЧАС|годин|години|годину|минуты|минуту|минут|мин|МИНУТ|МИН|хвилин|хвилини|хвилину|хв)([[:space:][:punct:]]|$)'
+  re="^[[:space:]]+(на|НА|На)[[:space:]]+([0-9]{1,6})[[:space:]]*(${ru_h}|${ru_m})([[:space:][:punct:]]|\$)"
   if [[ $after =~ $re ]]; then
-    n="${BASH_REMATCH[2]}"
-    case "${BASH_REMATCH[3]}" in часов|часа|час|ч|ЧАСОВ|ЧАСА|ЧАС|годин|години|годину) mul=3600 ;; *) mul=60 ;; esac
+    n="${BASH_REMATCH[2]}"; mul=60; u="${BASH_REMATCH[3]}"
+    re="^(${ru_h})\$"; [[ $u =~ $re ]] && mul=3600
   fi
 fi
 if [ -n "$n" ]; then
