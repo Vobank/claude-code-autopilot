@@ -16,8 +16,8 @@
 # component that matches them (.claude/autopilot/*, .claude/*); find also from the root with -name on.
 # Allowed on purpose (indirect): variables of any kind ($F, ${F}, $env:X, loop variables), ~, $( ) and backticks,
 # extglob and @( ) words, xargs and anything fed through a pipe, eval/iex, .NET calls, ( ) arguments, heredoc and
-# here-string bodies, comments (# and <# #>), -Include/-Filter/-Exclude/-WhatIf, git rm --cached, git rm/clean -n (also
-# clustered: -dn) and -e, find with -path/-regex/-prune/-empty/!/-not or any other test, scripts (python, node), env -C,
+# here-string bodies, comments (# and <# #>), -Include/-Filter/-Exclude/-WhatIf, git rm --cached, git rm/clean with a
+# short-option cluster holding n or e (-n, -dn, -e: dry run or exclude), find with -path/-regex/-prune/-empty/!/-not or any other test, scripts (python, node), env -C,
 # a glob ending in / (folders only: .claude/autopilot/*/).
 # Let through even then: .claude/autopilot/stop exists or the same command writes it BEFORE the removal (touch, > or
 # >>, tee, New-Item, Set-Content, Add-Content, Out-File: the stop flow `touch .../stop && rm -f .../on`); the flag has a
@@ -268,7 +268,7 @@ check() {   # check <text> <mode: b bash, p PowerShell, c cmd> <depth>: every si
           while [ "$j" -lt "$n" ]; do
             o="${W[j]}"
             case "$o" in
-              -?*) j=$((j + 1)); case "$w:$o" in env:-C|env:--chdir*) cwd="" ;; esac   # env -C: another directory
+              -?*) j=$((j + 1)); case "$w:$o" in env:-C|env:--chdir*) continue 3 ;; esac   # env -C: another directory, this command only
                    case "$w:$o" in sudo:-[ughpCUrtD]|env:-[uCS]|nice:-n|timeout:-[sk]) j=$((j + 1)) ;; esac ;;
               *=*) [ "$w" = env ] || break; j=$((j + 1)) ;;
               *) break ;;
