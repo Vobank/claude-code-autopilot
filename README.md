@@ -568,7 +568,7 @@ See `scripts/autopilot-lessons.sh`.
   means a log entry **and**, in git projects, an actual change to the project's files since the last
   stop (a new commit, or any changed or untracked file modified since the previous stop — editing the
   same file again counts); editing only the log does not count.
-- **Scoped.** The hook never pulls another session into autopilot; it holds only the owning session.
+- **Scoped.** The hook never pulls another session into autopilot; it holds only the owning session — and, at most twice, a turn whose own prompt was your explicit autopilot command but which ended without starting (sure start).
   If the flag has no owner (no session id was available, e.g. the skill was uploaded to claude.ai), it binds only a session
   whose own tool call wrote the flag's random nonce (reading the flag is not enough). It reads a few small state files, never executes
   their content and never touches the network. See [SECURITY.md](SECURITY.md).
@@ -650,7 +650,7 @@ exists, remove `CLAUDE_CODE_STOP_HOOK_BLOCK_CAP` from that project's `.claude/se
 `~/.claude/autopilot-taint/` (taint records), `~/.claude/autopilot-daybase`, `~/.claude/autopilot-lastseen`, `~/.claude/autopilot-other`
 (markers the Stop hook writes), `~/.claude/autopilot-present` and `~/.claude/autopilot-five-cap` (only if you made them),
 `~/.claude/autopilot/` (approved and pending lessons), `~/.claude/autopilot-canary/` (sealed reviewer-canary files; normally removed
-after each round). Everything under `~/.claude` is `$CLAUDE_CONFIG_DIR` when that is set. Project state
+after each round), `~/.claude/autopilot-pending/` (sure-start records). Everything under `~/.claude` is `$CLAUDE_CONFIG_DIR` when that is set. Project state
 (`.claude/autopilot/`, `autopilot-start-*` tags, `autopilot/*` branches) is left alone unless you ask
 for it to be deleted.
 
@@ -666,9 +666,10 @@ skills/lessons                     /autopilot:lessons (lists pending lessons, pr
 skills/task                        /autopilot:task (task mode: one job in the arms world, then a report)
 agents/                            architect, reviewer, scout, saboteur
 hooks/hooks.json                   registers the Stop hook, the taint guard (Pre/Post/UserPromptSubmit), the task gate
-                                   (PreToolUse on every tool, PostToolUse on arms world calls) and task-confirm (UserPromptSubmit)
+                                   (PreToolUse on every tool, PostToolUse on arms world calls), task-confirm and sure start (UserPromptSubmit)
 scripts/                           hook, taint guard, status-line, doctor, review-packet, worktree and canary sources;
-                                   autopilot-task-{gate,confirm,start,stop,report,lib}.sh (task mode); autopilot-try.sh
+                                   autopilot-task-{gate,confirm,start,stop,report,lib}.sh (task mode); autopilot-try.sh;
+                                   autopilot-start-intent.sh (sure start)
 tests/run.sh                       test suite (Linux, macOS, Git Bash)
 evals/                             behavioural evals for `claude plugin eval`
 tools/build.sh, tools/package.sh   embed scripts into the skill; build autopilot.zip

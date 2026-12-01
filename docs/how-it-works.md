@@ -8,7 +8,7 @@ autopilot leans on Claude Code's own mechanisms:
 | Part | Role |
 |---|---|
 | Skill `autopilot` | The method: discovery, bar, architecture, slices, gates, review, log, limits, stopping |
-| Stop hook | A Claude Code hook that fires whenever Claude tries to end its turn. While `.claude/autopilot/on` exists it sends Claude back to work — only in the session that owns the flag. Switches autopilot off on deadline, limits or spinning |
+| Stop hook | A Claude Code hook that fires whenever Claude tries to end its turn. While `.claude/autopilot/on` exists it sends Claude back to work — only in the session that owns the flag (plus sure start: at most twice, a turn whose own prompt was the user's explicit autopilot command but which ended unstarted). Switches autopilot off on deadline, limits or spinning |
 | Status line | Claude Code exposes limit usage only to the status line, so the script saves it for the hook and shows `5h: 23% · week: 41% · ▶ autopilot` |
 | Agents | `autopilot:architect` (opus) drafts and critiques designs, `autopilot:reviewer` (opus) reviews unanchored, `autopilot:scout` (haiku) does cheap read-only searches and summaries, `autopilot:saboteur` (sonnet) plants known bugs into a throwaway copy for canary review rounds (`scripts/autopilot-canary.sh`) |
 | Log | `.claude/autopilot/log.md` — memory between rounds |

@@ -72,7 +72,10 @@ Task mode (`/autopilot:task`) is not available standalone: it needs the plugin's
 #         Never executes their content, never touches the network.
 # Writes: when it switches autopilot off itself it settles <project>/.claude/autopilot/run first (settle below:
 #         appends stopped=<stamp>, or moves an earlier run's leftover to run.stale-<epoch>), then deletes the flag.
-# Safety: the hook never pulls a session into autopilot: it holds only the session that owns the flag.
+#         Sure start: <config>/autopilot-pending/<session id> (written by autopilot-start-intent.sh on the user's own
+#         explicit command; this hook rewrites its blocks= counter and deletes it).
+# Safety: the hook never pulls a session into autopilot: it holds only the session that owns the flag — and, at most
+#         twice, a turn whose own prompt was the user's explicit autopilot command (sure start) that ended unstarted.
 #         A stale flag is taken over only by the skill, on an explicit "enable autopilot".
 # Churn:   rarely (every 5th progress stop) it also runs scripts/autopilot-churn.sh (read-only) and
 #         adds a one-line advice when the same code keeps flipping across the run's commits.
@@ -285,6 +288,33 @@ if [ ! -f "$flag" ]; then
       fi
     fi
   fi
+  # Sure start: the user's own prompt was an explicit autopilot command (scripts/autopilot-start-intent.sh wrote
+  # <config>/autopilot-pending/<session id>), yet the turn ends without a flag. Hold it at most twice with the start
+  # instruction; a valid reason not to start is recorded by the model as a `declined` line in that file. The file
+  # lives in the user's config, per session: a project cannot plant it, another session cannot trigger it.
+  pf="$cfgdir/autopilot-pending/$sid"
+  if [ -n "$sid" ] && [ -f "$pf" ] && [ ! -L "$pf" ]; then
+    pat=""; puntil=""; proot=""; pblocks=0; pdecl=""; ln=""; i=0; clock
+    while [ "$i" -lt 16 ] && { IFS= read -r -n 1024 ln || [ -n "$ln" ]; }; do
+      i=$((i + 1)); ln="${ln%"$cr"}"
+      case "$ln" in
+        at=*) digits "${ln#at=}"; pat="$R" ;;
+        until=*) digits "${ln#until=}"; puntil="$R" ;;
+        root=*) proot="${ln#root=}" ;;
+        blocks=*) digits "${ln#blocks=}"; pblocks="${R:-0}" ;;
+        *declined*) pdecl=1 ;;   # any line naming it (a PowerShell write is UTF-16: read drops its NUL bytes)
+      esac
+    done < "$pf"
+    if [ -n "$pdecl" ] || [ -z "$pat" ] || [ "$pat" -gt "$now" ] || [ $((now - pat)) -gt 1800 ] \
+       || [ "$pblocks" -ge 2 ] || [ "$proot" != "$root" ]; then
+      rm -f "$pf" 2>/dev/null
+    else
+      printf 'session=%s\nat=%s\nuntil=%s\nroot=%s\nblocks=%s\n' "$sid" "$pat" "$puntil" "$proot" $((pblocks + 1)) > "$pf" 2>/dev/null
+      dl=""; [ -n "$puntil" ] && dl=" The command set a deadline: write until=$puntil into the flag."
+      qpf="${pf//\'/\'\\\'\'}"   # single-quoted for the shell command below ('  ->  '\'')
+      block "AUTOPILOT WAS NOT STARTED, but the user's own prompt looked like an explicit command to start it (recognised by the plugin's prompt hook, not by you). If it was one, do the start steps of the autopilot skill now, through the flag (section 1, steps 1-8).$dl A small, finite or already-finished-looking goal is not a reason to skip it: the user decided, so raise the bar until the deadline (Convergence, section 6). Do not start only if the prompt was not a request to start autopilot now (it describes a feature or a bug, or quotes the phrase), or for a reason the skill names (limits of section 2, Fable/Mythos model, no shell, another live session owns the flag, foreign state in .claude/autopilot): then tell the user which one in one line and record that you declined, in the Bash tool: echo declined >> '$qpf'"
+    fi
+  fi
   # Clean up only what is there: `rm` is a fork (~30 ms on Windows), and most stops of most sessions get here.
   for f in "$stamp" "$idlef" "$progf" "$pausef" "$unl" "$stopf"; do
     if [ -e "$f" ] || [ -L "$f" ]; then rm -f "$stamp" "$idlef" "$progf" "$pausef" "$unl" "$stopf" 2>/dev/null; break; fi
@@ -433,7 +463,12 @@ claim() {   # bind the flag to this session: under a lock, re-validated, rewritt
 [ -z "$sid" ] && { [ -n "$owner" ] || [ -n "$nonce" ]; } && exit 0
 if [ -n "$sid" ] && [ "$owner" != "$sid" ]; then
   # Another session owns the run (even if it looks gone: takeover is the skill's job, on explicit request).
-  [ -n "$owner" ] && exit 0
+  # A start command recorded for this session (sure start) cannot be carried out while it is on: forget it, so it
+  # never holds a later turn of this session after that run ends.
+  if [ -n "$owner" ]; then
+    { [ -e "$cfgdir/autopilot-pending/$sid" ] || [ -L "$cfgdir/autopilot-pending/$sid" ]; } && rm -f "$cfgdir/autopilot-pending/$sid" 2>/dev/null
+    exit 0
+  fi
   # Unowned flag (session id was not substituted when the flag was written): bind only the session that wrote
   # the flag — its transcript has the exact nonce inside one of its own tool calls ("tool_use" line). Merely
   # reading the flag (the nonce in a tool *result*, or quoted in thinking or text) or a longer token that
@@ -456,6 +491,10 @@ fi
 
 # The run is this session's: a reason kept from an earlier switch-off belongs to a finished run.
 { [ -f "$offnote" ] || [ -L "$offnote" ]; } && rm -f "$offnote"
+# ... and a recorded start command (sure start, above) is fulfilled.
+if [ -n "$sid" ] && { [ -e "$cfgdir/autopilot-pending/$sid" ] || [ -L "$cfgdir/autopilot-pending/$sid" ]; }; then
+  rm -f "$cfgdir/autopilot-pending/$sid" 2>/dev/null
+fi
 
 # Flight recorder: one JSON line per stop of this held run in $d/flight.jsonl, for tools/replay.py — the time, the
 # stop's number in this run, the event (round, or off and why), progress, the HEAD the progress check measured, the

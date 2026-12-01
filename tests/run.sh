@@ -4100,6 +4100,8 @@ sed -n '2,/^---$/p' skills/task/SKILL.md | grep -q 'ONLY on an explicit\|ONLY\b.
 grep -q 'autopilot-task-start.sh' skills/task/SKILL.md && grep -q 'task-report.md' skills/task/SKILL.md && grep -q 'World only' skills/task/SKILL.md && grep -q 'confirm <code>' skills/task/SKILL.md && ok "task skill covers the flag, the report, world-only and confirmation" || bad "task skill content" "missing"
 grep -qi 'always waits\|before the final submit' README.md README.ru.md skills/task/SKILL.md && bad "no 'always waits before submit' claims" "found" || ok "docs make no 'always waits before the final submit' claim"
 
+# shellcheck source=tests/start-intent.sh
+. "$REPO/tests/start-intent.sh"
 # shellcheck source=tests/lessons.sh
 n_keep=$n; . "$REPO/tests/lessons.sh"; n=$n_keep   # lessons.sh reuses the variable n: keep the case counter, or later cases reuse (and inherit the stale files of) earlier case folders
 
