@@ -268,7 +268,7 @@ check() {   # check <text> <mode: b bash, p PowerShell, c cmd> <depth>: every si
           while [ "$j" -lt "$n" ]; do
             o="${W[j]}"
             case "$o" in
-              -?*) j=$((j + 1)); case "$w:$o" in env:-C|env:--chdir*) continue 3 ;; esac   # env -C: another directory, this command only
+              -?*) j=$((j + 1)); case "$w:$o" in env:-C|env:-C?*|env:--chdir*) for w in "${RT[@]}"; do wr "$w"; done; continue 3 ;; esac   # env -C: another directory, this command only (its redirections still open here)
                    case "$w:$o" in sudo:-[ughpCUrtD]|env:-[uCS]|nice:-n|timeout:-[sk]) j=$((j + 1)) ;; esac ;;
               *=*) [ "$w" = env ] || break; j=$((j + 1)) ;;
               *) break ;;
