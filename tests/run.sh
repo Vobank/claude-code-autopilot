@@ -4652,7 +4652,9 @@ gallow Bash 'rm -f .claude/autopilot/.stamp .claude/settings.local.json.bak' \
 gallow Bash 'grep -E ^until= .claude/autopilot/on' && ok "guard: reading the flag is allowed" || bad "guard read" "denied"
 gallow Bash 'rm -f .claude/autopilot/.stamp; cat .claude/autopilot/one' \
   && ok "guard: other files (.stamp, a file named one) are not the flag" || bad "guard other" "denied"
-# HIGH1: the documented stop writes the stop file earlier in the same command; the guard runs before that touch
+# HIGH1: the documented stop writes the stop file earlier in the same command; the guard runs before that touch.
+# It counts only after the user's own stop in this session (the prompt hook's record; Arena 01.12).
+gureq="$ROOT/guard-home/.claude/autopilot-stopreq"; mkdir -p "$gureq"; printf 'session=s1\n' > "$gureq/s1"
 gflag; rm -f "$gp/.claude/autopilot/stop"
 gst="$(grep -o "touch '<project root>/.claude/autopilot/stop' && rm -f '<project root>/.claude/autopilot/on'" skills/stop/SKILL.md | head -n 1)"
 if [ -n "$gst" ]; then
@@ -4666,6 +4668,13 @@ o="$(gall allow PowerShell "New-Item -ItemType File -Force '$gpw"'\\.claude\\aut
 o="$o$(gall allow Bash 'touch .claude/autopilot/stop && rm -f .claude/autopilot/on' 'echo stop=1 > .claude/autopilot/stop && rm -f .claude/autopilot/on' \
   'echo stop=1 | tee .claude/autopilot/stop; rm -f .claude/autopilot/on')"
 [ -z "$o" ] && ok "guard: a stop file written earlier in the command (touch, >, tee, New-Item, Set-Content) counts as a recorded stop" || bad "guard stop earlier" "denied:$o"
+rm -f "$gureq/s1"
+o="$(gall deny Bash 'touch .claude/autopilot/stop && rm -f .claude/autopilot/on' 'echo stop=1 > .claude/autopilot/stop && rm -f .claude/autopilot/on')"
+o="$o$(gall deny PowerShell 'New-Item -ItemType File .claude\\autopilot\\stop; Remove-Item .claude\\autopilot\\on')"
+touch "$gp/.claude/autopilot/stop"; o="$o$(gall deny Bash 'rm -f .claude/autopilot/on')"; rm -f "$gp/.claude/autopilot/stop"
+[ -z "$o" ] && ok "guard: without the user's own stop, a stop file the model writes (or an empty one) does not let it remove the flag" || bad "guard self stop" "allowed:$o"
+printf 'stop=1\n' > "$gp/.claude/autopilot/stop"; gallow Bash 'rm -f .claude/autopilot/on' && ok "guard: the panel's or phone app's stop file (stop=1) needs no record" || bad "guard panel stop" "denied"
+rm -f "$gp/.claude/autopilot/stop"
 gdeny Bash 'rm -f .claude/autopilot/on; touch .claude/autopilot/stop' && [ ! -e "$gp/.claude/autopilot/stop" ] \
   && ok "guard: a stop written after the removal does not count (and the guard writes nothing)" || bad "guard stop after" "allowed"
 # HIGH2: bash 3.2 (macOS): no bash-4-only syntax outside a version check
@@ -4719,8 +4728,10 @@ o="$(gall deny Bash 'git rm -rf .claude' 'git rm --force .claude/autopilot/on' '
 # review 6: env -C changes the directory of its own command only
 o="$(gall deny Bash 'env -C sub ls .claude; rm -f .claude/autopilot/on' 'env -C fx rm -rf .claude && rm -rf .claude/autopilot')"
 [ -z "$o" ] && ok "guard: env -C does not hide the commands after it" || bad "guard r6 env -C" "allowed:$o"
+printf 'session=s1\n' > "$gureq/s1"
 o="$(gall allow Bash 'env -C /x true > .claude/autopilot/stop; rm -f .claude/autopilot/on' 'env -C/x rm -rf .claude')"
-[ -z "$o" ] && ok "guard: env -C keeps its redirections (a stop write counts) and takes -C/dir glued" || bad "guard r7 env -C" "denied:$o"
+rm -f "$gureq/s1"
+[ -z "$o" ] && ok "guard: env -C keeps its redirections (a stop write counts after the user's stop) and takes -C/dir glued" || bad "guard r7 env -C" "denied:$o"
 gone="$(awk '/Another session.s task, gone/ {f=1} f && /end your turn/ {print; exit} f' skills/stop/SKILL.md)"
 case "$gone" in *"touch '<project root>/.claude/autopilot/stop' && rm -f '<project root>/.claude/autopilot/on'"*) ok "stop skill: clearing a gone session's task records the stop before deleting the flag" ;; *) bad "stop skill gone task" "no touch of the stop file" ;; esac
 # MED5: absolute paths outside this project are never guarded; mv only by its sources
@@ -4829,8 +4840,8 @@ gallow Bash 'rm -f .claude/autopilot/on' && ok "guard: a stop= line in the flag 
 gflag
 gdeny Bash 'rm -f .claude/autopilot/on' && ok "guard: before the deadline it is denied" || bad "guard before deadline" "allowed"
 out="$(grun Bash 'rm -f .claude/autopilot/on')"
-printf '%s' "$out" | "$PY" -c 'import json,sys; d=json.load(sys.stdin)["hookSpecificOutput"]; r=d["permissionDecisionReason"]; assert d["hookEventName"]=="PreToolUse" and "Convergence" in r and (sys.argv[1]+"/.claude/autopilot/stop") in r' "$gpm" \
-  && ok "guard: the deny is valid JSON naming the way back (Convergence, the absolute stop file path: it works from a worktree)" || bad "guard json" "$out"
+printf '%s' "$out" | "$PY" -c 'import json,sys; d=json.load(sys.stdin)["hookSpecificOutput"]; r=d["permissionDecisionReason"]; assert d["hookEventName"]=="PreToolUse" and "Convergence" in r and "does not count" in r and "/stop" not in r' "$gpm" \
+  && ok "guard: the deny is valid JSON naming the way back (Convergence, the user's stop) and never suggests writing the stop file" || bad "guard json" "$out"
 grep -q 'autopilot-flag-guard.sh' hooks/hooks.json && grep -q '"\^(Bash|PowerShell)\$"' hooks/hooks.json \
   && ok "hooks.json registers the flag guard for Bash and PowerShell" || bad "hooks.json guard" "missing"
 grep -q "touch '<project root>/.claude/autopilot/stop'" "$SKILL" && ok "skill: stopping records the user's request first" || bad "skill stop file" "missing"
