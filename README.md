@@ -378,7 +378,7 @@ A ticked box in the bar is only a claim. Under each criterion autopilot writes h
 ```
 
 `scripts/autopilot-verify-bar.sh` runs every `check:` in the project folder (or the run's worktree with `--in`), each
-with a timeout (300 s, `--timeout N`) and stdin from `/dev/null`, and records pass/fail with the time in
+with a timeout (300 s; `--timeout N` or `AUTOPILOT_CHECK_TIMEOUT`) and stdin from `/dev/null`, and records pass/fail with the time in
 `.claude/autopilot/bar-status`. Commands that look destructive or irreversible — `rm`, `mv`, `> file`, `sed -i`,
 `git reset`/`clean`/`checkout`/`push`, `publish`, `deploy`, `sudo`, `shutdown`, … — are refused, not run. This is only a guard against obvious destructive typos, not a sandbox: a `check:` line is
 arbitrary code that runs when the model runs the script (`python -c`, `curl | sh` and the like get through), so
@@ -431,7 +431,9 @@ daily_budget=0
 five_hour_action=off
 ```
 
-`#` starts a comment anywhere on a line, so inline comments after a value are fine too.
+`#` starts a comment anywhere on a line, so inline comments after a value are fine too. If a key appears twice, the
+first line wins (`schedule=` lines are the exception: every one counts); a value that does not parse (empty, "six") keeps
+the default, and `/autopilot:doctor` warns about unknown keys.
 
 ### Limits as a schedule
 
@@ -493,7 +495,7 @@ The status line and `--show` use the same conditions (presence and the other-con
 ## Lessons across projects
 
 At Discover the skill reads the few most relevant lessons other projects on the same stack taught; at stop, the
-`Lesson:` / `Урок:` lines the run wrote are saved to `~/.claude/autopilot/lessons.jsonl` (local only, mode 600),
+`Lesson:` / `Урок:` lines the run wrote are saved to `~/.claude/autopilot/lessons.jsonl` (`AUTOPILOT_LESSONS_FILE` overrides the path; local only, mode 600),
 tagged with the stack and a failure class.
 
 - **Only this run's lines.** The skill appends `Run-start: <tag> <flag>` to the log at start (the tag and the
