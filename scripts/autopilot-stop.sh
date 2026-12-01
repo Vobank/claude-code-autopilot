@@ -991,6 +991,33 @@ if [ -n "$gitst" ] && [ "$touched" = 0 ] && [ "$prev" = "$gitst" ]; then gitmove
 idle=0
 [ -f "$idlef" ] && read -r idle < "$idlef"
 digits "$idle"; idle="${R:-0}"
+# Waiting for its own background agents is not spinning (Arena, 01.12: a review subagent ran in the background, the
+# model stopped six times in 15 s waiting for its result, and the idle check switched a 20-minute run off after 4).
+# Without progress and with a background agent of this session still running, the stop is let through and not
+# counted: the agent's completion notice wakes the session up again. Read from Claude Code's own structured
+# transcript records (the launch result's "status":"async_launched","agentId", and the queued notification or
+# hand-back naming that id), never from text the model wrote; agents only — a background shell (a dev server) may
+# never finish. Unknown format or no transcript: counted as before.
+bgwait() {
+  [ -n "$tpath" ] && [ -f "$tpath" ] && [ ! -L "$tpath" ] || return 1
+  local ids fin id x
+  ids="$(tail -c 4000000 "$tpath" 2>/dev/null | grep -oE '"status":"async_launched","agentId":"[A-Za-z0-9_-]{1,64}"' 2>/dev/null)" || return 1
+  [ -n "$ids" ] || return 1
+  fin="$(tail -c 4000000 "$tpath" 2>/dev/null | grep -E '^\{"type":"queue-operation","operation":"enqueue"' 2>/dev/null \
+    | grep -oE '<task-id>[A-Za-z0-9_-]{1,64}</task-id>|<agent-message from=\\"[A-Za-z0-9_-]{1,64}\\"' 2>/dev/null)"
+  fin="$fin
+$(tail -c 4000000 "$tpath" 2>/dev/null | grep -oE '"subtype":"task_notification","task_id":"[A-Za-z0-9_-]{1,64}"' 2>/dev/null)"
+  for x in $ids; do
+    id="${x##*\"agentId\":\"}"; id="${id%\"}"
+    case "$fin" in *"<task-id>$id</task-id>"*|*"from=\\\"$id\\\""*|*"\"task_id\":\"$id\""*) ;; *) return 0 ;; esac
+  done
+  return 1
+}
+if { [ "$logmoved" = 0 ] || [ "$gitmoved" = 0 ]; } && bgwait; then
+  [ -n "$gitst" ] && printf '%s' "$gitst" > "$progf"
+  : > "$stamp"; fidle="$idle"; fprog=false; flight round wait
+  exit 0
+fi
 if [ "$logmoved" = 1 ] && [ "$gitmoved" = 1 ]; then idle=0; else idle=$((idle + 1)); fi
 [ -n "$gitst" ] && printf '%s' "$gitst" > "$progf"
 echo "$idle" > "$idlef"; : > "$stamp"

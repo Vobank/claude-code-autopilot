@@ -293,7 +293,8 @@ Defaults: 70% for both limits, free day — Sunday. The user can change them in
 `~/.claude/autopilot.conf` (`key=value` lines, `#` starts a comment): `five_hour_limit`,
 `weekly_limit` (percent; 0 disables the rule), `weekly_free_days` (weekdays separated by spaces,
 1 = Mon … 7 = Sun; empty — no free days), `idle_limit` (stop attempts in a row without progress —
-a log entry plus a real change to the project — before autopilot switches off; 0 disables),
+a log entry plus a real change to the project — before autopilot switches off; 0 disables; while a background
+subagent of this session runs, such a stop is let through uncounted and its completion notice resumes you),
 `stale_minutes` (when another session's run counts as abandoned, start step 2; 0 — never take over),
 `lang` (the language of the panel labels, one of 12 codes, `en` by default; the status line supports `en` and `ru`),
 `isolation` (`branch` by default; `worktree` — work in a git worktree of its own, start step 4),
