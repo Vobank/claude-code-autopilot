@@ -4,6 +4,24 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions follo
 
 ## [Unreleased]
 
+### Added (flag guard)
+- `scripts/autopilot-flag-guard.sh`, a PreToolUse hook for Bash and PowerShell (plugin only; standalone installs have
+  none): while autopilot runs, the model may not switch it off on its own. Seen in a real run: the task looked finished
+  inside the deadline and the model ran `rm -f .claude/autopilot/on`, skipping review, report and lessons. A command
+  that removes or moves the flag, the state folder or `.claude` (globs and brace lists, `/bin/rm`, `\rm`, `sudo`,
+  `env`, `xargs`, `then`, `if (…) {`, `$(…)`, `cmd /c`, `bash -c`, piped and variable forms, PowerShell aliases) is
+  denied with a reason pointing at Convergence — unless `.claude/autopilot/stop` exists or is written earlier in the
+  same command, the flag has `stop=`, its `until=` has passed, or the flag is rewritten after the removal (start,
+  take-over). Only a path that resolves to this project's `.claude` counts: absolute ones under the project root,
+  relative ones against the hook input's `cwd` (following `cd`/`Set-Location` in the command) with `.claude` first;
+  a path behind a variable the guard cannot resolve (`$(mktemp -d)`, `$WORK`, `${TMPDIR:-/tmp}`) is never guarded —
+  a false deny is worse than a miss, so temporary and fixture projects stay free. `mv` counts only by its sources;
+  quoted text, comments and heredocs are data. An accident guard, not a sandbox: `cd -`, scripts and `git rm` are not
+  parsed. Bounded (256 KiB read, 16 KiB of command text parsed), builtins only, bash 3.2+.
+- `/autopilot:stop` and the skill's section 9 record the user's request first (`touch .claude/autopilot/stop`), then
+  delete the flag. The Stop hook's reason for a stop file now says "Stop was requested (panel, phone app or
+  /autopilot:stop)" instead of claiming the user pressed Stop.
+
 ### Added (doctor --family)
 - `/autopilot:doctor --family`: an extra read-only section for the whole Vobank family. Warns (never fails) about old v1
   hooks (`autopilot-*.sh`) registered in settings next to the plugin (double hooks; a script file nothing registers is

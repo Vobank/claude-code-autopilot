@@ -20,6 +20,11 @@ adds real value for the product's users (see "Convergence" in section 6).
 `/autopilot`. Phrases without the word — "do it yourself", "work on your own", "делай сам",
 "работай сам" — do **not** activate it: do the task normally and stop as usual. Someone else may be at
 the keyboard who does not want an endless run. When in doubt, do not activate.
+**Explicit means start.** Once the command is explicit — `/autopilot` or `/autopilot:autopilot` typed by the user, or
+a phrase above — you start the run (steps 1–8): never skip it because the goal looks small, finite or quick, or the
+deadline short. A small goal is reached to the bar, then the bar is raised until the user stops or the deadline
+passes (section 6, Convergence); "for N minutes" is exactly how the user bounds such a run. Only the checks in
+section 1 (model, tools, another session, limits) may keep it from starting, and then you say which one.
 
 How it works:
 - A **Stop hook** refuses to let you end your turn while `.claude/autopilot/on` exists and sends you
@@ -36,7 +41,8 @@ How it works:
   worktree with `isolation=worktree`), `canary/` and `canary.tsv` (canary review rounds), `bar-status` (results of the bar's `check:` commands), service files
   `.stamp`, `.idle`, `.progress`.
 - Thresholds are configurable in `~/.claude/autopilot.conf` (section 2).
-- The hook is a safety net, not a substitute: never end the work on your own initiative.
+- The hook is a safety net, not a substitute: never end the work on your own initiative. Work that looks
+  finished inside a deadline is not a reason to remove the flag: raise the bar (section 6, Convergence).
 
 Reference files next to this one (read them when the step says so — not all at once):
 - `references/engineering.md` — **the engineering playbook**: discover, architecture, walking
@@ -514,7 +520,9 @@ The canary is hidden from the reviewer, not sandboxed. Say the canary recall in 
 
 When the user asks to stop:
 
-1. First settle the run file while the flag still exists (afterwards an earlier run's leftover could not be
+1. First record the user's request: `touch '<project root>/.claude/autopilot/stop'` — the plugin's flag guard (a
+   PreToolUse hook; standalone installs have none, write the file all the same) refuses removing the flag without it
+   (or a passed deadline); never create it unless the user asked to stop. Then settle the run file while the flag still exists (afterwards an earlier run's leftover could not be
    told from this run's), with the settle script — the same code the Stop hook runs when it switches
    autopilot off itself. Pass the absolute project root (the hook's messages show it), whatever directory
    your shell is in — with isolation it is often inside the run's worktree. Plugin install:
