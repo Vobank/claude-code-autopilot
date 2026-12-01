@@ -17,8 +17,8 @@
 # Allowed on purpose (indirect): variables of any kind ($F, ${F}, $env:X, loop variables), ~, $( ) and backticks,
 # extglob and @( ) words, xargs and anything fed through a pipe, eval/iex, .NET calls, ( ) arguments, heredoc and
 # here-string bodies, comments (# and <# #>), -Include/-Filter/-Exclude/-WhatIf, git rm --cached, git rm/clean with a
-# short-option cluster holding n or e (-n, -dn, -e: dry run or exclude), find with -path/-regex/-prune/-empty/!/-not or any other test, scripts (python, node), env -C,
-# a glob ending in / (folders only: .claude/autopilot/*/).
+# short-option cluster holding n or e (-n, -dn, -e: dry run or exclude), find with -path/-regex/-prune/-empty/!/-not
+# or any other test, scripts (python, node), env -C, a glob ending in / (folders only: .claude/autopilot/*/).
 # Let through even then: .claude/autopilot/stop exists or the same command writes it BEFORE the removal (touch, > or
 # >>, tee, New-Item, Set-Content, Add-Content, Out-File: the stop flow `touch .../stop && rm -f .../on`); the flag has a
 # stop= line or its until= deadline has passed (read as the Stop hook reads it); the same command writes the flag anew
