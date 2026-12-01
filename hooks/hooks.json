@@ -45,6 +45,11 @@
         "hooks": [
           { "type": "command", "command": "bash \"${CLAUDE_PLUGIN_ROOT}/scripts/autopilot-task-confirm.sh\"", "timeout": 10 }
         ]
+      },
+      {
+        "hooks": [
+          { "type": "command", "command": "bash \"${CLAUDE_PLUGIN_ROOT}/scripts/autopilot-start-intent.sh\"", "timeout": 10 }
+        ]
       }
     ]
   }

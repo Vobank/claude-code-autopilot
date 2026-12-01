@@ -21,6 +21,7 @@
      `~/.claude/settings.json` only if `~/.claude/autopilot.conf` contains `block_cap_set_by_autopilot=1`.
 4. Delete `~/.claude/hooks/autopilot-*`, `~/.claude/autopilot-usage`, `~/.claude/autopilot.conf`, `~/.claude/autopilot-remote.json` (the phone pairing token),
    the folder `~/.claude/autopilot-remote/` (phone instruction inboxes and the pairing page), the folder `~/.claude/autopilot-taint/` (taint records),
+   the folder `~/.claude/autopilot-pending/` (sure-start records of explicit commands),
    the files `~/.claude/autopilot-daybase`, `autopilot-lastseen` and `autopilot-other` (markers the Stop hook writes) and `autopilot-present` / `autopilot-five-cap` (only if the user made them),
    the folder `~/.claude/autopilot/` (approved and pending lessons), `~/.claude/autopilot-canary/` (sealed reviewer-canary files, normally already removed) and,
    for a bare-skill install, `~/.claude/skills/autopilot`.

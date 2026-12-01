@@ -2,6 +2,12 @@
 
 ## What autopilot can and cannot do
 
+- The **sure-start prompt hook** (`scripts/autopilot-start-intent.sh`, plugin installs) reads the start of every
+  prompt you send (the first 300 bytes, bash builtins only, nothing sent anywhere) to recognise an explicit
+  autopilot command (`/autopilot`, or a first sentence that is only "enable autopilot", «включи автопилот», …).
+  Only on such a command it writes one small file, `~/.claude/autopilot-pending/<session id>` (session, time,
+  deadline, project path — never the prompt text), which the Stop hook uses to hold that turn at most twice until
+  the run has started or the model has recorded that it declined. Any other prompt of that session deletes it.
 - The **Stop hook** (`scripts/autopilot-stop.sh`) runs on every attempt of Claude to end a turn. It
   reads `<project>/.claude/autopilot/*`, `~/.claude/autopilot-usage`, `~/.claude/autopilot.conf` and
   `~/.claude/settings.json` plus the project's `.claude/settings.json` and `.claude/settings.local.json`

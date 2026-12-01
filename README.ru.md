@@ -561,7 +561,8 @@ schedule= five<=60
   (новый коммит либо любой изменённый или неотслеживаемый файл, изменённый после предыдущей остановки —
   повторная правка того же файла считается); одна правка лога не считается.
 - **Ограниченная область.** Хук никогда не втягивает другую сессию в автопилот; он удерживает только
-  сессию-владельца. Если у флага нет владельца (id сессии был недоступен — например, навык загружен в claude.ai), хук
+  сессию-владельца — и не больше двух раз ход, в котором ваш собственный промпт был явной командой автопилота,
+  но который закончился без запуска («надёжный старт»). Если у флага нет владельца (id сессии был недоступен — например, навык загружен в claude.ai), хук
   привязывает только ту сессию, чья собственная команда записала случайный nonce флага (прочитать флаг недостаточно). Он читает
   несколько небольших файлов состояния, никогда не выполняет их содержимое и не обращается к сети.
   См. [SECURITY.md](SECURITY.md).
@@ -630,7 +631,7 @@ run_recipe, ...) требует подтверждения, с пометкой 
 `~/.claude/autopilot-taint/` (записи заражения), `~/.claude/autopilot-daybase`, `~/.claude/autopilot-lastseen`, `~/.claude/autopilot-other`
 (метки, которые пишет Stop-хук), `~/.claude/autopilot-present` и `~/.claude/autopilot-five-cap` (только если вы их создавали),
 `~/.claude/autopilot/` (одобренные и ожидающие уроки), `~/.claude/autopilot-canary/` (запечатанные файлы канарейки ревьюера; обычно
-удаляются после каждого раунда). `~/.claude` - это `$CLAUDE_CONFIG_DIR`, если он задан. Состояние
+удаляются после каждого раунда), `~/.claude/autopilot-pending/` (записи надёжного старта). `~/.claude` - это `$CLAUDE_CONFIG_DIR`, если он задан. Состояние
 проектов (`.claude/autopilot/`, теги `autopilot-start-*`, ветки `autopilot/*`) не трогается, пока вы
 не попросите его удалить.
 
@@ -646,9 +647,10 @@ skills/lessons                     /autopilot:lessons (уроки на одоб�
 skills/task                        /autopilot:task (режим задания: одно дело в мире arms, затем отчёт)
 agents/                            architect, reviewer, scout, saboteur
 hooks/hooks.json                   регистрирует Stop-хук, защиту от заражения (Pre/Post/UserPromptSubmit), шлюз заданий
-                                   (PreToolUse на каждый инструмент, PostToolUse на вызовы мира arms) и task-confirm (UserPromptSubmit)
+                                   (PreToolUse на каждый инструмент, PostToolUse на вызовы мира arms), task-confirm и надёжный старт (UserPromptSubmit)
 scripts/                           исходники хука, защиты от заражения, строки состояния, doctor, отчёта для проверки, worktree и канареек;
-                                   autopilot-task-{gate,confirm,start,stop,report,lib}.sh (режим задания); autopilot-try.sh
+                                   autopilot-task-{gate,confirm,start,stop,report,lib}.sh (режим задания); autopilot-try.sh;
+                                   autopilot-start-intent.sh (надёжный старт)
 tests/run.sh                       набор тестов (Linux, macOS, Git Bash)
 evals/                             поведенческие evals для `claude plugin eval`
 tools/build.sh, tools/package.sh   встраивают скрипты в навык; собирают autopilot.zip
