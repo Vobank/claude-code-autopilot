@@ -4,6 +4,15 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions follo
 
 ## [Unreleased]
 
+### Fixed (only the user stops a run)
+- A stop file the model writes on its own no longer stops a run. In an Arena run the model followed the flag
+  guard's own hint, wrote `.claude/autopilot/stop` itself ("the goal was met") and switched the run off. Now the
+  prompt hook records the user's own stop per session (`<config>/autopilot-stopreq/<session id>`: a prompt that is
+  only "stop", «стоп», «хватит», "stop autopilot", «выключи автопилот», or `/autopilot stop|off`, `/autopilot:stop`);
+  the flag guard and the Stop hook honour an empty stop file only with that record (the panel's and phone app's
+  `stop=1` need none). Without it the Stop hook removes the file and the run goes on, and the guard's deny no longer
+  suggests writing the file.
+
 ### Fixed (waiting for background agents)
 - Waiting for a background subagent no longer counts as spinning. In an Arena run the model started a review
   subagent in the background and stopped six times in 15 seconds while waiting for it; the idle check switched the

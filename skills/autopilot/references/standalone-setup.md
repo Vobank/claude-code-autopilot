@@ -908,10 +908,18 @@ if [ "$fmode" = task ]; then
   offblock "Task mode needs scripts/autopilot-task-stop.sh next to this Stop hook and it is missing (a standalone install has only the project hook), so the task flag is now OFF. Tell the user in one line that task mode (/autopilot:task) needs the plugin install; do no more task work."
 fi
 
-# Stop requested (panel, phone app, /autopilot:stop, or the model recording the user's request): a regular `stop` file
-# (older panels appended stop=1 to the flag).
+# Stop requested: the panel's or phone app's `stop` file ("stop=1"; older panels appended stop=1 to the flag), or a
+# stop file written after the user's own stop in this session (/autopilot:stop, "/autopilot stop", «стоп»: the prompt
+# hook's record <config>/autopilot-stopreq/<session id>). A stop file the model wrote on its own is not the user's
+# (Arena 01.12: "the goal was met", so it wrote one): it is removed and the run goes on.
 # Only the owner session gets here.
-if [ -n "$stopreq" ] || { [ -f "$stopf" ] && [ ! -L "$stopf" ]; }; then
+ureqf="$cfgdir/autopilot-stopreq/$sid"
+if [ -z "$stopreq" ] && [ -f "$stopf" ] && [ ! -L "$stopf" ]; then
+  sl=""; { IFS= read -r -n 64 sl < "$stopf"; } 2>/dev/null; sl="${sl%"$cr"}"; sl="${sl#"$bom"}"
+  if [ "$sl" = stop=1 ] || { [ -n "$sid" ] && [ -f "$ureqf" ] && [ ! -L "$ureqf" ]; }; then stopreq=1; else rm -f "$stopf"; fi
+fi
+if [ -n "$stopreq" ]; then
+  [ -n "$sid" ] && rm -f "$ureqf" 2>/dev/null
   offblock "Stop was requested (panel, phone app or /autopilot:stop) and autopilot is now OFF. Start nothing new: bring the current change to a working state or revert it, commit, update $logref and give the user the summary from section 9 (Stopping) of the autopilot skill, in their language."
 fi
 
