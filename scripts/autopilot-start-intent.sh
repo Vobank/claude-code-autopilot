@@ -24,7 +24,8 @@
 #      (then nothing is recorded: an argument the off-words miss must not come back as "start autopilot" when that
 #      run ends). A new line right after the command is fine. An argument that ends with "?" ("status?",
 #      «сколько ещё осталось?») is not a start; nor is a zero duration ("for 0 hours"), nor a
-#      name glued to the command ("/autopilot.sh fails"). An off-word ends at any sign, also "…" or "»".
+#      name glued to the command ("/autopilot.sh fails"). Typographic signs (… « » “ ” „ — – no-break space) are read
+#      as their ASCII forms first, so an off-word ends at "…" or "»" too.
 #   2. Plain language only when the WHOLE first sentence of the prompt is the command (an optional leading
 #      greeting/filler word and "please"; an optional duration; then the end of the prompt, "." or "!", or a new
 #      line): "enable|turn on|switch on|start|launch|activate (the) autopilot", "aktiviere (den) Autopilot",
@@ -71,6 +72,9 @@ re='^((\\.|[^"\\])*)'; [[ $rest =~ $re ]]; p="${BASH_REMATCH[1]}"
 p="${p//\\r\\n/. }"; p="${p//\\n/. }"; p="${p//\\r/ }"; p="${p//\\t/ }"; p="${p//\\\"/\"}"; p="${p//\\\\/\\}"
 p="${p#"${p%%[![:space:].]*}"}"; p="${p:0:300}"   # (a leading new line became ". ")
 p="${p//für/fuer}"; p="${p//Für/Fuer}"; p="${p//FÜR/FUER}"   # German "für" without a non-ASCII regex
+# typographic signs as ASCII (smart punctuation on phones, Russian quotes): … « » “ ” „ — – ‑ and a no-break space
+p="${p//…/...}"; p="${p//«/\"}"; p="${p//»/\"}"; p="${p//“/\"}"; p="${p//”/\"}"; p="${p//„/\"}"
+p="${p//—/ - }"; p="${p//–/ - }"; p="${p//‑/-}"; p="${p//$'\xc2\xa0'/ }"
 [ -n "$p" ] || miss
 
 hit=0; after=""   # after: the text right after the command (where a deadline may follow)
@@ -81,18 +85,19 @@ offen='^[[:space:].'\''"(-]*((please|pls),?[[:space:]]+)?((stop|off|disable|deac
 offru() {   # offru <text>: does it start with a Russian/Ukrainian off-word? (case patterns, no regex)
   # Cyrillic has no case folding here (bytewise), so each word is listed lower case, capitalised and all caps.
   local t="${1#"${1%%[![:space:].]*}"}" w e
-  case "$t" in "«"*) t="${t#«}" ;; '"'*|"- "*|"-"*) t="${t#[\"-]}"; t="${t#"${t%%[![:space:]]*}"}" ;; esac
+  while :; do case "$t" in [\"\'\(-]*|[[:space:]]*) t="${t:1}" ;; *) break ;; esac; done   # quotes, "(", "- "
   for w in "пожалуйста" "Пожалуйста" "ПОЖАЛУЙСТА" "будь ласка" "Будь ласка" "БУДЬ ЛАСКА"; do
     case "$t" in "$w"[[:space:][:punct:]]*) t="${t#"$w"}"; t="${t#"${t%%[![:space:][:punct:]]*}"}"; break ;; esac
   done
   # whole words: followed by the end, a space, punctuation or a non-Cyrillic sign («Пауза!», «пауза, потом…»,
-  # «ВЫКЛ», «Стоп…», «стоп»»; UTF-8 lead bytes \xc2 « » and \xe2 … — never start a Cyrillic letter)
+  # «ВЫКЛ», «Стоп…», «стоп🛑»; typographic signs are ASCII by now; UTF-8 lead bytes C2 E2 E3 F0 never start a
+  # Cyrillic letter)
   for w in стоп Стоп СТОП стой Стой СТОЙ пауза Пауза ПАУЗА выкл Выкл ВЫКЛ отмена Отмена ОТМЕНА хватит Хватит ХВАТИТ; do
-    case "$t" in "$w"|"$w"[[:space:][:punct:]]*|"$w"$'\xc2'*|"$w"$'\xe2'*) return 0 ;; esac
+    case "$t" in "$w"|"$w"[[:space:][:punct:]]*|"$w"$'\xc2'*|"$w"$'\xe2'*|"$w"$'\xe3'*|"$w"$'\xf0'*) return 0 ;; esac
   done
-  # English off-words followed by such a sign ("stop…", "Stop»"): the off-word regex cannot see non-ASCII bytes
+  # English off-words followed by such a sign ("stop🛑", "stop。"): the off-word regex cannot see non-ASCII bytes
   for w in stop Stop STOP off Off OFF disable Disable pause Pause PAUSE cancel Cancel quit Quit exit Exit enough Enough; do
-    case "$t" in "$w"$'\xc2'*|"$w"$'\xe2'*) return 0 ;; esac
+    case "$t" in "$w"$'\xc2'*|"$w"$'\xe2'*|"$w"$'\xe3'*|"$w"$'\xf0'*) return 0 ;; esac
   done
   # «статус» only as the whole argument («Статус!», «статус?»), like "status": «статус проекта» is a goal
   e="${t%"${t##*[![:space:][:punct:]]}"}"
@@ -112,7 +117,7 @@ asks() {   # asks <text>: does the argument end with "?" ("/autopilot status?", 
 }
 # 1. the slash command, typed or expanded by Claude Code (a new line after it became ". ")
 shopt -s nocasematch
-re='^/(autopilot:)?autopilot([[:space:]]|\.([[:space:]]|$)|$)'   # "/autopilot.sh …" is not the command
+re='^/(autopilot:)?autopilot([[:space:]]|\.+([[:space:]]|$)|$)'   # "/autopilot.sh …" is not the command
 if [[ $p =~ $re ]]; then
   after="${p:${#BASH_REMATCH[0]}}"; after=" $after"
   if [[ $after =~ $offen ]]; then shopt -u nocasematch; miss; fi

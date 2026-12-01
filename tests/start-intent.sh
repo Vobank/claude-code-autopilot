@@ -209,6 +209,14 @@ want_hit  "caps unit: НА 5 МИНУТЫ"              'ЗАПУСТИ АВТО
 want_hit  "caps unit: НА 2 ГОДИНИ"              'УВІМКНИ АВТОПІЛОТ НА 2 ГОДИНИ'
 want_hit  "capitalised unit: на 2 Часа"         'Включи автопилот на 2 Часа'
 want_hit  "German für"                          'Bitte aktiviere den Autopilot für 2 Stunden'
+# review round 7: typographic signs read as ASCII, any leading quotes, signs after the word, repeated dots
+for w in 'please stop…' 'halt…' 'turn off…' 'статус…' 'STATUS…' '“stop”' '„stop“' '“стоп”' '« стоп »' '(стоп)' \
+         "'стоп'" 'стоп🛑' 'stop🛑' 'stop。' 'kill—'; do
+  want_miss "/autopilot $w" "/autopilot $w"
+done
+want_hit  "/autopilot... (dots)"                '/autopilot...'
+want_hit  "/autopilot. then a goal on the next line" '/autopilot.\nGoal: fix the parser'
+want_hit  "plain language with …"               'Enable autopilot…'
 new_case; rm -f "$A/on"; SID=s16
 t=$(date +%s); intent 'Включи автопилот на 2 Ч'; u="$(untilof)"
 near "$u" "$t" 7200 && ok "на 2 Ч -> until now+2 h" || bad "until 2 Ч" "got '$u'"
