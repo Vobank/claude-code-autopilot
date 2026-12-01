@@ -16,8 +16,9 @@
 # component that matches them (.claude/autopilot/*, .claude/*); find also from the root with -name on.
 # Allowed on purpose (indirect): variables of any kind ($F, ${F}, $env:X, loop variables), ~, $( ) and backticks,
 # extglob and @( ) words, xargs and anything fed through a pipe, eval/iex, .NET calls, ( ) arguments, heredoc and
-# here-string bodies, comments (# and <# #>), -Include/-Filter/-Exclude/-WhatIf, git rm --cached, git clean -e/-n, find
-# with -path/-regex/-prune/-empty/!/-not or any other test, scripts (python, node).
+# here-string bodies, comments (# and <# #>), -Include/-Filter/-Exclude/-WhatIf, git rm --cached, git rm/clean -n (also
+# clustered: -dn) and -e, find with -path/-regex/-prune/-empty/!/-not or any other test, scripts (python, node), env -C,
+# a glob ending in / (folders only: .claude/autopilot/*/).
 # Let through even then: .claude/autopilot/stop exists or the same command writes it BEFORE the removal (touch, > or
 # >>, tee, New-Item, Set-Content, Add-Content, Out-File: the stop flow `touch .../stop && rm -f .../on`); the flag has a
 # stop= line or its until= deadline has passed (read as the Stop hook reads it); the same command writes the flag anew
@@ -146,9 +147,9 @@ setcwd() {   # setcwd <path>: the shell's directory ("" or not absolute: unknown
 classify() {   # classify <word> -> R: flag | dir | claude (globs after a literal .claude match); X: on | stop (exact
   R=""; X=""; P0=0   # names, for writes); P0=1: the project root. Variables, ~ and substitutions never match.
   cb=$((cb - 1)); [ "$cb" -ge 0 ] || return 0
-  local t="${1//"$B"/$sl}" i
+  local t="${1//"$B"/$sl}" i dw=0
   t="${t//"$bs"/$sl}"
-  case "$t" in *'$'*|'~'*|*"$bt"*) return 0 ;; esac
+  case "$t" in *'$'*|'~'*|*"$bt"*) return 0 ;; */) dw=1 ;; esac   # dw: a trailing / names folders only
   npath "$t"
   if [ "$na" = 0 ]; then [ -n "$cwd" ] || return 0; npath "$cwd/$t"; fi
   [ "$nn" -ge "$rn" ] || return 0
@@ -158,7 +159,7 @@ classify() {   # classify <word> -> R: flag | dir | claude (globs after a litera
   case $((nn - rn)) in
     1) R=claude ;;
     2) [[ autopilot == ${NC[rn+1]} ]] && R=dir ;;
-    3) [[ autopilot == ${NC[rn+1]} ]] && [[ on == ${NC[rn+2]} ]] && R=flag
+    3) [ "$dw" = 0 ] && [[ autopilot == ${NC[rn+1]} ]] && [[ on == ${NC[rn+2]} ]] && R=flag
        if [[ ${NC[rn+1]} == autopilot ]]; then case "${NC[rn+2]}" in on) X=on ;; stop) X=stop ;; esac; fi ;;
   esac
   return 0
@@ -267,7 +268,8 @@ check() {   # check <text> <mode: b bash, p PowerShell, c cmd> <depth>: every si
           while [ "$j" -lt "$n" ]; do
             o="${W[j]}"
             case "$o" in
-              -?*) j=$((j + 1)); case "$w:$o" in sudo:-[ughpCUrtD]|env:-[uCS]|nice:-n|timeout:-[sk]) j=$((j + 1)) ;; esac ;;
+              -?*) j=$((j + 1)); case "$w:$o" in env:-C|env:--chdir*) cwd="" ;; esac   # env -C: another directory
+                   case "$w:$o" in sudo:-[ughpCUrtD]|env:-[uCS]|nice:-n|timeout:-[sk]) j=$((j + 1)) ;; esac ;;
               *=*) [ "$w" = env ] || break; j=$((j + 1)) ;;
               *) break ;;
             esac
@@ -365,7 +367,7 @@ check() {   # check <text> <mode: b bash, p PowerShell, c cmd> <depth>: every si
               name|newname) NM="$av" ;;
               filter|include|exclude|whatif|cached|dry-run) nar=1 ;;   # narrowed or not a removal: allowed
               *) [ "$o" = t ] && { DST="$av"; tmode=1; }
-                 [ "$kind" = git ] && { [ "$o" = e ] || [ "$o" = n ]; } && nar=1 ;;
+                 [ "$kind" = git ] && case "$w" in --*) ;; -*[ne]*) nar=1 ;; esac ;;   # -n, -dn, -ndx: a dry run; -e: excluded
             esac
             continue ;;
         esac
