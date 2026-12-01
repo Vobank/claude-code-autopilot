@@ -182,6 +182,18 @@ want_miss "zero duration (English)"             'enable autopilot for 0 hours'
 want_miss "zero duration (Russian)"             'Включи автопилот на 0 минут'
 want_miss "greeting only as a whole word"       'Приветствие включи автопилот.'
 want_hit  "a question inside a longer goal still counts" '/autopilot why is the build slow? fix it'
+# review round 5: Russian off-words with punctuation and in all caps, «пожалуйста,» without a space
+for w in 'Пауза!' 'пауза, потом продолжим' 'ВЫКЛ' 'ПАУЗА' 'Статус!' 'СТАТУС.' 'ЗАКОНЧИ' 'Пожалуйста,стоп' \
+         'ПОЖАЛУЙСТА, СТОП' 'Хватит!' 'отмени запуск' 'Прекрати.' 'ЗУПИНИ' 'будь ласка, зупини'; do
+  want_miss "/autopilot $w" "/autopilot $w"
+done
+want_hit  "goal: статус проекта"                '/autopilot статус проекта довести до релиза'
+want_hit  "goal: паузы в плеере"                '/autopilot паузы в плеере'
+want_hit  "goal: стопка задач (again, after the rewrite)" '/autopilot стопка задач'
+want_hit  "all caps: РАБОТАЙ В АВТОПИЛОТЕ"      'РАБОТАЙ В АВТОПИЛОТЕ'
+want_hit  "all caps: ИСПОЛЬЗУЙ НАВЫК АВТОПИЛОТ" 'ИСПОЛЬЗУЙ НАВЫК АВТОПИЛОТ.'
+want_hit  "greeting «Ну,»"                       'Ну, включи автопилот'
+want_hit  "greeting «Так,»"                      'Так, запусти автопилот на 2 часа.'
 # a decline written from PowerShell is UTF-16 (NUL bytes between letters): still a decline
 new_case; rm -f "$A/on"; SID=s14
 intent 'Enable autopilot'; hook

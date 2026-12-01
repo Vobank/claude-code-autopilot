@@ -18,11 +18,12 @@
 #      (<command-message>… <command-name>/autopilot:autopilot</command-name> <command-args>…), with any goal after it
 #      — but not when its first argument switches off or asks, as a whole word (stop, off, disable, pause, cancel,
 #      halt, quit, exit, kill, abort, turn/switch off, optionally after "please"; status, help, end only as the whole
-#      argument; стоп, выкл, выключ…, отключ…, останов…, заверш…, законч…, хватит, пауза, статус, вимкн…, зупини…,
-#      optionally after «пожалуйста»), and never while a run is on in this project (then nothing is recorded: an
-#      argument the off-words miss must not come back as "start autopilot" when that run ends). A new line right
-#      after the command is fine. An argument that is a whole question ("status?", «сколько ещё осталось?») is not a
-#      start; nor is a zero duration ("for 0 hours").
+#      argument; стоп, пауза, выкл, отмена, хватит, выключ…, отключ…, останов…, заверш…, законч…, прекрат…, отмени…,
+#      вимкн…, зупини…, lower case, capitalised or all caps, followed by punctuation or not; статус only as the
+#      whole argument; optionally after «пожалуйста»/«будь ласка»), and never while a run is on in this project
+#      (then nothing is recorded: an argument the off-words miss must not come back as "start autopilot" when that
+#      run ends). A new line right after the command is fine. An argument that ends with "?" ("status?",
+#      «сколько ещё осталось?») is not a start; nor is a zero duration ("for 0 hours").
 #   2. Plain language only when the WHOLE first sentence of the prompt is the command (an optional leading
 #      greeting/filler word and "please"; an optional duration; then the end of the prompt, "." or "!", or a new
 #      line): "enable|turn on|switch on|start|launch|activate (the) autopilot", "aktiviere (den) Autopilot",
@@ -75,20 +76,27 @@ hit=0; after=""   # after: the text right after the command (where a deadline ma
 # "status bar", «стопка задач», «выкладка» are goals); status/help/end only as the whole argument.
 offen='^[[:space:].]*((please|pls),?[[:space:]]+)?((stop|off|disable|pause|cancel|halt|quit|exit|kill|abort|turn[[:space:]]+off|switch[[:space:]]+off)([[:space:]]|[.!?,;:]|$)|(status|help|end)[[:space:].!?]*$)'
 offru() {   # offru <text>: does it start with a Russian/Ukrainian off-word? (case patterns, no regex)
-  local t="${1#"${1%%[![:space:].]*}"}"
-  case "$t" in "пожалуйста"[[:space:],]*|"Пожалуйста"[[:space:],]*|"будь ласка"[[:space:],]*|"Будь ласка"[[:space:],]*)
-    case "$t" in "будь"*|"Будь"*) t="${t#* }" ;; esac; t="${t#* }"; t="${t#"${t%%[![:space:],]*}"}" ;; esac
+  # Cyrillic has no case folding here (bytewise), so each word is listed lower case, capitalised and all caps.
+  local t="${1#"${1%%[![:space:].]*}"}" w e
+  for w in "пожалуйста" "Пожалуйста" "ПОЖАЛУЙСТА" "будь ласка" "Будь ласка" "БУДЬ ЛАСКА"; do
+    case "$t" in "$w"[[:space:][:punct:]]*) t="${t#"$w"}"; t="${t#"${t%%[![:space:][:punct:]]*}"}"; break ;; esac
+  done
+  # whole words: followed by the end, a space or punctuation («Пауза!», «пауза, потом…», «ВЫКЛ», «отмена.»)
+  for w in стоп Стоп СТОП пауза Пауза ПАУЗА выкл Выкл ВЫКЛ отмена Отмена ОТМЕНА хватит Хватит ХВАТИТ; do
+    case "$t" in "$w"|"$w"[[:space:][:punct:]]*) return 0 ;; esac
+  done
+  # «статус» only as the whole argument («Статус!», «статус?»), like "status": «статус проекта» is a goal
+  e="${t%"${t##*[![:space:][:punct:]]}"}"
+  case "$e" in статус|Статус|СТАТУС) return 0 ;; esac
+  # stems: every form of the verb (выключи, выключай, отключить, остановись, заверши, закончи, прекрати, отмени…)
   case "$t" in
-    "стоп"|"стоп "*|"стоп."*|"стоп!"*|"стоп,"*|"стоп?"*|"Стоп"|"Стоп "*|"Стоп."*|"Стоп!"*|"Стоп,"*|"Стоп?"*|\
-    "СТОП"|"СТОП "*|"СТОП."*|"СТОП!"*|"СТОП,"*|"прекрати"*|"Прекрати"*|"ПРЕКРАТИ"*|"отмена"*|"Отмена"*|"ОТМЕНА"*|\
-    "статус"|"статус."*|"статус?"*|"Статус"|"Статус."*|"Статус?"*|"СТАТУС"*|"пауза"|"пауза "*|"пауза."*|"Пауза"|"Пауза "*|"Пауза."*|\
-    "выкл"|"выкл "*|"выкл."*|"Выкл"|"Выкл "*|"Выкл."*|"выключ"*|"Выключ"*|"ВЫКЛЮЧ"*|"отключ"*|"Отключ"*|"ОТКЛЮЧ"*|\
-    "останов"*|"Останов"*|"ОСТАНОВ"*|"заверш"*|"Заверш"*|"ЗАВЕРШ"*|"законч"*|"Законч"*|"хватит"*|"Хватит"*|"ХВАТИТ"*|\
-    "вимкн"*|"Вимкн"*|"ВИМКН"*|"зупини"*|"Зупини"*) return 0 ;;
+    выключ*|Выключ*|ВЫКЛЮЧ*|отключ*|Отключ*|ОТКЛЮЧ*|останов*|Останов*|ОСТАНОВ*|заверш*|Заверш*|ЗАВЕРШ*|\
+    законч*|Законч*|ЗАКОНЧ*|прекрат*|Прекрат*|ПРЕКРАТ*|отмени*|Отмени*|ОТМЕНИ*|\
+    вимкн*|Вимкн*|ВИМКН*|зупини*|Зупини*|ЗУПИНИ*) return 0 ;;
   esac
   return 1
 }
-asks() {   # asks <text>: is the whole argument a question ("/autopilot status?", «/autopilot сколько ещё осталось?»)?
+asks() {   # asks <text>: does the argument end with "?" ("/autopilot status?", «/autopilot сколько ещё осталось?»)?
   local t="${1%"${1##*[![:space:].]}"}"   # trailing spaces and the ". " a new line became
   case "$t" in *'?') return 0 ;; esac
   return 1
@@ -128,7 +136,8 @@ shopt -u nocasematch
 if [ "$hit" = 0 ]; then
   q="$p"
   case "$q" in   # one leading greeting or filler word
-    "Привет"[[:space:][:punct:]]*|"привет"[[:space:][:punct:]]*|"Ну "*|"ну "*|"Так "*|"так "*|"Теперь"[[:space:][:punct:]]*|\
+    "Привет"[[:space:][:punct:]]*|"привет"[[:space:][:punct:]]*|"Ну "*|"ну "*|"Ну, "*|"ну, "*|"Так "*|"так "*|"Так, "*|\
+    "так, "*|"Теперь"[[:space:][:punct:]]*|\
     "теперь"[[:space:][:punct:]]*|"Давай"[[:space:][:punct:]]*|"давай"[[:space:][:punct:]]*|"Пожалуйста"[[:space:][:punct:]]*|\
     "пожалуйста"[[:space:][:punct:]]*|"Слушай"[[:space:][:punct:]]*|"слушай"[[:space:][:punct:]]*|"Окей"[[:space:][:punct:]]*|\
     "окей"[[:space:][:punct:]]*|"Ок "*|"ок "*|"Ок,"*|"ок,"*|"Привіт"[[:space:][:punct:]]*|"привіт"[[:space:][:punct:]]*)
@@ -137,9 +146,10 @@ if [ "$hit" = 0 ]; then
   ph=""
   for x in "включи автопилот" "Включи автопилот" "ВКЛЮЧИ АВТОПИЛОТ" "включай автопилот" "Включай автопилот" \
            "ВКЛЮЧАЙ АВТОПИЛОТ" "запусти автопилот" "Запусти автопилот" "ЗАПУСТИ АВТОПИЛОТ" "запускай автопилот" \
-           "Запускай автопилот" "работай в автопилоте" "Работай в автопилоте" "используй навык автопилот" \
-           "Используй навык автопилот" "увімкни автопілот" "Увімкни автопілот" "УВІМКНИ АВТОПІЛОТ" \
-           "запусти автопілот" "Запусти автопілот"; do
+           "Запускай автопилот" "ЗАПУСКАЙ АВТОПИЛОТ" "работай в автопилоте" "Работай в автопилоте" \
+           "РАБОТАЙ В АВТОПИЛОТЕ" "используй навык автопилот" "Используй навык автопилот" \
+           "ИСПОЛЬЗУЙ НАВЫК АВТОПИЛОТ" "увімкни автопілот" "Увімкни автопілот" "УВІМКНИ АВТОПІЛОТ" \
+           "запусти автопілот" "Запусти автопілот" "ЗАПУСТИ АВТОПІЛОТ"; do
     case "$q" in "$x"*) ph="$x"; break ;; esac
   done
   if [ -n "$ph" ]; then
