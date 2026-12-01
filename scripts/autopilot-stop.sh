@@ -50,7 +50,7 @@ cfgdir="${CLAUDE_CONFIG_DIR:-$HOME/.claude}"
 root="${CLAUDE_PROJECT_DIR:-${cwd:-$PWD}}"
 d="$root/.claude/autopilot"
 flag="$d/on"; log="$d/log.md"; stamp="$d/.stamp"; idlef="$d/.idle"; progf="$d/.progress"; unl="$d/unlocked"
-stopf="$d/stop"   # written by the autopilot panel's Stop button
+stopf="$d/stop"   # a stop request: the panel's or phone app's Stop, /autopilot:stop, the skill's section 9
 
 # A standalone copy (~/.claude/hooks) steps aside when the plugin is enabled anywhere: the plugin's hook does the job.
 if [ -z "${CLAUDE_PLUGIN_ROOT:-}" ]; then
@@ -212,7 +212,7 @@ offblock() {   # switch autopilot off, remember the reason until it is known to 
   if [ "$left" -gt 0 ]; then takemsgs 48000; mkphone off; fi
   local why=other
   case "$1" in
-    "The user pressed Stop"*) why=stop ;; "The autopilot deadline"*) why=deadline ;;
+    "Stop was requested"*) why=stop ;; "The autopilot deadline"*) why=deadline ;;
     "The 5-hour limit"*) why=limit5 ;; "The weekly limit"*) why=limitw ;; *"without progress"*) why=idle ;;
   esac
   flight off "$why"
@@ -573,10 +573,11 @@ if [ "$wtuse" = 1 ]; then
   fi
 fi
 
-# Stop requested from the autopilot panel: a regular `stop` file (older panels appended stop=1 to the flag).
+# Stop requested (panel, phone app, /autopilot:stop, or the model recording the user's request): a regular `stop` file
+# (older panels appended stop=1 to the flag).
 # Only the owner session gets here.
 if [ -n "$stopreq" ] || { [ -f "$stopf" ] && [ ! -L "$stopf" ]; }; then
-  offblock "The user pressed Stop (autopilot panel or phone app) and autopilot is now OFF. Start nothing new: bring the current change to a working state or revert it, commit, update $logref and give the user the summary from section 9 (Stopping) of the autopilot skill, in their language."
+  offblock "Stop was requested (panel, phone app or /autopilot:stop) and autopilot is now OFF. Start nothing new: bring the current change to a working state or revert it, commit, update $logref and give the user the summary from section 9 (Stopping) of the autopilot skill, in their language."
 fi
 
 # Deadline.

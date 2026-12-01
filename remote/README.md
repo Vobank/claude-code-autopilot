@@ -59,7 +59,7 @@ In the Android app there is one token per computer, and a "Pair with another com
 |---|---|
 | See status | Reads `.claude/autopilot/on` (only the owner's short id and the deadline) and `log.md`; limits from `~/.claude/autopilot-usage`, bars against `five_hour_limit` / `weekly_limit` from `autopilot.conf` |
 | Send an instruction | Writes one file, `<config>/autopilot-remote/inbox/<owner session id>/<time>-<rand>.msg` (outside the project, written atomically; at most 20 undelivered, 2000 characters each). At its next stop the owning session's Stop hook hands all of them, in order and whole, to Claude as a message from you, renames them to `.sent` and deletes them at the next stop of the turn they started (if Claude Code dropped that reason, a fresh turn gets them again, marked "sent again", within a day of delivery). Accepted only once the run has a session owner (otherwise "autopilot is just starting"). |
-| Stop | Writes `.claude/autopilot/stop` (the same file the autopilot panel's Stop uses). Claude finishes the current step, commits and summarises; the hook's reason says "pressed Stop (autopilot panel or phone app)". |
+| Stop | Writes `.claude/autopilot/stop` (the same file the autopilot panel's Stop uses). Claude finishes the current step, commits and summarises; the hook's reason says "Stop was requested (panel, phone app or /autopilot:stop)". |
 | Open the log | Shows `log.md` (up to the last 64 KB) |
 | Review decisions | See [Decisions inbox](#decisions-inbox) below |
 

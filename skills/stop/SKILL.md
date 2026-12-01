@@ -27,7 +27,9 @@ your shell may have changed directory — with isolation it is often inside the 
      flag is gone; stamp missing or different: it is an earlier run's leftover and is moved aside to
      `run.stale-<epoch>`, so nothing after this trusts it — likewise a `stopped=` naming another stamp
      and a run file of 16 lines or more; no run file or a flag without a nonce: nothing changes, and
-     a linked run file is left alone). Then delete the flag (`rm -f '<project root>/.claude/autopilot/on'`). This switches the
+     a linked run file is left alone). Then record the user's request and delete the flag
+     (`touch '<project root>/.claude/autopilot/stop' && rm -f '<project root>/.claude/autopilot/on'`; the guard refuses the
+     removal without the stop file). This switches the
      Stop hook off; it cleans up its service files and the weekly unlock by itself. Go on with step 2.
    - **Another session's run, still alive** — its transcript was modified recently
      (`find "${CLAUDE_CONFIG_DIR:-$HOME/.claude}/projects" -name '<that id>.jsonl' -mmin -30`, using
@@ -40,7 +42,9 @@ your shell may have changed directory — with isolation it is often inside the 
      and summarise. Tell the user so, that the summary will appear in that session, and end your turn:
      skip steps 2–4 (the other session owns the log and the work tree).
    - **Another session's run, gone** (no recent transcript: crashed or closed): the user typed this
-     command, so clear the run left behind — settle the run file with the same settle command as above, delete the flag and go on with step 2.
+     command, so clear the run left behind — settle the run file with the same settle command as above, then record
+     the stop and delete the flag in one command, as above
+     (`touch '<project root>/.claude/autopilot/stop' && rm -f '<project root>/.claude/autopilot/on'`), and go on with step 2.
 2. Bring the current change to a working state or revert it. Update `.claude/autopilot/log.md`
    (Done, Estimate, Decisions to review, Waiting for you). If there is git — a final commit (no push).
    **Isolation — which run is this?** The run's identity is `.claude/autopilot/run` (a regular file;

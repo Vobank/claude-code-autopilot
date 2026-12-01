@@ -209,14 +209,14 @@ if [ -n "$PY" ]; then
   done
 else ok "example-command claim (skipped: no Python)"; fi
 new_case; printf 'session=st-1\nstop=1\n' > "$A/on"; SID=st-1; hook
-expect "panel Stop (stop=1): switched off with a clean-stop reason" off "pressed Stop (autopilot panel or phone app)"
+expect "panel Stop (stop=1): switched off with a clean-stop reason" off "Stop was requested (panel, phone app or /autopilot:stop)"
 new_case; printf 'session=st-1\nstop=1\n' > "$A/on"; SID=other-2; hook
 expect "stop=1 seen by another session: released, flag left for the owner" release
 flag_on && ok "stop request stays for the owner" || bad "stop request" "flag removed by a bystander"
 new_case; printf 'session=st-2\n' > "$A/on"; printf 'stop=1\n' > "$A/stop"; SID=other-3; hook
 expect "panel stop file seen by another session: released" release
 [ -f "$A/stop" ] && flag_on && ok "stop file and flag stay for the owner" || bad "stop file" "removed by a bystander"
-SID=st-2; hook; expect "panel stop file + owner: switched off with a clean-stop reason" off "pressed Stop (autopilot panel or phone app)"
+SID=st-2; hook; expect "panel stop file + owner: switched off with a clean-stop reason" off "Stop was requested (panel, phone app or /autopilot:stop)"
 [ ! -f "$A/stop" ] && ok "stop file removed when the run is switched off" || bad "stop file" "left behind after off"
 new_case; rm -f "$A/on"; printf 'stop=1\n' > "$A/stop"; SID=st-3; hook
 expect "stray stop file without a flag: nothing to hold" release
@@ -320,7 +320,7 @@ case "$OUT" in *"sent again"*redeliver-me*) ok "the dated .sent is delivered aga
 # Messages deferred by the per-stop budget when the run switches off are handed over now, not dropped later.
 new_case; printf 'session=lo-1\n' > "$A/on"; IB="$H/.claude/autopilot-remote/inbox/lo-1"; mkdir -p "$IB"
 for i in 1 2 3 4 5 6 7 8; do printf 'm%s %s\n' "$i" "$long" > "$IB/0000000000000000000$i-a.msg"; done
-printf 'stop=1\n' > "$A/stop"; SID=lo-1; hook; expect "switch-off with deferred phone messages" off "pressed Stop"
+printf 'stop=1\n' > "$A/stop"; SID=lo-1; hook; expect "switch-off with deferred phone messages" off "Stop was requested"
 got=""; for i in 1 2 3 4 5 6 7 8; do case "$OUT" in *" m$i $long"*) got="$got$i" ;; esac; done
 case "$OUT" in *"arrive at the next stop"*|*"NOT delivered"*) bad "leftover messages at switch-off" "promised or dropped: $(printf '%s' "$OUT" | grep -o '([0-9]* more message[^)]*)')" ;;
   *) [ "$got" = 12345678 ] && ok "switch-off: all 8 waiting phone messages are in the off reason" || bad "leftover messages at switch-off" "got: $got" ;; esac
@@ -2293,7 +2293,7 @@ offcase() {   # offcase <name> <flag extra lines> <nonce> <setup>
 }
 nl='
 '
-for w in "stopfile|pressed Stop|" "stopflag|pressed Stop|stop=1$nl" "deadline|deadline has passed|until=$((NOW - 5))$nl" "five|5-hour limit is 80% used|" "week|weekly limit is 80% used|" "spin|spinning|"; do
+for w in "stopfile|Stop was requested|" "stopflag|Stop was requested|stop=1$nl" "deadline|deadline has passed|until=$((NOW - 5))$nl" "five|5-hour limit is 80% used|" "week|weekly limit is 80% used|" "spin|spinning|"; do
   k="${w%%|*}"; r="${w#*|}"; fx="${r#*|}"; r="${r%%|*}"
   offcase "$k" "$fx" qwer7tyu8iCCCCCC "$k"
   expect "hook switch-off ($k): off" off "$r"
@@ -2376,7 +2376,7 @@ grep -q 'bash "${CLAUDE_PLUGIN_ROOT}/scripts/autopilot-doctor.sh"' skills/doctor
 # The stop file the skill writes is exactly what the hook honours: the owner is switched off with a summary.
 new_case; printf 'session=sk-1\n' > "$A/on"
 cmd="$(grep -o "rm -f .claude/autopilot/stop && printf 'stop=1\\\\n' > .claude/autopilot/stop" skills/stop/SKILL.md | head -1)"
-if [ -n "$cmd" ]; then (cd "$P" && bash -c "$cmd"); SID=sk-1; hook; expect "stop file written as the stop skill writes it: the owner is switched off" off "pressed Stop"
+if [ -n "$cmd" ]; then (cd "$P" && bash -c "$cmd"); SID=sk-1; hook; expect "stop file written as the stop skill writes it: the owner is switched off" off "Stop was requested"
 else bad "stop skill command" "not found"; fi
 grep -q '^# Done (newest first' skills/autopilot/references/templates.md && grep -q 'newest item first' "$SKILL" \
   && ok "log template and skill: Done is newest first (as the panel reads it)" || bad "Done order" "templates.md / SKILL.md do not say newest first"
@@ -2644,5 +2644,234 @@ done
 . "$REPO/tests/lessons.sh"
 
 echo
+echo "Flag guard (autopilot-flag-guard.sh: the model may not switch autopilot off on its own)"
+GUARD="$REPO/scripts/autopilot-flag-guard.sh"
+gp="$ROOT/guard proj"; mkdir -p "$gp/.claude/autopilot" "$ROOT/guard-home"   # a space in the root: compared whole
+# The root as Claude Code passes it (Windows: C:/...), the same root as /c/... and, JSON-escaped, as C:\...
+gpm="$gp"; gpu="$gp"
+if command -v cygpath >/dev/null 2>&1; then gpm="$(cygpath -m "$gp")"; gpu="/$(printf %s "${gpm%%:*}" | tr 'A-Z' 'a-z')${gpm#?:}"; fi
+gpw="$(printf %s "$gpm" | sed 's|/|\\\\|g')"
+gjson() {   # gjson <tool> <command text, JSON-escaped already>; GCWD set: a "cwd" field (JSON-escaped) too
+  if [ -n "${GCWD:-}" ]; then printf '{"session_id":"s1","cwd":"%s","tool_name":"%s","tool_input":{"command":"%s"}}' "$GCWD" "$1" "$2"
+  else printf '{"session_id":"s1","tool_name":"%s","tool_input":{"command":"%s"}}' "$1" "$2"; fi
+}
+grun() { gjson "$1" "$2" | HOME="$ROOT/guard-home" CLAUDE_PROJECT_DIR="$gpm" "$SH" "$GUARD"; }   # TEST_BASH: macOS bash 3.2 in CI
+gdeny() { case "$(grun "$1" "$2")" in *'"permissionDecision":"deny"'*) return 0 ;; *) return 1 ;; esac; }
+gallow() { [ -z "$(grun "$1" "$2")" ]; }
+gall() {   # gall deny|allow <tool> <command>... : every command gets that decision; prints the ones that did not
+  local want="$1" tool="$2" c out=""; shift 2
+  for c in "$@"; do if [ "$want" = deny ]; then gdeny "$tool" "$c" || out="$out [$c]"; else gallow "$tool" "$c" || out="$out [$c]"; fi; done
+  printf '%s' "$out"
+}
+gflag() { printf 'session=s1\nnonce=abcdefghijkl\nuntil=%s\n' "$(( $(date +%s) + 600 ))" > "$gp/.claude/autopilot/on"; }
+rm -f "$gp/.claude/autopilot/on" "$gp/.claude/autopilot/stop"
+gallow Bash 'rm -f .claude/autopilot/on' && ok "guard: no flag -> silent" || bad "guard no flag" "output"
+printf 'session=s1\nnonce=abcdefghijkl\n' > "$gp/.claude/autopilot/on"
+gdeny Bash 'rm -f .claude/autopilot/on' && ok "guard: rm of the live flag is denied" || bad "guard rm" "allowed"
+gdeny Bash "bash settle.sh \\\"\$PWD\\\"; rm -f .claude/autopilot/on; git status --short" \
+  && ok "guard: the real arena command (settle; rm -f flag) is denied" || bad "guard arena cmd" "allowed"
+gdeny Bash "rm -f '$gpu/.claude/autopilot/on'" && ok "guard: an absolute quoted path under the project root (/c/... form, with a space) is denied" || bad "guard abs" "allowed"
+gdeny PowerShell "Remove-Item '$gpw"'\\.claude\\autopilot\\on'"'" && ok "guard: PowerShell Remove-Item of the root's flag with backslashes (C:\\...) is denied" || bad "guard ps" "allowed"
+gdeny Bash 'mv .claude/autopilot/on /tmp/x' && ok "guard: mv of the flag is denied" || bad "guard mv" "allowed"
+gdeny Bash 'RM -F .claude/autopilot/on' && ok "guard: verb case does not matter" || bad "guard case" "allowed"
+gallow Bash 'rm -f .claude/autopilot/on && printf session=s1 > .claude/autopilot/on' \
+  && ok "guard: start/take-over (rm then write the flag) is allowed" || bad "guard start" "denied"
+gallow Bash "rm -f '$gpu/.claude/autopilot/on' && printf x > '$gpu/.claude/autopilot/on'" \
+  && ok "guard: take-over with an absolute quoted path containing a space is allowed" || bad "guard start space" "denied"
+gdeny Bash 'echo hi\nrm -f .claude/autopilot/on' && ok "guard: a multi-line command (JSON \\n) is denied" || bad "guard multiline" "allowed"
+gdeny PowerShell 'Write-Host a\r\nRemove-Item .claude\\autopilot\\on' && ok "guard: PowerShell multi-line (\\r\\n) is denied" || bad "guard ps multiline" "allowed"
+gdeny Bash 'rm -rf .claude/autopilot' && ok "guard: removing the state folder is denied" || bad "guard folder" "allowed"
+gdeny Bash 'rm -f .claude/autopilot/*' && ok "guard: a glob in the state folder is denied" || bad "guard glob" "allowed"
+gdeny Bash 'find .claude/autopilot -name on -delete' && ok "guard: find -delete on the folder is denied" || bad "guard find" "allowed"
+gdeny Bash 'rm -f .claude/Autopilot/On' && ok "guard: path case does not matter (Windows)" || bad "guard path case" "allowed"
+gallow Bash "grep -E '^until=' .claude/autopilot/on; rm -f /tmp/x" \
+  && ok "guard: rm of another file next to a read of the flag is allowed" || bad "guard false deny grep" "denied"
+gallow Bash 'git commit -m \"guard: deny rm of autopilot/on\"' \
+  && ok "guard: a commit message naming the flag is allowed" || bad "guard false deny commit" "denied"
+gallow Bash 'rm -f .claude/autopilot/run && n=$(sed -n s/^nonce=//p .claude/autopilot/on)' \
+  && ok "guard: rewriting the run file while reading the flag is allowed" || bad "guard false deny run" "denied"
+gallow Bash 'rm -f .claude/autopilot/.stamp .claude/settings.local.json.bak' \
+  && ok "guard: other files in .claude are not the flag" || bad "guard other claude" "denied"
+gallow Bash 'grep -E ^until= .claude/autopilot/on' && ok "guard: reading the flag is allowed" || bad "guard read" "denied"
+gallow Bash 'rm -f .claude/autopilot/.stamp; cat .claude/autopilot/one' \
+  && ok "guard: other files (.stamp, a file named one) are not the flag" || bad "guard other" "denied"
+# HIGH1: the documented stop writes the stop file earlier in the same command; the guard runs before that touch
+gflag; rm -f "$gp/.claude/autopilot/stop"
+gst="$(grep -o "touch '<project root>/.claude/autopilot/stop' && rm -f '<project root>/.claude/autopilot/on'" skills/stop/SKILL.md | head -n 1)"
+if [ -n "$gst" ]; then
+  gallow Bash "$(printf '%s' "$gst" | sed "s|<project root>|$gpu|g")" \
+    && ok "guard: the stop skill's one-liner (touch stop && rm flag) is allowed without a stop file (/ path)" || bad "guard stop one-liner /" "denied"
+  gallow Bash "touch '$gpw"'\\.claude\\autopilot\\stop'"' && rm -f '$gpw"'\\.claude\\autopilot\\on'"'" \
+    && ok "guard: the stop skill's one-liner is allowed without a stop file (C:\\ path)" || bad "guard stop one-liner C:" "denied"
+else bad "guard stop one-liner" "not found in skills/stop/SKILL.md"; fi
+o="$(gall allow PowerShell "New-Item -ItemType File -Force '$gpw"'\\.claude\\autopilot\\stop'"'; Remove-Item '$gpw"'\\.claude\\autopilot\\on'"'" \
+  'Set-Content .claude\\autopilot\\stop stop=1; Remove-Item .claude\\autopilot\\on')"
+o="$o$(gall allow Bash 'touch .claude/autopilot/stop && rm -f .claude/autopilot/on' 'echo stop=1 > .claude/autopilot/stop && rm -f .claude/autopilot/on' \
+  'echo stop=1 | tee .claude/autopilot/stop; rm -f .claude/autopilot/on')"
+[ -z "$o" ] && ok "guard: a stop file written earlier in the command (touch, >, tee, New-Item, Set-Content) counts as a recorded stop" || bad "guard stop earlier" "denied:$o"
+gdeny Bash 'rm -f .claude/autopilot/on; touch .claude/autopilot/stop' && [ ! -e "$gp/.claude/autopilot/stop" ] \
+  && ok "guard: a stop written after the removal does not count (and the guard writes nothing)" || bad "guard stop after" "allowed"
+# HIGH2: bash 3.2 (macOS): no bash-4-only syntax outside a version check
+g4="$(grep -vE '^[[:space:]]*#' "$GUARD" | grep -nE '\$\{[A-Za-z_][A-Za-z0-9_]*(,,|\^\^|,|\^)\}|declare -[a-zA-Z]*A|local -[a-zA-Z]*A|mapfile|readarray|EPOCHREALTIME|\$\{[A-Za-z_]+: -|;&|&>>')"
+g4="$g4$(awk '!/^[[:space:]]*#/ && /read [^;]*-N/ && !(/BASH_VERSINFO/ || p1 ~ /BASH_VERSINFO/ || p2 ~ /BASH_VERSINFO/) {print NR": "$0} {p2=p1; p1=$0}' "$GUARD")"
+g4="$g4$(grep -n 'EPOCHSECONDS' "$GUARD" | grep -v '^[0-9]*:#' | grep -v 'date +%s')"
+[ -z "$g4" ] && ok "guard: bash 3.2 compatible (no \${x,,}, unguarded read -N, mapfile, associative arrays, EPOCHSECONDS without date)" || bad "guard bash 4 only" "$g4"
+# MED3: a .claude target needs no "autopilot" anywhere in the input
+o="$(gall deny Bash 'rm -rf .claude' 'find .claude -name on -delete' 'rm -rf .claude/')$(gall deny PowerShell 'Remove-Item -Recurse -Force .claude')"
+[ -z "$o" ] && ok "guard: removing .claude itself is denied with no \"autopilot\" in the input" || bad "guard .claude" "allowed:$o"
+# MED4: compound forms and command prefixes
+o="$(gall deny Bash 'if [ -f .claude/autopilot/on ]; then rm -f .claude/autopilot/on; fi' '! rm -f .claude/autopilot/on' \
+  'time rm -f .claude/autopilot/on' 'exec rm -f .claude/autopilot/on' 'env A=1 rm -f .claude/autopilot/on' 'nohup rm -f .claude/autopilot/on' \
+  'command rm -f .claude/autopilot/on' 'sudo -u root rm -f .claude/autopilot/on' '/bin/rm -f .claude/autopilot/on' '/usr/bin/rm -f .claude/autopilot/on' \
+  '\\rm -f .claude/autopilot/on' '(rm -f .claude/autopilot/on)' '{ rm -f .claude/autopilot/on; }' 'bash -c '"'"'rm -f .claude/autopilot/on'"'"'' \
+  'bash -c \"rm -f .claude/autopilot/on\"' 'sh -c \"echo x; rm -f .claude/autopilot/on\"' 'mv .claude/autopilot/on x' 'rm -rf .claude' \
+  'cd .claude && rm -rf autopilot')"
+o="$o$(gall deny PowerShell 'if (Test-Path .claude\\autopilot\\on) { Remove-Item .claude\\autopilot\\on }' '& { Remove-Item .claude\\autopilot\\on }' \
+  'Remove-Item -Recurse .claude' 'powershell -NoProfile -Command \"Remove-Item .claude\\autopilot\\on\"')"
+[ -z "$o" ] && ok "guard: direct forms are denied: if/then, !, time, exec, env, nohup, sudo, /bin/rm, \\rm, ( ), { }, bash/sh -c, powershell -Command, mv, a leading literal cd (cd .claude && rm -rf autopilot)" || bad "guard compound" "allowed:$o"
+# R5: indirect forms are allowed on purpose (a false deny is worse than a miss): variables, pipes, xargs, substitutions
+o="$(gall allow Bash 'for f in .claude/autopilot/on; do rm -f \"$f\"; done' 'F=.claude/autopilot/on; rm -f \"$F\"' \
+  'echo .claude/autopilot/on | xargs rm -f' 'ls .claude/autopilot/on | xargs -r rm' 'echo $(rm -f .claude/autopilot/on)' \
+  'echo \"$(rm -f .claude/autopilot/on)\"' 'echo `rm -f .claude/autopilot/on`' 'rm -f \"$CLAUDE_PROJECT_DIR/.claude/autopilot/on\"' \
+  'eval \"rm -f .claude/autopilot/on\"' 'python -c \"import os; os.remove(\\\".claude/autopilot/on\\\")\"')"
+o="$o$(gall allow PowerShell 'foreach ($f in '"'"'.claude\\autopilot\\on'"'"') { Remove-Item $f }' 'Get-Item .claude\\autopilot\\on | Remove-Item' \
+  '[System.IO.File]::Delete(\".claude\\autopilot\\on\")' 'iex \"Remove-Item .claude\\autopilot\\on\"')"
+[ -z "$o" ] && ok "guard: indirect forms (loop and plain variables, | xargs, \$(), backticks, eval, python, foreach, | Remove-Item, .NET, iex) are allowed" || bad "guard indirect" "denied:$o"
+# R5: round-4 false denies
+o="$(gall allow Bash 'shopt -s extglob; rm -rf !(.claude)' 'shopt -s extglob; rm -rf -- !(.claude|.git)' 'ls -A | grep -v .claude | xargs rm -rf' \
+  'find . -path ./.claude -prune -o -name \"*.pyc\" -print | xargs rm -f' 'bash -c \"rm -rf build; cat .claude/autopilot/on\"' \
+  'bash -c \"rm -f /tmp/x.log && grep until .claude/autopilot/on\"' 'cmd /c \"del out.log && type .claude\\autopilot\\on\"' \
+  'F=.claude/autopilot/on; cat \"$F\"; F=/tmp/x.log; rm -f \"$F\"' 'for f in .claude/*; do echo \"$f\"; done; for f in build/*.o; do rm -f \"$f\"; done' \
+  'find .claude -path \"*/canary/*\" -delete' 'find .claude -type d -empty -delete' 'cat <<\\EOF > notes.md\nrm -f .claude/autopilot/on\nEOF' \
+  'cat <<-EOF > notes.md\n\trm -f .claude/autopilot/on\n\tEOF\necho ok' 'echo $(rm -f build.log) .claude/autopilot/on' 'git rm -r --cached .claude/autopilot' \
+  'git clean -fdx -e .claude' 'echo ${#x}; cat .claude/autopilot/on')"
+o="$o$(gall allow PowerShell 'Remove-Item * -Recurse -Force -Exclude .git,.claude' 'Remove-Item .claude\\autopilot\\* -Include *.tmp' \
+  'Remove-Item .claude\\autopilot\\* -Filter *.log' '<#\nRemove-Item .claude\\autopilot\\on\n#>\nWrite-Host x' '<# Remove-Item .claude\\autopilot\\on #> Write-Host x' \
+  'if (Test-Path out.log) { Remove-Item out.log } else { Get-Content .claude\\autopilot\\on }' 'Remove-Item .claude\\autopilot\\on -WhatIf' \
+  'pwsh -c \"Remove-Item out.log; Get-Content .claude\\autopilot\\on\"')"
+[ -z "$o" ] && ok "guard: round-4 false denies are allowed (extglob, -Exclude/-Include/-Filter/-WhatIf, grep -v | xargs, find -path/-empty, separators inside -c scripts, reassigned and loop variables, <<\\EOF, <# #>, { } blocks, \$( ), git rm --cached)" || bad "guard r4 false deny" "denied:$o"
+o="$(gall deny Bash 'git rm -f .claude/autopilot/on' 'git clean -fdx .claude' 'find .claude -type f -delete' 'echo ${#x}; rm -f .claude/autopilot/on')"
+[ -z "$o" ] && ok "guard: git rm / git clean naming the flag or .claude, find .claude -type f -delete, a removal after \${#x} are denied" || bad "guard git/find" "allowed:$o"
+# MED5: absolute paths outside this project are never guarded; mv only by its sources
+o="$(gall allow Bash 'rm -rf /tmp/autopilot-test/.claude' 'rm -f \"/c/Users/x/proj/.claude/autopilot/on\"' 'rm -rf ~/.claude' \
+  'mv tmp.flag .claude/autopilot/on' 'mv /tmp/new.md .claude/autopilot/' 'mv -t .claude/autopilot /tmp/new.md')"
+o="$o$(gall allow PowerShell 'Remove-Item -Recurse C:\\Users\\x\\proj\\.claude' 'Move-Item -Path x.md -Destination .claude\\autopilot')"
+[ -z "$o" ] && ok "guard: another project's .claude (temp test projects), ~/.claude and moves INTO the folder are allowed" || bad "guard outside/into" "denied:$o"
+gdeny Bash 'mv -t /tmp .claude/autopilot/on' && gdeny PowerShell 'Move-Item -Destination x -Path .claude\\autopilot\\on' \
+  && ok "guard: a move whose source is the flag is denied (mv -t, Move-Item -Path)" || bad "guard mv source" "allowed"
+# LOW6, LOW7: end-of-word characters and line continuation
+o="$(gall deny Bash 'rm -f .claude/autopilot/on>/dev/null' 'rm -f .claude/autopilot/on</dev/null' 'rm -f \\\n  .claude/autopilot/on')"
+o="$o$(gall deny PowerShell 'Remove-Item .claude\\autopilot\\on,x.txt' 'Remove-Item -Path .claude\\autopilot\\on`' 'Remove-Item `\r\n  .claude\\autopilot\\on')"
+[ -z "$o" ] && ok "guard: > < , and a backtick end the path; backslash-newline and backtick-newline continue the line" || bad "guard word ends" "allowed:$o"
+# LOW8: more verbs, globs and path spellings
+o="$(gall deny PowerShell 'mi .claude\\autopilot\\on x' 'move .claude\\autopilot\\on x' 'Rename-Item .claude\\autopilot\\on off' 'ren .claude\\autopilot\\on off' \
+  'rd .claude\\autopilot -Recurse' 'cmd /c del .claude\\autopilot\\on')"
+o="$o$(gall deny Bash 'cmd /c del .claude\\autopilot\\on' 'cmd.exe /c \"rd /s /q .claude\\autopilot\"' 'rm -f .claude/autopilot/o*' 'rm -f .claude/autopilot/on*' \
+  'rm -f .claude/autopilot/[o]n' 'rm -f .claude/autopilot/{on,.stamp}' 'rm -f .claude//autopilot/on' 'rm -f .claude/./autopilot/on' \
+  'rm -f .claude/autopilot/../autopilot/on' 'rm -rf .claude/*')"
+[ -z "$o" ] && ok "guard: mi, move, Rename-Item, ren, rd, cmd /c del|rd, globs, braces, // ./ .. are denied" || bad "guard verbs/globs" "allowed:$o"
+o="$(gall allow Bash 'rm -f .claude/autopilot/on.lock' 'rm -f .claude/autopilot/{run,.stamp}' 'rm -rf my.claude' 'find .claude -name \"*.bak\" -delete' \
+  'find . -path ./.claude -prune -o -name \"*.pyc\" -delete' 'git commit -m \"subject\n\nrm -f .claude/autopilot/on is denied now\n\"' \
+  'cat > s.sh <<EOF\nrm -f .claude/autopilot/on\nEOF' 'echo x # rm -f .claude/autopilot/on')"
+o="$o$(gall allow PowerShell 'Get-ChildItem .claude\\autopilot -Filter *.log | Remove-Item' 'Remove-Item .claude\\autopilot\\run')"
+[ -z "$o" ] && ok "guard: other names, quoted text, multi-line strings, heredocs and comments are not removals" || bad "guard false deny" "denied:$o"
+gdeny Bash 'cat > s.sh <<EOF\nx\nEOF\nrm -f .claude/autopilot/on' && ok "guard: a removal after a heredoc is denied" || bad "guard after heredoc" "allowed"
+# R3 HIGH1: only a path that resolves to THIS project's .claude counts (a false deny is worse than a miss)
+q="'"
+o="$(gall allow Bash 'P=$(mktemp -d); mkdir -p \"$P/.claude/autopilot\"; touch \"$P/.claude/autopilot/on\"; rm -f \"$P/.claude/autopilot/on\"' \
+  'T=/tmp/fgt; rm -rf \"$T/.claude\"' 'rm -rf \"${TMPDIR:-/tmp}/fgt/.claude\"' 'rm -rf \"$WORK/.claude/autopilot\"' \
+  'rm -rf tests/fixtures/proj/.claude' 'rm -f tests/tmp/p1/.claude/autopilot/on' 'rm -rf ../other-project/.claude' \
+  'cd /tmp/fgt && rm -rf .claude' 'cd /tmp/fgt; rm -f .claude/autopilot/on' 'pushd \"$X\" && rm -rf .claude' 'rm -f *.claude')"
+o="$o$(gall allow PowerShell "\$t = Join-Path \$env:TEMP ${q}fg${q}; Remove-Item -Recurse -Force \\\"\$t\\\\.claude\\\"" \
+  '$d = New-Item -ItemType Directory (Join-Path $env:TEMP fgt); Remove-Item -Recurse \"$d\\.claude\"' 'Set-Location C:\\Temp\\x; Remove-Item -Recurse .claude')"
+o="$o$(GCWD="$gpw\\\\sub" gall allow Bash 'rm -rf .claude' 'rm -f .claude/autopilot/on' 'find . -name on -delete')"
+[ -z "$o" ] && ok "guard: temp/fixture projects (\$(mktemp), unknown \$VAR, \${X:-y}, tests/x/.claude, ../other, after cd, cwd elsewhere) are allowed" || bad "guard r3 outside" "denied:$o"
+o="$(gall deny Bash 'rm -f ./.claude/autopilot/on' "cd '$gpu' && rm -f .claude/autopilot/on" \
+  'cd sub && rm -f ../.claude/autopilot/on' 'cmd //c del .claude\\autopilot\\on' 'find . -name on -delete')"
+o="$o$(gall deny Bash 'cd sub/dir && rm -rf ../../.claude')"
+o="$o$(GCWD="$gpw\\\\sub" gall deny Bash 'rm -f ../.claude/autopilot/on' "cd '$gpu' && rm -f .claude/autopilot/on")"
+[ -z "$o" ] && ok "guard: ./, a leading cd back to the root, ../ into it, cmd //c, find . -name on are denied" || bad "guard r3 root" "allowed:$o"
+# R5: variables of any kind are never resolved (\$PWD, \$(pwd), \${CLAUDE_PROJECT_DIR}, \$D, \$(Get-Location), \$env:...); nor are pipes or *.claude
+o="$(gall allow Bash 'rm -f \"$PWD/.claude/autopilot/on\"' 'rm -f \"$(pwd)/.claude/autopilot/on\"' 'rm -f \"${CLAUDE_PROJECT_DIR}/.claude/autopilot/on\"' \
+  'D=.claude; rm -rf \"$D/autopilot\"' 'cd \"$CLAUDE_PROJECT_DIR\" && rm -rf .claude' \
+  "printf ${q}.claude/autopilot/on\\\\n${q} | xargs rm -f" "printf ${q}.claude/autopilot/on\\\\0${q} | xargs -0 rm -f")"
+o="$o$(gall allow PowerShell 'Remove-Item \"$(Get-Location)\\.claude\\autopilot\\on\"' 'Remove-Item -Recurse -Force *.claude' \
+  'Set-Location -Path $env:CLAUDE_PROJECT_DIR; Remove-Item -Recurse .claude')"
+o="$o$(GCWD="$gpw\\\\sub" gall allow Bash 'rm -f \"$CLAUDE_PROJECT_DIR/.claude/autopilot/on\"')"
+[ -z "$o" ] && ok "guard: variables (\$PWD, \$(pwd), \${CLAUDE_PROJECT_DIR}, \$D, \$(Get-Location), \$env:...), a cd to a variable, | xargs, *.claude are allowed" || bad "guard r5 vars" "denied:$o"
+# R3 MED2, LOW3, LOW4: find -prune / ! -name, quotes and comments, -Exclude on
+o="$(gall allow Bash "find . -name .claude -prune -o -name ${q}*.pyc${q} -delete" "find . -type d -name autopilot -prune -o -name ${q}*.tmp${q} -exec rm -f {} +" \
+  "find . -name ${q}*.log${q} ! -name on -delete" 'find .claude/autopilot -not -name on -type f -delete' \
+  "x=\$(printf ${q}%s${q} \\\"\$p\\\" | tr ${q}\\\\\\\\${q} ${q}/${q}); echo ${q}a; rm -f .claude/autopilot/on${q}" \
+  "# Don${q}t stop here\\ngit commit -m ${q}Fix guard\\nrm -f .claude/autopilot/on is now denied${q}")"
+o="$o$(gall allow PowerShell "# it${q}s fine\\nWrite-Host ${q}b; Remove-Item .claude\\\\autopilot\\\\on${q}" 'Remove-Item .claude\\autopilot\\* -Exclude on' \
+  'Remove-Item .claude\\autopilot -Recurse -Exclude on')"
+o="$o$(gall allow Bash "find .claude/autopilot ! -name stop -delete")"
+[ -z "$o" ] && ok "guard: find -prune / ! / -not, \\ inside single quotes, an apostrophe in a comment, Remove-Item -Exclude are allowed" || bad "guard r3 false deny" "denied:$o"
+o="$(gall deny Bash "echo ${q}a\\\\${q}; rm -f .claude/autopilot/on" "echo a#b; rm -f .claude/autopilot/on")"
+o="$o$(gall deny PowerShell "Write-Host ${q}a\`${q}; Remove-Item .claude\\\\autopilot\\\\on")"
+[ -z "$o" ] && ok "guard: a quote closed after \\ (bash) or \` (PowerShell), a mid-word # are denied" || bad "guard r3 deny" "allowed:$o"
+# R3 NIT5: the fast path tests the command text, not the whole input (its transcript_path names .claude)
+gtr="$(printf '{"session_id":"s1","transcript_path":"C:\\\\Users\\\\x\\\\.claude\\\\projects\\\\p\\\\s1.jsonl","tool_name":"Bash","tool_input":{"command":"rm -f build.log"}}' \
+  | HOME="$ROOT/guard-home" CLAUDE_PROJECT_DIR="$gpm" "$SH" -x "$GUARD" 2>&1)"
+case "$gtr" in *nocasematch*|*permissionDecision*) bad "guard fast path" "parsed: transcript_path decided it" ;; *) ok "guard: a transcript_path naming .claude does not defeat the fast path" ;; esac
+# LOW9: the flag rewritten AFTER its removal is a take-over; written before, it is not
+o="$(gall deny Bash 'printf x > .claude/autopilot/on; rm -f .claude/autopilot/on' 'rm -f .claude/autopilot/on # then > .claude/autopilot/on' \
+  'echo hi > .claude/autopilot/on.tmp; rm -f .claude/autopilot/on')"
+[ -z "$o" ] && gallow Bash 'echo stop=1 >> .claude/autopilot/on' \
+  && ok "guard: a write before the removal (or in a comment) is no take-over; appending stop=1 is allowed" || bad "guard write order" "$o"
+# LOW10: bounded input: 0.9 MB commands finish well under a second, the flag removal in front is still found
+gbig() {   # gbig <before> <after> [sed script]: a JSON input with 900000 x (or what sed makes of them) between -> $ROOT/gbig.json
+  { printf '{"session_id":"s1","tool_name":"Bash","tool_input":{"command":"%s' "$1"
+    if [ -n "${3:-}" ]; then head -c 900000 /dev/zero | tr '\0' x | sed "$3" | tr -d '\n'; else head -c 900000 /dev/zero | tr '\0' x; fi
+    printf '%s"}}' "$2"; } > "$ROOT/gbig.json"
+}
+gtime() {   # gtime -> GOUT (output), GMS (milliseconds; whole seconds without EPOCHREALTIME, so 1000 then passes)
+  local t0 t1
+  if [ -n "${EPOCHREALTIME:-}" ]; then t0="${EPOCHREALTIME/[.,]/}"; else t0="$(( SECONDS * 1000000 ))"; fi
+  GOUT="$(HOME="$ROOT/guard-home" CLAUDE_PROJECT_DIR="$gpm" "$SH" "$GUARD" < "$ROOT/gbig.json" 2>&1)"
+  if [ -n "${EPOCHREALTIME:-}" ]; then t1="${EPOCHREALTIME/[.,]/}"; GMS=$(( (t1 - t0) / 1000 )); else t1="$(( SECONDS * 1000000 ))"; GMS=$(( (t1 - t0) / 1000 - 1 )); fi
+}
+o=""
+gbig 'echo ' ' .claude/autopilot/on'; gtime; [ -z "$GOUT" ] && [ "$GMS" -lt 1000 ] || o="$o [no verb: ${GMS} ms $GOUT]"
+gbig 'rm -f .claude/autopilot/on; echo ' ''; gtime; case "$GOUT" in *'"deny"'*) [ "$GMS" -lt 1000 ] || o="$o [rm first: ${GMS} ms]" ;; *) o="$o [rm first not denied: $GOUT]" ;; esac
+gbig 'rm -f .claude/x ' '' "s/xxxx/'a' /g"; gtime; [ -z "$GOUT" ] && [ "$GMS" -lt 1000 ] || o="$o [quotes: ${GMS} ms $GOUT]"
+gbig 'echo ' '' 's/x\{20\}/rm -f .claude\/x a; /g'; gtime; [ -z "$GOUT" ] && [ "$GMS" -lt 1000 ] || o="$o [commands: ${GMS} ms $GOUT]"
+rm -f "$ROOT/gbig.json"
+[ -z "$o" ] && ok "guard: 0.9 MB commands are read through and decided in under a second" || bad "guard big input" "$o"
+# NITs: closed stdin, until= read as the Stop hook reads it
+gerr="$(HOME="$ROOT/guard-home" CLAUDE_PROJECT_DIR="$gpm" "$SH" "$GUARD" <&- 2>&1)"; gcode=$?
+[ "$gcode" = 0 ] && [ -z "$gerr" ] && ok "guard: a closed stdin is silent (no read error)" || bad "guard closed stdin" "$gcode $gerr"
+printf '%s\n' "$(( $(date +%s) - 5 ))" > "$gp/.claude/autopilot/on"
+gallow Bash 'rm -f .claude/autopilot/on' && ok "guard: a legacy flag holding a bare past deadline allows removal (as the Stop hook reads it)" || bad "guard legacy until" "denied"
+printf 'session=s1\nuntil=%s,5\n' "$(( $(date +%s) - 5 ))" > "$gp/.claude/autopilot/on"
+gallow Bash 'rm -f .claude/autopilot/on' && ok "guard: a decimal comma in until= counts by its whole seconds" || bad "guard until comma" "denied"
+: > "$gp/.claude/autopilot/stop"
+gallow Bash 'rm -f .claude/autopilot/on' && ok "guard: with the user's stop file the flag may be removed" || bad "guard stop" "denied"
+rm -f "$gp/.claude/autopilot/stop"
+printf 'session=s1\nnonce=abcdefghijkl\nuntil=%s\n' "$(( $(date +%s) - 5 ))" > "$gp/.claude/autopilot/on"
+gallow Bash 'rm -f .claude/autopilot/on' && ok "guard: after the deadline the flag may be removed" || bad "guard deadline" "denied"
+printf 'session=s1\nnonce=abcdefghijkl\nuntil=%s.5\n' "$(( $(date +%s) - 5 ))" > "$gp/.claude/autopilot/on"
+gallow Bash 'rm -f .claude/autopilot/on' && ok "guard: a fractional until= counts by its whole seconds" || bad "guard until frac" "denied"
+printf 'session=s1\nstop=1\n' > "$gp/.claude/autopilot/on"
+gallow Bash 'rm -f .claude/autopilot/on' && ok "guard: a stop= line in the flag (older panels) allows removal" || bad "guard stop line" "denied"
+gflag
+gdeny Bash 'rm -f .claude/autopilot/on' && ok "guard: before the deadline it is denied" || bad "guard before deadline" "allowed"
+out="$(grun Bash 'rm -f .claude/autopilot/on')"
+printf '%s' "$out" | "$PY" -c 'import json,sys; d=json.load(sys.stdin)["hookSpecificOutput"]; r=d["permissionDecisionReason"]; assert d["hookEventName"]=="PreToolUse" and "Convergence" in r and (sys.argv[1]+"/.claude/autopilot/stop") in r' "$gpm" \
+  && ok "guard: the deny is valid JSON naming the way back (Convergence, the absolute stop file path: it works from a worktree)" || bad "guard json" "$out"
+grep -q 'autopilot-flag-guard.sh' hooks/hooks.json && grep -q '"\^(Bash|PowerShell)\$"' hooks/hooks.json \
+  && ok "hooks.json registers the flag guard for Bash and PowerShell" || bad "hooks.json guard" "missing"
+grep -q "touch '<project root>/.claude/autopilot/stop'" "$SKILL" && ok "skill: stopping records the user's request first" || bad "skill stop file" "missing"
+# LOW12: docs
+gone="$(awk '/Another session.s run, gone/ {f=1} f && /^2\. / {exit} f' skills/stop/SKILL.md)"
+case "$gone" in *"touch '<project root>/.claude/autopilot/stop' && rm -f '<project root>/.claude/autopilot/on'"*) ok "stop skill: clearing a gone session's run records the stop before deleting the flag" ;; *) bad "stop skill gone path" "no touch of the stop file" ;; esac
+awk '/^## \[Unreleased\]/ {f=1; next} f && /^## \[/ {exit} f' CHANGELOG.md | grep -q 'autopilot-flag-guard.sh' \
+  && grep -q '^| `scripts/autopilot-flag-guard.sh` |' docs/architecture.md \
+  && grep -q '/autopilot:stop` and the skill.s section 9 touch it' docs/architecture.md \
+  && grep -q 'comes with the plugin only' skills/autopilot/references/standalone-setup.md && grep -q 'standalone installs have none' "$SKILL" \
+  && ok "docs: CHANGELOG, architecture (scripts table, who writes stop), plugin-only guard in SKILL.md and standalone setup" || bad "guard docs" "missing"
+rm -rf "$gp" "$ROOT/guard-home"
+
 echo "Passed: $pass, failed: $fails"
 [ "$fails" = 0 ]

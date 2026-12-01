@@ -845,7 +845,7 @@ class EndToEnd(ServerCase):
         self.turn_on("session=sess-owner\n")
         self.req("POST", "/api/stop", {"id": self.project.id})
         reason = json.loads(self.hook("sess-owner"))["reason"]
-        self.assertIn("pressed Stop (autopilot panel or phone app)", reason)
+        self.assertIn("Stop was requested (panel, phone app or /autopilot:stop)", reason)
         self.assertFalse((self.state / "on").exists())
         self.assertFalse((self.state / "stop").exists())
         self.assertFalse(self.req("GET", "/api/status")[1]["projects"][0]["on"])
