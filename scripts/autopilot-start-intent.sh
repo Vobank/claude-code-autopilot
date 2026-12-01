@@ -115,11 +115,40 @@ asks() {   # asks <text>: does the argument end with "?" ("/autopilot status?", 
   case "$t" in *'?') return 0 ;; esac
   return 1
 }
+# The user's own stop (Arena, 01.12: the model wrote .claude/autopilot/stop itself and switched a run off "because
+# the goal was met"): /autopilot stop|off|…, /autopilot:stop, or a prompt that is only "stop" / «стоп» / «хватит»
+# (optionally + "autopilot"). Recorded per session in <config>/autopilot-stopreq/<session id>; the flag guard and the
+# Stop hook honour a stop file written by the model only with this record (the panel's and phone's stop=1 need none).
+sd="$cfg/autopilot-stopreq"
+stopreq() {
+  [ -L "$sd" ] && return 0
+  mkdir -p "$sd" 2>/dev/null || return 0
+  local t="$sd/.$sid.$$" n="${EPOCHSECONDS:-}"; [ -n "$n" ] || n="$(date +%s)"
+  rm -f "$t" 2>/dev/null
+  { printf 'session=%s\nat=%s\n' "$sid" "$n" > "$t" && mv -f "$t" "$sd/$sid"; } 2>/dev/null || rm -f "$t" 2>/dev/null
+  return 0
+}
+isstop() {   # isstop <argument>: an off-word that switches off (not status, help or a question)
+  local e="${1#"${1%%[![:space:]]*}"}"; e="${e%"${e##*[![:space:][:punct:]]}"}"
+  asks "$1" && return 1
+  case "$e" in [Ss]tatus|STATUS|[Hh]elp|HELP|статус|Статус|СТАТУС) return 1 ;; esac
+  shopt -s nocasematch; if [[ $1 =~ $offen ]]; then shopt -u nocasematch; return 0; fi; shopt -u nocasematch
+  offru "$1"
+}
+e="${p%"${p##*[![:space:][:punct:]]}"}"
+case "$e" in
+  [Ss]top|STOP|[Ss]top\ autopilot|STOP\ AUTOPILOT|[Ee]nough|ENOUGH|[Hh]alt|HALT|\
+  стоп|Стоп|СТОП|стой|Стой|СТОЙ|хватит|Хватит|ХВАТИТ|"стоп автопилот"|"Стоп автопилот"|"СТОП АВТОПИЛОТ"|\
+  "выключи автопилот"|"Выключи автопилот"|"ВЫКЛЮЧИ АВТОПИЛОТ"|"останови автопилот"|"Останови автопилот"|\
+  "отключи автопилот"|"Отключи автопилот"|/autopilot:stop|"/autopilot:stop "*) stopreq; miss ;;
+esac
+case "$p" in "<command-"*"<command-name>/autopilot:stop</command-name>"*|"<command-"*"<command-name>autopilot:stop</command-name>"*) stopreq; miss ;; esac
 # 1. the slash command, typed or expanded by Claude Code (a new line after it became ". ")
 shopt -s nocasematch
 re='^/(autopilot:)?autopilot([[:space:]]|\.+([[:space:]]|$)|$)'   # "/autopilot.sh …" is not the command
 if [[ $p =~ $re ]]; then
   after="${p:${#BASH_REMATCH[0]}}"; after=" $after"
+  shopt -u nocasematch; isstop "$after" && stopreq; shopt -s nocasematch
   if [[ $after =~ $offen ]]; then shopt -u nocasematch; miss; fi
   shopt -u nocasematch; offru "$after" && miss; asks "$after" && miss; shopt -s nocasematch
   hit=1
@@ -129,6 +158,7 @@ case "$p" in
     re='<command-name>/?(autopilot:)?autopilot</command-name>'
     if [[ $p =~ $re ]]; then
       after=""; are='<command-args>([^<]*)'; [[ $p =~ $are ]] && after=" ${BASH_REMATCH[1]}"
+      shopt -u nocasematch; isstop "$after" && stopreq; shopt -s nocasematch
       if [[ $after =~ $offen ]]; then shopt -u nocasematch; miss; fi
       shopt -u nocasematch; offru "$after" && miss; asks "$after" && miss; shopt -s nocasematch
       hit=1
@@ -215,6 +245,7 @@ tmp="$pd/.$sid.$$"
 rm -f "$tmp" 2>/dev/null
 printf 'session=%s\nat=%s\nuntil=%s\nroot=%s\nblocks=0\n' "$sid" "$now" "$until" "$root" > "$tmp" 2>/dev/null || exit 0
 mv -f "$tmp" "$pf" 2>/dev/null || { rm -f "$tmp"; exit 0; }
+[ -f "$sd/$sid" ] && [ ! -L "$sd" ] && rm -f "$sd/$sid" 2>/dev/null   # a new start: an earlier stop of this session is used up
 
 msg="[autopilot] The user's own prompt looks like an explicit autopilot command (recognised by the plugin, not by you). If it is one, start autopilot now with the start steps of the autopilot skill. The user decided: a small, finite or already-finished-looking goal is NOT a reason to skip the start or to switch off early - raise the bar until the deadline instead (Convergence, section 6). Valid reasons not to start are only those the skill names (limits, model, no shell, another live session, foreign state) - or that the prompt was not a request to start autopilot now (it describes a feature or a bug, or quotes the phrase)."
 [ -n "$until" ] && msg="$msg Deadline from the command: write until=$until into the flag."
