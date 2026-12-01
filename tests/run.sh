@@ -4698,6 +4698,11 @@ o="$(gall allow Bash 'git clean -dn .claude' 'git clean -ndx -- .claude/worktree
 o="$(gall deny Bash 'git rm -rf .claude' 'git rm --force .claude/autopilot/on' 'rm -rf .claude/autopilot/*' 'rm -rf .claude/autopilot/' \
   'rm -rf .claude/*/' 'env FOO=1 rm -rf .claude')"
 [ -z "$o" ] && ok "guard: git rm -rf/--force, .claude/autopilot/*, .claude/*/ and env FOO=1 rm stay denied" || bad "guard r5 deny" "allowed:$o"
+# review 6: env -C changes the directory of its own command only
+o="$(gall deny Bash 'env -C sub ls .claude; rm -f .claude/autopilot/on' 'env -C fx rm -rf .claude && rm -rf .claude/autopilot')"
+[ -z "$o" ] && ok "guard: env -C does not hide the commands after it" || bad "guard r6 env -C" "allowed:$o"
+gone="$(awk '/Another session.s task, gone/ {f=1} f && /end your turn/ {print; exit} f' skills/stop/SKILL.md)"
+case "$gone" in *"touch '<project root>/.claude/autopilot/stop' && rm -f '<project root>/.claude/autopilot/on'"*) ok "stop skill: clearing a gone session's task records the stop before deleting the flag" ;; *) bad "stop skill gone task" "no touch of the stop file" ;; esac
 # MED5: absolute paths outside this project are never guarded; mv only by its sources
 o="$(gall allow Bash 'rm -rf /tmp/autopilot-test/.claude' 'rm -f \"/c/Users/x/proj/.claude/autopilot/on\"' 'rm -rf ~/.claude' \
   'mv tmp.flag .claude/autopilot/on' 'mv /tmp/new.md .claude/autopilot/' 'mv -t .claude/autopilot /tmp/new.md')"

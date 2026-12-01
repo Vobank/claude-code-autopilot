@@ -27,7 +27,8 @@ your shell may have changed directory — with isolation it is often inside the 
      1; or its `task.md` says `status=waiting`/`blocked` — it waits for its user): write the stop request
      `printf 'stop=1\n' > '<project root>/.claude/autopilot/stop'`; that session's next stop ends the task
      with its report. Tell the user so and end your turn.
-   - **Another session's task, gone**: delete the flag (`rm -f '<project root>/.claude/autopilot/on'`);
+   - **Another session's task, gone**: record the stop and delete the flag
+     (`touch '<project root>/.claude/autopilot/stop' && rm -f '<project root>/.claude/autopilot/on'`);
      the task's files stay as they are (`task.md`, `task-report.md` if one was written). Tell the user and
      end your turn.
 
