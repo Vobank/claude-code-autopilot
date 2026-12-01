@@ -31,6 +31,8 @@ put() {
   printf '{"id":"%s","stack":"%s","class":"%s","text":"%s","created":%s,"last":%s,"applied":%s,"judged":%s,"helped":%s,"failed":%s,"state":"%s"}\n' \
     "$1" "$2" "$3" "$4" "$last" "$last" "$6" "$7" "$8" "$9" "${10}" >> "$ST"
 }
+# an empty store says so instead of printing nothing
+[ "$("$LS" list 2>&1)" = "no lessons" ] && ok "list on an empty store prints 'no lessons'" || bad "list empty" "$("$LS" list 2>&1)"
 mkproj p1 package.json
 mkproj p2 Cargo.toml
 newrun p1 1 <<'EOF'
@@ -77,6 +79,8 @@ printf '%s' "$sel" | grep -q 'none for stack' && ok "pending lessons are never s
 tid="$(lessonid tests)"; sid="$(lessonid security)"
 [ -n "$tid" ] && [ -n "$sid" ] || bad "ids" "missing"
 "$LS" pending | grep -q "^$tid" && ok "pending lists the waiting lessons" || bad "pending list" "$("$LS" pending)"
+"$LS" approve "$tid" </dev/null >/dev/null 2>&1; arc=$?
+[ "$arc" = 2 ] && ok "approve without a terminal exits 2 (not 0)" || bad "approve exit code" "rc=$arc"
 "$LS" approve "$tid" </dev/null 2>&1 | grep -q 'needs a terminal' && [ "$(field "$tid" state)" = pending ] && ok "approve without a terminal is refused (a model's tool call has none)" || bad "approve no tty" "$("$LS" approve "$tid" </dev/null 2>&1)"
 if command -v python3 >/dev/null 2>&1 && python3 -c 'import pty' 2>/dev/null; then
   # a real pseudo-terminal: a wrong typed id approves nothing, the right one does

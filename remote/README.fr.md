@@ -6,6 +6,8 @@ Suivez ce que fait [autopilot](../README.md) et pilotez-le depuis votre téléph
 
 - **Application Android** (APK sur [GitHub Releases](https://github.com/Vobank/claude-code-autopilot/releases)) ou **n'importe quel navigateur mobile** (ajoutable à l'écran d'accueil ; sur iPhone l'icône d'écran d'accueil a son propre stockage, collez donc le lien d'appairage dedans une fois).
 - **Pas de cloud, pas de compte :** un petit serveur sur votre ordinateur (Python 3.9+, bibliothèque standard uniquement) sert l'application et ne répond qu'aux téléphones appairés.
+- **Gère l'absence de connexion :** quand l'ordinateur est injoignable, l'application garde les dernières données, indique leur dernière mise à jour, réessaie avec des pauses croissantes (le bouton Réessayer le fait aussitôt), et un message envoyé reste « en attente » jusqu'à ce que Claude l'ait reçu, puis « remis ».
+- Chaque réponse de l'ordinateur est aussi signée ; une réponse qui échoue à la vérification n'est pas affichée (« réponse non authentique »).
 - Interface en **12 langues**, thème clair et sombre.
 
 ## Installation

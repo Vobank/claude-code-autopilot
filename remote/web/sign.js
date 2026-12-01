@@ -5,6 +5,8 @@
  * carries a timestamp, a random nonce and an HMAC of them plus the method, path and body hash.
  * A listener on the Wi-Fi sees signatures, which cannot be reused (the server rejects old or repeated
  * nonces) and do not reveal the token.
+ * Replies are signed the same way (X-AR-Reply-Sig over the request's nonce, the status and the body hash),
+ * so a listener cannot rewrite what the app shows either: verifyReply() checks it before anything is rendered.
  */
 'use strict';
 
@@ -84,10 +86,44 @@ const ArSign = (() => {
     const time = String(Math.floor((now === undefined ? Date.now() : now) / 1000));
     const n = nonce();
     const canonical = [method.toUpperCase(), path, time, n, hex(sha256(utf8(body || '')))].join('\n');
-    return { 'X-AR-Time': time, 'X-AR-Nonce': n, 'X-AR-Sig': hex(hmac(utf8(token), utf8(canonical))) };
+    const out = { 'X-AR-Time': time, 'X-AR-Nonce': n, 'X-AR-Sig': hex(hmac(utf8(token), utf8(canonical))) };
+    // The signature covers the body's hash; sending the hash lets the server check the signature from the headers
+    // alone and refuse an unsigned request before it reads (or waits for) any body.
+    if (method.toUpperCase() !== 'GET') out['X-AR-Body'] = hex(sha256(utf8(body || '')));
+    return out;
   }
 
-  return { sha256Hex: s => hex(sha256(utf8(s))), hmacHex: (k, m) => hex(hmac(utf8(k), utf8(m))), headers };
+  /** Constant-time string comparison. */
+  function equal(a, b) {
+    if (typeof a !== 'string' || typeof b !== 'string' || a.length !== b.length) return false;
+    let diff = 0;
+    for (let i = 0; i < a.length; i++) diff |= a.charCodeAt(i) ^ b.charCodeAt(i);
+    return diff === 0;
+  }
+
+  const REPLY_SIG_SINCE = [0, 2, 0];   // first server version that signs its replies
+
+  /** An unsigned reply whose JSON names no server version, or an older one than REPLY_SIG_SINCE: a server to update. */
+  function serverPredatesReplySigs(bodyBytes) {
+    let v;
+    try { v = JSON.parse(new TextDecoder().decode(bodyBytes)).version; } catch { v = undefined; }
+    if (typeof v !== 'string') return true;
+    const m = /^(\d+)\.(\d+)\.(\d+)/.exec(v);
+    if (!m) return true;
+    for (let i = 0; i < 3; i++) {
+      const d = Number(m[i + 1]) - REPLY_SIG_SINCE[i];
+      if (d !== 0) return d < 0;
+    }
+    return false;
+  }
+
+  /** Is `given` (the X-AR-Reply-Sig header) the computer's signature over this reply to the request with `nonce`? */
+  function verifyReply(token, nonce, status, bodyBytes, given) {
+    const want = hex(hmac(utf8(token), utf8(`reply\n${nonce}\n${status}\n${hex(sha256(bodyBytes))}`)));
+    return equal(want, given);
+  }
+
+  return { sha256Hex: s => hex(sha256(utf8(s))), hmacHex: (k, m) => hex(hmac(utf8(k), utf8(m))), headers, verifyReply, equal, serverPredatesReplySigs };
 })();
 
 if (typeof module !== 'undefined') module.exports = ArSign;

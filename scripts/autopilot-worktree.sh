@@ -255,7 +255,8 @@ tmp="$(mktemp "$d/.worktree.XXXXXX" 2>/dev/null)" || die "cannot create a file i
 printf 'worktree=%s\nbranch=%s\nbase=%s\nfrom=%s\n' "$wt" "$br" "$tag" "$from" > "$tmp" || { rm -f "$tmp"; die "cannot write in $(q "$d")"; }
 newtag=0
 if ! git_ show-ref --verify -q "refs/tags/$tag"; then
-  git_ tag "$tag" HEAD >/dev/null 2>&1 || { rm -f "$tmp"; die "git tag $(q "$tag") failed"; }
+  # a lightweight local marker: with tag.gpgSign=true in the user's git config a plain `git tag` fails ("no tag message?")
+  git_ -c tag.gpgsign=false tag "$tag" HEAD >/dev/null 2>&1 || { rm -f "$tmp"; die "git tag $(q "$tag") failed"; }
   newtag=1
 fi
 # recbase <tag>: some record (the current one or an archived worktree.done-*) names the tag as its run's base=.
