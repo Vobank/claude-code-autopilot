@@ -4,6 +4,14 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions follo
 
 ## [Unreleased]
 
+### Fixed (waiting for background agents)
+- Waiting for a background subagent no longer counts as spinning. In an Arena run the model started a review
+  subagent in the background and stopped six times in 15 seconds while waiting for it; the idle check switched the
+  20-minute run off after 4 minutes. Now, while a background agent of the same session is running (read from Claude
+  Code's own transcript records: the launch result and the queued completion notice or hand-back, never from model
+  text), a stop without progress is let through and not counted; the completion notice resumes the session. The
+  flight recorder marks such stops `"why":"wait"`. Background shells (a dev server) never count as a wait.
+
 ### Added (flag guard)
 - `scripts/autopilot-flag-guard.sh`, a PreToolUse hook for Bash and PowerShell (plugin only; standalone installs have
   none): while autopilot runs, the model may not switch it off on its own. Seen in a real run: the task looked finished

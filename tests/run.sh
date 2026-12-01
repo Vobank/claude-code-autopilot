@@ -524,6 +524,24 @@ for _ in 1 2 3 4 5 6 7; do sleep 0.05; hook; case "$OUT" in *"$ON"*) res="$res N
 if [ "$res" = " N N N W W W X" ] && ! flag_on; then ok "warns from attempt 3, switches off at 6"; else bad "spinning" "got:$res"; fi
 new_case; hook; hook; sleep 1.1; echo "step" >> "$A/log.md"; hook
 if [ "$(cat "$A/.idle")" = 0 ]; then ok "a log write resets the counter"; else bad "counter reset" "idle=$(cat "$A/.idle")"; fi
+# Waiting for this session's own background agent is not spinning (Arena 01.12): the stop is let through, uncounted,
+# until Claude Code records the agent's notice (queued <task-id>, a hand-back, or a task_notification record).
+bgspin() { res=""; for _ in $(seq 1 "$1"); do sleep 0.05; hook; case "$OUT" in '') res="${res}-" ;; *spinning*) res="${res}X" ;; *"without progress"*) res="${res}W" ;; *) res="${res}N" ;; esac; done; }
+launch() { printf '{"type":"user","message":{"role":"user","content":[]},"toolUseResult":{"isAsync":true,"status":"async_launched","agentId":"%s","description":"review"}}\n' "$1" >> "$TP"; }
+new_case; printf 'session=bg1\n' > "$A/on"; SID=bg1; TP="$C/bg.jsonl"; : > "$TP"; launch a1b2c3; bgspin 8
+[ "$res" = "N-------" ] && flag_on && [ "$(cat "$A/.idle")" = 0 ] && ok "a running background agent: the stops are let through and not counted" || bad "bg wait" "got:$res idle=$(cat "$A/.idle" 2>/dev/null)"
+grep -q '"why":"wait"' "$A/flight.jsonl" && ok "the flight recorder marks those stops as waits" || bad "bg wait flight" "$(tail -1 "$A/flight.jsonl" 2>/dev/null)"
+printf '%s\n' '{"type":"queue-operation","operation":"enqueue","timestamp":"t","content":"<task-notification>\n<task-id>a1b2c3</task-id>\n<status>completed</status>"}' >> "$TP"; bgspin 6
+[ "$res" = "NNWWWX" ] && ! flag_on && ok "once its notice is queued, stops count again (switch-off at 6)" || bad "bg done" "got:$res"
+new_case; printf 'session=bg2\n' > "$A/on"; SID=bg2; TP="$C/bg2.jsonl"; : > "$TP"; launch r1; launch r2
+printf '%s\n' '{"type":"queue-operation","operation":"enqueue","timestamp":"t","content":"<agent-message from=\"r1\">\nreport"}' >> "$TP"
+printf '%s\n' '{"type":"system","subtype":"task_notification","task_id":"r2","status":"completed"}' >> "$TP"; bgspin 3
+[ "$res" = "NNN" ] && ok "a hand-back or a task_notification record also ends the wait" || bad "bg handback" "got:$res"
+new_case; printf 'session=bg3\n' > "$A/on"; SID=bg3; TP="$C/bg3.jsonl"
+printf '%s\n' '{"type":"assistant","message":{"content":[{"type":"text","text":"\"status\":\"async_launched\",\"agentId\":\"zz9\""}]}}' > "$TP"
+printf '%s\n' '{"type":"user","toolUseResult":{"stdout":"Command running in background","backgroundTaskId":"b77"}}' >> "$TP"; bgspin 4
+[ "$res" = "NNNW" ] && ok "the model's own text and background shells (a dev server) are no wait" || bad "bg text" "got:$res"
+SID=""; TP=""
 
 echo "Stop hook: limits"
 new_case; usage 45 3600 30 432000; hook; expect "5h 45%, week 30%: keeps working" continue "$ON"
