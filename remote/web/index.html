@@ -20,6 +20,12 @@
   </header>
 
   <main id="app">
+    <section id="offline" class="card banner" role="alert" hidden>
+      <p id="offlineText"></p>
+      <p class="muted small" id="offlineMeta"></p>
+      <button type="button" class="ghost" id="retryBtn" data-i18n="retry">Retry</button>
+    </section>
+
     <section id="pairView" class="card pair" hidden>
       <h1 data-i18n="pairTitle">Connect to your computer</h1>
       <ol class="steps">
@@ -72,7 +78,7 @@
         <label class="sr-only" data-i18n="instruction">Instruction for Claude</label>
         <textarea rows="2" maxlength="2000" data-i18n-placeholder="instructionPh" placeholder="Instruction for Claude…"></textarea>
         <div class="row">
-          <span class="muted small hint"></span>
+          <span class="muted small hint" aria-live="polite"></span>
           <button type="submit" class="primary" data-i18n="send">Send</button>
         </div>
       </form>

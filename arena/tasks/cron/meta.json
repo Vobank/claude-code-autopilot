@@ -1,0 +1,8 @@
+{
+  "id": "cron",
+  "title": "Cron expressions: parsing, the day OR rule, fast next/prev search",
+  "difficulty": "hard",
+  "est_minutes": 90,
+  "test_timeout_s": 120,
+  "hidden_tests": 77
+}

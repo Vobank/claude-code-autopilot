@@ -44,12 +44,37 @@ Autopilot is on. To stop: Esc, then "stop". To ask how much is left: Esc and ask
   and `statusLine` too when the project's shared settings define their own. Claude Code may ask your
   permission. A project's shared `.claude/settings.json` is never edited. Full list and uninstall:
   [Uninstall](#uninstall).
+- **Hooks on every call.** The plugin registers hooks that run on every tool call and on every prompt (the task
+  gate, the task-confirm hook and the taint guard, next to the Stop hook). They are cheap and local: with no task and
+  `taint=off` each one only checks a file and exits, and nothing is sent anywhere. Typing `/autopilot:task ...` or
+  "autopilot, task: ..." writes a one-shot `.claude/autopilot/task-start-token` in that project even when no task
+  starts (it expires after 10 minutes).
 - **First run.** The block-cap setting only applies to new sessions, so the very first run may stop after
   about 8 rounds: type `claude --continue` and it carries on.
 
 ## Install
 
-In Claude Code:
+**Guided installer** (checks your system, lets you pick plugins, dry-run available; [details](install/README.md)).
+Download it, read it, then run it:
+
+```bash
+curl -fsSLO https://raw.githubusercontent.com/Vobank/claude-code-autopilot/main/install/install.sh
+# read install.sh, then:
+bash install.sh
+```
+
+```powershell
+Invoke-WebRequest https://raw.githubusercontent.com/Vobank/claude-code-autopilot/main/install/install.ps1 -OutFile install.ps1
+# read install.ps1, then:
+powershell -ExecutionPolicy Bypass -File .\install.ps1
+```
+
+(To skip the reading step, join the two lines of either block with `&&` / `;`: the script then runs straight after the download.)
+
+It only runs the `claude plugin ...` commands below, needs no admin rights and downloads nothing itself.
+`--dry-run` prints the commands without running them, `--yes --plugins autopilot,fresh-web` skips the questions.
+
+**Or by hand.** In Claude Code:
 
 ```
 /plugin marketplace add Vobank/claude-code-autopilot
@@ -60,7 +85,9 @@ From a shell: `claude plugin marketplace add Vobank/claude-code-autopilot && cla
 
 ### Try it
 
-Open any project in Claude Code and type:
+**After installing, restart Claude Code and run `/autopilot:try`.** Within 120 seconds at most (the command's overall limit) it turns "configured" into "works": one card with a green ✓ / red ✗ / grey – per plugin and, for each red one, the exact fix. It runs the Stop hook and the status line in a temporary home, and for what you installed: fresh-web answers one small real search (the only network use), arms reports its sandbox, Docker and world state (read-only: it never starts the world or touches the mouse, keyboard or screen), the panel and the phone server are checked as files. Exit code 0 when everything installed works (`--json` for scripts; `--host-screenshot` adds one screenshot of the real desktop for arms, only if you ask).
+
+Then open any project in Claude Code and type:
 
 ```
 enable autopilot for 1 hour
@@ -145,6 +172,7 @@ agents, log): [docs/how-it-works.md](docs/how-it-works.md).
 | Esc → `how much is left?` · `/autopilot:status` | Readiness %, hours left as a range, main remaining blocks, what waits for you, limits. Work continues |
 | Esc → `stop` · `/autopilot:stop` | Saves, commits, and summarises: what was done, decisions to review, what waits for you. Also writes a review packet, `.claude/autopilot/report.md`: goal, readiness, commits since the start tag with diff totals, tests, decisions, limits, wall time and a ready-to-paste PR description |
 | `/autopilot:lessons` | Lists the lessons waiting for your approval and prints the command you run yourself to approve or reject them. Changes nothing |
+| `/autopilot:try` | The first-run proof card: runs the hook and status line in a temporary home, and a real read-only check of fresh-web (one search), arms (its doctor), the panel and the phone server, if installed: ✓ works / ✗ broken with the exact fix / – not installed, with the total time. `--json` for machines. Changes nothing |
 | `/autopilot:doctor` | Checks the installation (hook registered once, status line and limit data, block cap, git and rollback tag, foreign state, `autopilot.conf` errors, a flag left by a dead session) and shows a fix for each problem. Changes nothing. `/autopilot:doctor --family` adds a read-only look at the rest of the Vobank family: old v1 hooks registered next to the plugin (double hooks), Python 3.9+, Chrome/Edge for fresh-web, the Windows Sandbox feature for arms, and whether fresh-web and arms are configured, not verified connected (warnings only, each with a one-line fix) |
 | `roll everything back` | Shows what would be lost, then (after you confirm) resets to the `autopilot-start-…` tag — only on the run's own `autopilot/…` branch, never on yours. Your own branch is untouched until you merge the `autopilot/…` branch. With `isolation=worktree` nothing is reset: your checkout was never changed, so rolling back means discarding the run (`git worktree remove`, `git branch -D`) — or, once you like it, merging it and removing the worktree |
 | `remove autopilot completely` | Removes the hook, restores your status line, deletes its files |
@@ -154,12 +182,12 @@ someone else at your keyboard cannot trigger an endless run by accident.
 
 Switch the permission mode with Shift+Tab so autopilot does not sit waiting for approvals.
 
-**Oscillation detector.** Now and then (every 5th stop that made progress, or after a commit whose message says
-"review") the hook runs `scripts/autopilot-churn.sh`, which scans the run's commits since its start tag for code that
+**Oscillation detector.** Now and then (every 5th stop that made progress, on a HEAD not analysed yet) the hook
+runs `scripts/autopilot-churn.sh`, which scans the run's commits since its start tag for code that
 keeps flipping: the same lines or region rewritten back and forth in 3+ different commits. If it finds some, the next
-reason carries one line of advice — "the same code keeps flipping (file:lines) — stop patching: write adversarial tests
+reason carries one line of advice (up to 2 spots) — "the same code keeps flipping (file:lines) — stop patching: write adversarial tests
 first, replace general rules with explicit lists, or redesign". A single big refactor or plain appends never count. You
-can run it by hand: `bash scripts/autopilot-churn.sh [--repo DIR] [--tag TAG] [--min 3] [--top 3]`; it is read-only,
+can run it by hand: `bash scripts/autopilot-churn.sh [--repo DIR] [--tag TAG] [--min 3] [--top 3]` (the hook uses `--top 2`); it is read-only,
 bounded and always exits 0.
 
 **From your phone.** The main way is the [autopilot-remote](remote/README.md) plugin: install it with
@@ -169,6 +197,90 @@ You see the step, readiness, deadline and limits, and can send an instruction (t
 next step) or stop the run. To talk to a session that is not on autopilot, connect it to the Claude app with Remote Control
 (`/remote-control` in the session, or start it with `claude --remote-control`). The [autopilot-panel](panel/README.md)
 plugin draws its panel there too, and you get a notification when autopilot stops or needs you.
+
+## Tasks: let autopilot do a job for you
+
+Project mode works on a codebase until you say "stop". **Task mode** does one job for you and **finishes** with a report.
+It uses the same Stop hook, plus [claude-arms](https://github.com/Vobank/claude-arms) (screen, mouse and keyboard in a
+parallel world) and [fresh-web](https://github.com/Vobank/fresh-web) (reading the web).
+
+**Requirements, up front:** task mode needs claude-arms with its **Windows Sandbox** world (Windows Pro or Enterprise,
+with the Windows Sandbox feature on; `ARMS_WORLD_URL` unset). The task gate accepts only a sandbox world that this task
+launched itself; any other kind of world (a VM, another PC or a container reached through `ARMS_WORLD_URL`) is refused,
+and then the task waits and tells you so. Without arms and Windows Sandbox there is nothing a task can act in.
+
+Start it with `/autopilot:task <goal>`, or say "autopilot, task: <goal>" / «автопилот, задание: <цель>» (only an explicit
+command starts it). Defaults: 30 minutes, 200 arms actions, 10 % of the 5-hour limit window; change them per task with
+`--time 45m`, `--steps-max 100`, `--budget 5%`.
+
+Examples:
+
+- `/autopilot:task explore this app and tell me what is confusing` (open it in the world, walk through the main screens, report the confusing spots with screenshots)
+- `/autopilot:task fill this form with these values in the test site: name Ann, city Oslo, plan Basic` (in a browser inside the world, on a test site)
+- `/autopilot:task check these 5 links and report which are broken: <five URLs>` (it reads each page and lists the broken ones with the reason)
+
+**What is promised (P1).** During a task Claude acts **only in a fresh parallel world that has none of your accounts
+or logins**, and actions on your real computer are impossible. The task gate enforces this for the task's session while
+the task runs:
+
+- **Tools (default deny):** the gate sees every tool call of the task's session. Allowed: the arms tools, fresh-web
+  (reading the web; known tool names only), the todo list, ToolSearch, AskUserQuestion (it only asks you in the chat),
+  Skill only for the task skill itself (other skills can run commands when they load), plus the reading, file and shell
+  rules below. Everything else is refused: every other MCP tool (claude.ai
+  connectors such as Gmail, Slack or Docs, your own browser, computer-use, any other server), WebFetch, WebSearch,
+  subagents (Agent), Monitor, SendMessage, PushNotification, NotebookEdit, Artifact, the worktree, plan-mode and
+  scheduling tools, and any tool not on the list.
+- **Reading:** Read and Glob only inside the project folder, never secret files (`.env*`, keys, `id_*`, `.netrc`,
+  `credentials*`, `*.tfstate`, `.mcp.json`, `.claude/*.json`, `*.db`, `*.sqlite`, ...) or credential folders (`.ssh`,
+  `.aws`, `.gnupg`, `.config`, `.git`, ...), no links, no network paths (`//host`, `\\host`, `file:`; refused before any
+  file access); Grep one such file. Whatever a task can read may leave through the web or the world; a task can read only the project
+  folder minus secret files.
+- **Files:** Write/Edit only `.claude/autopilot/task.md` and `.claude/autopilot/task-report.md`.
+- **Shell: off.** Bash runs only the two task helpers (start, report) in the exact form the skill writes; any other
+  command and all PowerShell are refused.
+- **arms:** only its known tools; `set_target` to anything but `world`, `on_host`, a host-pointing environment and
+  `world_start` with any arguments (`project` or others) are refused; acting is refused until a `world_start` result in
+  this task shows a running Windows Sandbox world **this task launched**, and again after any result shows the host or
+  after `world_stop`; acting goes only through the arms server that started the world. A world that was already open
+  (kept from an earlier task, perhaps with your sign-ins, or opened by hand or by another session) does not count: each
+  task starts with `world_stop`, then `world_start`. A remote world (`ARMS_WORLD_URL`: a VM, another PC or a Linux
+  container, where `world_stop` only disconnects and the machine keeps its sign-ins) and a world with a project folder
+  mapped (`ARMS_WORLD_PROJECT`) are refused in task mode. Clicks and drags by coordinates are refused, and
+  `click_element` must name its element exactly (`id` or `index` with `expected_name`, which arms checks); recipes are
+  off.
+- **Budgets:** time, actions and the limit share are fixed when the task starts (`task.md` can only lower them); the
+  gate refuses acting once the time or the actions are spent. A task starts or restarts only after **your own**
+  message `/autopilot:task <goal>` (the prompt hook writes a one-shot start token in the project folder, which the start
+  helper needs), never because of text on a screen or page. The token also records what you typed (strict mode from
+  your words or `--strict`, and `--time`, `--steps-max`, `--budget`, else the defaults): the task gets at most that.
+
+On top of that sits a best-effort tripwire, not a lock: a `click_element` on an element whose *name* holds an outward
+or irreversible verb (send, submit, reply, share, buy, pay, delete, post, confirm, sign up, install and more, also in
+German, French, Spanish, Portuguese, Italian, Polish, Russian and Ukrainian) is paused. With `--strict`, or when the goal text hands over sign-in
+details (password, passwd, passphrase, login/logon, token, credential, secret (anywhere in a word); the whole words log in, sign in, signin, pass, pwd, pin, api key, apikey, 2fa, mfa, otp, totp, one-time code, auth code, "code" next to a 4+ digit number; Russian пароль, логин, токен, учётная запись, код, вход, войди/войти, авторизуйся, пин/пин-код), it runs in **strict mode**: every `click_element`, all typing and every key except navigation (arrows, Home/End,
+PageUp/PageDown, Esc, Tab) is paused. Outside strict mode keys and typed text are **not** checked: typing a search and
+pressing Enter is ordinary. A pause stops the step, shows what it was (the element name or the keys; typed text only by
+length) and a code; only **your own message** `confirm <code>` lets that one step through (once, 10 minutes, the
+identical input). The confirmation is written by a UserPromptSubmit hook from a message in the task's own session; a
+prompt that carries a `source` (a scheduler fire) never counts. A pause does not end the task: it waits
+(`status=waiting`), the flag and the gate stay. Every arms action is counted and logged in
+`.claude/autopilot/task-actions.log` (typed text is not logged). The taint guard is unchanged. Honest limit: these
+checks stop accidents and injected steps of a cooperating model, not a determined adversary; the world, which holds
+none of your identity, is the boundary. Task mode needs the plugin install (a standalone hook switches a task off with a
+note).
+
+A task also honours the usual limits of the Stop hook: the 5-hour and weekly thresholds, `daily_budget` and the thresholds
+of the `schedule=` rule that is active. `/autopilot:status` and `/autopilot:stop` handle a task too: status shows it,
+stop ends it and builds the report. A task that is paused or waiting for you counts as alive (it is not treated as
+finished or abandoned until you answer or 12 hours pass).
+
+The task ends by itself when its checklist (`.claude/autopilot/task.md`) is done, the time, action, limit or the usual
+5-hour/weekly budget is spent, nothing changes for several stops, or you say "stop". The hook then writes a report skeleton
+`.claude/autopilot/task-report.md` from its own records (end state, times, action counts), Claude fills in the narrative
+(result, what was done, findings with screenshot paths, what it could not do, next steps), and the task finishes only when no
+`TODO` is left. `scripts/autopilot-task-report.sh` builds the skeleton. Claude closes the world with `world_stop` (always
+allowed) unless you asked to keep it for questions; if the gate allowed a `world_start` after the last `world_stop`,
+the hook reminds it once. A kept world is never reused by the next task.
 
 ## What a run looks like
 
@@ -201,19 +313,32 @@ timeline, the readiness curve, commits per slice with diff stats, the limit burn
 absolute paths, your user name, e-mail addresses and commit authors unless you pass `--include-paths`; commit
 subjects, relative file names and the project folder name stay, so read the page before you share it.
 
+**Where `tools/` and `scripts/` are.** Paths like `tools/replay.py` or `scripts/autopilot-receipt.py` in this README
+are relative to the plugin's folder. After `/plugin install` it is
+`~/.claude/plugins/cache/vobank/autopilot/<version>/` (or under `$CLAUDE_CONFIG_DIR`); find it with
+`ls -d ~/.claude/plugins/cache/vobank/autopilot/*/`, or run them from a clone of this repository. Inside a run the
+skill uses `${CLAUDE_PLUGIN_ROOT}` and needs none of this.
+
 The full method lives in [`skills/autopilot/references/`](skills/autopilot/references/):
 [engineering playbook](skills/autopilot/references/engineering.md) ·
 [quality gates](skills/autopilot/references/quality-gates.md) ·
 [strict review](skills/autopilot/references/review.md) ·
-[templates](skills/autopilot/references/templates.md).
+[templates](skills/autopilot/references/templates.md) ·
+[look at what you build (arms world)](skills/autopilot/references/world-preview.md).
+
+## Arena results
+
+<!-- ARENA:TABLE -->
+
+Arena is a benchmark of autopilot against plain Claude Code on 5 tasks; results will be published after the first full run: [arena/README.md](arena/README.md). Method and limitations: [docs/arena-report.md](docs/arena-report.md).
 
 ## Run receipt
 
 Next to `report.md` the report writes `.claude/autopilot/receipt.json`: a hash chain over the run's commits (sha, tree
 sha, the gates and reviewer rounds recorded for each; `hash = sha256(prev_hash + canonical entry JSON)`). Gates and
 reviews get into it only if recorded: `python scripts/autopilot-receipt.py gate -- npm test` runs a gate and stores the
-sha256 of its output in `.claude/autopilot/receipt-log.jsonl`; `... review --round 1 --verdict approved` stores a verdict.
-That log is the receipt's own append-only file; the Stop hook's `flight.jsonl` is rotated and trimmed, so the receipt
+sha256 of its output in `.claude/autopilot/receipt-log.jsonl`; `... review --round 1 --verdict approved` stores a verdict. The autopilot records these itself during a run; with `isolation=worktree` it adds
+`--in <worktree>` (the gate runs there, at the worktree's HEAD; the log stays in the project). That log is the receipt's own append-only file; the Stop hook's `flight.jsonl` is rotated and trimmed, so the receipt
 never reads it.
 
 `python tools/verify.py receipt.json --repo .` re-checks the chain and the trees and **runs nothing**. Replaying the
@@ -230,7 +355,7 @@ the receipt is still written unsigned and a "signing requested ... NOT signed" m
 ### Reviewer canary
 
 "The reviewer found only nits" is worth something only if that reviewer would have caught a real bug. So
-once reviews come back nits-only, each one is a **canary round**: the `saboteur` agent plants 1–2
+once a review comes back nits-only, the next one (the round that would confirm convergence) is a **canary round**: the `saboteur` agent plants 1–2
 realistic bugs into a throwaway copy of the run's HEAD (`scripts/autopilot-canary.sh` makes a scratch
 worktree on an `autopilot-canary/<id>` branch, never your checkout or the run's branch, and exports it
 without history), records them in a sealed file kept outside the project (not in the reviewer's brief, and the copy has
@@ -270,7 +395,10 @@ checks never run from the Stop hook or the status line.
 | 5-hour limit ≥ 70% | Does not start. Crossed during work: finishes or reverts the current change, commits, tells you the reset time |
 | Weekly limit ≥ 70% | Asks first; only the reply `yes-yes-yes` (`да-да-да`; case, spaces and hyphens don't matter) unlocks it, for one run |
 | Sunday, or the weekly reset is < 24 h away | Weekly rule does not apply |
+| `five_hour_action=pause` | At the 5-hour threshold autopilot stays ON: one block "PAUSED until HH:MM", then silence until the window resets, unless you raise the threshold (a reset more than 5 h 10 min ahead gets the usual OFF instead) (`.claude/autopilot/.paused`); the weekly limit and `daily_budget` are checked first and still switch it off |
 | No limit data (API-key login, first seconds of a session) | Limit rules inactive; autopilot says so at start |
+
+With `schedule=` lines in `autopilot.conf` the thresholds can differ by time of day (see "Limits as a schedule" under Configuration).
 
 ## Configuration
 
@@ -286,18 +414,81 @@ weekly_free_days=7
 # stop attempts without progress before autopilot switches off; 0 disables
 idle_limit=6
 # an owner session whose transcript is silent this long counts as gone, so a new explicit
-# "enable autopilot" may take the run over; 0 = never
+# "enable autopilot" may take the run over; 0 = never (read by the skill, not the hook)
 stale_minutes=30
 # label language: the panel takes en ru zh-CN es pt-BR de fr ja ko tr pl uk (aliases zh, pt); the status line only en or ru
 lang=en
 # where autopilot works: branch = here, on an autopilot/... branch; worktree = in its own git worktree
 # next to the project (<project>-autopilot-<time>), so you can keep coding here meanwhile
 isolation=branch
+# taint guard: on = after web pages or screen text, ask before sensitive actions until you send a message
+taint=off
 # record one line per stop in .claude/autopilot/flight.jsonl (for tools/replay.py); 0 disables
 flight_recorder=1
+# points of the WEEKLY limit autopilot may use per calendar day (local time); 0 = off (see "Personal limit policy")
+daily_budget=0
+# at the 5-hour threshold: off = switch autopilot off; pause = stay ON, pause until the window resets
+five_hour_action=off
 ```
 
 `#` starts a comment anywhere on a line, so inline comments after a value are fine too.
+
+### Limits as a schedule
+
+`schedule=` lines (as many as you like, unlike the other keys) change the thresholds by time of day, date or distance to the weekly reset. The first line that matches right now wins; no line matches (or none exists) means the thresholds above, exactly as without the feature. Every line is checked, matching or not (see "A line that does not parse" below).
+
+```ini
+schedule=until 18:40 five<=90          # before 18:40 local: stop the 5-hour window at 90%
+schedule=after 18:40 five<=75          # from 18:40: stop at 75%
+schedule=week-last 20m burn            # the last 20 min before the weekly reset: use it or lose it
+schedule=date 2026-11-23 only          # that day: no limits at all
+```
+
+Grammar, words separated by spaces; the window, if any, must be the FIRST word, the others follow in any order, each at most once:
+`[WINDOW] [CONDITION...] [five<=N] [week<=N] [burn] [only] [expires YYYY-MM-DD]` (conditions: see "Personal limit policy" below)
+
+| Word | Meaning |
+|---|---|
+| `always` (default), `until HH:MM`, `after HH:MM`, `HH:MM-HH:MM` | Local 24 h time window; the range may wrap midnight (`22:00-06:00`) |
+| `date YYYY-MM-DD` | That local day only |
+| `week-last 30m` / `2h` / `3d` | The last N before the weekly reset (needs limit data) |
+| `five<=N`, `week<=N` | This rule's threshold: stop when usage reaches N% (0 = no limit); N is 0..100; an explicit `week<=N` is also enforced on free days and in the last 24 h before the weekly reset (an explicit rule beats those built-in exemptions); replaces `five_hour_limit` / `weekly_limit` |
+| `only` | Caps the rule does not name are off (otherwise they keep the conf values) |
+| `burn` | Weekly limit off (unless `week<=N`), and the reason tells Claude to split the work and run subagents in parallel, because the unused weekly quota is lost at the reset |
+| `expires YYYY-MM-DD` | The rule is ignored after that day (inclusive) |
+
+**A `schedule=` line that does not parse is an error, never a skipped line** (a typo, `five<=150`, `five <= 50` with spaces, `22:00-06.00`, the same cap twice, an unknown word, a window that is not the first word): the hook switches autopilot OFF at its next stop and says "schedule line N does not parse: ...; fix autopilot.conf", `/autopilot:doctor` reports it as FAIL and the status line shows `⏱ ✗`. Skipping it silently could leave a looser limit than you wrote. Without a working `date` on a very old bash no rule matches, so the thresholds above apply. To see what applies now: `bash scripts/autopilot-schedule.sh --show ~/.claude/autopilot.conf` (the skill uses it before it starts). The status line (`⏱ <rule>`) and the review packet show the rule that is active; they need `scripts/autopilot-schedule.sh` next to them (the plugin has it). The hook only reads these lines, it never runs them. Tests set a fake clock with `AUTOPILOT_TEST_NOW` (epoch seconds), honoured only together with `AUTOPILOT_TEST=1`; do not set either yourself.
+
+### Personal limit policy
+
+Rule conditions that need a little state, plus a daily budget of the weekly limit. Everything is optional and off unless you write it.
+
+`daily_budget=N` (a key, not a schedule word; 0 or absent = off): the autopilot may use at most N points of the WEEKLY limit per calendar day (local time). The hook keeps `autopilot-daybase` ("YYYY-MM-DD week_pct week_reset") in the config folder, the day's first stop sets the baseline, a new day or a new week (`week_reset` moved) starts a new one, and when `week_pct` has grown by N or more (compared in tenths of a point) autopilot is switched OFF with "daily budget of the weekly limit (N%) used up — continuing tomorrow" and when the new budget opens (tomorrow at 00:00, or at the weekly reset if that comes first). A malformed `autopilot-daybase` is replaced by a fresh baseline, and a week figure lower than the baseline within the same week never moves it down (usage only grows; a lower figure is a stale writer of the usage file, e.g. two sessions alternating). It is a hard cap above everything else: `burn`/`only` schedule lines and the `yes-yes-yes` unlock do not lift it. When it cannot be enforced (no limit data, malformed or past-reset weekly figures, no usable clock, an unwritable `autopilot-daybase`) every hook reason says so instead of staying silent. If the baseline file cannot be written, the budget is not enforced (it fails open, deliberately) and every stop says so.
+
+Conditions usable in `schedule=` lines (after the window, any order, each at most once; ALL the named ones must hold for the line to match; first matching line wins as before):
+
+| Word | Meaning |
+|---|---|
+| `present` / `away` | `present`: the file `autopilot-present` in the config folder holds an expiry time (epoch seconds) and now is before it. `away` is the opposite; a missing, expired or garbage file means away. You (or a launcher) write it, for example `echo $(( $(date +%s) + 7200 )) > ~/.claude/autopilot-present` |
+| `alone` | No other consumer of your subscription was noticed in the current 5-hour window. The limits are shared by the whole subscription (other computers, other sessions), so the hook guesses: every stop writes `autopilot-lastseen` ("time five_pct five_reset"), and in the same window it writes `autopilot-other` ("five_reset", valid only for that window) when either at least 10 minutes passed since the last stop, that turn was not a continuation after this hook's own block (`stop_hook_active` is not true), and the 5-hour usage grew by 2 or more points; or less than 2 minutes passed and it grew by 15 or more points. The files are written only while a schedule line uses `alone` |
+| `five-last 30m` / `1h` | The current 5-hour window resets within that time (false while the reset is unknown) |
+| `five-resets-by HH:MM` | The current 5-hour window resets at or before HH:MM today, local time (false while the reset is unknown) |
+
+One-day override, highest precedence over the schedule and `five_hour_limit`: the file `autopilot-five-cap` in the config folder with one line `A T B E` (epoch seconds for T and E): cap A% while the 5-hour window resets at or before T, B% after that, and the file is ignored once now is E or later. A malformed file, or a cap over 100, is ignored. It is meant for a single day, so write E.
+
+An example, a complete policy: at most 7 points of the week per day; at night (02:00-06:30) up to 90% of the 5-hour window while nobody else uses the subscription, also until 07:10 when the window resets by then; up to 90% in the last 30 minutes of a window, up to 75% in the last hour if alone; otherwise 70% with you nearby and 60% without you:
+
+```ini
+daily_budget=7
+schedule= 02:00-06:30 alone five<=90
+schedule= 02:00-07:10 alone five-resets-by 07:10 five<=90
+schedule= five-last 30m five<=90
+schedule= five-last 60m alone five<=75
+schedule= present five<=70
+schedule= five<=60
+```
+
+The status line and `--show` use the same conditions (presence and the other-consumer mark are read from the files above). The hook's reason names only the threshold that was reached, not the rule.
 
 ## Lessons across projects
 
@@ -377,10 +568,45 @@ See `scripts/autopilot-lessons.sh`.
   means a log entry **and**, in git projects, an actual change to the project's files since the last
   stop (a new commit, or any changed or untracked file modified since the previous stop — editing the
   same file again counts); editing only the log does not count.
-- **Scoped.** The hook never pulls another session into autopilot; it holds only the owning session.
+- **Scoped.** The hook never pulls another session into autopilot; it holds only the owning session — and, at most twice, a turn whose own prompt was your explicit autopilot command but which ended without starting (sure start).
   If the flag has no owner (no session id was available, e.g. the skill was uploaded to claude.ai), it binds only a session
   whose own tool call wrote the flag's random nonce (reading the flag is not enough). It reads a few small state files, never executes
   their content and never touches the network. See [SECURITY.md](SECURITY.md).
+
+### Taint guard (opt-in)
+
+A web page or a window on screen can carry instructions meant for Claude (prompt injection). With `taint=on` in
+`autopilot.conf`, reading web content (WebFetch, WebSearch, [fresh-web](https://github.com/Vobank/fresh-web),
+claude-in-chrome, the built-in browser, or a Bash/PowerShell `curl`, `wget`, `Invoke-WebRequest`, `gh issue view`,
+`gh pr view`) or screen content ([claude-arms](https://github.com/Vobank/claude-arms) `screenshot`,
+`list_elements`, `list_windows`, computer-use) marks the session *tainted*. Until you send your next message (your own: a scheduled wake-up, `/loop` or cron prompt the model
+can arrange does not count),
+Claude Code asks you to confirm sensitive steps, with the reason: anything that mentions `.claude`, `settings`,
+`CLAUDE.md`, `.mcp.json`, hooks, `.github`, `.ssh` or shell profiles, writes through variables/globs/`cd`, redirects or
+downloads into files (`curl -o`, `wget`, `-OutFile`), creates links, pushes or publishes (`git push`, `npm publish`,
+`gh gist`), uploads, or sends variables or secret files over the network, and web requests whose URL carries a long
+base64-like string. Every claude-arms tool taints (actions and `wait` return a screenshot), and while tainted every
+claude-arms *acting* tool (click, type_text, press_keys, drag, scroll, click_element, focus_window, set_target, run_recipe, ...)
+asks, saying "on your REAL desktop" when the target is the host; screenshot, list_*, world_status, wait and doctor do not. Only the default server names (`arms`, plugin `arms`) are matched, not a custom one. It over-asks on purpose; you approve. Plan items added to `.claude/autopilot/log.md` while tainted
+are flagged for re-verification at your next message. Off by default: a long unattended run usually reads the web
+early and writes CI files later, so with it on such a run waits for you at that step. In headless `claude -p` runs
+nobody can answer the question (it is likely denied), so keep `taint=off` there.
+
+While tainted it also asks for inline interpreter code (`python -c`, `node -e`, `bash -c`, `pwsh -Command`, ...), `cd` into
+computed or parent directories, and archive extraction. Pipes follow an **allowlist, not a list of shells**: when a command has a
+network fetch anywhere in it (`curl`, `wget`, `iwr`, `irm`, `Invoke-WebRequest`, a URL, ...), every stage after a pipe must be a
+known passive consumer (`grep`, `head`, `tail`, `wc`, `sort`, `uniq`, `cut`, `tr`, `jq`, `cat`, `tee`, `base64`, checksums,
+`xxd`, `Select-String`, `Select-Object`, `ConvertFrom-Json`, ...; not `less`/`more`, which can spawn a shell), otherwise it asks; an unknown, computed, glob-built or
+unparseable command word asks too, as do `<(`/`>(`, `source`, `eval` and `iex` next to a fetch. Without a fetch the older list of
+shells and wrappers after a pipe still applies. A command over 8 KB is not scanned and asks.
+
+It also remembers the files that a download wrote in the current prompt (`curl -o`/`-O`, `wget`, `-OutFile`, `DownloadFile`, `Out-File`, `> file`, ...; names only, newest 200) and asks when a later command runs or loads one: as the command word, as the first operand of an interpreter or loader (`bash`, `python`, `node`, `pwsh -File`, `cmd /c`, `source`, `Import-Module`, `rundll32`, `msiexec`, `start`), or as a `chmod` target. This is a best-effort tripwire: it lives only until your next message (cleared with the taint mark), renamed or copied files are not followed (`tar`/`unzip` of a downloaded archive asks), and it complements approval prompts and sandboxing, it does not replace them. Any hook error, missing session id or unreadable state
+means *allow* (tripwire semantics: it never blocks the session). Running a script file written earlier, and files that run code
+but are not on its path list (`package.json` scripts, `Makefile`, `setup.py`, ...), are not caught.
+
+**It is a tripwire against accidental or naive injection, not a sandbox.** It matches command text and paths, so
+encoded or assembled commands, scripts written first and run later, files it does not list, and tools it does not
+watch get past it. See [SECURITY.md](SECURITY.md) for the exact threat model. It needs the plugin install.
 
 ## Limitations
 
@@ -420,7 +646,11 @@ Say `remove autopilot completely` (the steps live in
 `~/.claude/settings.json`; restore `statusLine` from `~/.claude/hooks/autopilot-statusline-orig.sh` (or
 delete `statusLine` if that file does not exist); in each project where `.claude/autopilot/block-cap-set`
 exists, remove `CLAUDE_CODE_STOP_HOOK_BLOCK_CAP` from that project's `.claude/settings.local.json`; delete
-`~/.claude/hooks/autopilot-*`, `~/.claude/autopilot-usage`, `~/.claude/autopilot.conf`, `~/.claude/autopilot-remote.json`, `~/.claude/autopilot-remote/`. Project state
+`~/.claude/hooks/autopilot-*`, `~/.claude/autopilot-usage`, `~/.claude/autopilot.conf`, `~/.claude/autopilot-remote.json`, `~/.claude/autopilot-remote/`,
+`~/.claude/autopilot-taint/` (taint records), `~/.claude/autopilot-daybase`, `~/.claude/autopilot-lastseen`, `~/.claude/autopilot-other`
+(markers the Stop hook writes), `~/.claude/autopilot-present` and `~/.claude/autopilot-five-cap` (only if you made them),
+`~/.claude/autopilot/` (approved and pending lessons), `~/.claude/autopilot-canary/` (sealed reviewer-canary files; normally removed
+after each round), `~/.claude/autopilot-pending/` (sure-start records). Everything under `~/.claude` is `$CLAUDE_CONFIG_DIR` when that is set. Project state
 (`.claude/autopilot/`, `autopilot-start-*` tags, `autopilot/*` branches) is left alone unless you ask
 for it to be deleted.
 
@@ -428,13 +658,18 @@ for it to be deleted.
 
 ```
 skills/autopilot/SKILL.md          the skill
-skills/autopilot/references/       playbook, gates, review, templates, standalone setup (scripts embedded)
+skills/autopilot/references/       playbook, gates, review, templates, world preview, standalone setup (scripts embedded)
 skills/status, skills/stop         /autopilot:status and /autopilot:stop
 skills/doctor                      /autopilot:doctor (runs scripts/autopilot-doctor.sh)
+skills/try                         /autopilot:try (runs scripts/autopilot-try.sh; MCP helper autopilot-try.py)
 skills/lessons                     /autopilot:lessons (lists pending lessons, prints the approve command)
+skills/task                        /autopilot:task (task mode: one job in the arms world, then a report)
 agents/                            architect, reviewer, scout, saboteur
-hooks/hooks.json                   registers the Stop hook in plugin installs
-scripts/                           hook, status-line, doctor, review-packet, worktree and canary sources
+hooks/hooks.json                   registers the Stop hook, the taint guard (Pre/Post/UserPromptSubmit), the task gate
+                                   (PreToolUse on every tool, PostToolUse on arms world calls), task-confirm and sure start (UserPromptSubmit)
+scripts/                           hook, taint guard, status-line, doctor, review-packet, worktree and canary sources;
+                                   autopilot-task-{gate,confirm,start,stop,report,lib}.sh (task mode); autopilot-try.sh;
+                                   autopilot-start-intent.sh (sure start)
 tests/run.sh                       test suite (Linux, macOS, Git Bash)
 evals/                             behavioural evals for `claude plugin eval`
 tools/build.sh, tools/package.sh   embed scripts into the skill; build autopilot.zip
@@ -443,13 +678,15 @@ tools/replay.py                    flight.jsonl + git log -> one self-contained 
 
 ```bash
 bash tools/build.sh      # after editing scripts/
-bash tests/run.sh        # hook, ownership, limits, config, status line, packaging, versions
+bash tests/run.sh        # hook, ownership, limits, config, taint guard, status line, packaging, versions
 claude plugin validate . # plugin and marketplace manifests
 ```
 
 See [CONTRIBUTING.md](CONTRIBUTING.md). Releases: bump the version in `.claude-plugin/plugin.json`,
 `SKILL.md`, the script headers and `CHANGELOG.md` (the tests check they agree), then
 `git tag vX.Y.Z && git push --tags` — CI tests and publishes `autopilot.zip`.
+
+How this family was built, by whom, and what broke along the way: [docs/how-it-was-built.md](docs/how-it-was-built.md).
 
 ## License
 

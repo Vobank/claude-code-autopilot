@@ -7,11 +7,54 @@
         ]
       }
     ],
+    "PostToolUse": [
+      {
+        "matcher": "^(WebFetch|WebSearch|Bash|PowerShell|mcp__(plugin_fresh-web_)?fresh-web__.+|mcp__(plugin_arms_)?arms__.+|mcp__claude-in-chrome__.+|mcp__(remote-devices__)?Claude_Browser__.+|mcp__computer-use__.+|mcp__remote-devices__computer_.+)$",
+        "hooks": [
+          { "type": "command", "command": "bash \"${CLAUDE_PLUGIN_ROOT}/scripts/autopilot-taint.sh\" mark", "timeout": 10 }
+        ]
+      },
+      {
+        "matcher": "mcp__arms__world_start|mcp__arms__world_status|mcp__arms__set_target|mcp__plugin_arms_arms__world_start|mcp__plugin_arms_arms__world_status|mcp__plugin_arms_arms__set_target",
+        "hooks": [
+          { "type": "command", "command": "bash \"${CLAUDE_PLUGIN_ROOT}/scripts/autopilot-task-gate.sh\" post", "timeout": 10 }
+        ]
+      }
+    ],
     "PreToolUse": [
       {
         "matcher": "^(Bash|PowerShell)$",
         "hooks": [
           { "type": "command", "command": "bash \"${CLAUDE_PLUGIN_ROOT}/scripts/autopilot-flag-guard.sh\"", "timeout": 10 }
+        ]
+      },
+      {
+        "matcher": "^(Bash|PowerShell|Write|Edit|MultiEdit|NotebookEdit|WebFetch|mcp__(plugin_fresh-web_)?fresh-web__.+|mcp__(plugin_arms_)?arms__.+)$",
+        "hooks": [
+          { "type": "command", "command": "bash \"${CLAUDE_PLUGIN_ROOT}/scripts/autopilot-taint.sh\" check", "timeout": 10 }
+        ]
+      },
+      {
+        "matcher": "*",
+        "hooks": [
+          { "type": "command", "command": "bash \"${CLAUDE_PLUGIN_ROOT}/scripts/autopilot-task-gate.sh\"", "timeout": 10 }
+        ]
+      }
+    ],
+    "UserPromptSubmit": [
+      {
+        "hooks": [
+          { "type": "command", "command": "bash \"${CLAUDE_PLUGIN_ROOT}/scripts/autopilot-taint.sh\" clear", "timeout": 10 }
+        ]
+      },
+      {
+        "hooks": [
+          { "type": "command", "command": "bash \"${CLAUDE_PLUGIN_ROOT}/scripts/autopilot-task-confirm.sh\"", "timeout": 10 }
+        ]
+      },
+      {
+        "hooks": [
+          { "type": "command", "command": "bash \"${CLAUDE_PLUGIN_ROOT}/scripts/autopilot-start-intent.sh\"", "timeout": 10 }
         ]
       }
     ]

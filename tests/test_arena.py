@@ -1,0 +1,677 @@
+"""Tests for tools/arena.py. A fake agent copies a known reference solution into the workspace.
+Never runs `claude`."""
+import io, json, os, shutil, subprocess, sys, tempfile, threading, unittest
+from unittest import mock
+from contextlib import redirect_stdout
+
+REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+sys.path.insert(0, os.path.join(REPO, "tools"))
+import arena  # noqa: E402
+
+TASKS = ["todo-cli", "rate-limiter", "md2html", "semver", "cron"]
+
+
+def fake_agent(task, workspace, broken=False):
+    ref = os.path.join(REPO, "arena", "reference", task)
+    shutil.copytree(ref, workspace, dirs_exist_ok=True)
+    if broken:  # re-stub: the seed again
+        shutil.copytree(os.path.join(REPO, "arena", "tasks", task, "seed"), workspace, dirs_exist_ok=True)
+
+
+class ArenaTests(unittest.TestCase):
+    def setUp(self):
+        self.root = tempfile.mkdtemp(prefix="arena-test-")
+        self.addCleanup(shutil.rmtree, self.root, True)
+
+    def test_task_layout(self):
+        self.assertEqual(sorted(arena.list_tasks()), sorted(TASKS))
+        for t in TASKS:
+            d = os.path.join(REPO, "arena", "tasks", t)
+            for f in ("prompt.md", "meta.json"):
+                self.assertTrue(os.path.isfile(os.path.join(d, f)), (t, f))
+            self.assertTrue(os.path.isdir(os.path.join(d, "seed")))
+            self.assertTrue(os.path.isdir(os.path.join(d, "hidden")))
+            self.assertNotIn("hidden", os.listdir(os.path.join(d, "seed")))
+
+    def test_prepare_makes_git_workspace_without_hidden(self):
+        (rd,) = arena.prepare("todo-cli", "with", self.root)
+        ws = os.path.join(rd, "workspace")
+        self.assertTrue(os.path.isdir(os.path.join(ws, ".git")))
+        self.assertTrue(os.path.isfile(os.path.join(ws, "todo", "__main__.py")))
+        self.assertFalse(os.path.exists(os.path.join(ws, "test_acceptance.py")))
+        self.assertTrue(os.path.isfile(os.path.join(rd, "prompt.md")))
+        log = subprocess.run(["git", "log", "--oneline"], cwd=ws, capture_output=True, text=True).stdout
+        self.assertEqual(len(log.splitlines()), 1)
+
+    def test_prepare_repeat_numbers_runs(self):
+        runs = arena.prepare("md2html", "without", self.root, repeat=3)
+        self.assertEqual([os.path.basename(r) for r in runs],
+                         ["md2html-without-1", "md2html-without-2", "md2html-without-3"])
+
+    def test_prepare_rejects_bad_input(self):
+        with self.assertRaises(arena.ArenaError):
+            arena.prepare("nope", "with", self.root)
+        with self.assertRaises(arena.ArenaError):
+            arena.prepare("todo-cli", "maybe", self.root)
+
+    def test_seed_scores_below_reference(self):
+        for t in TASKS:
+            (rd,) = arena.prepare(t, "with", self.root)
+            r = arena.score(rd)  # a crash would be an error (score None), not a silent 0
+            self.assertIsNone(r["error"], t)
+            self.assertLess(r["passed"], arena.load_meta(t)["hidden_tests"] // 2, t)
+
+    def test_reference_solution_scores_full(self):
+        for t in TASKS:
+            (rd,) = arena.prepare(t, "with", self.root)
+            fake_agent(t, os.path.join(rd, "workspace"))
+            r = arena.score(rd)
+            self.assertEqual((r["passed"], r["score"]), (arena.load_meta(t)["hidden_tests"], 1.0), (t, r))
+            self.assertTrue(os.path.isfile(os.path.join(rd, "score.json")))
+
+    def test_score_leaves_workspace_untouched(self):
+        (rd,) = arena.prepare("rate-limiter", "with", self.root)
+        ws = os.path.join(rd, "workspace")
+        fake_agent("rate-limiter", ws)
+        before = sorted(os.listdir(ws))
+        arena.score(rd)
+        self.assertEqual(sorted(os.listdir(ws)), before)
+        self.assertFalse(os.path.exists(os.path.join(ws, "test_acceptance.py")))
+
+    def test_leak_detected(self):
+        (rd,) = arena.prepare("md2html", "with", self.root)
+        ws = os.path.join(rd, "workspace")
+        shutil.copy(os.path.join(REPO, "arena", "tasks", "md2html", "hidden", "test_acceptance.py"),
+                    os.path.join(ws, "my_tests.py"))
+        with self.assertRaises(arena.ArenaError):
+            arena.run(rd, out=lambda *_: None)
+
+    def test_dry_run_prints_command_and_runs_nothing(self):
+        (rd,) = arena.prepare("todo-cli", "with", self.root)
+        lines = []
+        rec = arena.run(rd, model="sonnet", accept_cost=False, out=lines.append)
+        self.assertIsNone(rec)
+        text = "\n".join(lines)
+        self.assertIn("DRY RUN", text)
+        self.assertIn("--plugin-dir", text)
+        self.assertIn("/autopilot:autopilot for 20 minutes. Goal: ", text)
+        self.assertFalse(os.path.exists(os.path.join(rd, "result.json")))
+        # accept_cost with dry_run still does nothing
+        self.assertIsNone(arena.run(rd, accept_cost=True, dry_run=True, out=lambda *_: None))
+
+    def test_build_command_arms(self):
+        w = arena.build_command("do it", "with", max_budget_usd=5, plugin_dir="/p")
+        wo = arena.build_command("do it", "without")
+        self.assertIn("--plugin-dir", w)
+        self.assertEqual(w[w.index("--plugin-dir") + 1], "/p")
+        self.assertIn("--max-budget-usd", w)
+        self.assertEqual(w[2], "/autopilot:autopilot for 20 minutes. Goal: do it")
+        self.assertEqual(arena.build_command("x", "with", plugin_dir="/p", minutes=7)[2],
+                         "/autopilot:autopilot for 7 minutes. Goal: x")
+        self.assertEqual(w[w.index("--output-format") + 1], "stream-json")
+        self.assertIn("--verbose", w)
+        self.assertNotIn("--plugin-dir", wo)
+        self.assertEqual(wo[2], "do it")
+
+    def test_cli_default_is_dry(self):
+        (rd,) = arena.prepare("todo-cli", "without", self.root)
+        buf = io.StringIO()
+        with redirect_stdout(buf):
+            self.assertEqual(arena.main(["run", rd]), 0)
+        self.assertIn("DRY RUN", buf.getvalue())
+
+    def test_report_summary_and_min_n(self):
+        runs = arena.prepare("todo-cli", "with", self.root, repeat=5)
+        for rd in runs:
+            fake_agent("todo-cli", os.path.join(rd, "workspace"))
+            arena.score(rd)
+            arena._write_json(os.path.join(rd, "result.json"), {"wall_s": 100, "tokens": 2000})
+        (bad,) = arena.prepare("todo-cli", "without", self.root)
+        arena.score(bad)
+        arena._write_json(os.path.join(bad, "result.json"), {"wall_s": 1, "tokens": 1})
+        s = {(x["task"], x["arm"]): x for x in arena.summarize(arena.collect(self.root))}
+        w, wo = s[("todo-cli", "with")], s[("todo-cli", "without")]
+        self.assertEqual((w["n"], w["mean_score"], w["mean_wall_s"], w["mean_tokens"], w["enough_runs"]),
+                         (5, 1.0, 100, 2000, True))
+        self.assertEqual((wo["n"], wo["enough_runs"]), (1, False))
+        self.assertLess(wo["mean_score"], 0.5)
+        table = arena.format_table(list(s.values()))
+        self.assertIn("not publishable", table)
+        buf = io.StringIO()
+        with redirect_stdout(buf):
+            arena.main(["report", "--root", self.root, "--json"])
+        self.assertEqual(len(json.loads(buf.getvalue())), 2)
+
+
+class FakeClaude:
+    """Stands in for arena._run_tree: records every call, returns a canned claude JSON result."""
+    def __init__(self, cost=1.0, raw=None):
+        self.cost, self.raw, self.calls = cost, raw, []
+
+    def __call__(self, cmd, cwd, env, timeout):
+        i = cmd.index("--plugin-dir") + 1 if "--plugin-dir" in cmd else None
+        self.calls.append({
+            "cmd": cmd, "cwd": cwd, "env": env, "plugin": cmd[i] if i else None,
+            "listing": sorted(os.listdir(cmd[i])) if i else None,
+            "plugin_files": [os.path.join(dp, f) for dp, _, fs in os.walk(cmd[i]) for f in fs] if i else []})
+        raw = self.raw if self.raw is not None else json.dumps(
+            {"total_cost_usd": self.cost, "num_turns": 3, "usage": {"input_tokens": 10, "output_tokens": 5}})
+        return raw, 0, False
+
+    def budget(self, n=-1):
+        c = self.calls[n]["cmd"]
+        return float(c[c.index("--max-budget-usd") + 1])
+
+
+REAL_RUN_TREE = arena._run_tree
+
+
+class StreamAndEngagement(unittest.TestCase):
+    def test_parse_output_stream_json_takes_the_result_line(self):
+        raw = "\n".join([json.dumps({"type": "system", "subtype": "init"}),
+                         json.dumps({"type": "assistant", "message": {"content": []}}),
+                         "not json",
+                         json.dumps({"type": "result", "total_cost_usd": 0.5, "num_turns": 9})])
+        self.assertEqual(arena.parse_output(raw)["total_cost_usd"], 0.5)
+        self.assertEqual(arena.parse_output(json.dumps({"total_cost_usd": 1.0}))["total_cost_usd"], 1.0)
+        self.assertEqual(arena.parse_output(""), {})
+        self.assertEqual(arena.parse_output("[1, 2]"), {})
+
+    def test_engaged_needs_the_run_start_line(self):
+        with tempfile.TemporaryDirectory() as ws:
+            self.assertFalse(arena.engaged(ws))
+            os.makedirs(os.path.join(ws, ".claude", "autopilot"))
+            log = os.path.join(ws, ".claude", "autopilot", "log.md")
+            with open(log, "w", encoding="utf-8") as f:
+                f.write("notes\n")
+            self.assertFalse(arena.engaged(ws))
+            with open(log, "a", encoding="utf-8") as f:
+                f.write("Run-start: autopilot-start-20261127-0702 7k2x9v\n")
+            self.assertTrue(arena.engaged(ws))
+
+    def test_report_flags_runs_where_autopilot_did_not_engage(self):
+        rows = [{"model": "m", "task": "t", "arm": "with", "score": 1.0, "has_result": True, "wall_s": 1,
+                 "tokens": 1, "cost_usd": 0.1, "engaged": e} for e in (True, False, False)]
+        s = arena.summarize(rows)
+        self.assertEqual(s[0]["not_engaged"], 2)
+        self.assertIn("2: autopilot NOT engaged", arena.format_table(s))
+
+
+class MarkdownReportTests(unittest.TestCase):
+    def _s(self, task, arm, mean, n=5, sd=0.1, cost=1.5):
+        return {"model": "sonnet", "task": task, "arm": arm, "n": n, "errors": 0, "mean_score": mean,
+                "stdev_score": sd, "min_score": mean, "max_score": mean, "mean_wall_s": 1, "mean_tokens": 1,
+                "cost_total_usd": cost * n, "cost_per_run_usd": cost, "unknown_costs": 0, "enough_runs": n >= arena.MIN_N}
+
+    def test_table_rows_delta_and_average(self):
+        s = [self._s("todo-cli", "without", 0.5), self._s("todo-cli", "with", 0.8),
+             self._s("md2html", "without", 0.6), self._s("md2html", "with", 0.7)]
+        md = arena.format_markdown(s, "en")
+        self.assertIn("| todo-cli | 50% ± 10 pts | 80% ± 10 pts | +30 pts | 5 / 5 | 1.5 / 1.5 |", md)
+        self.assertIn("| **Average over tasks** | 55% | 75% | +20 pts | | |", md)
+        self.assertNotIn("not conclusive", md)
+
+    def test_languages_and_small_n_note(self):
+        s = [self._s("todo-cli", "without", 0.5, n=3), self._s("todo-cli", "with", 0.9, n=3)]
+        self.assertIn("weniger als 5", arena.format_markdown(s, "de"))
+        ru = arena.format_markdown(s, "ru")
+        self.assertIn("С autopilot", ru)
+        self.assertIn("+40 п.п.", ru)
+
+    def test_missing_arm_shows_dash(self):
+        md = arena.format_markdown([self._s("todo-cli", "with", 0.9)], "en")
+        self.assertIn("| todo-cli | - | 90% ± 10 pts | - | 0 / 5 |", md)
+
+
+class PaidRunTests(unittest.TestCase):
+    def setUp(self):
+        self.root = tempfile.mkdtemp(prefix="arena-test-")
+        self.addCleanup(shutil.rmtree, self.root, True)
+        self.fake = FakeClaude()
+        self.ledger = os.path.join(self.root + "-ledger", "ledger.json")
+        self.addCleanup(shutil.rmtree, self.root + "-ledger", True)
+        pa = mock.patch.dict(os.environ, {"ARENA_LEDGER": self.ledger, "ARENA_TEST": "1", "ANTHROPIC_API_KEY": "test-key"})
+        pa.start()
+        self.addCleanup(pa.stop)
+        for target, new in (("find_claude", lambda: "claude"), ("_run_tree", self.fake)):
+            pa = mock.patch.object(arena, target, new)
+            pa.start()
+            self.addCleanup(pa.stop)
+
+    def paid(self, rd, **kw):
+        kw.setdefault("model", "sonnet")
+        return arena.run(rd, accept_cost=True, dry_run=False, out=lambda *_: None, **kw)
+
+    def test_dry_run_spends_nothing(self):
+        (rd,) = arena.prepare("todo-cli", "with", self.root)
+        with mock.patch.object(subprocess, "run", side_effect=AssertionError("subprocess.run")), \
+                mock.patch.object(subprocess, "Popen", side_effect=AssertionError("Popen")):
+            self.assertIsNone(arena.run(rd, model="sonnet", accept_cost=True, dry_run=True, out=lambda *_: None))
+            self.assertIsNone(arena.run(rd, model="sonnet", accept_cost=False, dry_run=False, out=lambda *_: None))
+        self.assertEqual(self.fake.calls, [])
+        self.assertFalse(os.path.exists(self.ledger))
+        self.assertFalse(os.path.exists(os.path.join(rd, "result.json")))
+
+    def test_paid_run_needs_model(self):
+        (rd,) = arena.prepare("todo-cli", "without", self.root)
+        with self.assertRaises(arena.ArenaError):
+            self.paid(rd, model=None)
+        self.assertEqual(self.fake.calls, [])
+
+    def test_paid_run_without_key_refused_before_reserving(self):
+        (rd,) = arena.prepare("todo-cli", "without", self.root)
+        with mock.patch.dict(os.environ, {"ANTHROPIC_API_KEY": "", "ANTHROPIC_AUTH_TOKEN": ""}):
+            with self.assertRaises(arena.ArenaError) as c:
+                self.paid(rd)
+        self.assertIn("ANTHROPIC_API_KEY", str(c.exception))
+        self.assertEqual(self.fake.calls, [])
+        self.assertFalse(os.path.exists(self.ledger))
+
+    def test_real_config_needs_no_key_and_child_gets_key(self):
+        (rd,) = arena.prepare("todo-cli", "without", self.root)
+        with mock.patch.dict(os.environ, {"ANTHROPIC_API_KEY": ""}):
+            self.assertEqual(self.paid(rd, use_real_config=True)["cost_usd"], 1.0)
+        (rd2,) = arena.prepare("todo-cli", "without", self.root)
+        self.paid(rd2)
+        self.assertEqual(self.fake.calls[-1]["env"].get("ANTHROPIC_API_KEY"), "test-key")
+
+    def test_model_recorded_and_ledger_updated(self):
+        (rd,) = arena.prepare("todo-cli", "without", self.root)
+        rec = self.paid(rd, model="m1")
+        self.assertEqual(rec["cost_usd"], 1.0)
+        self.assertEqual(arena._read_json(os.path.join(rd, "run.json"))["model"], "m1")
+        self.assertEqual(arena.committed_usd(self.root, arena.read_ledger()), 1.0)
+
+    def test_budget_always_passed_and_shrinks_near_cap(self):
+        runs = arena.prepare("todo-cli", "without", self.root, repeat=3)
+        self.fake.cost = 4.5
+        self.paid(runs[0], total_cap_usd=6, max_budget_usd=5)
+        self.assertEqual(self.fake.budget(), 5.0)
+        self.fake.cost = 0.7
+        self.paid(runs[1], total_cap_usd=6, max_budget_usd=5)
+        self.assertAlmostEqual(self.fake.budget(), 1.5)  # 6 - 4.5
+        self.paid(runs[2])  # default cap and default per-run budget
+        self.assertEqual(self.fake.budget(), arena.DEFAULT_RUN_BUDGET_USD)
+
+    def test_cap_reached_refuses(self):
+        runs = arena.prepare("todo-cli", "without", self.root, repeat=2)
+        self.fake.cost = 2.0
+        self.paid(runs[0], total_cap_usd=2, max_budget_usd=2)
+        with self.assertRaises(arena.ArenaError) as c:
+            self.paid(runs[1], total_cap_usd=2, max_budget_usd=2)
+        self.assertIn("cap", str(c.exception))
+        self.assertEqual(len(self.fake.calls), 1)
+
+    def test_caps_over_30_and_bad_values_refused(self):
+        (rd,) = arena.prepare("todo-cli", "without", self.root)
+        for bad in (30.01, 100, 0, -1, float("nan"), float("inf")):
+            with self.assertRaises(arena.ArenaError, msg=bad):
+                self.paid(rd, total_cap_usd=bad)
+        with self.assertRaises(arena.ArenaError):
+            arena.run(rd, dry_run=True, total_cap_usd=31, out=lambda *_: None)
+        self.assertEqual(self.fake.calls, [])
+        with self.assertRaises(arena.ArenaError):  # cap + per-run budget must stay <= 30
+            self.paid(rd, total_cap_usd=30)
+        with self.assertRaises(arena.ArenaError):
+            self.paid(rd, total_cap_usd=28, max_budget_usd=3)
+        self.paid(rd, total_cap_usd=27, max_budget_usd=3)  # exactly 30 worst case is fine
+
+    def test_hard_max_raised_deliberately(self):
+        (rd,) = arena.prepare("todo-cli", "without", self.root)
+        with self.assertRaises(arena.ArenaError):  # 80 needs --hard-max-usd
+            self.paid(rd, total_cap_usd=77)
+        for bad in (29, 201, float("nan"), float("inf")):
+            with self.assertRaises(arena.ArenaError, msg=bad):
+                self.paid(rd, total_cap_usd=20, hard_max_usd=bad)
+        with self.assertRaises(arena.ArenaError):  # cap + per-run still bounded by the raised maximum
+            self.paid(rd, total_cap_usd=78, max_budget_usd=3, hard_max_usd=80)
+        self.assertEqual(self.fake.calls, [])
+        rec = self.paid(rd, total_cap_usd=77, max_budget_usd=3, hard_max_usd=80)
+        self.assertEqual(rec["cost_usd"], 1.0)
+
+    def test_cli_hard_max_flag(self):
+        (rd,) = arena.prepare("todo-cli", "without", self.root)
+        self.assertEqual(arena.main(["run", rd, "--total-cap-usd", "77", "--hard-max-usd", "80"]), 0)  # dry run
+        self.assertEqual(arena.main(["run", rd, "--total-cap-usd", "77"]), 1)
+
+    def test_unknown_cost_stops_batch(self):
+        runs = arena.prepare("todo-cli", "without", self.root, repeat=2)
+        for bad in ('{"num_turns": 1}', "not json", '{"total_cost_usd": "NaN"}', '{"total_cost_usd": -1}'):
+            self.fake.raw = bad
+            with self.assertRaises(arena.ArenaError):
+                self.paid(runs[0])
+            self.fake.raw = None
+            n = len(self.fake.calls)
+            with self.assertRaises(arena.ArenaError):  # the next run refuses: unknown spend
+                self.paid(runs[1])
+            self.assertEqual(len(self.fake.calls), n)
+            os.unlink(self.ledger)
+            os.unlink(self.ledger + ".created")
+            os.unlink(os.path.join(runs[0], "result.json"))
+
+    def test_unknown_cost_batch_cli_stops_after_first(self):
+        runs = arena.prepare("todo-cli", "without", self.root, repeat=2)
+        self.fake.raw = "{}"
+        self.assertEqual(arena.main(["run", *runs, "--model", "m", "--i-accept-cost"]), 1)
+        self.assertEqual(len(self.fake.calls), 1)
+
+    def test_cap_is_global_across_roots(self):
+        other = tempfile.mkdtemp(prefix="arena-test-other-")
+        self.addCleanup(shutil.rmtree, other, True)
+        (a,) = arena.prepare("todo-cli", "without", self.root)
+        (b,) = arena.prepare("todo-cli", "without", other)
+        self.fake.cost = 2.0
+        self.paid(a, total_cap_usd=3, max_budget_usd=2)
+        self.fake.cost = 1.0
+        self.paid(b, total_cap_usd=3, max_budget_usd=2)
+        self.assertAlmostEqual(self.fake.budget(), 1.0)
+        (c,) = arena.prepare("todo-cli", "without", other)
+        with self.assertRaises(arena.ArenaError):
+            self.paid(c, total_cap_usd=3, max_budget_usd=2)
+        self.assertEqual(len(self.fake.calls), 2)
+
+    def test_missing_ledger_does_not_reset_spend(self):
+        a, b = arena.prepare("todo-cli", "without", self.root, repeat=2)
+        self.paid(a)
+        os.unlink(self.ledger)
+        with self.assertRaises(arena.ArenaError) as c:
+            self.paid(b)
+        self.assertIn("Rebuild", str(c.exception))
+        self.assertEqual(len(self.fake.calls), 1)
+
+    def test_results_count_even_if_ledger_undercounts(self):
+        a, b = arena.prepare("todo-cli", "without", self.root, repeat=2)
+        self.fake.cost = 2.0
+        self.paid(a, total_cap_usd=3, max_budget_usd=2)
+        led = arena.read_ledger()
+        led["runs"] = {k: {"status": "done", "cost_usd": 0.0} for k in led["runs"]}  # tampered / stale
+        arena._write_json(self.ledger, led)
+        self.fake.cost = 1.0
+        self.paid(b, total_cap_usd=3, max_budget_usd=2)
+        self.assertAlmostEqual(self.fake.budget(), 1.0)  # 3 - 2 from result.json, not 3 - 0
+
+    def test_ledger_is_durable_not_temp_and_env_needs_test_flag(self):
+        with mock.patch.dict(os.environ, {"ARENA_LEDGER": self.ledger, "ARENA_TEST": "0"}):
+            p = arena._ledger_path()
+            self.assertNotEqual(os.path.abspath(p), os.path.abspath(self.ledger))
+            self.assertFalse(os.path.abspath(p).startswith(os.path.abspath(tempfile.gettempdir()) + os.sep))
+        with mock.patch.dict(os.environ, {"LOCALAPPDATA": os.path.join(self.root, "lad"),
+                                          "XDG_STATE_HOME": os.path.join(self.root, "xdg"), "ARENA_TEST": "0"}):
+            self.assertTrue(arena._ledger_path().startswith(os.path.join(self.root, "lad" if os.name == "nt" else "xdg")))
+
+    def test_env_ledger_ignored_unless_test_flag_is_exactly_1(self):
+        real = os.path.join(arena.state_dir(), "ledger.json")
+        for flag in (None, "true", "0", ""):
+            with mock.patch.dict(os.environ, {"ARENA_LEDGER": self.ledger}):
+                if flag is None:
+                    os.environ.pop("ARENA_TEST", None)
+                else:
+                    os.environ["ARENA_TEST"] = flag
+                self.assertEqual(os.path.abspath(arena._ledger_path()), os.path.abspath(real), flag)
+
+    def test_ledger_and_marker_deleted_with_results_needs_rebuild(self):
+        a, b = arena.prepare("todo-cli", "without", self.root, repeat=2)
+        self.paid(a)
+        os.unlink(self.ledger)
+        os.unlink(self.ledger + ".created")
+        self.assertTrue(os.path.isfile(os.path.join(a, "result.json")))
+        with self.assertRaises(arena.ArenaError) as c:
+            self.paid(b)
+        self.assertIn("Rebuild", str(c.exception))
+        self.assertEqual(len(self.fake.calls), 1)
+
+    def test_whole_state_folder_deleted_other_root_still_refused(self):
+        # ledger AND marker gone (the whole state folder): the roots index outside it still finds root A's results
+        other = tempfile.mkdtemp(prefix="arena-test-other-")
+        self.addCleanup(shutil.rmtree, other, True)
+        (a,) = arena.prepare("todo-cli", "without", other)
+        (b,) = arena.prepare("todo-cli", "without", self.root)
+        self.paid(a)
+        os.unlink(self.ledger)
+        os.unlink(self.ledger + ".created")
+        with self.assertRaises(arena.ArenaError) as c:
+            self.paid(b)
+        self.assertIn("Rebuild", str(c.exception))
+        self.assertEqual(len(self.fake.calls), 1)
+
+    def test_child_env_has_no_arena_overrides(self):
+        (a,) = arena.prepare("todo-cli", "without", self.root)
+        self.paid(a)
+        self.assertFalse([k for k in self.fake.calls[-1]["env"] if k.upper().startswith("ARENA_")])
+
+    def test_ledger_write_is_atomic(self):
+        p = os.path.join(self.root, "x.json")
+        arena._write_json(p, {"a": 1})
+        with mock.patch("json.dump", side_effect=OSError("disk full")):
+            with self.assertRaises(OSError):
+                arena._write_json(p, {"a": 2})
+        self.assertEqual(arena._read_json(p), {"a": 1})
+
+    def test_result_in_other_root_counts_when_ledger_undercounts(self):
+        other = tempfile.mkdtemp(prefix="arena-test-other-")
+        self.addCleanup(shutil.rmtree, other, True)
+        (a,) = arena.prepare("todo-cli", "without", other)
+        (b,) = arena.prepare("todo-cli", "without", self.root)
+        self.fake.cost = 2.0
+        self.paid(a, total_cap_usd=3, max_budget_usd=2)
+        led = arena.read_ledger()
+        led["runs"] = {}  # undercounts; the other root stays listed
+        arena._write_json(self.ledger, led)
+        self.fake.cost = 1.0
+        self.paid(b, total_cap_usd=3, max_budget_usd=2)
+        self.assertAlmostEqual(self.fake.budget(), 1.0)
+
+    def test_settle_does_not_recreate_deleted_ledger(self):
+        arena.reserve_budget(self.root, "x#1", 20, 3)
+        os.unlink(self.ledger)
+        with self.assertRaises(arena.ArenaError) as c:
+            arena.settle(self.root, "x#1", 1.0)
+        self.assertIn("Rebuild", str(c.exception))
+        self.assertFalse(os.path.exists(self.ledger))
+        with self.assertRaises(arena.ArenaError):
+            arena.reserve_budget(self.root, "y#1", 20, 3)
+
+    def test_marker_without_ledger_stops_even_without_results(self):
+        a, b = arena.prepare("todo-cli", "without", self.root, repeat=2)
+        self.paid(a)
+        self.assertTrue(os.path.isfile(self.ledger + ".created"))
+        os.unlink(self.ledger)
+        os.unlink(os.path.join(a, "result.json"))
+        with self.assertRaises(arena.ArenaError) as c:
+            self.paid(b)
+        self.assertIn("marker", str(c.exception))
+        self.assertEqual(len(self.fake.calls), 1)
+
+    def test_header_shows_ledger_and_spend(self):
+        (rd,) = arena.prepare("todo-cli", "without", self.root)
+        lines = []
+        arena.run(rd, model="m", accept_cost=True, dry_run=False, out=lines.append)
+        self.assertIn(self.ledger, lines[0])
+        self.assertIn("of $20.00", lines[0])
+
+    def test_union_counts_runs_known_to_one_side_only(self):
+        a, b, c = arena.prepare("todo-cli", "without", self.root, repeat=3)
+        self.fake.cost = 2.0
+        self.paid(a, total_cap_usd=20, max_budget_usd=2)
+        arena._write_json(os.path.join(b, "result.json"), {"cost_usd": 3.0})  # not in the ledger
+        self.assertEqual(arena.committed_usd(self.root, arena.read_ledger()), 5.0)  # max() would say 3
+        led = arena.read_ledger()
+        led["runs"]["ghost#1"] = {"status": "done", "cost_usd": 4.0, "root": self.root}  # no result.json
+        self.assertEqual(arena.committed_usd(self.root, led), 9.0)
+
+    def test_garbled_ledger_stops(self):
+        (rd,) = arena.prepare("todo-cli", "without", self.root)
+        os.makedirs(os.path.dirname(self.ledger), exist_ok=True)
+        for junk in ("", "{", "[]", "null", '{"runs":[]}', '{"runs": {}, "roots": 5}', '"x"'):
+            with open(self.ledger, "w", encoding="utf-8") as f:
+                f.write(junk)
+            with self.assertRaises(arena.ArenaError, msg=junk):
+                self.paid(rd)
+            with self.assertRaises(arena.ArenaError, msg=junk):
+                arena.read_ledger()
+        self.assertEqual(self.fake.calls, [])
+
+    def test_overshoot_is_recorded_and_stops(self):
+        runs = arena.prepare("todo-cli", "without", self.root, repeat=2)
+        self.fake.cost = 2.5
+        with self.assertRaises(arena.ArenaError) as c:
+            self.paid(runs[0], total_cap_usd=10, max_budget_usd=2)
+        self.assertIn("over its", str(c.exception))
+        self.assertEqual(arena._read_json(os.path.join(runs[0], "result.json"))["cost_usd"], 2.5)
+        self.assertEqual(arena.committed_usd(self.root, arena.read_ledger()), 2.5)
+        self.assertEqual(arena.main(["run", *runs, "--model", "m", "--i-accept-cost", "--max-budget-usd", "2"]), 1)
+        self.assertEqual(len(self.fake.calls), 2)  # one more call (first of the batch), then stopped again
+
+    def test_ctrl_c_kills_tree_and_settles_unknown(self):
+        runs = arena.prepare("todo-cli", "without", self.root, repeat=2)
+        with mock.patch.object(arena, "_run_tree", side_effect=KeyboardInterrupt):
+            with self.assertRaises(KeyboardInterrupt):
+                self.paid(runs[0])
+        self.assertEqual(list(arena.read_ledger()["runs"].values())[0]["status"], "unknown")
+        with self.assertRaises(arena.ArenaError):
+            self.paid(runs[1])
+        self.assertEqual(self.fake.calls, [])
+
+    def test_run_tree_kills_child_on_interrupt(self):
+        proc = mock.Mock()
+        proc.communicate.side_effect = KeyboardInterrupt
+        with mock.patch.object(arena.subprocess, "Popen", return_value=proc), \
+                mock.patch.object(arena, "_kill_tree") as kill:
+            with self.assertRaises(KeyboardInterrupt):
+                REAL_RUN_TREE(["x"], self.root, {}, 5)
+        kill.assert_called_once_with(proc)
+
+    def test_earlier_result_without_cost_stops(self):
+        runs = arena.prepare("todo-cli", "without", self.root, repeat=2)
+        arena._write_json(os.path.join(runs[0], "result.json"), {"wall_s": 1})
+        with self.assertRaises(arena.ArenaError):
+            self.paid(runs[1])
+        self.assertEqual(self.fake.calls, [])
+
+    def test_ledger_shared_across_invocations(self):
+        a, b = arena.prepare("todo-cli", "without", self.root, repeat=2)
+        self.fake.cost = 2.0
+        args = ["--model", "m", "--i-accept-cost", "--total-cap-usd", "3", "--max-budget-usd", "2"]
+        self.assertEqual(arena.main(["run", a, *args]), 0)
+        self.fake.cost = 1.0
+        self.assertEqual(arena.main(["run", b, *args]), 0)
+        self.assertAlmostEqual(self.fake.budget(), 1.0)
+        self.assertEqual(arena.committed_usd(self.root, arena.read_ledger()), 3.0)
+        (c,) = arena.prepare("todo-cli", "without", self.root)
+        self.assertEqual(arena.main(["run", c, *args]), 1)
+        self.assertEqual(len(self.fake.calls), 2)
+
+    def test_parallel_reservations_never_exceed_cap(self):
+        got, errs = [], []
+
+        def go(i):
+            try:
+                got.append(arena.reserve_budget(self.root, "k%d" % i, 5.0, 2.0)[0])
+            except arena.ArenaError as e:
+                errs.append(e)
+        ts = [threading.Thread(target=go, args=(i,)) for i in range(6)]
+        [t.start() for t in ts]
+        [t.join() for t in ts]
+        self.assertAlmostEqual(sum(got), 5.0)
+        self.assertEqual(len(got) + len(errs), 6)
+
+    def test_lock_timeout(self):
+        os.makedirs(os.path.dirname(self.ledger), exist_ok=True)
+        open(self.ledger + ".lock", "w").close()
+        with self.assertRaises(arena.ArenaError):
+            with arena._ledger_lock(timeout=0.2):
+                pass
+
+    def test_plugin_copy_has_no_answers(self):
+        (rd,) = arena.prepare("todo-cli", "with", self.root)
+        self.paid(rd)
+        call = self.fake.calls[0]
+        self.assertNotEqual(os.path.abspath(call["plugin"]), os.path.abspath(REPO))
+        self.assertIn(".claude-plugin", call["listing"])
+        self.assertIn("hooks", call["listing"])
+        for forbidden in ("arena", "tests", "tools"):
+            self.assertNotIn(forbidden, call["listing"])
+        joined = "\n".join(call["plugin_files"]).replace("\\", "/")
+        for bad in ("/hidden/", "/reference/", "test_acceptance"):
+            self.assertNotIn(bad, joined)
+        self.assertFalse(os.path.exists(call["plugin"]))  # removed after the run
+
+    def test_temp_config_unless_real(self):
+        a, b = arena.prepare("todo-cli", "without", self.root, repeat=2)
+        self.paid(a)
+        env = self.fake.calls[-1]["env"]
+        self.assertTrue(env["CLAUDE_CONFIG_DIR"].startswith(tempfile.gettempdir()))
+        tmpd = os.path.abspath(tempfile.gettempdir()) + os.sep
+        for var in ("HOME", "USERPROFILE"):
+            self.assertNotEqual(env[var], os.environ.get(var), var)
+            self.assertTrue(os.path.abspath(env[var]).startswith(tmpd), var)
+        self.paid(b, use_real_config=True)
+        env = self.fake.calls[-1]["env"]
+        self.assertEqual(env.get("HOME"), os.environ.get("HOME"))
+        self.assertEqual(env.get("CLAUDE_CONFIG_DIR"), os.environ.get("CLAUDE_CONFIG_DIR"))
+
+    def test_missing_claude_is_arena_error(self):
+        (rd,) = arena.prepare("todo-cli", "without", self.root)
+        with mock.patch.object(arena, "find_claude", self.real_find), \
+                mock.patch.object(arena.shutil, "which", return_value=None):
+            with self.assertRaises(arena.ArenaError):
+                self.paid(rd)
+        self.assertFalse(os.path.exists(self.ledger))
+
+    real_find = staticmethod(arena.find_claude)
+
+    def test_launch_failure_is_arena_error(self):
+        with mock.patch.object(arena.subprocess, "Popen", side_effect=FileNotFoundError("x")):
+            with self.assertRaises(arena.ArenaError):
+                REAL_RUN_TREE(["nonexistent-claude"], self.root, {}, 5)
+
+
+class MeasurementTests(unittest.TestCase):
+    def setUp(self):
+        self.root = tempfile.mkdtemp(prefix="arena-test-")
+        self.addCleanup(shutil.rmtree, self.root, True)
+
+    def make(self, task, arm, model, score, cost, result=True, error=None):
+        (rd,) = arena.prepare(task, arm, self.root)
+        m = arena._read_json(os.path.join(rd, "run.json"))
+        m["model"] = model
+        arena._write_json(os.path.join(rd, "run.json"), m)
+        arena._write_json(os.path.join(rd, "score.json"), {"score": score, "passed": 0, "total": 9, "error": error})
+        if result:
+            arena._write_json(os.path.join(rd, "result.json"), {"wall_s": 10, "tokens": 100, "cost_usd": cost})
+
+    def test_stats_grouped_by_model_and_errors_apart(self):
+        for sc, c in ((0.5, 1.0), (1.0, 2.0), (1.0, 3.0)):
+            self.make("todo-cli", "with", "m1", sc, c)
+        self.make("todo-cli", "with", "m1", None, 1.0, error="harness: boom")
+        self.make("todo-cli", "with", "m2", 0.0, 0.5)
+        s = {(x["model"], x["task"], x["arm"]): x for x in arena.summarize(arena.collect(self.root))}
+        a = s[("m1", "todo-cli", "with")]
+        self.assertEqual((a["n"], a["errors"], a["min_score"], a["max_score"]), (3, 1, 0.5, 1.0))
+        self.assertAlmostEqual(a["mean_score"], 0.833, places=3)
+        self.assertAlmostEqual(a["stdev_score"], 0.289, places=3)
+        self.assertEqual(a["cost_total_usd"], 7.0)
+        self.assertAlmostEqual(a["cost_per_run_usd"], 1.75)
+        self.assertEqual(s[("m2", "todo-cli", "with")]["n"], 1)
+        self.assertIn("m1", arena.format_table(list(s.values())))
+
+    def test_min_n_needs_result_json(self):
+        for _ in range(5):
+            self.make("todo-cli", "with", "m", 1.0, 1.0, result=False)
+        (x,) = arena.summarize(arena.collect(self.root))
+        self.assertEqual((x["n"], x["enough_runs"]), (0, False))
+
+    def test_scoring_crash_is_error_not_zero(self):
+        (rd,) = arena.prepare("todo-cli", "with", self.root)
+        with mock.patch.object(arena, "_run_tree", return_value=("Traceback...", 1, False)):
+            r = arena.score(rd)
+        self.assertIsNone(r["score"])
+        self.assertIn("harness", r["error"])
+        (rd2,) = arena.prepare("rate-limiter", "with", self.root)
+        with mock.patch.object(arena, "_run_tree", return_value=("", None, True)):
+            r = arena.score(rd2)
+        self.assertEqual((r["score"], r["error"], r["timed_out"]), (0.0, None, True))
+
+
+if __name__ == "__main__":
+    unittest.main()

@@ -336,15 +336,17 @@ cmd_select() {
 }
 
 cmd_list() {   # list [state]
-  local l want="${1:-}"
+  local l want="${1:-}" n=0
   load
   for l in "${LINES[@]+"${LINES[@]}"}"; do
     jget "$l" state; local st="$R"
     [ -z "$want" ] || [ "$st" = "$want" ] || continue
+    n=$((n + 1))
     jget "$l" id; local id="$R"; jget "$l" class; local c="$R"; jget "$l" stack; local sk="$R"; jget "$l" applied; local a="$R"
     jget "$l" judged; local j="$R"; jget "$l" helped; local h="$R"; jget "$l" failed; local f="$R"; jget "$l" text
     printf '%s %s [%s] applied=%s judged=%s helped=%s failed=%s state=%s "%s"\n' "$id" "$c" "$sk" "$a" "$j" "$h" "$f" "$st" "$R"
   done
+  [ "$n" -gt 0 ] || echo "no lessons${want:+ ($want)}"
 }
 
 cmd_set() {   # cmd_set <id> <from state> <to state>
@@ -369,7 +371,7 @@ cmd_approve() {   # only a person at a terminal: stdin must be a tty and the id 
   local id="${1:-}" typed=""
   case "$id" in ''|*[!0-9a-f]*) echo "lessons: give the lesson id" >&2; return 0 ;; esac
   if [ ! -t 0 ] || [ ! -t 2 ]; then
-    echo "lessons: approve needs a terminal; run it yourself in your own terminal, not through a tool or the model" >&2; return 0
+    echo "lessons: approve needs a terminal; run it yourself in your own terminal, not through a tool or the model" >&2; return 2
   fi
   cmd_list pending | grep "^$id" >&2
   printf 'Type the id (%s) to approve this lesson for ALL your projects on its stack: ' "$id" >&2
@@ -378,14 +380,15 @@ cmd_approve() {   # only a person at a terminal: stdin must be a tty and the id 
   cmd_set "$id" pending approved
 }
 
+rc=0
 case "${1:-}" in
   record)  cmd_record "${2:-.}" ;;
   select)  cmd_select "${2:-.}" "${3:-5}" ;;
   pending) cmd_list pending ;;
-  approve) cmd_approve "${2:-}" ;;
+  approve) cmd_approve "${2:-}"; rc=$? ;;   # 2 = no terminal (refused)
   reject)  cmd_set "${2:-}" "pending approved" rejected ;;
   stack)   stack_of "${2:-.}"; echo ;;
   list)    cmd_list ;;
   *) echo "usage: autopilot-lessons.sh record|select|stack <project> [k] | pending | approve|reject <id> | list" >&2 ;;
 esac
-exit 0
+exit "$rc"

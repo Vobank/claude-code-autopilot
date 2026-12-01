@@ -1,0 +1,273 @@
+# Sure start: scripts/autopilot-start-intent.sh (UserPromptSubmit) + the Stop hook's pending check.
+# Sourced by tests/run.sh (uses its ok/bad/new_case/hook/expect helpers, $ROOT, $NOW, $SH, $HOOK).
+# shellcheck shell=bash disable=SC2016
+INTENT="$REPO/scripts/autopilot-start-intent.sh"
+echo
+echo "Sure start (prompt hook + Stop hook)"
+
+# intent <prompt-json-string> : run the prompt hook for session $SID in project $P with config $H/.claude
+intent() {
+  IOUT="$(printf '{"session_id":"%s","transcript_path":"","cwd":"%s","hook_event_name":"UserPromptSubmit","prompt":"%s"}' \
+    "$SID" "$P" "$1" | HOME="$H" CLAUDE_PROJECT_DIR="$P" "$SH" "$INTENT" 2>>"$ERR")"; ICODE=$?
+}
+PEND() { printf '%s' "$H/.claude/autopilot-pending/$SID"; }
+want_hit()  { intent "$2"; if [ "$ICODE" = 0 ] && [ -f "$(PEND)" ] && [ -n "$IOUT" ]; then ok "$1"; else bad "$1" "no pending/context (code $ICODE, out: $IOUT)"; fi; rm -f "$(PEND)"; }
+want_miss() { intent "$2"; if [ "$ICODE" = 0 ] && [ ! -e "$(PEND)" ] && [ -z "$IOUT" ]; then ok "$1"; else bad "$1" "must not trigger (code $ICODE, out: $IOUT)"; fi; rm -f "$(PEND)"; }
+
+new_case; rm -f "$A/on"; SID=s1
+want_hit  "slash /autopilot"                    '/autopilot make the CLI production-ready'
+want_hit  "slash /autopilot:autopilot"          '/autopilot:autopilot for 20 minutes. Goal: semver parser'
+want_hit  "expanded command-name form"          '<command-message>autopilot</command-message>\n<command-name>/autopilot:autopilot</command-name>\n<command-args>goal</command-args>'
+want_hit  "slash with a question mark still counts" '/autopilot why is the build slow? fix it'
+want_hit  "English: the whole prompt"           'Enable autopilot.'
+want_hit  "English: command sentence, then the goal" 'Enable autopilot. Goal: finish the parser'
+want_hit  "English: command line, then the goal" 'Enable autopilot\nGoal: finish the parser'
+want_hit  "English with a filler word and a duration" 'ok, turn on autopilot for 2 hours'
+want_hit  "English: please start the autopilot" 'Please start the autopilot!'
+want_hit  "German"                              'Bitte aktiviere den Autopilot'
+want_hit  "Russian: the whole prompt"           'Включи автопилот'
+want_hit  "Russian after a greeting, goal in the next sentence" 'Привет! Включи автопилот. Доведи проект до релиза'
+want_hit  "Russian with a duration"             'запусти автопилот на 2 часа'
+want_hit  "Russian: работай в автопилоте."      'Работай в автопилоте.'
+want_hit  "Ukrainian"                           'Увімкни автопілот'
+want_hit  "Ukrainian, all caps"                 'УВІМКНИ АВТОПІЛОТ'
+want_miss "/autopilot:task is another skill"    '/autopilot:task open the site and screenshot it'
+want_miss "/autopilot:stop is another skill"    '/autopilot:stop'
+want_miss "/autopilot stop switches off, never on" '/autopilot stop'
+want_miss "/autopilot off"                      '/autopilot off'
+want_miss "/autopilot disable"                  '/autopilot disable'
+want_miss "/autopilot pause"                    '/autopilot pause'
+want_miss "/autopilot help"                     '/autopilot help'
+want_miss "/autopilot стоп"                     '/autopilot стоп'
+want_miss "/autopilot выключи"                  '/autopilot выключи'
+want_miss "/autopilot статус"                   '/autopilot статус'
+want_miss "expanded form with stop argument"    '<command-message>autopilot</command-message>\n<command-name>/autopilot</command-name>\n<command-args>stop</command-args>'
+want_miss "expanded form with стоп argument"    '<command-message>autopilot</command-message>\n<command-name>/autopilot</command-name>\n<command-args>стоп</command-args>'
+want_miss "/autopilotx is not the command"      '/autopilotx run'
+want_miss "pasted command-name later in the text" 'look at this log: <command-name>/autopilot:autopilot</command-name>'
+want_miss "negated English"                     'please do not enable autopilot, just fix the test'
+want_miss "negated Russian"                     'не включай автопилот, просто поправь тест'
+want_miss "a question about autopilot"          'how do I enable autopilot in another project?'
+want_miss "bug report: autopilot mode"          'Autopilot mode has a bug: it does not stop after the deadline'
+want_miss "bug report with a colon"             'Bug: enable autopilot does nothing'
+want_miss "feature request"                     'Feature request: start autopilot from the phone app'
+want_miss "button name at the start"            'Start autopilot button crashes'
+want_miss "aviation project"                    'Implement the flight controller: enable autopilot after takeoff'
+want_miss "systemd unit"                        'Activate autopilot.service on the server'
+want_miss "German bug report"                   'Autopilot starten funktioniert nicht im Panel'
+want_miss "past experience with a duration"     'Autopilot for 3 hours was too long, it kept going'
+want_miss "drone feature"                       'Enable autopilot on the drone when altitude is above 100 m'
+want_miss "game feature"                        'Activate autopilot in the game when the player presses F'
+want_miss "car feature"                         'Turn on autopilot to keep the car in its lane'
+want_miss "panel bug at the start"              'Start autopilot in the panel crashes on Windows'
+want_miss "now leads to a crash"                'Enable autopilot now leads to a crash'
+want_miss "steps to reproduce (comma)"          'Enable autopilot, nothing happens'
+want_miss "steps to reproduce (colon)"          'Enable autopilot: nothing happens in the panel'
+want_miss "Russian: a longer word"              'Включи автопилотный режим в настройках игры'
+want_miss "Russian: plural"                     'Включи автопилоты на всех серверах'
+want_miss "Russian: compound"                   'Запусти автопилот-тест в CI'
+want_miss "Russian: a settings request"         'Включи автопилот в настройках по умолчанию для новых проектов'
+want_miss "Russian: a bug with a dash"          'Включи автопилот — не стартует'
+want_miss "Russian: a drone after a greeting"   'Привет, включи автопилот на дроне при взлёте'
+want_miss "Russian: goal after a comma (left to the skill)" 'Включи автопилот, доведи проект'
+want_miss "Russian: quoted button name"         'Кнопка «Включи автопилот» в приложении не реагирует, почини'
+want_miss "Russian: the phrase later in the text" 'Когда я пишу включи автопилот, модель отвечает что не нужно. Почини это'
+want_miss "Russian noun phrase"                 'посмотри, почему режим автопилота падает'
+want_miss "Russian: code of autopilot"          'посмотри код автопилота'
+want_miss "do it yourself never starts it"      'делай всё сам'
+want_miss "do it yourself (English)"            'do it yourself'
+
+# deadline parsing: only right after the command (each check takes its own clock: the block may run late in a suite)
+untilof() { sed -n 's/^until=//p' "$(PEND)" 2>/dev/null; }
+near() { [ -n "$1" ] && [ "$1" -ge $(($2 + $3 - 10)) ] && [ "$1" -le $(($(date +%s) + $3 + 10)) ]; }
+t=$(date +%s); intent '/autopilot:autopilot for 20 minutes. Goal: x'; u="$(untilof)"
+near "$u" "$t" 1200 && ok "for 20 minutes -> until now+20 min" || bad "until 20 min" "got '$u' (t=$t)"
+case "$IOUT" in *"until=$u"*) ok "context names the deadline" ;; *) bad "context deadline" "$IOUT" ;; esac
+rm -f "$(PEND)"
+t=$(date +%s); intent 'Запусти автопилот на 3 часа'; u="$(untilof)"
+near "$u" "$t" 10800 && ok "на 3 часа -> until now+3 h" || bad "until 3 h" "got '$u'"
+rm -f "$(PEND)"
+t=$(date +%s); intent 'Please enable autopilot for the next 90 min'; u="$(untilof)"
+near "$u" "$t" 5400 && ok "for the next 90 min -> until now+90 min" || bad "until 90 min" "got '$u'"
+rm -f "$(PEND)"
+intent '/autopilot make the cache keep entries for 10 minutes'; u="$(untilof)"
+[ -f "$(PEND)" ] && [ -z "$u" ] && ok "a duration inside the goal is not a deadline" || bad "goal duration" "got '$u'"
+rm -f "$(PEND)"
+intent '/autopilot сделай кэш на 10 минут'; u="$(untilof)"
+[ -f "$(PEND)" ] && [ -z "$u" ] && ok "«на 10 минут» inside the goal is not a deadline" || bad "goal duration ru" "got '$u'"
+rm -f "$(PEND)"
+intent 'Включи автопилот. Цель: парсер на 5 человек'; u="$(untilof)"
+[ -f "$(PEND)" ] && [ -z "$u" ] && ok "«на 5 человек» is not a deadline" || bad "на 5 человек" "got '$u'"
+rm -f "$(PEND)"
+t=$(date +%s); intent '/autopilot for 99999 hours polish'; u="$(untilof)"
+[ -n "$u" ] && [ "$u" -le $(($(date +%s) + 604810)) ] && ok "deadline capped at 7 days" || bad "cap" "got '$u'"
+rm -f "$(PEND)"
+intent 'enable autopilot'; u="$(untilof)"
+[ -f "$(PEND)" ] && [ -z "$u" ] && ok "no duration -> empty until" || bad "no duration" "got '$u'"
+rm -f "$(PEND)"
+
+
+# robustness of the prompt hook
+SID=""; intent '/autopilot go'; [ "$ICODE" = 0 ] && [ -z "$IOUT" ] && ok "no session id -> nothing" || bad "no sid" "$IOUT"
+SID='bad/id'; intent '/autopilot go'; [ -z "$IOUT" ] && [ ! -e "$H/.claude/autopilot-pending/bad" ] && ok "session id with a slash is refused" || bad "bad sid" "$IOUT"
+SID=s1
+big="$(head -c 300000 /dev/zero | tr '\0' 'a')"
+IOUT="$(printf '{"session_id":"s1","cwd":"x","prompt":"/autopilot %s"}' "$big" | HOME="$H" CLAUDE_PROJECT_DIR="$P" "$SH" "$INTENT" 2>>"$ERR")"; ICODE=$?
+[ "$ICODE" = 0 ] && [ -z "$IOUT" ] && [ ! -e "$(PEND)" ] && ok "input over 256 KiB is never a command (read through)" || bad "huge input" "code $ICODE"
+long="$(head -c 9000 /dev/zero | tr '\0' 'b')"
+intent "/autopilot:autopilot goal $long"; [ -f "$(PEND)" ] && ok "a slash command with a 9 KB goal still counts" || bad "long goal" "missed"
+rm -f "$(PEND)"
+t0="$(date +%s%N 2>/dev/null)"; intent 'just a normal prompt about the parser'; t1="$(date +%s%N 2>/dev/null)"
+case "$t0$t1" in *N*|"") ok "timing skipped (no %N)" ;; *) ms=$(( (t1 - t0) / 1000000 )); [ "$ms" -lt 1500 ] && ok "ordinary prompt handled fast (${ms} ms incl. bash start)" || bad "slow" "${ms} ms" ;; esac
+mkdir -p "$C/elsewhere"; rm -rf "$H/.claude/autopilot-pending"; mklink "$C/elsewhere" "$H/.claude/autopilot-pending" \
+  && { intent '/autopilot go'; [ -z "$(ls -A "$C/elsewhere")" ] && ok "linked pending folder is never written through" || bad "link" "wrote into the link target"; rm -f "$H/.claude/autopilot-pending"; } \
+  || ok "symlink test skipped (no symlinks here)"
+[ ! -s "$ERR" ] && ok "prompt hook writes nothing to stderr" || bad "stderr" "$(head -c 300 "$ERR")"
+
+# a later prompt that is not a command forgets an earlier command of the session
+new_case; rm -f "$A/on"; SID=s9
+intent '/autopilot polish'; intent 'never mind, just fix the typo in README'
+[ ! -e "$(PEND)" ] && ok "Esc then another prompt: the earlier command is forgotten" || bad "stale pending" "kept after a non-command prompt"
+hook; expect "that later turn is not held" release
+intent 'enable autopilot'; intent 'do not enable autopilot, sorry'
+[ ! -e "$(PEND)" ] && ok "a negation in the next prompt forgets the command" || bad "negation" "pending kept"
+
+# review round 3: off-words in other words, whole words only, a run already on, new lines, oversize, units
+new_case; rm -f "$A/on"; SID=s12
+want_miss "/autopilot turn off"                 '/autopilot turn off'
+want_miss "/autopilot please stop"              '/autopilot please stop'
+want_miss "/autopilot quit"                     '/autopilot quit'
+want_miss "/autopilot отключи"                  '/autopilot отключи'
+want_miss "/autopilot останови"                 '/autopilot останови'
+want_miss "/autopilot заверши"                  '/autopilot заверши'
+want_miss "/autopilot пожалуйста стоп"          '/autopilot пожалуйста стоп'
+want_miss "/autopilot вимкнути"                 '/autopilot вимкнути'
+want_miss "expanded form: turn off"             '<command-message>autopilot</command-message>\n<command-name>/autopilot</command-name>\n<command-args>turn off</command-args>'
+want_hit  "goal starting like an off-word: end-to-end" '/autopilot end-to-end tests for the API'
+want_hit  "goal: help me finish"                '/autopilot help me finish the parser'
+want_hit  "goal: off-by-one"                    '/autopilot off-by-one bugs in the pager'
+want_hit  "goal: status bar"                    '/autopilot status bar for the app'
+want_hit  "goal: выкладка"                      '/autopilot выкладка релиза'
+want_hit  "goal: стопка задач"                  '/autopilot стопка задач'
+want_hit  "slash command, goal on the next line" '/autopilot\nGoal: finish the parser'
+want_hit  "slash command after a leading new line" '\n/autopilot fix it'
+want_hit  "Russian: на 1 минуту"                'Включи автопилот на 1 минуту'
+t=$(date +%s); intent 'Включи автопилот на 1 минуту'; u="$(untilof)"
+near "$u" "$t" 60 && ok "на 1 минуту -> until now+1 min" || bad "until 1 min" "got '$u'"
+rm -f "$(PEND)"
+case "$IOUT" in *"echo declined >> '"*) ok "the context line already shows how to decline" ;; *) bad "context declined" "$IOUT" ;; esac
+# a run is on in this project: nothing is recorded, an earlier record is forgotten
+printf 'session=%s\nnonce=abcdefghijkn\n' "$SID" > "$A/on"
+intent '/autopilot отключи и покажи итог'; [ ! -e "$(PEND)" ] && [ -z "$IOUT" ] && ok "run on: an argument is never recorded as a start" || bad "run on" "$IOUT"
+rm -f "$A/on"; hook; expect "run on, user stops it in other words: the next stop is not held" release
+# an oversized prompt forgets an earlier command
+intent '/autopilot polish'; [ -f "$(PEND)" ] || bad "setup" "no pending"
+big="$(head -c 300000 /dev/zero | tr '\0' 'a')"
+printf '{"session_id":"%s","cwd":"x","prompt":"%s"}' "$SID" "$big" | HOME="$H" CLAUDE_PROJECT_DIR="$P" "$SH" "$INTENT" >/dev/null 2>>"$ERR"
+[ ! -e "$(PEND)" ] && ok "a prompt over 256 KiB forgets the earlier command" || bad "oversize stale" "pending kept"
+
+# review round 4: questions, more off-words, zero durations, greeting boundaries, a decline in another encoding
+new_case; rm -f "$A/on"; SID=s13
+want_miss "/autopilot status?"                  '/autopilot status?'
+want_miss "/autopilot help?"                    '/autopilot help?'
+want_miss "/autopilot: a whole question"        '/autopilot сколько ещё осталось?'
+want_miss "/autopilot: a whole question (English)" '/autopilot how ready is it?'
+want_miss "/autopilot статус?"                  '/autopilot статус?'
+want_miss "/autopilot СТОП."                    '/autopilot СТОП.'
+want_miss "/autopilot прекрати"                 '/autopilot прекрати'
+want_miss "/autopilot отмена"                   '/autopilot отмена'
+want_miss "/autopilot please, stop"             '/autopilot please, stop'
+want_miss "/autopilot пожалуйста, стоп"         '/autopilot пожалуйста, стоп'
+want_miss "zero duration (English)"             'enable autopilot for 0 hours'
+want_miss "zero duration (Russian)"             'Включи автопилот на 0 минут'
+want_miss "greeting only as a whole word"       'Приветствие включи автопилот.'
+want_hit  "a question inside a longer goal still counts" '/autopilot why is the build slow? fix it'
+# review round 5: Russian off-words with punctuation and in all caps, «пожалуйста,» without a space
+for w in 'Пауза!' 'пауза, потом продолжим' 'ВЫКЛ' 'ПАУЗА' 'Статус!' 'СТАТУС.' 'ЗАКОНЧИ' 'Пожалуйста,стоп' \
+         'ПОЖАЛУЙСТА, СТОП' 'Хватит!' 'отмени запуск' 'Прекрати.' 'ЗУПИНИ' 'будь ласка, зупини'; do
+  want_miss "/autopilot $w" "/autopilot $w"
+done
+want_hit  "goal: статус проекта"                '/autopilot статус проекта довести до релиза'
+want_hit  "goal: паузы в плеере"                '/autopilot паузы в плеере'
+want_hit  "goal: стопка задач (again, after the rewrite)" '/autopilot стопка задач'
+want_hit  "all caps: РАБОТАЙ В АВТОПИЛОТЕ"      'РАБОТАЙ В АВТОПИЛОТЕ'
+want_hit  "all caps: ИСПОЛЬЗУЙ НАВЫК АВТОПИЛОТ" 'ИСПОЛЬЗУЙ НАВЫК АВТОПИЛОТ.'
+want_hit  "greeting «Ну,»"                       'Ну, включи автопилот'
+want_hit  "greeting «Так,»"                      'Так, запусти автопилот на 2 часа.'
+# review round 6: more off-words, a sign right after the word, a dot glued to the command, units in caps, "für"
+for w in 'enough' 'deactivate' 'turn it off' 'shut down' 'shut it down' 'стой' 'Стой!' 'stop…' 'Стоп…' \
+         '«стоп»' '- stop' '\"stop\"'; do
+  want_miss "/autopilot $w" "/autopilot $w"
+done
+want_miss "expanded form: Стоп…"                 '<command-message>autopilot</command-message>\n<command-name>/autopilot</command-name>\n<command-args>Стоп…</command-args>'
+want_miss "a file name is not the command"      '/autopilot.sh fails on Windows, fix it'
+want_miss "a file name is not the command (md)" '/autopilot.md is outdated'
+want_hit  "goal: stop-motion"                   '/autopilot stop-motion preview for the editor'
+want_hit  "goal: enough tests"                  '/autopilot enough tests for the parser'
+want_hit  "goal: стойка регистрации"            '/autopilot стойка регистрации'
+want_hit  "caps unit: НА 5 МИНУТЫ"              'ЗАПУСТИ АВТОПИЛОТ НА 5 МИНУТЫ'
+want_hit  "caps unit: НА 2 ГОДИНИ"              'УВІМКНИ АВТОПІЛОТ НА 2 ГОДИНИ'
+want_hit  "capitalised unit: на 2 Часа"         'Включи автопилот на 2 Часа'
+want_hit  "German für"                          'Bitte aktiviere den Autopilot für 2 Stunden'
+# review round 7: typographic signs read as ASCII, any leading quotes, signs after the word, repeated dots
+for w in 'please stop…' 'halt…' 'turn off…' 'статус…' 'STATUS…' '“stop”' '„stop“' '“стоп”' '« стоп »' '(стоп)' \
+         "'стоп'" 'стоп🛑' 'stop🛑' 'stop。' 'kill—'; do
+  want_miss "/autopilot $w" "/autopilot $w"
+done
+want_hit  "/autopilot... (dots)"                '/autopilot...'
+want_hit  "/autopilot. then a goal on the next line" '/autopilot.\nGoal: fix the parser'
+want_hit  "plain language with …"               'Enable autopilot…'
+new_case; rm -f "$A/on"; SID=s16
+t=$(date +%s); intent 'Включи автопилот на 2 Ч'; u="$(untilof)"
+near "$u" "$t" 7200 && ok "на 2 Ч -> until now+2 h" || bad "until 2 Ч" "got '$u'"
+rm -f "$(PEND)"
+t=$(date +%s); intent 'Bitte aktiviere den Autopilot für 90 Minuten'; u="$(untilof)"
+near "$u" "$t" 5400 && ok "für 90 Minuten -> until now+90 min" || bad "until für" "got '$u'"
+rm -f "$(PEND)"
+# a decline written from PowerShell is UTF-16 (NUL bytes between letters): still a decline
+new_case; rm -f "$A/on"; SID=s14
+intent 'Enable autopilot'; hook
+printf 'd\0e\0c\0l\0i\0n\0e\0d\0\n' >> "$(PEND)"
+ACTIVE=true hook; expect "a UTF-16 decline releases at once" release
+# a linked pending file is never followed by the Stop hook
+new_case; rm -f "$A/on"; SID=s15; mkdir -p "$H/.claude/autopilot-pending"
+printf 'session=s15\nat=%s\nuntil=\nroot=%s\nblocks=0\n' "$(date +%s)" "$P" > "$C/elsewhere-pending"
+mklink "$C/elsewhere-pending" "$H/.claude/autopilot-pending/s15" \
+  && { hook; expect "a linked pending file never holds" release; } || ok "symlink test skipped (no symlinks here)"
+
+# Stop hook: holds a turn that ends without a flag, at most twice
+new_case; rm -f "$A/on"; SID=s2
+intent '/autopilot:autopilot for 20 minutes. Goal: x'
+hook; case "$OUT" in *"AUTOPILOT WAS NOT STARTED"*"until="*) ok "no flag after the command: Stop hook holds with the start instruction" ;; *) bad "hold 1" "$OUT" ;; esac
+json_ok "$OUT" && ok "hold reason is valid JSON" || bad "hold JSON" "$OUT"
+ACTIVE=true hook; case "$OUT" in *"AUTOPILOT WAS NOT STARTED"*) ok "held a second time" ;; *) bad "hold 2" "$OUT" ;; esac
+ACTIVE=true hook; expect "never a third time: released, pending removed" release; [ ! -e "$(PEND)" ] || bad "pending left" "after 3 stops"
+new_case; rm -f "$A/on"; SID=s3
+intent 'Enable autopilot'; hook
+echo declined >> "$(PEND)"
+ACTIVE=true hook; expect "declined releases at once" release; [ ! -e "$(PEND)" ] && ok "declined pending removed" || bad "declined left" ""
+# the declined command in the reason survives a config path with a quote and a space
+new_case; rm -f "$A/on"; SID=s10; H2="$C/O'Brien cfg"; mkdir -p "$H2"
+printf '{"session_id":"s10","cwd":"%s","prompt":"enable autopilot"}' "$P" | CLAUDE_CONFIG_DIR="$H2" CLAUDE_PROJECT_DIR="$P" "$SH" "$INTENT" >/dev/null 2>>"$ERR"
+OUT="$(printf '{"session_id":"s10","hook_event_name":"Stop","stop_hook_active":false}' | CLAUDE_CONFIG_DIR="$H2" HOME="$H" CLAUDE_PROJECT_DIR="$P" PATH="$WED:$PATH" "$SH" "$HOOK" 2>>"$ERR")"
+cmd="$(printf '%s' "$OUT" | utf8 'import json; print(json.loads(s)["reason"].split("record that you declined, in the Bash tool: ",1)[1])' 2>/dev/null)"
+if [ -n "$cmd" ] && "$SH" -c "$cmd" 2>>"$ERR" && grep -q '^declined' "$H2/autopilot-pending/s10"; then ok "declined command works with a quote and a space in the config path"; else bad "declined quoting" "cmd: $cmd"; fi
+new_case; rm -f "$A/on"; SID=s4
+intent 'Enable autopilot'; printf 'session=s4\nnonce=abcdefghijkl\n' > "$A/on"
+hook; expect "flag written by this session: normal run" continue "$ON"
+[ ! -e "$(PEND)" ] && ok "pending removed once the run is this session's" || bad "pending after start" "still there"
+new_case; rm -f "$A/on"; SID=s5
+intent 'Enable autopilot'; SID=other; hook; expect "another session's stop is never held by s5's command" release
+SID=s5; [ -e "$(PEND)" ] && ok "s5's pending untouched by another session" || bad "foreign stop removed pending" ""
+# another session's run is on: the command cannot be carried out now and must not hold a later turn
+new_case; SID=s11; printf 'session=owner1\nnonce=abcdefghijkm\n' > "$A/on"
+intent '/autopilot fix the parser'; hook; expect "another session owns the run: not held" release
+[ ! -e "$(PEND)" ] && ok "...and the command is forgotten" || bad "pending kept under a foreign run" ""
+rm -f "$A/on"; hook; expect "after that run ends, a later stop is not held" release
+new_case; rm -f "$A/on"; SID=s6
+intent 'Enable autopilot'; sed -i.bak "s/^at=.*/at=$((NOW - 3600))/" "$(PEND)"; rm -f "$(PEND).bak"; hook
+expect "a command older than 30 min is forgotten" release; [ ! -e "$(PEND)" ] || bad "old pending left" ""
+new_case; rm -f "$A/on"; SID=s7
+intent 'Enable autopilot'; P0="$P"; P="$C/otherproj"; mkdir -p "$P/.claude/autopilot"; hook
+expect "a stop in another project does not hold" release; P="$P0"
+new_case; rm -f "$A/on"; SID=s8; hook; expect "no command, no flag: releases as before" release

@@ -14,7 +14,9 @@
 
 ## Installation
 
-In Claude Code:
+**Geführter Installer** (prüft dein System, Plugins zum Auswählen, Probelauf mit `--dry-run`): `install/install.sh` bzw. `install/install.ps1`, Details in [install/README.md](install/README.md). Er führt nur die `claude plugin ...`-Befehle unten aus.
+
+**Oder von Hand.** In Claude Code:
 
 ```
 /plugin marketplace add Vobank/claude-code-autopilot
@@ -60,6 +62,12 @@ Die Auslösephrasen bleiben Englisch (die russische Variante `включи ав�
 6. **Striktes Review**, wenn der Plan leer ist und alle paar Stunden. Finden zwei strikte Reviews in Folge nur Kleinigkeiten, schaltet sich Autopilot selbst ab und sagt das ehrlich.
 
 Alles steht in `.claude/autopilot/log.md`; das Log übersteht die Kontextkomprimierung, der nächste Lauf macht dort weiter.
+
+## Arena-Ergebnisse
+
+<!-- ARENA:TABLE -->
+
+Arena ist ein Benchmark von Autopilot gegen reines Claude Code an 5 Aufgaben; die Ergebnisse werden nach dem ersten vollständigen Lauf veröffentlicht: [arena/README.md](arena/README.md). Methode und Einschränkungen: [docs/arena-report.de.md](docs/arena-report.de.md).
 
 ## Abo-Limits
 
