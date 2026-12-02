@@ -79,9 +79,15 @@ set, otherwise `~/.claude`.
      `~`), do not branch, commit or reset in it — skip git and note it in the log.
    - No repository: `git init` (local only). Before the first commit create a `.gitignore` if there
      is none: dependencies, build output, `.env` and other secrets. Then commit the project's files as
-     "State before autopilot" — after checking that nothing secret is staged (`.env*`, keys,
-     credentials, tokens: leave those untracked and list them under "Waiting for you"). If there is
+     "State before autopilot" — after checking that no new (untracked) file with a secret name is staged
+     (`.env*`, keys, credentials, tokens: leave those untracked and list them under "Waiting for you").
+     The secret rule is for untracked files only: tracked files always go into the snapshot whatever their
+     name (they are in the history already, the snapshot is local and never pushed, and leaving them out
+     would lose the user's uncommitted edits on a `git reset --hard <tag>`). If there is
      nothing to commit, make the commit with `--allow-empty`: the tag below needs a commit to point at.
+   - **An operation in progress** (merge, cherry-pick, revert, rebase, bisect, unresolved conflicts) is
+     refused, nothing changed, when the user's own checkout would be touched (isolation=branch, a fresh or
+     unborn repository); with `isolation=worktree` it does not matter and nothing is refused.
    - Add `.claude/autopilot/` to the repository's exclude file unless it is already there. Find the
      file with `git rev-parse --git-path info/exclude` (in a worktree `.git` is a file). If the project
      is a subdirectory of the repository, write the path from the repository root

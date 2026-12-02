@@ -103,6 +103,7 @@ elif [ -d "$d" ]; then
 fi
 git --version >/dev/null 2>&1 && havegit=1 || havegit=0
 git_() { git -c core.fsmonitor=false --literal-pathspecs -C "$root" "$@"; }
+gtop() { git -c core.fsmonitor=false --literal-pathspecs -C "$top" "$@"; }   # for paths that git prints relative to the repository top
 if [ -z "$foreign" ] && [ "$havegit" = 1 ]; then
   t="$(git_ ls-files -- .claude/autopilot .claude/autopilot-log.md .claude/autopilot.on 2>/dev/null | head -n 1)"
   [ -n "$t" ] && foreign="git tracks '$t' in .claude"
@@ -127,8 +128,8 @@ dpre=0; [ -d "$d" ] && dpre=1; cpre=0; [ -d "$root/.claude" ] && cpre=1
 lock="$d/.startlock"; haslock=0
 cleanup() {   # remove only our own lock, then the folders this call created if nothing is in them
   if [ "$haslock" = 1 ]; then local op=""; read -r op _ < "$lock/owner" 2>/dev/null || :; [ "$op" = "$$" ] && rm -rf "$lock"; fi
-  [ "$dpre" = 0 ] && rmdir "$d" 2>/dev/null; [ "$cpre" = 0 ] && rmdir "$root/.claude" 2>/dev/null
   rm -f "$d/.start-index.$$"
+  [ "$dpre" = 0 ] && rmdir "$d" 2>/dev/null; [ "$cpre" = 0 ] && rmdir "$root/.claude" 2>/dev/null
   return 0
 }
 trap cleanup EXIT
@@ -143,7 +144,13 @@ if ! mkdir "$lock" 2>/dev/null; then
     [ -n "$(find "$lock" -maxdepth 0 -mmin +1 2>/dev/null)" ] && lstale=1
   fi
   [ "$lstale" = 1 ] || busy
-  rm -rf "$lock" 2>/dev/null; mkdir "$lock" 2>/dev/null || busy
+  # one winner: the atomic rename moves the stale lock away; a lost rename means someone else took it. If what we moved is
+  # not what we judged stale (a live lock created in between), it is put back and we are busy
+  mv "$lock" "$lock.stale.$$" 2>/dev/null || busy
+  sp=""; se=""; [ -f "$lock.stale.$$/owner" ] && read -r sp se < "$lock.stale.$$/owner" 2>/dev/null || :
+  digits "$sp"; sp="$R"; digits "$se"; se="$R"
+  if [ "$sp" != "$lp" ] || [ "$se" != "$le" ]; then mv "$lock.stale.$$" "$lock" 2>/dev/null || rm -rf "$lock.stale.$$"; busy; fi
+  rm -rf "$lock.stale.$$" 2>/dev/null; mkdir "$lock" 2>/dev/null || busy
 fi
 haslock=1; printf '%s %s\n' "$$" "$now" > "$lock/owner" 2>/dev/null
 
@@ -275,7 +282,8 @@ if [ -z "$skipgit" ]; then
     case "$topout" in
       *"not a git repository"*) top="" ;;   # only this means: make one
       *) topmsg="$(printf '%s' "$topout" | head -n 2 | tr '\n' ' ')"
-         refuse "git cannot use this folder: $topmsg" "git refused to work in '$root' ($topmsg). If it says 'dubious ownership', the folder belongs to another user: run git config --global --add safe.directory '$root' yourself if you trust it. Autopilot did not start and changed nothing." ;;
+         sdcmd="$(printf '%s\n' "$topout" | grep 'safe\.directory' | head -n 1 | sed 's/^[[:space:]]*//')"; [ -n "$sdcmd" ] || sdcmd="git config --global --add safe.directory '$root'"
+         refuse "git cannot use this folder: $topmsg" "git refused to work in '$root' ($topmsg). If it says 'dubious ownership', the folder belongs to another user: run $sdcmd yourself if you trust it. Autopilot did not start and changed nothing." ;;
     esac
   fi
   if [ -n "$top" ] && { isroot "$top" || { [ -n "${HOME:-}" ] && [ "$top" -ef "$HOME" ]; }; }; then skipgit="the enclosing repository is the home directory or a filesystem root"; fi
@@ -304,11 +312,13 @@ _is_secret() {   # _is_secret <path> (nocasematch is on): a file that must not b
   esac
   return 1
 }
-unstage_secrets() {   # take secret names out of the index (a tracked one goes back to HEAD's version), remember them
+unstage_secrets() {   # fresh repository only: untracked (new) files with secret names are taken out of the index and remembered.
+  # Tracked files are never filtered: they are already in the history and the snapshot is local, so the user's uncommitted
+  # edits to them must survive a rollback. Names from git are relative to the repository top.
   local f sec=()
-  while IFS= read -r -d '' f; do is_secret "$f" && sec+=("$f"); done < <(git_ diff --cached --name-only -z 2>/dev/null)
+  while IFS= read -r -d '' f; do is_secret "$f" && sec+=("$f"); done < <(gtop diff --cached --name-only -z 2>/dev/null)
   for f in ${sec[@]+"${sec[@]}"}; do
-    if git_ rev-parse -q --verify HEAD >/dev/null 2>&1; then git_ reset -q HEAD -- "$f" >/dev/null 2>&1; else git_ rm -q --cached --ignore-unmatch -- "$f" >/dev/null 2>&1; fi
+    gtop rm -q --cached --ignore-unmatch -- "$f" >/dev/null 2>&1
     secrets="$secrets$f"$'\n'
   done
 }
@@ -336,7 +346,8 @@ else
   }
   # an operation in progress (merge, cherry-pick, revert, rebase, bisect, unresolved conflicts): switching branches and
   # committing would tangle with it, so nothing is changed
-  if [ -n "$top" ]; then
+  # (only where the user's own checkout would be touched: not for isolation=worktree on a repository with a commit)
+  if [ -n "$top" ] && { [ "$mode" != worktree ] || ! git_ rev-parse -q --verify HEAD >/dev/null 2>&1; }; then
     inprog=""
     for gn in MERGE_HEAD CHERRY_PICK_HEAD REVERT_HEAD rebase-merge rebase-apply BISECT_LOG; do
       if gpath "$gn" && [ -e "$R" ]; then inprog="$gn"; break; fi
@@ -354,10 +365,14 @@ else
   gpath info/exclude || refuse "git did not name its exclude file" "git could not tell where its exclude file is; autopilot did not start. Check the repository (git rev-parse --git-path info/exclude)."
   exfile="$R"
   prefix="$(git_ rev-parse --show-prefix 2>/dev/null)"
-  entry="${prefix}.claude/autopilot/"
-  # excluded = git itself says so for the state file in THIS folder (an entry for the repository root does not cover a subfolder)
-  git_ check-ignore -q --no-index -- "${prefix}.claude/autopilot/on" 2>/dev/null; circ=$?
-  if [ "$circ" = 128 ] && grep -qxF -e "$entry" -- "$exfile" 2>/dev/null; then circ=0; fi
+  # the entry is a gitignore pattern: backslash-escape glob characters (and a leading # or !) of the folder's path
+  eprefix="$(printf '%s' "$prefix" | sed 's/[][*?\\]/\\&/g')"
+  case "$eprefix" in '#'*|'!'*) eprefix="\\$eprefix" ;; esac
+  entry="${eprefix}.claude/autopilot/"
+  # excluded = git itself says so for the state file in THIS folder (an entry for the repository root does not cover a
+  # subfolder); 0 yes, 1 no, 128 git cannot tell: then the exact line decides. No --literal-pathspecs here (check-ignore rejects it)
+  git -c core.fsmonitor=false -C "$top" check-ignore -q --no-index -- "${prefix}.claude/autopilot/on" 2>/dev/null; circ=$?
+  if [ "$circ" != 0 ] && [ "$circ" != 1 ] && grep -qxF -e "$entry" -- "$exfile" 2>/dev/null; then circ=0; fi
   if [ "$circ" != 0 ]; then
     mkdir -p "${exfile%/*}" 2>/dev/null
     { [ -s "$exfile" ] && [ -n "$(tail -c 1 "$exfile" 2>/dev/null)" ] && printf '\n'; printf '%s\n' "$entry"; } >> "$exfile" 2>/dev/null || die "cannot write '$exfile'"
@@ -369,7 +384,11 @@ else
         'dist/' 'build/' 'target/' 'out/' '.next/' 'coverage/' '.DS_Store' '.env' '.env.*' '.claude/settings.local.json' > "$root/.gitignore" || die "cannot write .gitignore"
     fi
     while IFS= read -r -d '' f; do f="${f%/}"; is_secret "$f" && secrets="$secrets$f"$'\n'; done < <(git_ ls-files -z --others --ignored --exclude-standard --directory 2>/dev/null)
-    ga="$(git_ add -A 2>&1)" || git_fail add "$ga"
+    # v1 leftovers first (they would be swept into the snapshot and make the next start refuse them as tracked foreign state);
+    # .claude/autopilot/ itself is already in the exclude file
+    if [ -f "$root/.claude/autopilot-log.md" ] && [ ! -L "$root/.claude/autopilot-log.md" ] && [ ! -e "$log" ]; then mv "$root/.claude/autopilot-log.md" "$log" 2>/dev/null; fi
+    [ -f "$root/.claude/autopilot.on" ] && rm -f "$root/.claude/autopilot.on"
+    ga="$(git -c core.fsmonitor=false -C "$top" add -A 2>&1)" || git_fail add "$ga"
     unstage_secrets
     if git_ diff --cached --quiet 2>/dev/null; then ae="--allow-empty"; else ae=""; fi
     gc="$(git_ commit -q $ae -m "State before autopilot" 2>&1)" || { printf 'REFUSED: the snapshot commit failed: %s\ntell user: git could not make the "State before autopilot" commit (signing, identity or a hook); fix that (git config user.name / user.email, or the signing setup) and say "enable autopilot" again.\n' "$(printf '%s' "$gc" | head -n 2 | tr '\n' ' ')"; exit 2; }
@@ -407,16 +426,25 @@ else
       snap_fail() {   # snap_fail <git's message>: put the user's HEAD and exact index back, drop the new branch, refuse
         if [ -n "$curbr" ]; then git_ symbolic-ref HEAD "refs/heads/$curbr" >/dev/null 2>&1
         elif [ -n "$curdet" ]; then git_ checkout -q --detach "$curdet" >/dev/null 2>&1; fi
-        if [ -n "$idxf" ]; then if [ "$idxhad" = 1 ]; then cp -p "$idxsave" "$idxf" 2>/dev/null; else rm -f "$idxf"; fi; fi
+        local ixmsg=""   # the index goes back atomically: copy to index.lock (never over someone else's lock), then rename
+        if [ -n "$idxf" ]; then
+          if [ "$idxhad" = 1 ]; then
+            if [ -e "$idxf.lock" ]; then
+              cp -p "$idxsave" "$idxf.autopilot-saved" 2>/dev/null
+              ixmsg=" The index could not be put back because $idxf.lock exists (another git process?); your original index is saved as $idxf.autopilot-saved: remove the lock, then copy that file over $idxf."
+            elif cp -p "$idxsave" "$idxf.lock" 2>/dev/null && mv -f "$idxf.lock" "$idxf" 2>/dev/null; then :
+            else rm -f "$idxf.lock"; cp -p "$idxsave" "$idxf.autopilot-saved" 2>/dev/null; ixmsg=" The index could not be put back; your original index is saved as $idxf.autopilot-saved."; fi
+          else rm -f "$idxf"; fi
+        fi
         rm -f "$idxsave"
         git_ branch -D "$branch" >/dev/null 2>&1
         local m; m="$(printf '%s' "$1" | head -n 2 | tr '\n' ' ')"; m="${m:-git exited with an error}"
+        if [ -n "$ixmsg" ]; then printf 'REFUSED: the snapshot commit failed: %s (index.lock exists)\ntell user: git could not commit your tracked changes on the new branch; autopilot did not start.%s\n' "$m" "$ixmsg"; exit 2; fi
         printf 'REFUSED: the snapshot commit failed: %s\ntell user: git could not commit your tracked changes on the new branch (signing, identity or a hook); autopilot did not start and your branch and index are untouched.\n' "$m"; exit 2
       }
       if [ "$unborn" = 1 ] || [ -n "$(git_ status --porcelain --untracked-files=no 2>/dev/null)" ]; then
         ae=""; [ "$unborn" = 1 ] && ae="--allow-empty"
-        ga="$(git_ add -u 2>&1)" || snap_fail "$ga"
-        unstage_secrets
+        ga="$(git_ add -u 2>&1)" || snap_fail "$ga"   # every tracked change, whatever its name: it is in the history already
         if [ "$unborn" = 1 ] || ! git_ diff --cached --quiet 2>/dev/null; then
           gc="$(git_ commit -q $ae -m "State before autopilot" 2>&1)" || snap_fail "$gc"
         fi
