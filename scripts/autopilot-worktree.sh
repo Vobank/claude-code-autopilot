@@ -46,7 +46,9 @@ q() {   # q <s> -> stdout: s single-quoted for a POSIX shell (' becomes '\'')
 
 git --version >/dev/null 2>&1 || die "git is not installed: isolation=worktree needs git"
 [ -d "$root" ] || die "project folder $(q "$root") does not exist"
-git_() { git -c core.fsmonitor=false -C "$root" "$@"; }
+# AUTOPILOT_GIT_NOHOOKS=<folder>: every git call here runs with core.hooksPath=<folder> (the start script passes an empty one)
+if [ -n "${AUTOPILOT_GIT_NOHOOKS:-}" ]; then git_() { git -c core.fsmonitor=false -c "core.hooksPath=$AUTOPILOT_GIT_NOHOOKS" -C "$root" "$@"; }
+else git_() { git -c core.fsmonitor=false -C "$root" "$@"; }; fi
 
 top="$(git_ rev-parse --show-toplevel 2>/dev/null)" || top=""
 [ -n "$top" ] || die "$(q "$root") is not a git repository (start step 4 runs git init and the first commit before this)"

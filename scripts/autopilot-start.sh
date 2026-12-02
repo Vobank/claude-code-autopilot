@@ -440,7 +440,7 @@ else
   git -c core.fsmonitor=false -C "$top" check-ignore -q --no-index -- "${prefix}.claude/settings.local.json" 2>/dev/null; scirc=$?
   exadded=0; exhad=0; exsz=0
   if [ "$circ" != 0 ] || [ "$scirc" = 1 ]; then
-    exadded=1; [ -e "$exfile" ] && exhad=1; exsz="$(wc -c < "$exfile" 2>/dev/null | tr -d ' ')"; exsz="${exsz:-0}"
+    exadded=1; [ -e "$exfile" ] && exhad=1; exsz="$(wc -c 2>/dev/null < "$exfile" | tr -d ' ')"; exsz="${exsz:-0}"
     mkdir -p "${exfile%/*}" 2>/dev/null
     { [ -s "$exfile" ] && [ -n "$(tail -c 1 "$exfile" 2>/dev/null)" ] && printf '\n'; [ "$circ" = 0 ] || printf '%s\n' "$entry"; [ "$scirc" != 1 ] || printf '%s\n' "$sentry"; } >> "$exfile" 2>/dev/null || die "cannot write '$exfile'"
     # a .gitignore negation (!.claude/autopilot/) beats the exclude file: then the state folder would be committed. Take
@@ -461,7 +461,7 @@ else
       printf '%s\n' '# created by autopilot before the first commit' 'node_modules/' 'vendor/' '.venv/' 'venv/' '__pycache__/' '*.pyc' \
         'dist/' 'build/' 'target/' 'out/' '.next/' 'coverage/' '.DS_Store' '.env' '.env.*' '.claude/settings.local.json' > "$root/.gitignore" || { rm -f "$root/.gitignore"; rm -rf "$root/.git"; die "cannot write .gitignore"; }
     fi
-    while IFS= read -r -d '' f; do f="${f%/}"; is_secret "$f" && secrets="$secrets$f"$'\n'; done < <(git_ ls-files -z --others --ignored --exclude-standard --directory 2>/dev/null)
+    while IFS= read -r -d '' f; do case "$f" in */) f="${f%/}"; shopt -s nocasematch; is_secret_dir "$f" && secrets="$secrets$f"$'\n'; shopt -u nocasematch ;; *) is_secret "$f" && secrets="$secrets$f"$'\n' ;; esac; done < <(git_ ls-files -z --others --ignored --exclude-standard --directory 2>/dev/null)
     # v1 state files (.claude/autopilot-log.md, .claude/autopilot.on) are never staged; they are moved/deleted after the
     # commit, at the end of the script. A failed snapshot undoes what this run created, so REFUSED changes nothing
     fresh_undo() { [ "$inited" = 1 ] && rm -rf "$root/.git"; [ "$gicreated" = 1 ] && rm -f "$root/.gitignore"; }
@@ -494,12 +494,17 @@ else
   if [ "$mode" = worktree ]; then
     [ -f "$here/autopilot-worktree.sh" ] || die "autopilot-worktree.sh is missing next to this script"
     recbefore=""; [ -f "$d/worktree" ] && [ ! -L "$d/worktree" ] && recbefore="$(cat "$d/worktree" 2>/dev/null)"
-    wt="$(GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=core.hooksPath GIT_CONFIG_VALUE_0="$nohooks" bash "$here/autopilot-worktree.sh" "$root" 2>"$d/.start-wt-err")"; rc=$?
+    wt="$(AUTOPILOT_GIT_NOHOOKS="$nohooks" bash "$here/autopilot-worktree.sh" "$root" 2>"$d/.start-wt-err")"; rc=$?
     werr="$(head -c 600 "$d/.start-wt-err" 2>/dev/null | tr '\n' ' ')"; rm -f "$d/.start-wt-err"
     if ! { [ "$rc" = 0 ] && [ -n "$wt" ]; }; then
-      created=""
-      [ "$inited" = 1 ] && created=" This run had created in the project folder: .git (a new repository), .gitignore (if there was none) and the commit \"State before autopilot\"; remove them with: delete .git (and .gitignore if you did not have one)."
-      created="$created If the helper left a worktree: git worktree list, then git worktree remove --force <folder> (a sibling folder named <project>-autopilot-<stamp>), git branch -D autopilot/<stamp>, git tag -d autopilot-start-<stamp>."
+      created=" If the helper left a worktree: git worktree list, then git worktree remove --force <folder> (a sibling folder named <project>-autopilot-<stamp>), git branch -D autopilot/<stamp>, git tag -d autopilot-start-<stamp>."
+      if [ "$inited" = 1 ]; then
+        created="$created This run had created in the project folder: .git (a new repository)"
+        [ "${gicreated:-0}" = 1 ] && created="$created, .gitignore (there was none)"
+        created="$created and the commit \"State before autopilot\"; remove them with: delete .git"
+        [ "${gicreated:-0}" = 1 ] && created="$created and .gitignore"
+        created="$created."
+      fi
       refuse "worktree isolation is not possible: ${werr:-the helper failed}" "isolation=worktree failed: ${werr:-the helper failed}.$created Set isolation=branch in autopilot.conf to work in your checkout, then say \"enable autopilot\" again."
     fi
     wt="$(printf '%s\n' "$wt" | tail -n 1)"
