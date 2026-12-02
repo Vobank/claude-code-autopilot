@@ -1,6 +1,6 @@
 """Tests for tools/arena.py. A fake agent copies a known reference solution into the workspace.
 Never runs `claude`."""
-import io, json, os, shutil, subprocess, sys, tempfile, threading, unittest
+import io, json, os, shutil, subprocess, sys, tempfile, threading, time, unittest
 from unittest import mock
 from contextlib import redirect_stdout
 
@@ -207,8 +207,8 @@ class MarkdownReportTests(unittest.TestCase):
         s = [self._s("todo-cli", "without", 0.5), self._s("todo-cli", "with", 0.8),
              self._s("md2html", "without", 0.6), self._s("md2html", "with", 0.7)]
         md = arena.format_markdown(s, "en")
-        self.assertIn("| todo-cli | 50% ± 10 pts | 80% ± 10 pts | +30 pts | 5 / 5 | 1.5 / 1.5 |", md)
-        self.assertIn("| **Average over tasks** | 55% | 75% | +20 pts | | |", md)
+        self.assertIn("| todo-cli | 50% ± 10 pts | 80% ± 10 pts | +30 pts | 5 / 5 | - / - | 1 / 1 | 1.500 / 1.500 |", md)
+        self.assertIn("| **Average over tasks** | 55% | 75% | +20 pts | | | | |", md)
         self.assertNotIn("not conclusive", md)
 
     def test_languages_and_small_n_note(self):
@@ -675,3 +675,96 @@ class MeasurementTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+def _asst(mid, ts, ctx, out, sub=False):
+    return json.dumps({"type": "assistant", "timestamp": ts, "parent_tool_use_id": "t1" if sub else None,
+                       "message": {"id": mid, "usage": {"input_tokens": 0, "cache_creation_input_tokens": 0,
+                                                        "cache_read_input_tokens": ctx, "output_tokens": out}}})
+
+
+class EfficiencyTests(unittest.TestCase):
+    """How fast / how frugally a run reached its result (solve time, tokens before and after solving)."""
+
+    def setUp(self):
+        self.root = tempfile.mkdtemp(prefix="arena-eff-")
+        self.addCleanup(shutil.rmtree, self.root, True)
+
+    def _run(self, lines, commits=0):
+        (rd,) = arena.prepare("todo-cli", "with", self.root)
+        ws = os.path.join(rd, "workspace")
+        for i in range(commits):
+            with open(os.path.join(ws, "f%d.txt" % i), "w") as f:
+                f.write(str(i))
+            subprocess.run(["git", *arena.GIT_ID, "add", "-A"], cwd=ws, check=True, capture_output=True)
+            subprocess.run(["git", *arena.GIT_ID, "-c", "commit.gpgsign=false", "commit", "-qm", "c%d" % i],
+                           cwd=ws, check=True, capture_output=True)
+        with open(os.path.join(rd, "transcript.jsonl"), "w", encoding="utf-8") as f:
+            f.write("\n".join(lines) + "\n")
+        arena._write_json(os.path.join(rd, "score.json"), {"score": 1.0})
+        return rd
+
+    def test_timeline_counts_each_message_once_and_separates_subagents(self):
+        lines = [_asst("a", "2026-12-01T10:00:00Z", 100, 1), _asst("a", "2026-12-01T10:00:01Z", 100, 9),
+                 _asst("b", "2026-12-01T10:00:05Z", 300, 10, sub=True),
+                 json.dumps({"type": "result", "modelUsage": {"claude-opus-x": {"costUSD": 0.3},
+                                                              "claude-haiku-x": {"costUSD": 0.1}}})]
+        rd = self._run(lines)
+        calls, by_model = arena.transcript_timeline(os.path.join(rd, "transcript.jsonl"))
+        self.assertEqual([(c[1], c[2]) for c in calls], [(109, False), (310, True)])
+        self.assertEqual(by_model, {"claude-opus-x": 0.3, "claude-haiku-x": 0.1})
+
+    def test_no_passing_commit_means_solved_at_the_end(self):
+        lines = [_asst("a", "2026-12-01T10:00:00Z", 1000, 0), _asst("b", "2026-12-01T10:01:40Z", 3000, 0)]
+        rd = self._run(lines, commits=1)
+        e = arena.efficiency(rd, scorer=lambda sha: 0.5)
+        self.assertEqual((e["solved_by"], e["solve_s"], e["after_solve_share"], e["calls"], e["start_context"]),
+                         ("end", 100.0, 0.0, 2, 1000))
+        self.assertTrue(os.path.isfile(os.path.join(rd, "efficiency.json")))
+        self.assertEqual(arena.efficiency(rd, scorer=lambda sha: 1 / 0), e)  # cached, scorer not called
+
+    def test_first_commit_reaching_the_final_score_is_the_solve_point(self):
+        rd = self._run([], commits=2)
+        ws = os.path.join(rd, "workspace")
+        ts = [int(x) for x in subprocess.run(["git", "log", "--reverse", "--format=%ct"], cwd=ws,
+                                             capture_output=True, text=True).stdout.split()]
+        iso = lambda t: time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(t))
+        lines = [_asst("a", iso(ts[1] - 10), 100, 0), _asst("b", iso(ts[1]), 100, 0),
+                 _asst("c", iso(ts[1] + 50), 200, 0)]
+        with open(os.path.join(rd, "transcript.jsonl"), "w", encoding="utf-8") as f:
+            f.write("\n".join(lines) + "\n")
+        seen = []
+        e = arena.efficiency(rd, scorer=lambda sha: (seen.append(sha), 1.0)[1])
+        self.assertEqual(len(seen), 1)  # stops at the first commit that already scores the final 1.0
+        self.assertEqual((e["solved_by"], e["solve_s"], e["tokens_to_solve"], e["tokens_total"]),
+                         ("commit", 10.0, 200, 400))
+        self.assertEqual(e["after_solve_share"], 0.5)
+
+    def test_real_commit_is_scored_on_hidden_tests(self):
+        (rd,) = arena.prepare("todo-cli", "without", self.root)
+        ws = os.path.join(rd, "workspace")
+        fake_agent("todo-cli", ws)
+        subprocess.run(["git", *arena.GIT_ID, "add", "-A"], cwd=ws, check=True, capture_output=True)
+        subprocess.run(["git", *arena.GIT_ID, "-c", "commit.gpgsign=false", "commit", "-qm", "solve"], cwd=ws,
+                       check=True, capture_output=True)
+        (sha,) = [h for _, h in arena._commits(ws)]
+        self.assertEqual(arena._score_commit("todo-cli", ws, sha), 1.0)
+
+    def test_tokens_and_turns_sum_over_stop_hook_segments(self):
+        seg = lambda tok, turns, cost: json.dumps({"type": "result", "num_turns": turns, "total_cost_usd": cost,
+                                                   "usage": {"input_tokens": tok}})
+        raw = "\n".join([seg(1000, 29, 0.7), "noise", seg(50, 1, 0.72)])
+        self.assertEqual((arena._tokens_all(raw), arena._turns_all(raw)), (1050, 30))
+        self.assertEqual(arena.parse_output(raw).get("total_cost_usd"), 0.72)  # cost stays cumulative
+
+    def test_table_shows_speed_and_cost_multiple(self):
+        mk = lambda arm, cost, solve: {"model": "m", "task": "t", "arm": arm, "n": 5, "errors": 0,
+                                       "mean_score": 1.0, "stdev_score": 0.0, "min_score": 1.0, "max_score": 1.0,
+                                       "mean_wall_s": 9, "mean_tokens": 10, "cost_total_usd": cost * 5,
+                                       "cost_per_run_usd": cost, "unknown_costs": 0, "not_engaged": 0,
+                                       "enough_runs": True, "mean_solve_s": solve, "mean_calls": 3,
+                                       "mean_start_context": 100, "mean_tokens_to_solve": 5,
+                                       "mean_after_solve_share": 0.25}
+        t = arena.format_table([mk("with", 0.9, 112.3), mk("without", 0.3, 44.0)])
+        for want in ("solve_s", "after%", "x$", "x3.0", "x1.0", "112.3", "25%"):
+            self.assertIn(want, t)
