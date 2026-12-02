@@ -85,6 +85,14 @@ set, otherwise `~/.claude`.
      name (they are in the history already, the snapshot is local and never pushed, and leaving them out
      would lose the user's uncommitted edits on a `git reset --hard <tag>`). If there is
      nothing to commit, make the commit with `--allow-empty`: the tag below needs a commit to point at.
+   - **Size guard (fresh `git init` only).** Before the first `git add -A`, count the untracked files that
+     no ignore rule covers (the `.gitignore` made above included). Over 20000 files or 500 MB (the script reads
+     `AUTOPILOT_START_MAX_FILES` / `AUTOPILOT_START_MAX_MB` to change the limits): undo the `git init` (and the
+     `.gitignore` you made) and refuse; tell the user to add a `.gitignore` for build and asset folders, or
+     to set the project up as a repository themselves (`isolation=branch` then works in it).
+   - **A project folder that its enclosing repository ignores** (`git check-ignore <folder>/` from the repository
+     root succeeds): refuse. A snapshot there would not contain the folder's files; the user runs `git init` in
+     the folder or un-ignores it. Nothing is changed.
    - **An operation in progress** (merge, cherry-pick, revert, rebase, bisect, unresolved conflicts) is
      refused, nothing changed, when the user's own checkout would be touched (isolation=branch, a fresh or
      unborn repository); with `isolation=worktree` it does not matter and nothing is refused.
@@ -94,6 +102,8 @@ set, otherwise `~/.claude`.
      (`sub/dir/.claude/autopilot/`).
      Add `.claude/settings.local.json` the same way when nothing ignores it yet (a global excludesFile or
      the `.gitignore` counts): the plugin writes the status line setting there, and it must never be committed.
+     If `.claude/settings.local.json` is **tracked** by git (`git ls-files --error-unmatch`), do not edit it: the
+     script leaves it alone and tells the user to add `env.CLAUDE_CODE_STOP_HOOK_BLOCK_CAP` = `"1000"` by hand.
    - **Snapshot commits** (in branch mode, and the first commit of a fresh repository) use
      `git commit --no-verify`: the user's pre-commit and commit-msg hooks (formatters, linters) must not
      run on work in progress or edit the user's files. Signing is still honoured. A stale `index.lock`
