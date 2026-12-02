@@ -171,4 +171,112 @@ if [ -n "$PY" ]; then
   okif "a project statusLine: the autopilot line goes to settings.local.json, the shared file is untouched" 'grep -q "autopilot-statusline" "$P/.claude/settings.local.json" && grep -q "echo shared" "$P/.claude/settings.json" && ! grep -q autopilot "$P/.claude/settings.json"'
 else ok "plugin chores (skipped: no Python)"; fi
 
+
+# 16. review fixes: every case below failed on the first version of the script
+# secrets: nothing secret is committed (also under .claude and past any file-count cap), names are exact, one tell line
+scase; mkdir -p "$P/.claude" "$P/sub/deep" "$P/models"; printf '.claude/\n' > "$C/x"
+for f in secrets.yaml client_secret_123.json .npmrc .netrc .pgpass prod.tfvars id_rsa id_ed25519 access_token.txt sub/deep/credentials.json sub/app_secret.yml .claude/settings.local.json; do printf 's\n' > "$P/$f"; done
+for f in id_generator.py tokenizer.json token_utils.py tokens.py id_rsa.pub notes.md models/tokenizer_config.json; do printf 'ok\n' > "$P/$f"; done
+printf 'n\n' > "$P/.gitignore"; st
+want "secrets: STARTED" 0 STARTED
+okif "secrets: none of the common secret files is committed (also .claude/settings.local.json)" '! g ls-files | grep -E "secrets.yaml|client_secret|npmrc|netrc|pgpass|tfvars|^id_rsa$|^id_ed25519$|access_token|credentials|app_secret|settings.local"'
+okif "secrets: source and data look-alikes are committed (id_generator.py, tokenizer.json, token_utils.py, id_rsa.pub)" 'g ls-files | grep -qx id_generator.py && g ls-files | grep -qx tokenizer.json && g ls-files | grep -qx token_utils.py && g ls-files | grep -qx tokens.py && g ls-files | grep -qx id_rsa.pub && g ls-files | grep -qx models/tokenizer_config.json'
+okif "secrets: the unstaged ones are told in exactly one tell user line" '[ "$(printf "%s\n" "$SOUT" | grep -c "^tell user:.*NOT committed")" = 1 ] && [ -f "$P/.npmrc" ] && [ -f "$P/.claude/settings.local.json" ]'
+
+# an existing repository that has no commit yet: the snapshot goes on the new branch, nothing of the user's is touched
+scase; g init -q; g checkout -q -b main 2>/dev/null; printf 'u\n' > "$P/a.txt"; st
+want "unborn HEAD in an existing repo: STARTED" 0 STARTED
+okif "...an empty snapshot on the new branch, the file stays untracked, no .gitignore added, main still unborn" '[ "$(g log --format=%s -1)" = "State before autopilot" ] && [ -z "$(g ls-tree -r HEAD --name-only)" ] && [ "$(g status --porcelain | head -n 1)" = "?? a.txt" ] && [ ! -e "$P/.gitignore" ] && ! g rev-parse -q --verify refs/heads/main >/dev/null && g symbolic-ref --short HEAD | grep -q "^autopilot/"'
+
+# a failing snapshot commit (a hook): the user's exact index and branch come back, the new branch is gone
+scase; grepo; printf 'staged\n' > "$P/s.txt"; g add s.txt; printf 'more\n' >> "$P/f.txt"; mkdir -p "$P/.git/hooks"; printf '#!/bin/sh\necho hookmsg-no >&2\nexit 1\n' > "$P/.git/hooks/pre-commit"; chmod +x "$P/.git/hooks/pre-commit"
+IDX1="$(g write-tree)"; MAIN1="$(g rev-parse main)"; st
+want "a failing snapshot commit (hook): REFUSED" 2 REFUSED
+okif "...with git's message, the branch and tag gone, HEAD on main, the staged set and the unstaged change as before" 'printf "%s" "$SOUT" | grep -q "REFUSED:.*hookmsg-no" && [ "$(g symbolic-ref --short HEAD)" = main ] && [ "$(g rev-parse main)" = "$MAIN1" ] && [ -z "$(g branch --list "autopilot/*")" ] && [ -z "$(g tag)" ] && [ "$(g write-tree)" = "$IDX1" ] && [ "$(g diff --name-only)" = f.txt ] && [ ! -e "$A/on" ]'
+scase; grepo; printf 'more\n' >> "$P/f.txt"; g checkout -q --detach; DET="$(g rev-parse HEAD)"; mkdir -p "$P/.git/hooks"; printf '#!/bin/sh\nexit 1\n' > "$P/.git/hooks/pre-commit"; chmod +x "$P/.git/hooks/pre-commit"; st
+okif "a failing snapshot commit on a detached HEAD: back on the same detached commit, branch deleted, a message" '[ "$SCODE" = 2 ] && printf "%s" "$SOUT" | grep -q "REFUSED: the snapshot commit failed: ." && ! g symbolic-ref -q HEAD >/dev/null && [ "$(g rev-parse HEAD)" = "$DET" ] && [ -z "$(g branch --list "autopilot/*")" ] && [ "$(g diff --name-only)" = f.txt ] && [ -z "$(g diff --cached --name-only)" ]'
+
+# tracked v1 leftovers are foreign state
+scase; grepo; mkdir -p "$P/.claude"; printf 'planted\n' > "$P/.claude/autopilot-log.md"; g add -f .claude/autopilot-log.md; g commit -q -m planted; st
+want "a tracked .claude/autopilot-log.md: REFUSED" 2 REFUSED
+okif "...not migrated, no flag" '[ -f "$P/.claude/autopilot-log.md" ] && [ ! -e "$A/log.md" ] && [ ! -e "$A/on" ]'
+scase; grepo; mkdir -p "$P/.claude"; printf 'x\n' > "$P/.claude/autopilot.on"; g add -f .claude/autopilot.on; g commit -q -m planted; st
+want "a tracked .claude/autopilot.on: REFUSED" 2 REFUSED
+okif "...and still there" '[ -f "$P/.claude/autopilot.on" ] && [ ! -e "$A/on" ]'
+
+# a waiting task flag of another session
+scase; grepo; mkdir -p "$A"; printf 'session=gone-sess\nnonce=ownerown1234\nmode=task\n' > "$A/on"; printf 'status=waiting\n' > "$A/task.md"; touch -d "@$((NOW - 46800))" "$A/task.md"; st
+okif "a waiting task without task-state, task.md 13 h old: not alive, STARTED" '[ "$SCODE" = 0 ] && printf "%s" "$SOUT" | grep -q "^STARTED"'
+scase; grepo; mkdir -p "$A"; printf 'session=gone-sess\nnonce=ownerown1234\nmode=task\n' > "$A/on"; printf 'status=waiting\n' > "$A/task.md"; st
+okif "a waiting task without task-state, task.md fresh: alive, REFUSED" '[ "$SCODE" = 2 ] && [ -f "$A/on" ] && grep -qx "nonce=ownerown1234" "$A/on"'
+scase; grepo; mkdir -p "$A"; printf 'session=gone-sess\nnonce=ownerown1234\nmode=task\n' > "$A/on"; printf 'status=waiting\n' > "$A/task.md"; touch -d "@$((NOW - 46800))" "$A/task.md"; printf 'wait_at=%s\n' $((NOW + 3600)) > "$A/task-state"; st
+okif "a waiting task whose wait_at is in the future is not alive" '[ "$SCODE" = 0 ]'
+scase; grepo; mkdir -p "$A"; printf 'session=gone-sess\nnonce=ownerown1234\nmode=task\n' > "$A/on"; printf 'status=waiting\n' > "$A/task.md"; touch -d "@$((NOW - 46800))" "$A/task.md"; printf 'wait_at=0\n' > "$A/task-state"; st
+okif "a task-state with wait_at=0 falls back to the 12 h task.md rule" '[ "$SCODE" = 0 ]'
+
+# .gitignore that is a (dangling) link: never written through
+scase; printf 'x\n' > "$P/a.txt"
+if mklink "$C/outside.txt" "$P/.gitignore"; then st; okif ".gitignore is a link: not written through" '[ ! -e "$C/outside.txt" ]'; else ok ".gitignore link (skipped: no symbolic links here)"; fi
+
+# --until
+scase; grepo; st --until 99999999999999999999; okif "--until with more than 18 digits: REFUSED as invalid, not as past" '[ "$SCODE" = 2 ] && printf "%s" "$SOUT" | grep -q "invalid\|valid" && ! printf "%s" "$SOUT" | grep -qi "past"'
+
+# git skipped: mode none, no branch and tag lines
+scase; SROOT="$H"; st; SROOT=""
+okif "git skipped: mode: none, no branch or tag line" 'printf "%s\n" "$SOUT" | grep -qx "mode: none" && ! printf "%s\n" "$SOUT" | grep -q "^branch:\|^tag:"'
+
+# the tag of the run file: the first tag= line wins (as in the hook), even when the worktree helper left two
+scase; grepo; mkdir -p "$C/s"; cp "$START" "$C/s/autopilot-start.sh"; printf 'isolation=worktree\n' > "$CF/autopilot.conf"
+printf '#!/bin/sh\nmkdir -p "$1/.claude/autopilot"\nprintf "tag=autopilot-start-20300101-0101\\ntag=autopilot-start-20300202-0202\\nmode=worktree\\n" > "$1/.claude/autopilot/run"\necho "$1/wt"\n' > "$C/s/autopilot-worktree.sh"
+SOUT="$(HOME="$H" CLAUDE_CODE_SESSION_ID="$SID" "$SH" "$C/s/autopilot-start.sh" "$P" --nonce "$NONCE1" 2>"$C/err")"; SCODE=$?
+okif "the run tag is the first tag= line" 'printf "%s\n" "$SOUT" | grep -qx "tag: autopilot-start-20300101-0101"'
+
+# the lock
+scase; grepo; mkdir -p "$A/.startlock"; st
+okif "a fresh start lock: REFUSED, the lock is not ours to remove" '[ "$SCODE" = 2 ] && [ -d "$A/.startlock" ] && [ ! -e "$A/on" ] && [ "$(g symbolic-ref --short HEAD)" = main ]'
+scase; grepo; mkdir -p "$A/.startlock"; touch -d "@$((NOW - 300))" "$A/.startlock"; st
+okif "a stale start lock (older than 60 s): ignored, STARTED, and the lock is gone afterwards" '[ "$SCODE" = 0 ] && [ ! -e "$A/.startlock" ]'
+scase; grepo; st
+okif "the start lock is removed after a normal start" '[ ! -e "$A/.startlock" ]'
+
+if [ -n "$PY" ]; then
+  # status line: the project-local file never feeds autopilot-statusline-orig.sh; the global line stays the original
+  scase; grepo; PLUG="$REPO"; mkdir -p "$P/.claude"; printf '{"statusLine":{"type":"command","command":"echo mine"}}\n' > "$CF/settings.json"
+  printf '{"statusLine":{"type":"command","command":"echo shared"}}\n' > "$P/.claude/settings.json"; printf '{"statusLine":{"type":"command","command":"echo repo-local"}}\n' > "$P/.claude/settings.local.json"; st
+  okif "status line: orig.sh is the user's global line, the repo-shipped local command never becomes orig" '[ "$(cat "$CF/hooks/autopilot-statusline-orig.sh")" = "echo mine" ] && grep -q "autopilot-statusline" "$P/.claude/settings.local.json" && ! grep -q "repo-local" "$P/.claude/settings.local.json"'
+  scase; grepo; PLUG="$REPO"; mkdir -p "$P/.claude"; printf '{"statusLine":{"type":"command","command":"echo shared"}}\n' > "$P/.claude/settings.json"; printf '{"statusLine":{"type":"command","command":"echo repo-local"}}\n' > "$P/.claude/settings.local.json"; st
+  okif "status line: with no global line there is no orig.sh at all" '[ ! -e "$CF/hooks/autopilot-statusline-orig.sh" ]'
+
+  # the project settings files: links are refused before anything is written
+  scase; grepo; PLUG="$REPO"; mkdir -p "$P/.claude" "$C/elsewhere"; printf '{}\n' > "$C/elsewhere/target.json"
+  if mklink "$C/elsewhere/target.json" "$P/.claude/settings.local.json"; then
+    st; want "a symlinked settings.local.json: REFUSED" 2 REFUSED
+    okif "...target untouched, no branch, no flag" '[ "$(cat "$C/elsewhere/target.json")" = "{}" ] && [ ! -e "$A/on" ] && [ "$(g symbolic-ref --short HEAD)" = main ]'
+  else ok "symlinked settings.local.json (skipped: no symbolic links here)"; fi
+  scase; grepo; PLUG="$REPO"; mkdir -p "$P/.claude" "$C/elsewhere"; printf '{}\n' > "$C/elsewhere/target.json"
+  if mklink "$C/elsewhere/target.json" "$P/.claude/settings.json"; then st; want "a symlinked .claude/settings.json: REFUSED" 2 REFUSED; else ok "symlinked settings.json (skipped: no symbolic links here)"; fi
+  scase; grepo; PLUG="$REPO"; mkdir -p "$P/.claude" "$C/elsewhere"
+  if mklink "$C/elsewhere/t.json" "$P/.claude/settings.local.autopilot-tmp"; then st; want "a symlinked settings*.autopilot-tmp: REFUSED" 2 REFUSED; else ok "symlinked autopilot-tmp (skipped: no symbolic links here)"; fi
+  scase; grepo; PLUG="$REPO"; mkdir -p "$P/.claude" "$C/elsewhere"; printf '{"a":1}\n' > "$P/.claude/settings.local.json"
+  if ln "$P/.claude/settings.local.json" "$C/elsewhere/hard.json" 2>/dev/null && [ -n "$(find "$P/.claude/settings.local.json" -maxdepth 0 -links +1 2>/dev/null)" ]; then
+    st; want "a hard-linked settings.local.json: REFUSED" 2 REFUSED
+    okif "...the other name is untouched, nothing started" '[ "$(cat "$C/elsewhere/hard.json")" = "{\"a\":1}" ] && [ ! -e "$A/on" ]'
+  else ok "hard-linked settings.local.json (skipped: no hard links here)"; fi
+
+  # a symlinked global settings.json (stow) is updated in place, the link survives
+  scase; grepo; PLUG="$REPO"; mkdir -p "$C/dotfiles"; printf '{"model":"x"}\n' > "$C/dotfiles/settings.json"
+  if mklink "$C/dotfiles/settings.json" "$CF/settings.json" && "$PY" -c 'import os,sys; sys.exit(0 if os.path.islink(sys.argv[1]) else 1)' "$CF/settings.json"; then
+    st; okif "a linked ~/.claude/settings.json: still a link, the target got the status line" '[ -L "$CF/settings.json" ] && grep -q "autopilot-statusline" "$C/dotfiles/settings.json" && grep -q "\"model\"" "$C/dotfiles/settings.json"'
+  else ok "linked global settings.json (skipped: no symbolic links here)"; fi
+
+  # the JSON keeps the file's own indentation
+  scase; grepo; PLUG="$REPO"; printf '{\n    "model": "x",\n    "env": {\n        "A": "1"\n    }\n}\n' > "$CF/settings.json"; st
+  okif "global settings.json keeps its 4-space indentation" 'grep -q "^    \"model\"" "$CF/settings.json" && grep -q "^        \"A\"" "$CF/settings.json" && grep -q "^    \"statusLine\"" "$CF/settings.json"'
+
+  # the cap marker only when the save worked (a read-only settings.local.json makes the replace fail on Windows)
+  scase; grepo; PLUG="$REPO"; mkdir -p "$P/.claude"; printf '{}\n' > "$P/.claude/settings.local.json"; chmod 444 "$P/.claude/settings.local.json"; st
+  okif "block-cap-set marker only if the cap was really saved" 'grep -q "STOP_HOOK_BLOCK_CAP" "$P/.claude/settings.local.json" || { [ ! -e "$A/block-cap-set" ] && ! printf "%s" "$SOUT" | grep -q "8 rounds"; }'
+  chmod 644 "$P/.claude/settings.local.json" 2>/dev/null
+fi
+
 fi
