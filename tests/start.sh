@@ -7,6 +7,8 @@ NONCE1="abcdefgh1234"
 echo
 echo "Deterministic start (autopilot-start.sh)"
 
+# failc '<shell>': every commit of the scenario fails after running <shell> (a failing signing program: --no-verify does not skip it)
+failc() { printf '#!/bin/sh\n%s\nexit 1\n' "$1" > "$C/gpgfail"; chmod +x "$C/gpgfail"; g config commit.gpgsign true; g config gpg.program "$C/gpgfail"; }
 # scase: a fresh hermetic scenario: empty config dir, empty project folder, a session id
 scase() {
   n=$((n + 1)); C="$ROOT/case$n"; H="$C/home"; P="$C/proj"; A="$P/.claude/autopilot"; CF="$H/.claude"
@@ -189,11 +191,11 @@ want "unborn HEAD in an existing repo: STARTED" 0 STARTED
 okif "...an empty snapshot on the new branch, the file stays untracked, no .gitignore added, main still unborn" '[ "$(g log --format=%s -1)" = "State before autopilot" ] && [ -z "$(g ls-tree -r HEAD --name-only)" ] && [ "$(g status --porcelain | head -n 1)" = "?? a.txt" ] && [ ! -e "$P/.gitignore" ] && ! g rev-parse -q --verify refs/heads/main >/dev/null && g symbolic-ref --short HEAD | grep -q "^autopilot/"'
 
 # a failing snapshot commit (a hook): the user's exact index and branch come back, the new branch is gone
-scase; grepo; printf 'staged\n' > "$P/s.txt"; g add s.txt; printf 'more\n' >> "$P/f.txt"; mkdir -p "$P/.git/hooks"; printf '#!/bin/sh\necho hookmsg-no >&2\nexit 1\n' > "$P/.git/hooks/pre-commit"; chmod +x "$P/.git/hooks/pre-commit"
+scase; grepo; printf 'staged\n' > "$P/s.txt"; g add s.txt; printf 'more\n' >> "$P/f.txt"; failc 'echo hookmsg-no >&2'
 IDX1="$(g write-tree)"; MAIN1="$(g rev-parse main)"; st
 want "a failing snapshot commit (hook): REFUSED" 2 REFUSED
 okif "...with git's message, the branch and tag gone, HEAD on main, the staged set and the unstaged change as before" 'printf "%s" "$SOUT" | grep -q "REFUSED:.*hookmsg-no" && [ "$(g symbolic-ref --short HEAD)" = main ] && [ "$(g rev-parse main)" = "$MAIN1" ] && [ -z "$(g branch --list "autopilot/*")" ] && [ -z "$(g tag)" ] && [ "$(g write-tree)" = "$IDX1" ] && [ "$(g diff --name-only)" = f.txt ] && [ ! -e "$A/on" ]'
-scase; grepo; printf 'more\n' >> "$P/f.txt"; g checkout -q --detach; DET="$(g rev-parse HEAD)"; mkdir -p "$P/.git/hooks"; printf '#!/bin/sh\nexit 1\n' > "$P/.git/hooks/pre-commit"; chmod +x "$P/.git/hooks/pre-commit"; st
+scase; grepo; printf 'more\n' >> "$P/f.txt"; g checkout -q --detach; DET="$(g rev-parse HEAD)"; failc ''; st
 okif "a failing snapshot commit on a detached HEAD: back on the same detached commit, branch deleted, a message" '[ "$SCODE" = 2 ] && printf "%s" "$SOUT" | grep -q "REFUSED: the snapshot commit failed: ." && ! g symbolic-ref -q HEAD >/dev/null && [ "$(g rev-parse HEAD)" = "$DET" ] && [ -z "$(g branch --list "autopilot/*")" ] && [ "$(g diff --name-only)" = f.txt ] && [ -z "$(g diff --cached --name-only)" ]'
 
 # tracked v1 leftovers are foreign state
@@ -369,7 +371,7 @@ okif "the lock owner file is '<pid> <epoch>' while the start runs" 'grep -Eq "^[
 okif "a lock that someone else took over meanwhile is not removed on exit" '[ -d "$A/.startlock" ] && grep -qx "99999 123" "$A/.startlock/owner"'
 
 # a bare "git add -u"-less failure: the user's index file comes back byte for byte (also intent-to-add entries)
-scase; grepo; printf 'staged\n' > "$P/s.txt"; g add s.txt; printf 'n\n' > "$P/n.txt"; g add -N n.txt; printf 'more\n' >> "$P/f.txt"; mkdir -p "$P/.git/hooks"; printf '#!/bin/sh\nexit 1\n' > "$P/.git/hooks/pre-commit"; chmod +x "$P/.git/hooks/pre-commit"
+scase; grepo; printf 'staged\n' > "$P/s.txt"; g add s.txt; printf 'n\n' > "$P/n.txt"; g add -N n.txt; printf 'more\n' >> "$P/f.txt"; failc ''
 cp -p "$P/.git/index" "$C/index.before"; st
 okif "a failing snapshot commit: the index file is byte-identical afterwards" '[ "$SCODE" = 2 ] && cmp -s "$C/index.before" "$P/.git/index" && [ -z "$(ls "$A" 2>/dev/null | grep start-index)" ]'
 
@@ -414,10 +416,9 @@ scase; grepo; mkdir -p "$A/.startlock"; ago 5 "$A/.startlock"; st
 okif "a stolen stale lock leaves no .stale.* leftovers" '[ "$SCODE" = 0 ] && [ -z "$(ls -A "$A" | grep stale)" ]'
 
 # the index goes back through index.lock: an existing index.lock is never overwritten around, the user is told
-scase; grepo; printf 'staged\n' > "$P/s.txt"; g add s.txt; printf 'more\n' >> "$P/f.txt"; mkdir -p "$P/.git/hooks"
-printf '#!/bin/sh\n: > "$(git rev-parse --git-dir)/index.lock"\nexit 1\n' > "$P/.git/hooks/pre-commit"; chmod +x "$P/.git/hooks/pre-commit"; st
+scase; grepo; printf 'staged\n' > "$P/s.txt"; g add s.txt; printf 'more\n' >> "$P/f.txt"; failc ': > "$(git rev-parse --git-dir)/index.lock"'; st
 okif "index.lock present when the index must be restored: REFUSED, says so, the lock is not touched, a copy of the index is kept" '[ "$SCODE" = 2 ] && printf "%s" "$SOUT" | grep -q "index.lock" && [ -f "$P/.git/index.lock" ] && [ -f "$P/.git/index.autopilot-saved" ]'
-scase; grepo; printf 'staged\n' > "$P/s.txt"; g add s.txt; printf 'more\n' >> "$P/f.txt"; mkdir -p "$P/.git/hooks"; printf '#!/bin/sh\nexit 1\n'> "$P/.git/hooks/pre-commit"; chmod +x "$P/.git/hooks/pre-commit"; st
+scase; grepo; printf 'staged\n' > "$P/s.txt"; g add s.txt; printf 'more\n' >> "$P/f.txt"; failc ''; st
 okif "a normal index restore leaves no index.lock or saved copy" '[ "$SCODE" = 2 ] && [ ! -e "$P/.git/index.lock" ] && [ ! -e "$P/.git/index.autopilot-saved" ]'
 
 # an operation in progress is refused only where the user's checkout would be touched
@@ -443,7 +444,7 @@ okif "stale lock put back: the live lock is not nested into, no stale leftovers"
 scase; mkdir -p "$P/.claude" "$A"; printf 'a\n' > "$P/a.py"; printf 'old\n' > "$P/.claude/autopilot-log.md"; printf 'new\n' > "$A/log.md"; st
 okif "v1 log and new log both exist (fresh folder): not tracked, left in place, tell user" '[ "$SCODE" = 0 ] && ! g ls-files | grep -q autopilot-log && [ -f "$P/.claude/autopilot-log.md" ] && printf "%s\n" "$SOUT" | grep -q "^tell user:.*autopilot-log.md"'
 # a failed snapshot removes the exclude entry this run appended
-scase; grepo; printf 'more\n' >> "$P/f.txt"; mkdir -p "$P/.git/hooks"; printf '#!/bin/sh\nexit 1\n'> "$P/.git/hooks/pre-commit"; chmod +x "$P/.git/hooks/pre-commit"; st
+scase; grepo; printf 'more\n' >> "$P/f.txt"; failc ''; st
 okif "snapshot failure: the exclude entry this run appended is removed" '[ "$SCODE" = 2 ] && ! grep -qF ".claude/autopilot/" "$P/.git/info/exclude"'
 
 # round 6 findings
@@ -479,6 +480,42 @@ scase; grepo; st
 okif "exclude has .claude/settings.local.json" 'grep -qxF ".claude/settings.local.json" "$P/.git/info/exclude"'
 scase; grepo; mkdir -p "$P/sub"; SROOT="$P/sub"; st; SROOT=""
 okif "subfolder project: exclude has sub/.claude/settings.local.json" 'grep -qxF "sub/.claude/settings.local.json" "$P/.git/info/exclude"'
+
+# round 7 findings
+# settings.local.json already ignored (by .gitignore, or a global excludesFile) while the state folder entry is needed
+scase; grepo; printf '.claude/settings.local.json\n' > "$P/.gitignore"; g add .gitignore; g commit -q -m gi; st
+want "existing repo, .gitignore lists settings.local.json: STARTED" 0 STARTED
+scase; printf 'print(1)\n' > "$P/a.py"; printf '.claude/settings.local.json\n' > "$P/.gitignore"; st
+okif "fresh folder, .gitignore lists settings.local.json: STARTED with a full snapshot" '[ "$SCODE" = 0 ] && printf "%s" "$SOUT" | grep -q "^STARTED" && g ls-files | grep -qx a.py && g ls-files | grep -qx .gitignore'
+scase; grepo; printf '.claude/settings.local.json\n' > "$C/gex"
+GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=core.excludesFile GIT_CONFIG_VALUE_0="$C/gex" st
+want "a global core.excludesFile lists settings.local.json: STARTED" 0 STARTED
+# a rename of a tracked example file to .env with a real secret is filtered
+scase; grepo; printf 'SECRET=1\n' > "$P/env.example"; g add env.example; g commit -q -m ex; g mv env.example .env; st
+okif "git mv env.example .env: STARTED, .env is not in the snapshot" '[ "$SCODE" = 0 ] && ! g ls-tree -r --name-only HEAD | grep -qx .env && [ -f "$P/.env" ]'
+# the user's hooks do not run on the snapshot commits
+scase; grepo; printf 'two\n' >> "$P/f.txt"; mkdir -p "$P/.git/hooks"; printf '#!/bin/sh\nprintf "fixed\\n" >> f.txt\ngit add f.txt\n' > "$P/.git/hooks/pre-commit"; chmod +x "$P/.git/hooks/pre-commit"; st
+okif "a pre-commit fixer hook: STARTED, files untouched" '[ "$SCODE" = 0 ] && ! grep -q fixed "$P/f.txt" && [ "$(g log --format=%s -1)" = "State before autopilot" ]'
+# the project is a parent of the home directory
+scase; SROOT="$C"; st; SROOT=""
+okif "project is a parent of HOME: git skipped, no .git created" '[ "$SCODE" = 0 ] && [ ! -e "$C/.git" ] && printf "%s\n" "$SOUT" | grep -q "^mode: none"'
+# unborn HEAD with partially staged content
+scase; g init -q; g checkout -q -b main 2>/dev/null; printf 'v2\n' > "$P/f.txt"; g add f.txt; printf 'v3\n' > "$P/f.txt"; st
+okif "unborn, f staged v2 and worktree v3: Staged commit is the root, v3 on top" '[ "$SCODE" = 0 ] && [ "$(g log --format=%s -1)" = "State before autopilot" ] && [ "$(g show HEAD:f.txt)" = v3 ] && [ "$(g log --format=%s -2 | tail -n 1)" = "Staged before autopilot" ] && [ "$(g show HEAD~1:f.txt)" = v2 ]'
+# only staged changes (nothing unstaged): one snapshot commit, no extra split
+scase; grepo; MAINTIP="$(g rev-parse main)"; printf 'two\n' >> "$P/f.txt"; g add f.txt; st
+okif "only staged changes: a single State before autopilot commit on the main tip" '[ "$SCODE" = 0 ] && [ "$(g log --format=%s -1)" = "State before autopilot" ] && [ "$(g rev-parse HEAD~1)" = "$MAINTIP" ]'
+# a stale index.lock
+scase; grepo; printf 'two\n' >> "$P/f.txt"; : > "$P/.git/index.lock"; st
+okif "stale index.lock: REFUSED up front, no branch, no exclude entry, no flag" '[ "$SCODE" = 2 ] && printf "%s" "$SOUT" | grep -q "^REFUSED:.*lock" && [ -z "$(g branch --list "autopilot/*")" ] && ! grep -qF ".claude/autopilot/" "$P/.git/info/exclude" && [ ! -e "$A/on" ]'
+# checkout -b / tag failures are REFUSED and everything is put back
+scase; grepo; MAINTIP="$(g rev-parse main)"; printf 'two\n' >> "$P/f.txt"; mkdir -p "$P/.git/hooks"
+printf '#!/bin/sh\ncat | grep -q "refs/heads/autopilot" && exit 1\nexit 0\n' > "$P/.git/hooks/reference-transaction"; chmod +x "$P/.git/hooks/reference-transaction"; st
+okif "checkout -b fails: REFUSED, on main, exclude entry taken back" '[ "$SCODE" = 2 ] && printf "%s" "$SOUT" | grep -q "^REFUSED:" && [ "$(g symbolic-ref --short HEAD)" = main ] && ! grep -qF ".claude/autopilot/" "$P/.git/info/exclude" && [ ! -e "$A/on" ]'
+scase; grepo; MAINTIP="$(g rev-parse main)"; printf 'two\n' >> "$P/f.txt"; mkdir -p "$P/.git/hooks"
+printf '#!/bin/sh\ncat | grep -q "refs/tags/autopilot" && exit 1\nexit 0\n' > "$P/.git/hooks/reference-transaction"; chmod +x "$P/.git/hooks/reference-transaction"; st
+okif "tag fails: REFUSED, back on main (tip unmoved), no autopilot branch, exclude entry taken back" '[ "$SCODE" = 2 ] && printf "%s" "$SOUT" | grep -q "^REFUSED:" && [ "$(g symbolic-ref --short HEAD)" = main ] && [ "$(g rev-parse main)" = "$MAINTIP" ] && [ -z "$(g branch --list "autopilot/*")" ] && ! grep -qF ".claude/autopilot/" "$P/.git/info/exclude" && [ ! -e "$A/on" ]'
+okif "start-manual.md step 4 documents the split commit, secret filter, settings.local.json exclude and --no-verify" 'grep -q "Staged before autopilot" "$REPO/skills/autopilot/references/start-manual.md" && grep -q -- "--no-verify" "$REPO/skills/autopilot/references/start-manual.md" && grep -q "settings.local.json" "$REPO/skills/autopilot/references/start-manual.md"'
 
 # docs
 okif "start-manual.md: secret rule is for untracked files only, in-progress operations are refused" 'grep -q "tracked files always" "$REPO/skills/autopilot/references/start-manual.md" && grep -qi "operation in progress" "$REPO/skills/autopilot/references/start-manual.md"'
