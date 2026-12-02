@@ -5,6 +5,8 @@
 #
 # Usage:  bash autopilot-worktree.sh [project dir] [YYYYMMDD-HHMM]
 #         (default: $CLAUDE_PROJECT_DIR, else the current directory; the time defaults to now)
+#         AUTOPILOT_GIT_NOHOOKS=<empty folder> (optional env): every git call runs with core.hooksPath=<folder>, so
+#         the user's git hooks do not run (autopilot-start.sh sets it).
 # Does:   tags HEAD autopilot-start-<ts> (an existing tag of that name is used as it is), then
 #           git worktree add <parent>/<project>-autopilot-<ts> -b autopilot/<ts> autopilot-start-<ts>
 #         and records the result in <project>/.claude/autopilot/worktree (worktree=, branch=, base=, from=) — the

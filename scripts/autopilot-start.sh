@@ -370,10 +370,9 @@ unstage_secrets() {   # fresh repository only: untracked (new) files with secret
   # edits to them must survive a rollback. Names from git are relative to the repository top.
   local f sec=()
   while IFS= read -r -d '' f; do is_secret "$f" && sec+=("$f"); done < <(gtop diff --cached --name-only -z 2>/dev/null)
-  for f in ${sec[@]+"${sec[@]}"}; do
-    gtop rm -q --cached --ignore-unmatch -- "$f" >/dev/null 2>&1
-    secrets="$secrets$f"$'\n'
-  done
+  [ "${#sec[@]}" -gt 0 ] || return 0
+  printf '%s\0' "${sec[@]}" | xargs -0 git -c core.fsmonitor=false --literal-pathspecs -C "$top" rm -q --cached --ignore-unmatch -- >/dev/null 2>&1
+  for f in "${sec[@]}"; do secrets="$secrets$f"$'\n'; done
 }
 runtag=""; runmode=""; secrets=""
 if [ -f "$runf" ] && [ ! -L "$runf" ]; then
@@ -486,6 +485,8 @@ else
     ga="$(git -c core.fsmonitor=false -C "$top" add -A 2>&1)" || { fresh_undo; git_fail add "$ga"; }
     gtop rm -q --cached --ignore-unmatch -r -- .claude/autopilot-log.md .claude/autopilot.on "${prefix}.claude/autopilot" >/dev/null 2>&1
     unstage_secrets
+    gl="$(gtop ls-files -s 2>/dev/null | awk '$1 == "160000" {sub(/^[^\t]*\t/, ""); print}' | head -n 20 | paste -sd, - | sed 's/,/, /g')"
+    [ -n "$gl" ] && tell "nested repositories added only as a pointer, their uncommitted work is not in the rollback point: $gl"
     if git_ diff --cached --quiet 2>/dev/null; then ae="--allow-empty"; else ae=""; fi
     gc="$(git_ "${hk[@]}" commit -q --no-verify $ae -m "State before autopilot" 2>&1)" || { fresh_undo; printf 'REFUSED: the snapshot commit failed: %s\ntell user: git could not make the "State before autopilot" commit (signing, identity or a hook); fix that (git config user.name / user.email, or the signing setup) and say "enable autopilot" again.\n' "$(printf '%s' "$gc" | head -n 2 | tr '\n' ' ')"; exit 2; }
     unborn=0; snapok=1
@@ -495,7 +496,7 @@ else
     [ -f "$here/autopilot-worktree.sh" ] || die "autopilot-worktree.sh is missing next to this script"
     recbefore=""; [ -f "$d/worktree" ] && [ ! -L "$d/worktree" ] && recbefore="$(cat "$d/worktree" 2>/dev/null)"
     wt="$(AUTOPILOT_GIT_NOHOOKS="$nohooks" bash "$here/autopilot-worktree.sh" "$root" 2>"$d/.start-wt-err")"; rc=$?
-    werr="$(head -c 600 "$d/.start-wt-err" 2>/dev/null | tr '\n' ' ')"; rm -f "$d/.start-wt-err"
+    werr="$(head -c 600 "$d/.start-wt-err" 2>/dev/null | tr '\n' ' ' | sed 's/[[:space:]]*$//')"; rm -f "$d/.start-wt-err"
     if ! { [ "$rc" = 0 ] && [ -n "$wt" ]; }; then
       created=" If the helper left a worktree: git worktree list, then git worktree remove --force <folder> (a sibling folder named <project>-autopilot-<stamp>), git branch -D autopilot/<stamp>, git tag -d autopilot-start-<stamp>."
       if [ "$inited" = 1 ]; then
