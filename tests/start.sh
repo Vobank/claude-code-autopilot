@@ -426,6 +426,26 @@ okif "isolation=worktree with a merge in progress: not refused (the user's check
 scase; grepo; g rev-parse HEAD > "$P/.git/MERGE_HEAD"; st
 okif "isolation=branch with a merge in progress: still REFUSED" '[ "$SCODE" = 2 ]'
 
+# round 4 findings
+# fresh folder, the snapshot commit fails (no git identity): REFUSED and nothing changed (no .git, no .gitignore, v1 files in place)
+scase; mkdir -p "$P/.claude"; printf 'print(1)\n' > "$P/a.py"; printf 'old log\n' > "$P/.claude/autopilot-log.md"; printf 'on\n' > "$P/.claude/autopilot.on"; : > "$C/nogit"
+GIT_CONFIG_GLOBAL="$C/nogit" GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=user.useConfigOnly GIT_CONFIG_VALUE_0=true st
+okif "fresh folder, commit fails: REFUSED, no .git, no .gitignore, v1 log and flag still in place" '[ "$SCODE" = 2 ] && printf "%s" "$SOUT" | grep -q "^REFUSED" && [ ! -e "$P/.git" ] && [ ! -e "$P/.gitignore" ] && [ -f "$P/.claude/autopilot-log.md" ] && [ -f "$P/.claude/autopilot.on" ] && [ ! -e "$A/log.md" ]'
+# staged NEW secret files stay out of the add -u snapshot
+scase; grepo; printf 'K=1\n' > "$P/.env"; printf 'n\n' > "$P/s.txt"; g add .env s.txt; printf 'more\n' >> "$P/f.txt"; st
+okif "a new file staged with a secret name is not committed, is listed, stays in the working tree; other staged files are committed" '[ "$SCODE" = 0 ] && ! g ls-tree -r --name-only HEAD | grep -qx .env && g ls-tree -r --name-only HEAD | grep -qx s.txt && [ -f "$P/.env" ] && printf "%s\n" "$SOUT" | grep -q "^tell user: staged but not committed: .*\.env"'
+# a stale lock put back after a lost judgement must not nest into a re-created live lock
+scase; grepo; mkdir -p "$A/.startlock" "$C/shim"; printf '999999 1\n' > "$A/.startlock/owner"
+printf '#!/bin/sh\ncase "$1" in *.startlock) "%s" "$@"; rc=$?; mkdir "$1"; printf "%%s %%s\n" "$$" "$(date +%%s)" > "$1/owner"; printf "999998 2\n" > "$2/owner"; exit $rc ;; esac\nexec "%s" "$@"\n' "$REALMV" "$REALMV" > "$C/shim/mv"; chmod +x "$C/shim/mv"
+PATH="$C/shim:$PATH" st
+okif "stale lock put back: the live lock is not nested into, no stale leftovers" '[ "$SCODE" = 2 ] && [ -z "$(ls -A "$A/.startlock" | grep -v owner)" ] && [ -z "$(ls -A "$A" | grep stale)" ]'
+# v1 log next to the new log: never staged, left in place, user told
+scase; mkdir -p "$P/.claude" "$A"; printf 'a\n' > "$P/a.py"; printf 'old\n' > "$P/.claude/autopilot-log.md"; printf 'new\n' > "$A/log.md"; st
+okif "v1 log and new log both exist (fresh folder): not tracked, left in place, tell user" '[ "$SCODE" = 0 ] && ! g ls-files | grep -q autopilot-log && [ -f "$P/.claude/autopilot-log.md" ] && printf "%s\n" "$SOUT" | grep -q "^tell user:.*autopilot-log.md"'
+# a failed snapshot removes the exclude entry this run appended
+scase; grepo; printf 'more\n' >> "$P/f.txt"; mkdir -p "$P/.git/hooks"; printf '#!/bin/sh\nexit 1\n'> "$P/.git/hooks/pre-commit"; chmod +x "$P/.git/hooks/pre-commit"; st
+okif "snapshot failure: the exclude entry this run appended is removed" '[ "$SCODE" = 2 ] && ! grep -qF ".claude/autopilot/" "$P/.git/info/exclude"'
+
 # docs
 okif "start-manual.md: secret rule is for untracked files only, in-progress operations are refused" 'grep -q "tracked files always" "$REPO/skills/autopilot/references/start-manual.md" && grep -qi "operation in progress" "$REPO/skills/autopilot/references/start-manual.md"'
 
