@@ -149,7 +149,10 @@ if ! mkdir "$lock" 2>/dev/null; then
   mv "$lock" "$lock.stale.$$" 2>/dev/null || busy
   sp=""; se=""; [ -f "$lock.stale.$$/owner" ] && read -r sp se < "$lock.stale.$$/owner" 2>/dev/null || :
   digits "$sp"; sp="$R"; digits "$se"; se="$R"
-  if [ "$sp" != "$lp" ] || [ "$se" != "$le" ]; then mv "$lock.stale.$$" "$lock" 2>/dev/null || rm -rf "$lock.stale.$$"; busy; fi
+  if [ "$sp" != "$lp" ] || [ "$se" != "$le" ]; then   # put back only into an empty place (never nest into a re-created live lock)
+    if [ ! -e "$lock" ]; then mv "$lock.stale.$$" "$lock" 2>/dev/null || rm -rf "$lock.stale.$$"; else rm -rf "$lock.stale.$$"; fi
+    busy
+  fi
   rm -rf "$lock.stale.$$" 2>/dev/null; mkdir "$lock" 2>/dev/null || busy
 fi
 haslock=1; printf '%s %s\n' "$$" "$now" > "$lock/owner" 2>/dev/null
@@ -373,25 +376,29 @@ else
   # subfolder); 0 yes, 1 no, 128 git cannot tell: then the exact line decides. No --literal-pathspecs here (check-ignore rejects it)
   git -c core.fsmonitor=false -C "$top" check-ignore -q --no-index -- "${prefix}.claude/autopilot/on" 2>/dev/null; circ=$?
   if [ "$circ" != 0 ] && [ "$circ" != 1 ] && grep -qxF -e "$entry" -- "$exfile" 2>/dev/null; then circ=0; fi
+  exadded=0; exhad=0; exsz=0
   if [ "$circ" != 0 ]; then
+    exadded=1; [ -e "$exfile" ] && exhad=1; exsz="$(wc -c < "$exfile" 2>/dev/null | tr -d ' ')"; exsz="${exsz:-0}"
     mkdir -p "${exfile%/*}" 2>/dev/null
     { [ -s "$exfile" ] && [ -n "$(tail -c 1 "$exfile" 2>/dev/null)" ] && printf '\n'; printf '%s\n' "$entry"; } >> "$exfile" 2>/dev/null || die "cannot write '$exfile'"
   fi
   unborn=0; git_ rev-parse -q --verify HEAD >/dev/null 2>&1 || unborn=1
   if [ "$unborn" = 1 ] && [ "$inited" = 1 ]; then   # a repository this script just created: snapshot of everything but secrets
+    gicreated=0
     if [ ! -e "$root/.gitignore" ] && [ ! -L "$root/.gitignore" ]; then
+      gicreated=1
       printf '%s\n' '# created by autopilot before the first commit' 'node_modules/' 'vendor/' '.venv/' 'venv/' '__pycache__/' '*.pyc' \
-        'dist/' 'build/' 'target/' 'out/' '.next/' 'coverage/' '.DS_Store' '.env' '.env.*' '.claude/settings.local.json' > "$root/.gitignore" || die "cannot write .gitignore"
+        'dist/' 'build/' 'target/' 'out/' '.next/' 'coverage/' '.DS_Store' '.env' '.env.*' '.claude/settings.local.json' > "$root/.gitignore" || { rm -f "$root/.gitignore"; rm -rf "$root/.git"; die "cannot write .gitignore"; }
     fi
     while IFS= read -r -d '' f; do f="${f%/}"; is_secret "$f" && secrets="$secrets$f"$'\n'; done < <(git_ ls-files -z --others --ignored --exclude-standard --directory 2>/dev/null)
-    # v1 leftovers first (they would be swept into the snapshot and make the next start refuse them as tracked foreign state);
-    # .claude/autopilot/ itself is already in the exclude file
-    if [ -f "$root/.claude/autopilot-log.md" ] && [ ! -L "$root/.claude/autopilot-log.md" ] && [ ! -e "$log" ]; then mv "$root/.claude/autopilot-log.md" "$log" 2>/dev/null; fi
-    [ -f "$root/.claude/autopilot.on" ] && rm -f "$root/.claude/autopilot.on"
-    ga="$(git -c core.fsmonitor=false -C "$top" add -A 2>&1)" || git_fail add "$ga"
+    # v1 state files (.claude/autopilot-log.md, .claude/autopilot.on) are never staged; they are moved/deleted after the
+    # commit, at the end of the script. A failed snapshot undoes what this run created, so REFUSED changes nothing
+    fresh_undo() { rm -rf "$root/.git"; [ "$gicreated" = 1 ] && rm -f "$root/.gitignore"; }
+    ga="$(git -c core.fsmonitor=false -C "$top" add -A 2>&1)" || { fresh_undo; git_fail add "$ga"; }
+    gtop rm -q --cached --ignore-unmatch -- .claude/autopilot-log.md .claude/autopilot.on >/dev/null 2>&1
     unstage_secrets
     if git_ diff --cached --quiet 2>/dev/null; then ae="--allow-empty"; else ae=""; fi
-    gc="$(git_ commit -q $ae -m "State before autopilot" 2>&1)" || { printf 'REFUSED: the snapshot commit failed: %s\ntell user: git could not make the "State before autopilot" commit (signing, identity or a hook); fix that (git config user.name / user.email, or the signing setup) and say "enable autopilot" again.\n' "$(printf '%s' "$gc" | head -n 2 | tr '\n' ' ')"; exit 2; }
+    gc="$(git_ commit -q $ae -m "State before autopilot" 2>&1)" || { fresh_undo; printf 'REFUSED: the snapshot commit failed: %s\ntell user: git could not make the "State before autopilot" commit (signing, identity or a hook); fix that (git config user.name / user.email, or the signing setup) and say "enable autopilot" again.\n' "$(printf '%s' "$gc" | head -n 2 | tr '\n' ' ')"; exit 2; }
     unborn=0
   fi
   curbr="$(git_ symbolic-ref --short -q HEAD 2>/dev/null)"
@@ -438,13 +445,30 @@ else
         fi
         rm -f "$idxsave"
         git_ branch -D "$branch" >/dev/null 2>&1
+        if [ "$exadded" = 1 ]; then   # take back the exclude entry this run appended
+          if [ "$exhad" = 0 ]; then rm -f "$exfile"
+          else head -c "$exsz" "$exfile" > "$d/.start-ex.$$" 2>/dev/null && cat "$d/.start-ex.$$" > "$exfile" 2>/dev/null; rm -f "$d/.start-ex.$$"; fi
+        fi
         local m; m="$(printf '%s' "$1" | head -n 2 | tr '\n' ' ')"; m="${m:-git exited with an error}"
         if [ -n "$ixmsg" ]; then printf 'REFUSED: the snapshot commit failed: %s (index.lock exists)\ntell user: git could not commit your tracked changes on the new branch; autopilot did not start.%s\n' "$m" "$ixmsg"; exit 2; fi
         printf 'REFUSED: the snapshot commit failed: %s\ntell user: git could not commit your tracked changes on the new branch (signing, identity or a hook); autopilot did not start and your branch and index are untouched.\n' "$m"; exit 2
       }
       if [ "$unborn" = 1 ] || [ -n "$(git_ status --porcelain --untracked-files=no 2>/dev/null)" ]; then
         ae=""; [ "$unborn" = 1 ] && ae="--allow-empty"
-        ga="$(git_ add -u 2>&1)" || snap_fail "$ga"   # every tracked change, whatever its name: it is in the history already
+        ga="$(gtop add -u 2>&1)" || snap_fail "$ga"   # every tracked change, whatever its name: it is in the history already
+        # the v1 state files are never part of the snapshot
+        if [ "$unborn" = 1 ]; then gtop rm -q --cached --ignore-unmatch -- .claude/autopilot-log.md .claude/autopilot.on >/dev/null 2>&1
+        else gtop reset -q -- .claude/autopilot-log.md .claude/autopilot.on >/dev/null 2>&1; fi
+        # files the user staged as NEW (never committed) with secret names stay out of the snapshot
+        sgl=(); while IFS= read -r -d '' f; do is_secret "$f" && sgl+=("$f"); done < <(gtop diff --cached --name-only --diff-filter=A -z 2>/dev/null)
+        if [ "${#sgl[@]}" -gt 0 ]; then
+          sgs=""
+          for f in "${sgl[@]}"; do
+            gtop reset -q -- "$f" >/dev/null 2>&1 || gtop rm -q --cached --ignore-unmatch -- "$f" >/dev/null 2>&1
+            sgs="$sgs$f, "
+          done
+          sgs="${sgs%, }"; tell "staged but not committed: $sgs - left out of the snapshot, still in your working tree"
+        fi
         if [ "$unborn" = 1 ] || ! git_ diff --cached --quiet 2>/dev/null; then
           gc="$(git_ commit -q $ae -m "State before autopilot" 2>&1)" || snap_fail "$gc"
         fi
@@ -466,7 +490,8 @@ fi
 
 # ---- v1 leftovers (only now: every refusal above and in step 4 leaves the project exactly as it was) ----
 if [ -f "$root/.claude/autopilot-log.md" ] && [ ! -L "$root/.claude/autopilot-log.md" ]; then
-  [ -e "$log" ] || mv "$root/.claude/autopilot-log.md" "$log" 2>/dev/null
+  if [ -e "$log" ]; then tell ".claude/autopilot-log.md (from an older autopilot) was left where it is: the new log already exists at $log; merge or delete the old one by hand"
+  else mv "$root/.claude/autopilot-log.md" "$log" 2>/dev/null; fi
 fi
 [ -f "$root/.claude/autopilot.on" ] && rm -f "$root/.claude/autopilot.on"
 [ -f "$log" ] && logexisted=1
