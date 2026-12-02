@@ -300,12 +300,22 @@ okif "secrets round 2: upper case names, *.env, .git-credentials, ppk, jks, id_*
 okif "secrets round 2: credentials.py, credentials_test.go, secretary.md, secrets-management.md are committed" 'tracked_all $OKL'
 okif "secrets round 2: one tell line for them" '[ "$(printf "%s\n" "$SOUT" | grep -c "^tell user:.*NOT committed")" = 1 ]'
 
-# a tracked secret that was modified is not part of the snapshot (the add -u path)
-scase; grepo; printf 'A=1\n' > "$P/.env"; g add -f .env; g commit -q -m env; MAINTIP="$(g rev-parse main)"; printf 'A=2\n' >> "$P/.env"; printf 'two\n' >> "$P/f.txt"; st
-want "a modified tracked .env: STARTED" 0 STARTED
-okif "...the snapshot has f.txt's change but not .env's, the working file keeps it, it is told" '[ "$(g show HEAD:.env)" = "A=1" ] && [ "$(g show HEAD:f.txt | wc -l | tr -d " ")" = 2 ] && grep -q "A=2" "$P/.env" && printf "%s" "$SOUT" | grep -q "^tell user:.*\.env"'
+SECRETISH="src/auth/password_reset.py .env.example java/ApiKeyService.java .env"
+edits_in_snapshot() { local f; for f in $SECRETISH; do [ "$(g show "HEAD:$f" | tail -n 1)" = "edit-$f" ] || return 1; done; edits_in_files; }
+edits_in_files() { local f; for f in $SECRETISH; do grep -q "edit-$f" "$P/$f" || return 1; done; }
+# a tracked file whose name looks like a secret is part of the snapshot (it is in the history already; the snapshot is local)
+scase; grepo; mkdir -p "$P/src/auth" "$P/java"; for f in src/auth/password_reset.py .env.example java/ApiKeyService.java .env; do printf 'v1\n' > "$P/$f"; done
+g add -f -A; g commit -q -m secretish; MAINTIP="$(g rev-parse main)"; for f in src/auth/password_reset.py .env.example java/ApiKeyService.java .env; do printf 'edit-%s\n' "$f" >> "$P/$f"; done; printf 'two\n' >> "$P/f.txt"; st
+want "modified tracked files with secret-looking names: STARTED" 0 STARTED
+TG="$(printf '%s\n' "$SOUT" | sed -n 's/^tag: //p')"
+okif "...all uncommitted edits are in the snapshot, the working files keep them" 'edits_in_snapshot && [ "$(g show HEAD:f.txt | wc -l | tr -d " ")" = 2 ] && [ "$(g rev-parse HEAD~1)" = "$MAINTIP" ]'
+okif "...and they survive git reset --hard <tag>" 'g reset -q --hard "$TG" && edits_in_files'
+okif "...and nothing is told as left untracked for them" '! printf "%s" "$SOUT" | grep -q "^tell user:.*NOT committed"'
 scase; grepo; printf 'A=1\n' > "$P/.env"; g add -f .env; g commit -q -m env; MAINTIP="$(g rev-parse main)"; printf 'A=2\n' >> "$P/.env"; st
-okif "only a tracked secret changed: no snapshot commit at all, STARTED" '[ "$SCODE" = 0 ] && [ "$(g rev-parse HEAD)" = "$MAINTIP" ] && grep -q "A=2" "$P/.env"'
+okif "only a tracked secret-named file changed: it gets a snapshot commit, STARTED" '[ "$SCODE" = 0 ] && [ "$(g rev-parse HEAD~1)" = "$MAINTIP" ] && [ "$(g show HEAD:.env | tail -n 1)" = "A=2" ]'
+# a subfolder project: git prints top-relative paths; tracked ones outside and inside the folder are in the snapshot, an untracked secret inside is told
+scase; grepo; mkdir -p "$P/sub"; printf 'k\n' > "$P/.env.local"; printf 'k\n' > "$P/sub/secrets.yaml"; g add -f -A; g commit -q -m s; printf 'e\n' >> "$P/.env.local"; printf 'e\n' >> "$P/sub/secrets.yaml"; printf 'new\n' > "$P/sub/.env"; SROOT="$P/sub"; st; SROOT=""
+okif "subfolder project: tracked secret-named edits (inside and outside the folder) are in the snapshot, the new untracked .env is not and is told" '[ "$SCODE" = 0 ] && [ "$(g show HEAD:.env.local | tail -n 1)" = e ] && [ "$(g show HEAD:sub/secrets.yaml | tail -n 1)" = e ] && ! g ls-files | grep -qx sub/.env && printf "%s" "$SOUT" | grep -q "^tell user:.*NOT committed.*\.env"'
 
 # an operation in progress: refused, nothing changed
 for op in MERGE_HEAD CHERRY_PICK_HEAD REVERT_HEAD BISECT_LOG rebase-merge rebase-apply; do
@@ -373,5 +383,50 @@ if [ -n "$PY" ]; then
   okif "no *.autopilot-tmp file remains after a failed save" '[ -z "$(find "$P/.claude" -name "*.autopilot-tmp")" ]'
   chmod 644 "$P/.claude/settings.local.json" 2>/dev/null
 fi
+
+
+# 18. review round 3
+# fresh git init with v1 leftovers: not part of the snapshot, so a second start is not refused as foreign state
+scase; printf 'print(1)\n' > "$P/a.py"; mkdir -p "$P/.claude"; printf 'old log\n' > "$P/.claude/autopilot-log.md"; printf 'x\n' > "$P/.claude/autopilot.on"; st
+okif "fresh init with v1 leftovers: the snapshot has a.py but nothing under .claude/autopilot*, the log migrated" '[ "$SCODE" = 0 ] && g ls-files | grep -qx a.py && ! g ls-files | grep -q "autopilot" && grep -qx "old log" "$A/log.md" && [ ! -e "$P/.claude/autopilot.on" ]'
+NONCE1="zzzzzzzz9999"; st; NONCE1="abcdefgh1234"
+okif "...a second start is not refused" '[ "$SCODE" = 0 ]'
+
+# the exclude check: a subfolder with the right prefixed entry already there gets no second line, however often it starts
+scase; grepo; mkdir -p "$P/sub"; printf 'sub/.claude/autopilot/\n' >> "$P/.git/info/exclude"; SROOT="$P/sub"; st; NONCE1="zzzzzzzz9999"; st; NONCE1="abcdefgh1234"; SROOT=""
+okif "subfolder with the prefixed exclude line: no duplicate after repeated starts" '[ "$(grep -cxF "sub/.claude/autopilot/" "$P/.git/info/exclude")" = 1 ] && [ -z "$(g status --porcelain)" ]'
+# a path with a leading # and glob characters is escaped in the exclude entry
+scase; grepo; mkdir -p "$P/#notes" "$P/a[b]"; SROOT="$P/#notes"; st; want "a folder named #notes: STARTED" 0 STARTED
+okif "...escaped entry, the state folder is ignored, git status clean" 'grep -qxF "\\#notes/.claude/autopilot/" "$P/.git/info/exclude" && g check-ignore -q --no-index "#notes/.claude/autopilot/on" && [ -z "$(g status --porcelain)" ]'
+NONCE1="zzzzzzzz9999"; st; NONCE1="abcdefgh1234"
+okif "...and a repeated start adds no second line" '[ "$(wc -l < "$P/.git/info/exclude" | tr -d " ")" = "$(sort -u "$P/.git/info/exclude" | wc -l | tr -d " ")" ] && [ "$(grep -c "notes" "$P/.git/info/exclude")" = 1 ]'
+scase; grepo; mkdir -p "$P/a[b]c"; SROOT="$P/a[b]c"
+if g -C "$P/a[b]c" rev-parse >/dev/null 2>&1; then st; SROOT=""
+okif "a folder with glob characters: escaped entry, state folder ignored, status clean" 'grep -qxF "a\\[b\\]c/.claude/autopilot/" "$P/.git/info/exclude" && [ -z "$(g status --porcelain)" ]'
+else SROOT=""; ok "glob characters in a folder name (skipped: this git cannot open such a path)"; fi
+
+# the stale-lock steal: one winner. A lost rename (someone else took the stale lock) must not go on
+scase; grepo; mkdir -p "$A/.startlock" "$C/shim"; ago 5 "$A/.startlock"
+REALMV="$(command -v mv)"; printf '#!/bin/sh\ncase "$1" in *.startlock) exit 1 ;; esac\nexec "%s" "$@"\n' "$REALMV" > "$C/shim/mv"; chmod +x "$C/shim/mv"
+PATH="$C/shim:$PATH" st
+okif "a stale lock whose rename is lost to another stealer: REFUSED busy, no flag, branch untouched" '[ "$SCODE" = 2 ] && printf "%s" "$SOUT" | grep -q "another start is running" && [ ! -e "$A/on" ] && [ "$(g symbolic-ref --short HEAD)" = main ]'
+scase; grepo; mkdir -p "$A/.startlock"; ago 5 "$A/.startlock"; st
+okif "a stolen stale lock leaves no .stale.* leftovers" '[ "$SCODE" = 0 ] && [ -z "$(ls -A "$A" | grep stale)" ]'
+
+# the index goes back through index.lock: an existing index.lock is never overwritten around, the user is told
+scase; grepo; printf 'staged\n' > "$P/s.txt"; g add s.txt; printf 'more\n' >> "$P/f.txt"; mkdir -p "$P/.git/hooks"
+printf '#!/bin/sh\n: > "$(git rev-parse --git-dir)/index.lock"\nexit 1\n' > "$P/.git/hooks/pre-commit"; chmod +x "$P/.git/hooks/pre-commit"; st
+okif "index.lock present when the index must be restored: REFUSED, says so, the lock is not touched, a copy of the index is kept" '[ "$SCODE" = 2 ] && printf "%s" "$SOUT" | grep -q "index.lock" && [ -f "$P/.git/index.lock" ] && [ -f "$P/.git/index.autopilot-saved" ]'
+scase; grepo; printf 'staged\n' > "$P/s.txt"; g add s.txt; printf 'more\n' >> "$P/f.txt"; mkdir -p "$P/.git/hooks"; printf '#!/bin/sh\nexit 1\n'> "$P/.git/hooks/pre-commit"; chmod +x "$P/.git/hooks/pre-commit"; st
+okif "a normal index restore leaves no index.lock or saved copy" '[ "$SCODE" = 2 ] && [ ! -e "$P/.git/index.lock" ] && [ ! -e "$P/.git/index.autopilot-saved" ]'
+
+# an operation in progress is refused only where the user's checkout would be touched
+scase; grepo; printf 'isolation=worktree\n' > "$CF/autopilot.conf"; g rev-parse HEAD > "$P/.git/MERGE_HEAD"; st
+okif "isolation=worktree with a merge in progress: not refused (the user's checkout is not touched)" '[ "$SCODE" = 0 ] && printf "%s\n" "$SOUT" | grep -qx "mode: worktree"'
+scase; grepo; g rev-parse HEAD > "$P/.git/MERGE_HEAD"; st
+okif "isolation=branch with a merge in progress: still REFUSED" '[ "$SCODE" = 2 ]'
+
+# docs
+okif "start-manual.md: secret rule is for untracked files only, in-progress operations are refused" 'grep -q "tracked files always" "$REPO/skills/autopilot/references/start-manual.md" && grep -qi "operation in progress" "$REPO/skills/autopilot/references/start-manual.md"'
 
 fi
