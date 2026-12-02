@@ -141,7 +141,8 @@ Haiku's own work. Users judge autopilot by how far their limits go, so spend lik
 - Always set the subagent model explicitly (otherwise it inherits the main model): **haiku** —
   search, reading and summarising, running tests and extracting failures, edits from an exact pattern;
   **sonnet** — development from a clear plan, tests, docs, and the regular review rounds; **opus** —
-  architecture, hard bugs, and the review round that would confirm Convergence (section 6). Unsure
+  architecture, hard bugs, reviews of security-critical changes and the review round that would confirm
+  Convergence (section 6) — measured 02.12: sonnet rounds missed data-loss bugs that opus then found. Unsure
   whether Haiku copes 100% — take Sonnet: redoing costs more.
 - Plugin agents pin a model; the `model` you pass overrides it: `autopilot:architect` (opus),
   `autopilot:reviewer` (sonnet; pass `model: "opus"` for the Convergence round), `autopilot:scout`

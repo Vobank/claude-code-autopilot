@@ -341,7 +341,7 @@ if [ -f "$conf" ]; then
   fi
   [ "$fails" = "$bad0" ] && [ "$warns" = "$warn0" ] && ok "autopilot.conf parses cleanly"
 else
-  ok "no autopilot.conf (defaults: 70% limits, Sunday free, idle_limit 6, stale_minutes 30)"
+  ok "no autopilot.conf (defaults: 70% limits, Sunday free, idle_limit 3, stale_minutes 30)"
 fi
 
 # --- the run: orphaned flag -----------------------------------------------------------------------------------------
