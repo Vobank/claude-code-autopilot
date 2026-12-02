@@ -324,6 +324,10 @@ want_nopause "stop word inside a sentence: подожди, сначала тес
 new_case; rm -f "$A/on"; SID=pz2
 want_nopause "no run on: a bare stop word pauses nothing" 'стоп'
 new_case; SID=pz3; : > "$(PU)"
+intent 'Another Claude session sent a message: <agent-message from="x">done</agent-message>'
+[ -z "$IOUT" ] && [ -e "$(PU)" ] && ok "a subagent report is not the user: the pause stays" || bad "agent message lifted the pause" "$IOUT"
+intent '<task-notification><task-id>b1</task-id><status>completed</status></task-notification>'
+[ -z "$IOUT" ] && [ -e "$(PU)" ] && ok "a task notification is not the user: the pause stays" || bad "notification lifted the pause" "$IOUT"
 intent 'сделай ещё тест'
 case "$IOUT" in *"Pause lifted"*"continue the autopilot work"*) ok "next prompt while paused: pause lifted message" ;; *) bad "pause lifted message" "$IOUT" ;; esac
 [ ! -e "$(PU)" ] && ok "next prompt while paused: the marker is removed" || bad "pause marker" "left behind"
