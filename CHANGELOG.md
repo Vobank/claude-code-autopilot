@@ -12,6 +12,11 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions follo
   (and security-critical changes). On Haiku runs the Opus reviewer cost more than all the model's own work.
 - Skill section 3 ("Token economy") rewritten around the measured cost model (calls × context): no polling
   of background agents, no invented rounds after the bar is met, a log under ~8 KB read by section.
+- Token diet, start: the ~17 KB start procedure of skill section 1 (re-read on every model call of every run, and
+  5-8 calls to perform) is now the script `scripts/autopilot-start.sh`: one call does foreign-state and
+  other-session checks, limits, git snapshot, branch/worktree, run file, status line, block cap and the flag (last),
+  and prints `STARTED`/`CONTINUED`/`REFUSED` with short `tell user:` lines. SKILL.md shrinks by about 14 KB; the full
+  manual procedure moved verbatim to `references/start-manual.md` (standalone installs, and the reference for the script).
 - Arena report: time to solve, calls, start context, tokens to solve, share of tokens spent after solving and
   the cost multiple against the run without the plugin; tokens and turns now summed over every Stop-hook
   segment (they were taken from the last segment only and under-counted autopilot runs 6–10×).

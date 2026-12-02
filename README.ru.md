@@ -654,7 +654,7 @@ hooks/hooks.json                   регистрирует Stop-хук, защ�
                                    (PreToolUse на каждый инструмент, PostToolUse на вызовы мира arms), task-confirm и надёжный старт (UserPromptSubmit)
 scripts/                           исходники хука, защиты от заражения, строки состояния, doctor, отчёта для проверки, worktree и канареек;
                                    autopilot-task-{gate,confirm,start,stop,report,lib}.sh (режим задания); autopilot-try.sh;
-                                   autopilot-start-intent.sh (надёжный старт)
+                                   autopilot-start-intent.sh (надёжный старт), autopilot-start.sh (сам старт одним вызовом)
 tests/run.sh                       набор тестов (Linux, macOS, Git Bash)
 evals/                             поведенческие evals для `claude plugin eval`
 tools/build.sh, tools/package.sh   встраивают скрипты в навык; собирают autopilot.zip
