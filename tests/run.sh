@@ -100,6 +100,7 @@ expect() {
   esac
 }
 ON="AUTOPILOT IS ON"
+ONI=$'\033[2;32m●\033[0m autopilot: on'   # the status line's left indicator while a run is on
 
 echo "Stop hook: basics"
 new_case; rm "$A/on"; touch "$A/.stamp" "$A/.idle" "$A/unlocked"; hook
@@ -726,13 +727,13 @@ line "{\"rate_limits\":{\"five_hour\":{\"used_percentage\":7,\"resets_at\":$((NO
 [ "$OUT" = "5h: 7%" ] && ok "lang=de: the status line has no German, English labels" || bad "lang=de" "output: $OUT"
 rm "$H/.claude/autopilot.conf"
 line "{\"workspace\":{\"project_dir\":\"$P\"},\"rate_limits\":{\"five_hour\":{\"used_percentage\":7,\"resets_at\":$((NOW + 60))}}}"
-[ "$OUT" = "5h: 7% · ▶ autopilot" ] && ok "marker while autopilot runs in the project" || bad "autopilot marker" "output: $OUT"
+[ "$OUT" = "$ONI · 5h: 7% · ▶ autopilot" ] && ok "marker while autopilot runs in the project" || bad "autopilot marker" "output: $OUT"
 printf 'session=own-1
 ' > "$A/on"
 line "{\"session_id\":\"other-2\",\"workspace\":{\"project_dir\":\"$P\"},\"rate_limits\":{\"five_hour\":{\"used_percentage\":7,\"resets_at\":$((NOW + 60))}}}"
 [ "$OUT" = "5h: 7%" ] && ok "no marker in a session that does not own the run" || bad "foreign marker" "output: $OUT"
 line "{\"session_id\":\"own-1\",\"workspace\":{\"project_dir\":\"$P\"},\"rate_limits\":{\"five_hour\":{\"used_percentage\":7,\"resets_at\":$((NOW + 60))}}}"
-[ "$OUT" = "5h: 7% · ▶ autopilot" ] && ok "marker in the owning session" || bad "owner marker" "output: $OUT"
+[ "$OUT" = "$ONI · 5h: 7% · ▶ autopilot" ] && ok "marker in the owning session" || bad "owner marker" "output: $OUT"
 # A linked state directory or .claude (the hook ignores both) shows no marker.
 mkdir -p "$C/real/autopilot" "$C/realc/.claude/autopilot" "$C/lp/.claude" "$C/lc"
 printf 'session=own-1\n' > "$C/real/autopilot/on"; printf 'session=own-1\n' > "$C/realc/.claude/autopilot/on"
@@ -747,7 +748,7 @@ line "{\"rate_limits\":{\"five_hour\":{\"used_percentage\":5,\"resets_at\":$((NO
 [ "$OUT" = "my line" ] && grep -q '^five_pct=5$' "$H/.claude/autopilot-usage" \
   && ok "user's previous status line is kept" || bad "previous status line" "output: $OUT"
 line "{\"workspace\":{\"project_dir\":\"$P\"}}"
-[ "$OUT" = "my line · ▶ autopilot" ] && ok "previous line + autopilot marker" || bad "previous line + marker" "output: $OUT"
+[ "$OUT" = "$ONI · my line · ▶ autopilot" ] && ok "previous line + autopilot marker" || bad "previous line + marker" "output: $OUT"
 # The saved "previous" line is the autopilot line itself: must not recurse forever (portable watchdog, no timeout(1) on macOS).
 printf 'bash "%s"\n' "$LINE" > "$H/.claude/hooks/autopilot-statusline-orig.sh"
 ( printf '{"rate_limits":{"five_hour":{"used_percentage":3,"resets_at":%s}}}' $((NOW + 60)) | HOME="$H" "$SH" "$LINE" > "$C/rec.out" ) &
@@ -1208,13 +1209,13 @@ done
 # Status line: verified/claimed next to the autopilot marker, from bar-status.
 printf 'updated=1\ntotal=12\nclaimed=9\nverified=7\n' > "$A/bar-status"; : > "$A/on"
 line "{\"workspace\":{\"project_dir\":\"$P\"}}"
-[ "$OUT" = "▶ autopilot · verified 7/12 · claimed 9/12" ] && ok "status line: verified X/Y · claimed Z/Y next to the marker" || bad "status line verified" "$OUT"
+[ "$OUT" = "$ONI · ▶ autopilot · verified 7/12 · claimed 9/12" ] && ok "status line: verified X/Y · claimed Z/Y next to the marker" || bad "status line verified" "$OUT"
 printf 'lang=ru\n' > "$H/.claude/autopilot.conf"; line "{\"workspace\":{\"project_dir\":\"$P\"}}"; rm -f "$H/.claude/autopilot.conf"
-[ "$OUT" = "▶ автопилот · проверено 7/12 · заявлено 9/12" ] && ok "status line: Russian labels for verified/claimed" || bad "status line verified ru" "$OUT"
+[ "$OUT" = "$ONI · ▶ автопилот · проверено 7/12 · заявлено 9/12" ] && ok "status line: Russian labels for verified/claimed" || bad "status line verified ru" "$OUT"
 printf 'total=x\nclaimed=9\nverified=7\n' > "$A/bar-status"; line "{\"workspace\":{\"project_dir\":\"$P\"}}"
-[ "$OUT" = "▶ autopilot" ] && ok "status line: a garbled bar-status shows nothing extra" || bad "status line garbled bar-status" "$OUT"
+[ "$OUT" = "$ONI · ▶ autopilot" ] && ok "status line: a garbled bar-status shows nothing extra" || bad "status line garbled bar-status" "$OUT"
 rm -f "$A/on"; printf 'total=12\nclaimed=9\nverified=7\n' > "$A/bar-status"; line "{\"workspace\":{\"project_dir\":\"$P\"}}"
-[ -z "$OUT" ] && ok "status line: no verified/claimed while autopilot is off" || bad "status line off" "$OUT"
+[ "$OUT" = "autopilot: off" ] && ok "status line: no verified/claimed while autopilot is off" || bad "status line off" "$OUT"
 # Review packet: the verified/claimed line and the gap under "Readiness and bar", and in the PR notes.
 vb_case; vb "$P"; rep; rpt="$(cat "$A/report.md" 2>/dev/null)"
 case "$rpt" in *"## Readiness and bar"*"Bar: 7 of 9 criteria met."*"Verified 3/9 · claimed 7/9"*"Gap — claimed [x] but not verified by a check (4):"*"- [x] Lint is clean — check fails"*"## What was done"*) ok "report: verified vs claimed and the gap under Readiness and bar" ;; *) bad "report verified" "$rpt" ;; esac

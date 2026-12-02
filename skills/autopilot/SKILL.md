@@ -275,8 +275,8 @@ set, otherwise `~/.claude`.
    conversation has nothing, infer it from the README, code and commit history: what the project is
    and who it is for.
 
-8. **Tell the user briefly, in their language, and start immediately:** "Autopilot is on. To stop:
-   Esc, then 'stop'. To ask how much is left: Esc and ask." With isolation add the worktree path and
+8. **Tell the user briefly, in their language, and start immediately:** "Autopilot is on. To pause: Esc, then "stop" (autopilot stays on and resumes with your next message). To switch off: "turn off autopilot".
+   To ask how much is left: Esc and ask." With isolation add the worktree path and
    branch: "I work in <worktree> on autopilot/…; your checkout stays yours." If Claude Code asks permission for
    commands, add: "So I don't sit waiting for permissions, allow the routine commands for this project
    or switch the mode with Shift+Tab — for long unattended runs a container or VM is the safest
@@ -533,7 +533,10 @@ The canary is hidden from the reviewer, not sandboxed. Say the canary recall in 
 
 ## 7. If the user writes during work
 
-- **"Stop", "enough", "стоп", "хватит", "стой"** — section 9.
+- **A bare "stop", "wait", "pause", "стоп", "стой", "хватит", "пауза", "подожди"** — a PAUSE, not a switch-off: end this
+  answer now with a one-line status; autopilot stays on (the prompt hook writes `.claude/autopilot/paused-user`, the
+  Stop hook lets the turn end) and the next message resumes it. Only a phrase naming autopilot switches it off
+  ("turn off autopilot", «выключи автопилот», "stop autopilot", `/autopilot stop`, `/autopilot:stop`) — section 9.
 - **"How much is left?", "How ready is it?", "Сколько ещё нужно?", "Насколько готово?"**
   1. Recompute from the log: which bar criteria are met, what remains in the plan and what it adds up
      to. Correct the estimates by your real pace: compare estimate vs. actual in "Done" and the archive.
@@ -591,12 +594,12 @@ The canary is hidden from the reviewer, not sandboxed. Say the canary recall in 
 
 ## 9. Stopping
 
-When the user asks to stop:
+When the user asks to switch autopilot off (an explicit phrase naming it; a bare "stop"/«стоп» is only a pause, section 7):
 
 1. First record the user's request: `touch '<project root>/.claude/autopilot/stop'` — the plugin's flag guard (a
    PreToolUse hook; standalone installs have none, write the file all the same) refuses removing the flag without it
    (or a passed deadline); never create it unless the user asked to stop. It counts only after the user's own stop in
-   this session (their prompt: stop, «стоп», /autopilot stop, /autopilot:stop — the prompt hook records it), or the
+   this session (their prompt: "stop autopilot", «выключи автопилот», /autopilot stop, /autopilot:stop — the prompt hook records it; a bare "stop" is not one), or the
    panel's/phone's `stop=1`: a stop file you write on your own is ignored and removed, and the run goes on. Then settle the run file while the flag still exists (afterwards an earlier run's leftover could not be
    told from this run's), with the settle script — the same code the Stop hook runs when it switches
    autopilot off itself. Pass the absolute project root (the hook's messages show it), whatever directory

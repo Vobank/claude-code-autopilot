@@ -110,6 +110,7 @@ cfgdir="${CLAUDE_CONFIG_DIR:-$HOME/.claude}"
 root="${CLAUDE_PROJECT_DIR:-${cwd:-$PWD}}"
 d="$root/.claude/autopilot"
 flag="$d/on"; log="$d/log.md"; stamp="$d/.stamp"; idlef="$d/.idle"; progf="$d/.progress"; unl="$d/unlocked"; pausef="$d/.paused"
+pauseu="$d/paused-user"   # the user paused the answer with a bare "stop" (prompt hook): the turn may end, autopilot stays on
 stopf="$d/stop"   # a stop request: the panel's or phone app's Stop, /autopilot:stop, the skill's section 9
 
 # A standalone copy (~/.claude/hooks) steps aside when the plugin is enabled anywhere: the plugin's hook does the job.
@@ -261,6 +262,7 @@ sched_eff() {   # applies the picked rule to the caller's lim5 / limw (percent, 
 # <<< schedule
 
 if [ ! -f "$flag" ]; then
+  rm -f "$pauseu" 2>/dev/null   # no run, no pause
   # Autopilot was switched off by a stop whose reason ("finish, commit, give the summary") Claude Code may
   # have dropped (block cap, --max-turns). This session's next stop says whether it arrived: in a turn that
   # reason started (stop_hook_active) it did — forget it; in a fresh turn it may not have — repeat it once.
@@ -420,7 +422,7 @@ settle() {
 }
 # --- end settle ---
 # Every switch-off by the hook settles the run file first (as the stop flow does), while the flag still exists.
-off() { settle "$d"; rm -f "$flag" "$stamp" "$idlef" "$progf" "$pausef" "$unl" "$stopf" "$offnote"; }
+off() { settle "$d"; rm -f "$flag" "$stamp" "$idlef" "$progf" "$pausef" "$unl" "$stopf" "$offnote" "$pauseu"; }
 offblock() {   # switch autopilot off, remember the reason until it is known to have arrived, block with it
   # Phone messages still waiting would be deleted at the next stop (autopilot is off): hand over all that fit
   # a generous budget now, and say plainly how many were not delivered.
@@ -926,6 +928,10 @@ if [ -n "$stopreq" ]; then
   offblock "Stop was requested (panel, phone app or /autopilot:stop) and autopilot is now OFF. Start nothing new: bring the current change to a working state or revert it, commit, update $logref and give the user the summary from section 9 (Stopping) of the autopilot skill, in their language."
 fi
 
+# Paused by the user (a bare "stop"/«стоп», recorded by the prompt hook): let this turn end and keep autopilot on; the
+# user's next message lifts the pause. An explicit stop (above) wins; the deadline is checked after the next message.
+if [ -f "$pauseu" ] && [ ! -L "$pauseu" ]; then rm -f "$stamp" "$idlef"; exit 0; fi
+
 # Deadline.
 if [ -n "$deadline" ] && [ "$now" -ge "$deadline" ]; then
   offblock "The autopilot deadline has passed and autopilot is now OFF. Finish the current step, update $logref and give the user the summary from section 9 (Stopping) of the autopilot skill, in their language."
@@ -1142,6 +1148,7 @@ block "AUTOPILOT IS ON: the user has not said stop, so you must not end your tur
 # Pure bash parsing (no sed/grep forks) — status lines refresh often and forks are slow on Windows.
 input="$(cat)"
 cr=$'\r'; nl=$'\n'; bom=$'\xef\xbb\xbf'   # ANSI-C quotes only outside ${...}: bash 3.2 does not expand them inside
+esc=$'\033'
 flat="${input//$cr/}"; flat="${flat//$nl/}"
 cfgdir="${CLAUDE_CONFIG_DIR:-$HOME/.claude}"
 
@@ -1196,7 +1203,7 @@ if [ "$lang" = ru ]; then l5="5ч"; lw="неделя"; lap="автопилот";
 str project_dir; proj="$R"; if [ -z "$proj" ]; then str current_dir; proj="$R"; fi
 # Shown only in the session that owns the run (or while the flag has no owner yet). A linked `.claude`, state
 # directory or flag is ignored, as the hook ignores it (a cloned repository could point it at another project).
-mark=""
+mark=""; ind=""   # ind: the left indicator "● autopilot: on" / "autopilot: paused" / "autopilot: off" (English, dim)
 if [ -n "$proj" ] && [ -f "$proj/.claude/autopilot/on" ] && [ ! -L "$proj/.claude/autopilot/on" ] \
    && [ ! -L "$proj/.claude/autopilot" ] && [ ! -L "$proj/.claude" ]; then
   str session_id; me="$R"; owner=""; i=0
@@ -1206,7 +1213,10 @@ if [ -n "$proj" ] && [ -f "$proj/.claude/autopilot/on" ] && [ ! -L "$proj/.claud
   done < "$proj/.claude/autopilot/on"
   case "$owner" in *[!A-Za-z0-9_-]*) owner="" ;; esac
   # Mirror the hook: owned runs show only in the owner; an unowned flag only where no session id is known.
-  if { [ -n "$owner" ] && [ "$owner" = "$me" ]; } || { [ -z "$owner" ] && [ -z "$me" ]; }; then mark="▶ $lap"; fi
+  if { [ -n "$owner" ] && [ "$owner" = "$me" ]; } || { [ -z "$owner" ] && [ -z "$me" ]; }; then
+    mark="▶ $lap"; ind="${esc}[2;32m●${esc}[0m autopilot: on"
+    [ -f "$proj/.claude/autopilot/paused-user" ] && [ ! -L "$proj/.claude/autopilot/paused-user" ] && ind="autopilot: paused"   # the user said a bare "stop"
+  fi
   # Verified vs claimed bar criteria, from the last autopilot-verify-bar.sh run (header lines only, bounded).
   bs="$proj/.claude/autopilot/bar-status"
   if [ -n "$mark" ] && [ -f "$bs" ] && [ ! -L "$bs" ]; then
@@ -1222,6 +1232,9 @@ if [ -n "$proj" ] && [ -f "$proj/.claude/autopilot/on" ] && [ ! -L "$proj/.claud
     esac
   fi
 fi
+# Off: a log from an earlier run, no flag (never for the home directory, where a stray log is not a project's).
+if [ -z "$ind" ] && [ -n "$proj" ] && [ "$proj" != "$HOME" ] && [ ! -e "$proj/.claude/autopilot/on" ] \
+   && [ -f "$proj/.claude/autopilot/log.md" ] && [ ! -L "$proj/.claude/autopilot" ] && [ ! -L "$proj/.claude" ]; then ind="autopilot: off"; fi
 
 # Active schedule= rule (autopilot-schedule.sh next to this script; without it no rule is shown). The weekly reset
 # comes from the usage file, like the hook's, so both pick the same rule. A line that does not parse is shown as such.
@@ -1250,13 +1263,14 @@ if [ -f "$orig" ] && [ -z "${AUTOPILOT_STATUSLINE:-}" ]; then
   # The user's previous status line. The guard variable stops infinite recursion if that command
   # turns out to be this very script.
   prev="$(printf '%s' "$input" | AUTOPILOT_STATUSLINE=1 bash "$orig")"
-  if [ -n "$mark" ]; then printf '%s\n' "${prev:+$prev · }$mark"; else printf '%s\n' "$prev"; fi
+  if [ -n "$mark" ]; then prev="${prev:+$prev · }$mark"; fi
+  printf '%s\n' "${ind:+$ind${prev:+ · }}$prev"
 else
   out=""
   [ -n "$fp" ] && out="$l5: ${fp%%.*}%"
   [ -n "$wp" ] && out="${out:+$out · }$lw: ${wp%%.*}%"
   [ -n "$mark" ] && out="${out:+$out · }$mark"
-  printf '%s\n' "$out"
+  printf '%s\n' "${ind:+$ind${out:+ · }}$out"
 fi
 ```
 <!-- end: scripts/autopilot-statusline.sh -->

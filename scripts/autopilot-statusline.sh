@@ -6,6 +6,7 @@
 # Pure bash parsing (no sed/grep forks) — status lines refresh often and forks are slow on Windows.
 input="$(cat)"
 cr=$'\r'; nl=$'\n'; bom=$'\xef\xbb\xbf'   # ANSI-C quotes only outside ${...}: bash 3.2 does not expand them inside
+esc=$'\033'
 flat="${input//$cr/}"; flat="${flat//$nl/}"
 cfgdir="${CLAUDE_CONFIG_DIR:-$HOME/.claude}"
 
@@ -60,7 +61,7 @@ if [ "$lang" = ru ]; then l5="5ч"; lw="неделя"; lap="автопилот";
 str project_dir; proj="$R"; if [ -z "$proj" ]; then str current_dir; proj="$R"; fi
 # Shown only in the session that owns the run (or while the flag has no owner yet). A linked `.claude`, state
 # directory or flag is ignored, as the hook ignores it (a cloned repository could point it at another project).
-mark=""
+mark=""; ind=""   # ind: the left indicator "● autopilot: on" / "autopilot: paused" / "autopilot: off" (English, dim)
 if [ -n "$proj" ] && [ -f "$proj/.claude/autopilot/on" ] && [ ! -L "$proj/.claude/autopilot/on" ] \
    && [ ! -L "$proj/.claude/autopilot" ] && [ ! -L "$proj/.claude" ]; then
   str session_id; me="$R"; owner=""; i=0
@@ -70,7 +71,10 @@ if [ -n "$proj" ] && [ -f "$proj/.claude/autopilot/on" ] && [ ! -L "$proj/.claud
   done < "$proj/.claude/autopilot/on"
   case "$owner" in *[!A-Za-z0-9_-]*) owner="" ;; esac
   # Mirror the hook: owned runs show only in the owner; an unowned flag only where no session id is known.
-  if { [ -n "$owner" ] && [ "$owner" = "$me" ]; } || { [ -z "$owner" ] && [ -z "$me" ]; }; then mark="▶ $lap"; fi
+  if { [ -n "$owner" ] && [ "$owner" = "$me" ]; } || { [ -z "$owner" ] && [ -z "$me" ]; }; then
+    mark="▶ $lap"; ind="${esc}[2;32m●${esc}[0m autopilot: on"
+    [ -f "$proj/.claude/autopilot/paused-user" ] && [ ! -L "$proj/.claude/autopilot/paused-user" ] && ind="autopilot: paused"   # the user said a bare "stop"
+  fi
   # Verified vs claimed bar criteria, from the last autopilot-verify-bar.sh run (header lines only, bounded).
   bs="$proj/.claude/autopilot/bar-status"
   if [ -n "$mark" ] && [ -f "$bs" ] && [ ! -L "$bs" ]; then
@@ -86,6 +90,9 @@ if [ -n "$proj" ] && [ -f "$proj/.claude/autopilot/on" ] && [ ! -L "$proj/.claud
     esac
   fi
 fi
+# Off: a log from an earlier run, no flag (never for the home directory, where a stray log is not a project's).
+if [ -z "$ind" ] && [ -n "$proj" ] && [ "$proj" != "$HOME" ] && [ ! -e "$proj/.claude/autopilot/on" ] \
+   && [ -f "$proj/.claude/autopilot/log.md" ] && [ ! -L "$proj/.claude/autopilot" ] && [ ! -L "$proj/.claude" ]; then ind="autopilot: off"; fi
 
 # Active schedule= rule (autopilot-schedule.sh next to this script; without it no rule is shown). The weekly reset
 # comes from the usage file, like the hook's, so both pick the same rule. A line that does not parse is shown as such.
@@ -114,11 +121,12 @@ if [ -f "$orig" ] && [ -z "${AUTOPILOT_STATUSLINE:-}" ]; then
   # The user's previous status line. The guard variable stops infinite recursion if that command
   # turns out to be this very script.
   prev="$(printf '%s' "$input" | AUTOPILOT_STATUSLINE=1 bash "$orig")"
-  if [ -n "$mark" ]; then printf '%s\n' "${prev:+$prev · }$mark"; else printf '%s\n' "$prev"; fi
+  if [ -n "$mark" ]; then prev="${prev:+$prev · }$mark"; fi
+  printf '%s\n' "${ind:+$ind${prev:+ · }}$prev"
 else
   out=""
   [ -n "$fp" ] && out="$l5: ${fp%%.*}%"
   [ -n "$wp" ] && out="${out:+$out · }$lw: ${wp%%.*}%"
   [ -n "$mark" ] && out="${out:+$out · }$mark"
-  printf '%s\n' "$out"
+  printf '%s\n' "${ind:+$ind${out:+ · }}$out"
 fi
