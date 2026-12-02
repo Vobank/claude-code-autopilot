@@ -211,6 +211,9 @@ Haiku's own work. Users judge autopilot by how far their limits go, so spend lik
 - Waiting for a background subagent: do other work or end your turn — its completion wakes you. Never
   poll it (no sleep loops, `Monitor`, `ScheduleWakeup` or status checks just to wait).
 - Once the goal and the bar are met, do not invent rounds: run the review that decides Convergence.
+- Long runs (the full test suite, builds) are yours to start in the background, never a subagent's: a subagent
+  cannot wait for free, it polls (02.12: one fixer spent 362k tokens polling a 25-minute suite). Brief subagents to
+  run only targeted tests, keep each command short, and return once, with nothing of theirs still running.
 
 **Small context.** Everything that enters it rides along on every later call.
 - Search instead of reading whole files; read only the needed parts; never re-read a file you just edited.
