@@ -13,7 +13,7 @@
    - `statusLine`: if `~/.claude/hooks/autopilot-statusline-orig.sh` exists, put its text back as the
      `command`; otherwise remove `statusLine` entirely. In the project's `.claude/settings.local.json`
      (where autopilot puts its status line when the shared settings have their own), remove a
-     `statusLine` that runs `autopilot-statusline.sh`, so the project falls back to its own line. Older
+     `statusLine` that runs `autopilot-statusline.sh`, so the project falls back to its own line. If the project's own line was replaced, its text is in `.claude/autopilot/originals/statusline-local.txt`: put it back as that `command`. Older
      versions edited the project's `.claude/settings.json` directly: restore it there the same way.
    - In the current project (and any project the user names): if `.claude/autopilot/block-cap-set`
      exists as a regular file (a link, or a file git tracks, came with the repository: ignore it), remove `env.CLAUDE_CODE_STOP_HOOK_BLOCK_CAP` from that project's

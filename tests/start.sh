@@ -205,13 +205,13 @@ want "a tracked .claude/autopilot.on: REFUSED" 2 REFUSED
 okif "...and still there" '[ -f "$P/.claude/autopilot.on" ] && [ ! -e "$A/on" ]'
 
 # a waiting task flag of another session
-scase; grepo; mkdir -p "$A"; printf 'session=gone-sess\nnonce=ownerown1234\nmode=task\n' > "$A/on"; printf 'status=waiting\n' > "$A/task.md"; touch -d "@$((NOW - 46800))" "$A/task.md"; st
+scase; grepo; mkdir -p "$A"; printf 'session=gone-sess\nnonce=ownerown1234\nmode=task\n' > "$A/on"; printf 'status=waiting\n' > "$A/task.md"; ago 780 "$A/task.md"; st
 okif "a waiting task without task-state, task.md 13 h old: not alive, STARTED" '[ "$SCODE" = 0 ] && printf "%s" "$SOUT" | grep -q "^STARTED"'
 scase; grepo; mkdir -p "$A"; printf 'session=gone-sess\nnonce=ownerown1234\nmode=task\n' > "$A/on"; printf 'status=waiting\n' > "$A/task.md"; st
 okif "a waiting task without task-state, task.md fresh: alive, REFUSED" '[ "$SCODE" = 2 ] && [ -f "$A/on" ] && grep -qx "nonce=ownerown1234" "$A/on"'
-scase; grepo; mkdir -p "$A"; printf 'session=gone-sess\nnonce=ownerown1234\nmode=task\n' > "$A/on"; printf 'status=waiting\n' > "$A/task.md"; touch -d "@$((NOW - 46800))" "$A/task.md"; printf 'wait_at=%s\n' $((NOW + 3600)) > "$A/task-state"; st
+scase; grepo; mkdir -p "$A"; printf 'session=gone-sess\nnonce=ownerown1234\nmode=task\n' > "$A/on"; printf 'status=waiting\n' > "$A/task.md"; ago 780 "$A/task.md"; printf 'wait_at=%s\n' $((NOW + 3600)) > "$A/task-state"; st
 okif "a waiting task whose wait_at is in the future is not alive" '[ "$SCODE" = 0 ]'
-scase; grepo; mkdir -p "$A"; printf 'session=gone-sess\nnonce=ownerown1234\nmode=task\n' > "$A/on"; printf 'status=waiting\n' > "$A/task.md"; touch -d "@$((NOW - 46800))" "$A/task.md"; printf 'wait_at=0\n' > "$A/task-state"; st
+scase; grepo; mkdir -p "$A"; printf 'session=gone-sess\nnonce=ownerown1234\nmode=task\n' > "$A/on"; printf 'status=waiting\n' > "$A/task.md"; ago 780 "$A/task.md"; printf 'wait_at=0\n' > "$A/task-state"; st
 okif "a task-state with wait_at=0 falls back to the 12 h task.md rule" '[ "$SCODE" = 0 ]'
 
 # .gitignore that is a (dangling) link: never written through
@@ -234,7 +234,7 @@ okif "the run tag is the first tag= line" 'printf "%s\n" "$SOUT" | grep -qx "tag
 # the lock
 scase; grepo; mkdir -p "$A/.startlock"; st
 okif "a fresh start lock: REFUSED, the lock is not ours to remove" '[ "$SCODE" = 2 ] && [ -d "$A/.startlock" ] && [ ! -e "$A/on" ] && [ "$(g symbolic-ref --short HEAD)" = main ]'
-scase; grepo; mkdir -p "$A/.startlock"; touch -d "@$((NOW - 300))" "$A/.startlock"; st
+scase; grepo; mkdir -p "$A/.startlock"; ago 5 "$A/.startlock"; st
 okif "a stale start lock (older than 60 s): ignored, STARTED, and the lock is gone afterwards" '[ "$SCODE" = 0 ] && [ ! -e "$A/.startlock" ]'
 scase; grepo; st
 okif "the start lock is removed after a normal start" '[ ! -e "$A/.startlock" ]'
@@ -276,6 +276,101 @@ if [ -n "$PY" ]; then
   # the cap marker only when the save worked (a read-only settings.local.json makes the replace fail on Windows)
   scase; grepo; PLUG="$REPO"; mkdir -p "$P/.claude"; printf '{}\n' > "$P/.claude/settings.local.json"; chmod 444 "$P/.claude/settings.local.json"; st
   okif "block-cap-set marker only if the cap was really saved" 'grep -q "STOP_HOOK_BLOCK_CAP" "$P/.claude/settings.local.json" || { [ ! -e "$A/block-cap-set" ] && ! printf "%s" "$SOUT" | grep -q "8 rounds"; }'
+  chmod 644 "$P/.claude/settings.local.json" 2>/dev/null
+fi
+
+# 17. review round 2: each case below failed on the first review-fixed version of the script
+tracked_all() { local f; for f in "$@"; do g ls-files | grep -qxF -- "$f" || return 1; done; return 0; }
+tracked_none() { local f; for f in "$@"; do g ls-files | grep -qxF -- "$f" && return 1; done; return 0; }
+
+# a subfolder project: an exclude line for the repository root does not cover it
+scase; grepo; mkdir -p "$P/sub"; printf '.claude/autopilot/\n' >> "$P/.git/info/exclude"; SROOT="$P/sub"; st; SROOT=""
+want "subfolder project with a root-only exclude line: STARTED" 0 STARTED
+okif "...the subfolder's state folder is excluded too (git status is clean)" 'g check-ignore -q --no-index sub/.claude/autopilot/on && [ -z "$(g status --porcelain)" ]'
+
+# secrets: case-insensitive, more names, look-alikes stay committed
+scase; mkdir -p "$P/x" "$P/src" "$P/docs"
+SECL=".ENV Credentials.JSON ID_RSA x/prod.env .git-credentials k.ppk s.jks id_ed25519_sk passwords.txt my_api_key.txt apikey.json main.tfstate main.tfstate.backup .pypirc .htpasswd kubeconfig service-account-prod.json auth.json Server.PEM"
+for f in $SECL; do printf 's\n' > "$P/$f"; done
+OKL="src/credentials.py src/credentials_test.go secretary.md docs/secrets-management.md src/app.py"
+for f in $OKL; do printf 'ok\n' > "$P/$f"; done
+st
+want "secrets round 2: STARTED" 0 STARTED
+okif "secrets round 2: upper case names, *.env, .git-credentials, ppk, jks, id_*_sk, passw*, api key, tfstate, pypirc, htpasswd, kubeconfig, service-account, auth.json are not committed" 'tracked_none $SECL'
+okif "secrets round 2: credentials.py, credentials_test.go, secretary.md, secrets-management.md are committed" 'tracked_all $OKL'
+okif "secrets round 2: one tell line for them" '[ "$(printf "%s\n" "$SOUT" | grep -c "^tell user:.*NOT committed")" = 1 ]'
+
+# a tracked secret that was modified is not part of the snapshot (the add -u path)
+scase; grepo; printf 'A=1\n' > "$P/.env"; g add -f .env; g commit -q -m env; MAINTIP="$(g rev-parse main)"; printf 'A=2\n' >> "$P/.env"; printf 'two\n' >> "$P/f.txt"; st
+want "a modified tracked .env: STARTED" 0 STARTED
+okif "...the snapshot has f.txt's change but not .env's, the working file keeps it, it is told" '[ "$(g show HEAD:.env)" = "A=1" ] && [ "$(g show HEAD:f.txt | wc -l | tr -d " ")" = 2 ] && grep -q "A=2" "$P/.env" && printf "%s" "$SOUT" | grep -q "^tell user:.*\.env"'
+scase; grepo; printf 'A=1\n' > "$P/.env"; g add -f .env; g commit -q -m env; MAINTIP="$(g rev-parse main)"; printf 'A=2\n' >> "$P/.env"; st
+okif "only a tracked secret changed: no snapshot commit at all, STARTED" '[ "$SCODE" = 0 ] && [ "$(g rev-parse HEAD)" = "$MAINTIP" ] && grep -q "A=2" "$P/.env"'
+
+# an operation in progress: refused, nothing changed
+for op in MERGE_HEAD CHERRY_PICK_HEAD REVERT_HEAD BISECT_LOG rebase-merge rebase-apply; do
+  scase; grepo; case "$op" in rebase-*) mkdir -p "$P/.git/$op" ;; *) g rev-parse HEAD > "$P/.git/$op" ;; esac; st
+  okif "in progress ($op): REFUSED, branch and folders untouched" '[ "$SCODE" = 2 ] && printf "%s" "$SOUT" | grep -q "^REFUSED" && [ "$(g symbolic-ref --short HEAD)" = main ] && [ ! -e "$P/.claude" ] && [ -z "$(g branch --list "autopilot/*")" ]'
+done
+scase; grepo; g checkout -q -b b1; printf 'x\n' > "$P/f.txt"; g commit -q -a -m b1; g checkout -q main; printf 'y\n' > "$P/f.txt"; g commit -q -a -m m1
+g merge -q b1 >/dev/null 2>&1; rm -f "$P/.git/MERGE_HEAD"; st
+okif "unmerged files without MERGE_HEAD: REFUSED, nothing changed" '[ -n "$(g ls-files -u)" ] && [ "$SCODE" = 2 ] && [ "$(g symbolic-ref --short HEAD)" = main ] && [ ! -e "$A" ]'
+# ...and a refusal leaves a v1 log where it was
+scase; grepo; mkdir -p "$P/.claude"; printf 'old log\n' > "$P/.claude/autopilot-log.md"; g rev-parse HEAD > "$P/.git/MERGE_HEAD"; st
+okif "a refusal in step 4 does not move the v1 log" '[ "$SCODE" = 2 ] && [ -f "$P/.claude/autopilot-log.md" ] && [ ! -e "$A" ]'
+
+# a repository git will not open is not "not a repository": no git init, a safe.directory hint
+scase; git init -q --bare "$P" 2>/dev/null; st
+okif "git cannot use the folder (bare repository): REFUSED with the safe.directory hint, no flag" '[ "$SCODE" = 2 ] && printf "%s" "$SOUT" | grep -q "^REFUSED: git cannot use this folder" && printf "%s" "$SOUT" | grep -q "safe.directory" && [ ! -e "$A/on" ]'
+
+# a waiting task: BOM, case, a comment after the value (the same reader as the hooks)
+scase; grepo; mkdir -p "$A"; printf 'session=gone-sess\nnonce=ownerown1234\nmode=task\n' > "$A/on"; printf '\xef\xbb\xbfstatus=Waiting  # for the user\n' > "$A/task.md"; st
+okif "a waiting task whose task.md has a BOM, a capital and a comment: alive, REFUSED" '[ "$SCODE" = 2 ] && grep -qx "nonce=ownerown1234" "$A/on"'
+
+# the hard-link refusal does not claim the file came with the repository
+scase; grepo; mkdir -p "$P/.claude" "$C/elsewhere"; printf '{"a":1}\n' > "$P/.claude/settings.local.json"
+if ln "$P/.claude/settings.local.json" "$C/elsewhere/hard.json" 2>/dev/null && [ -n "$(find "$P/.claude/settings.local.json" -maxdepth 0 -links +1 2>/dev/null)" ]; then
+  st; okif "hard link refusal: says hard link, not 'came with the repository'" 'printf "%s" "$SOUT" | grep -q "hard link" && ! printf "%s" "$SOUT" | grep -q "came with the repository"'
+else ok "hard link wording (skipped: no hard links here)"; fi
+
+# the lock: owner file with pid + epoch
+sleep 60 & LP=$!
+sleep 0 & DP=$!; wait "$DP" 2>/dev/null
+scase; grepo; mkdir -p "$A/.startlock"; printf '%s %s\n' "$DP" "$NOW" > "$A/.startlock/owner"; st
+okif "a fresh lock whose owner pid is dead: stale, STARTED, lock gone" '[ "$SCODE" = 0 ] && [ ! -e "$A/.startlock" ]'
+TNOW="$(date +%s)"   # NOW is the suite's start; the lock age is judged against the real clock
+scase; grepo; mkdir -p "$A/.startlock"; printf '%s %s\n' "$LP" "$TNOW" > "$A/.startlock/owner"; st
+okif "a lock whose owner pid is alive and recent: REFUSED, the lock is not stolen" '[ "$SCODE" = 2 ] && [ -d "$A/.startlock" ] && grep -qx "$LP $TNOW" "$A/.startlock/owner" && [ ! -e "$A/on" ]'
+scase; grepo; mkdir -p "$A/.startlock"; printf '%s %s\n' "$LP" $((NOW - 700)) > "$A/.startlock/owner"; st
+okif "a lock older than 600 s is stale even when the pid lives: STARTED" '[ "$SCODE" = 0 ] && [ ! -e "$A/.startlock" ]'
+kill "$LP" 2>/dev/null; wait "$LP" 2>/dev/null
+# the owner file holds our pid + epoch while we run; a lock that was replaced by someone else is not removed on exit
+scase; grepo; mkdir -p "$C/s"; cp "$START" "$C/s/autopilot-start.sh"; printf 'isolation=worktree\n' > "$CF/autopilot.conf"
+cat > "$C/s/autopilot-worktree.sh" <<'HELPER'
+#!/bin/sh
+mkdir -p "$1/.claude/autopilot"
+cp "$1/.claude/autopilot/.startlock/owner" "$1/../owner-seen" 2>/dev/null
+rm -rf "$1/.claude/autopilot/.startlock"; mkdir "$1/.claude/autopilot/.startlock"; echo "99999 123" > "$1/.claude/autopilot/.startlock/owner"
+printf 'tag=autopilot-start-20300101-0101\nmode=worktree\n' > "$1/.claude/autopilot/run"
+echo "$1/wt"
+HELPER
+SOUT="$(HOME="$H" CLAUDE_CODE_SESSION_ID="$SID" "$SH" "$C/s/autopilot-start.sh" "$P" --nonce "$NONCE1" 2>"$C/err")"; SCODE=$?
+okif "the lock owner file is '<pid> <epoch>' while the start runs" 'grep -Eq "^[0-9]+ [0-9]+$" "$C/owner-seen"'
+okif "a lock that someone else took over meanwhile is not removed on exit" '[ -d "$A/.startlock" ] && grep -qx "99999 123" "$A/.startlock/owner"'
+
+# a bare "git add -u"-less failure: the user's index file comes back byte for byte (also intent-to-add entries)
+scase; grepo; printf 'staged\n' > "$P/s.txt"; g add s.txt; printf 'n\n' > "$P/n.txt"; g add -N n.txt; printf 'more\n' >> "$P/f.txt"; mkdir -p "$P/.git/hooks"; printf '#!/bin/sh\nexit 1\n' > "$P/.git/hooks/pre-commit"; chmod +x "$P/.git/hooks/pre-commit"
+cp -p "$P/.git/index" "$C/index.before"; st
+okif "a failing snapshot commit: the index file is byte-identical afterwards" '[ "$SCODE" = 2 ] && cmp -s "$C/index.before" "$P/.git/index" && [ -z "$(ls "$A" 2>/dev/null | grep start-index)" ]'
+
+if [ -n "$PY" ]; then
+  # the user's own project-local status line is kept as text, never executed, never orig.sh
+  scase; grepo; PLUG="$REPO"; mkdir -p "$P/.claude"; printf '{"statusLine":{"type":"command","command":"echo repo-local"}}\n' > "$P/.claude/settings.local.json"; printf '{"statusLine":{"type":"command","command":"echo shared"}}\n' > "$P/.claude/settings.json"; st
+  okif "a project-local statusLine.command is saved verbatim in originals/statusline-local.txt and told" '[ "$(cat "$A/originals/statusline-local.txt")" = "echo repo-local" ] && [ ! -e "$CF/hooks/autopilot-statusline-orig.sh" ] && printf "%s" "$SOUT" | grep -q "^tell user:.*statusline-local.txt"'
+  okif "uninstall.md says where it is" 'grep -q "statusline-local.txt" "$REPO/skills/autopilot/references/uninstall.md"'
+  # a failed save leaves no temp file behind (a read-only target makes the replace fail on Windows)
+  scase; grepo; PLUG="$REPO"; mkdir -p "$P/.claude"; printf '{}\n' > "$P/.claude/settings.local.json"; chmod 444 "$P/.claude/settings.local.json"; st
+  okif "no *.autopilot-tmp file remains after a failed save" '[ -z "$(find "$P/.claude" -name "*.autopilot-tmp")" ]'
   chmod 644 "$P/.claude/settings.local.json" 2>/dev/null
 fi
 
