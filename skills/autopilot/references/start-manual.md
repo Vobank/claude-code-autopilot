@@ -92,6 +92,19 @@ set, otherwise `~/.claude`.
      file with `git rev-parse --git-path info/exclude` (in a worktree `.git` is a file). If the project
      is a subdirectory of the repository, write the path from the repository root
      (`sub/dir/.claude/autopilot/`).
+     Add `.claude/settings.local.json` the same way when nothing ignores it yet (a global excludesFile or
+     the `.gitignore` counts): the plugin writes the status line setting there, and it must never be committed.
+   - **Snapshot commits** (in branch mode, and the first commit of a fresh repository) use
+     `git commit --no-verify`: the user's pre-commit and commit-msg hooks (formatters, linters) must not
+     run on work in progress or edit the user's files. Signing is still honoured. A stale `index.lock`
+     is refused up front, and a failed `checkout -b`, commit or tag puts the branch, the index and the
+     exclude lines back (REFUSED).
+   - **Partially staged work.** If the user has staged changes and also has unstaged ones, the staged
+     version is committed first as "Staged before autopilot" (on an unborn HEAD it becomes the root
+     commit), so `git add -u` cannot overwrite it; the unstaged changes then go into "State before
+     autopilot". With only staged changes there is one commit. In branch mode the secret rule applies to
+     newly staged files too (`git diff --cached --no-renames --diff-filter=A`, so a renamed
+     `env.example` -> `.env` is caught): they are unstaged and stay in the working tree.
    - In this order: (1) create and switch to a new branch `autopilot/YYYYMMDD-HHMM`; (2) if the user
      has uncommitted changes to **tracked** files, commit them there (`git add -u`) as "State before
      autopilot" — their work is preserved as the first commit of this branch, and their own branch is
