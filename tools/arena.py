@@ -191,6 +191,29 @@ def _tokens(res):
                ("input_tokens", "output_tokens", "cache_creation_input_tokens", "cache_read_input_tokens"))
 
 
+def _results(raw):
+    out = []
+    for line in (raw or "").splitlines():
+        if '"result"' in line:
+            try:
+                o = json.loads(line)
+            except ValueError:
+                continue
+            if isinstance(o, dict) and o.get("type") == "result":
+                out.append(o)
+    return out
+
+
+def _tokens_all(raw):
+    """Tokens of the whole run. A Stop hook that sends the model back to work makes `claude -p` print one
+    result per segment; each carries only its own usage (total_cost_usd is cumulative), so sum them."""
+    return sum(_tokens(r) for r in _results(raw))
+
+
+def _turns_all(raw):
+    return sum(int(r.get("num_turns") or 0) for r in _results(raw))
+
+
 def copy_plugin(dest):
     """Copy only the plugin's own files into dest (never arena/, tests/, tools/, docs/ ...)."""
     os.makedirs(dest, exist_ok=True)
@@ -509,7 +532,8 @@ def run(run_dir, model=None, max_turns=None, max_budget_usd=None, timeout=3 * 36
     res = parse_output(raw)
     cost = res.get("total_cost_usd")
     rec = {"wall_s": round(wall, 1), "exit_code": rc, "timed_out": timed_out, "model": model,
-           "budget_usd": budget, "tokens": _tokens(res), "cost_usd": cost, "num_turns": res.get("num_turns"),
+           "budget_usd": budget, "tokens": _tokens_all(raw) or _tokens(res), "cost_usd": cost,
+           "num_turns": _turns_all(raw) or res.get("num_turns"),
            "engaged": engaged(ws) if meta["arm"] == "with" else None}
     _write_json(os.path.join(run_dir, "result.json"), rec)
     if not settle(root, key, cost):
@@ -571,6 +595,102 @@ def score(run_dir):
     return r
 
 
+def _epoch(iso):
+    from datetime import datetime
+    return datetime.fromisoformat(iso.replace("Z", "+00:00")).timestamp()
+
+
+def transcript_timeline(path):
+    """API calls of a run, from its stream-json transcript: (epoch, tokens, is_subagent, context) per call,
+    in time order, plus {model: usd} from the final result. tokens = context read + output of the call;
+    streamed parts of one message repeat its usage, so each message id counts once (its last record)."""
+    calls, order, by_model = {}, [], {}
+    with open(path, encoding="utf-8", errors="replace") as f:
+        for line in f:
+            try:
+                o = json.loads(line)
+            except ValueError:
+                continue
+            if o.get("type") == "result":
+                by_model = {k: float(v.get("costUSD") or 0) for k, v in (o.get("modelUsage") or {}).items()}
+                continue
+            if o.get("type") != "assistant" or not o.get("timestamp"):
+                continue
+            m = o.get("message") or {}
+            u = m.get("usage") or {}
+            ctx = sum(int(u.get(k) or 0) for k in
+                      ("input_tokens", "cache_creation_input_tokens", "cache_read_input_tokens"))
+            mid = m.get("id") or o.get("uuid")
+            if mid not in calls:
+                order.append(mid)
+            calls[mid] = (_epoch(o["timestamp"]), ctx + int(u.get("output_tokens") or 0),
+                          o.get("parent_tool_use_id") is not None, ctx)
+    return sorted((calls[k] for k in order), key=lambda c: c[0]), by_model
+
+
+def _commits(workspace):
+    """[(commit epoch, sha)] oldest first, without the seed (root) commit; [] when there is no history."""
+    p = subprocess.run(["git", "log", "--reverse", "--format=%ct %H"], cwd=workspace, capture_output=True,
+                       text=True)
+    if p.returncode != 0:
+        return []
+    rows = [ln.split() for ln in p.stdout.splitlines() if ln.strip()]
+    return [(int(t), h) for t, h in rows[1:]]
+
+
+def _score_commit(task, workspace, sha):
+    tmp = tempfile.mkdtemp(prefix="arena-commit-")
+    try:
+        tar = os.path.join(tmp, "c.tar")
+        if subprocess.run(["git", "archive", "-o", tar, sha], cwd=workspace, capture_output=True).returncode:
+            return None
+        ws = os.path.join(tmp, "ws")
+        os.makedirs(ws)
+        import tarfile
+        with tarfile.open(tar) as t:
+            t.extractall(ws, filter="data") if hasattr(tarfile, "data_filter") else t.extractall(ws)
+        return score_workspace(task, ws).get("score")
+    finally:
+        shutil.rmtree(tmp, ignore_errors=True)
+
+
+def efficiency(run_dir, scorer=None):
+    """How fast and how frugally a run reached its result. Solved = the first commit whose snapshot already
+    scores the run's final score on the hidden tests (no such commit: the end of the run). Cached in
+    efficiency.json next to the transcript; None when the run has no transcript or no score yet."""
+    tp, sp = os.path.join(run_dir, "transcript.jsonl"), os.path.join(run_dir, "score.json")
+    ep = os.path.join(run_dir, "efficiency.json")
+    if not (os.path.isfile(tp) and os.path.isfile(sp)):
+        return None
+    if os.path.isfile(ep) and os.path.getmtime(ep) >= max(os.path.getmtime(tp), os.path.getmtime(sp)):
+        return _read_json(ep)
+    meta, final = _read_json(os.path.join(run_dir, "run.json")), _read_json(sp).get("score")
+    calls, by_model = transcript_timeline(tp)
+    if not calls or final is None:
+        return None
+    scorer = scorer or (lambda sha: _score_commit(meta["task"], os.path.join(run_dir, "workspace"), sha))
+    start, end = calls[0][0], calls[-1][0]
+    solved_at, by = end, "end"
+    for t, sha in _commits(os.path.join(run_dir, "workspace")):
+        s = scorer(sha)
+        if s is not None and s >= final:
+            solved_at, by = float(t), "commit"
+            break
+    total = sum(c[1] for c in calls)
+    before = sum(c[1] for c in calls if c[0] <= solved_at)
+    main = [c for c in calls if not c[2]]
+    opus = sum(v for k, v in by_model.items() if "opus" in k)
+    r = {"calls": len(main), "subagent_calls": len(calls) - len(main),
+         "start_context": main[0][3] if main else None,
+         "solve_s": round(max(0.0, solved_at - start), 1), "solved_by": by,
+         "tokens_to_solve": before, "tokens_total": total,
+         "after_solve_share": round(1 - before / total, 3) if total else None,
+         "cost_by_model": {k: round(v, 4) for k, v in by_model.items()},
+         "opus_share": round(opus / sum(by_model.values()), 3) if sum(by_model.values()) else None}
+    _write_json(ep, r)
+    return r
+
+
 def collect(root):
     rows = []
     for name in sorted(os.listdir(root)) if os.path.isdir(root) else []:
@@ -590,6 +710,7 @@ def collect(root):
             row["has_result"] = True
             row["wall_s"], row["tokens"], row["cost_usd"] = r.get("wall_s"), r.get("tokens"), r.get("cost_usd")
             row["engaged"] = r.get("engaged")
+        row.update(efficiency(d) or {})
         rows.append(row)
     return rows
 
@@ -624,20 +745,36 @@ def summarize(rows):
                     "mean_score": st["mean"], "stdev_score": st["stdev"], "min_score": st["min"],
                     "max_score": st["max"],
                     "mean_wall_s": _mean([r["wall_s"] for r in scored]),
-                    "mean_tokens": _mean([r["tokens"] for r in scored]),
+                    "mean_tokens": _mean([r.get("tokens_total") or r["tokens"] for r in scored]),
                     "cost_total_usd": round(sum(costs), 4), "cost_per_run_usd": _mean(costs),
                     "unknown_costs": sum(1 for r in rs if r.get("has_result") and not valid_cost(r.get("cost_usd"))),
                     "not_engaged": sum(1 for r in rs if arm == "with" and r.get("engaged") is False),
+                    "mean_calls": _mean([r.get("calls") for r in scored]),
+                    "mean_start_context": _mean([r.get("start_context") for r in scored]),
+                    "mean_solve_s": _mean([r.get("solve_s") for r in scored]),
+                    "mean_tokens_to_solve": _mean([r.get("tokens_to_solve") for r in scored]),
+                    "mean_after_solve_share": _mean([r.get("after_solve_share") for r in scored]),
+                    "mean_opus_share": _mean([r.get("opus_share") for r in scored]),
                     "enough_runs": len(scored) >= MIN_N})
     return out
 
 
 def format_table(summary):
-    head = ["model", "task", "arm", "n", "err", "score", "sd", "min", "max", "wall_s", "tokens", "$total",
-            "$/run", "note"]
+    base = {(s["model"], s["task"]): s for s in summary if s["arm"] == "without"}
+
+    def x_cost(s):  # cost multiple against the run without the plugin (same model, same task)
+        b = base.get((s["model"], s["task"]))
+        a, c = b and b["cost_per_run_usd"], s["cost_per_run_usd"]
+        return "x%.1f" % (c / a) if a and c is not None else None
+
+    head = ["model", "task", "arm", "n", "err", "score", "sd", "min", "max", "wall_s", "solve_s", "calls",
+            "ctx0", "tokens", "tok@solve", "after%", "$total", "$/run", "x$", "note"]
     body = [[s["model"], s["task"], s["arm"], str(s["n"]), str(s["errors"]), _f(s["mean_score"]),
              _f(s["stdev_score"]), _f(s["min_score"]), _f(s["max_score"]), _f(s["mean_wall_s"]),
-             _f(s["mean_tokens"]), _f(s["cost_total_usd"]), _f(s["cost_per_run_usd"]),
+             _f(s.get("mean_solve_s")), _f(s.get("mean_calls")), _f(s.get("mean_start_context")),
+             _f(s["mean_tokens"]), _f(s.get("mean_tokens_to_solve")),
+             _pct(s.get("mean_after_solve_share")), _f(s["cost_total_usd"]), _f(s["cost_per_run_usd"]),
+             _f(x_cost(s)),
              "; ".join(x for x in ("" if s["enough_runs"] else "n<%d: not publishable" % MIN_N,
                                    "%d unknown cost" % s["unknown_costs"] if s["unknown_costs"] else "",
                                    "%d: autopilot NOT engaged" % s["not_engaged"] if s.get("not_engaged") else "")
@@ -655,15 +792,18 @@ _MD = {
     "en": {"task": "Task", "runs": "Runs (without / with)", "without": "Without plugin", "with": "With autopilot",
            "delta": "Difference", "cost": "$ per run (without / with)", "all": "**Average over tasks**",
            "unit": "of hidden tests passed", "pp": "pts", "few": "fewer than %d runs: not conclusive",
-           "model": "Model"},
+           "model": "Model", "solve": "Time to solve, s (without / with)",
+           "tokens": "Tokens per run (without / with)"},
     "de": {"task": "Aufgabe", "runs": "Läufe (ohne / mit)", "without": "Ohne Plugin", "with": "Mit Autopilot",
            "delta": "Unterschied", "cost": "$ pro Lauf (ohne / mit)", "all": "**Mittel über alle Aufgaben**",
            "unit": "der verdeckten Tests bestanden", "pp": "Pkt.", "few": "weniger als %d Läufe: nicht aussagekräftig",
-           "model": "Modell"},
+           "model": "Modell", "solve": "Zeit bis gelöst, s (ohne / mit)",
+           "tokens": "Tokens pro Lauf (ohne / mit)"},
     "ru": {"task": "Задача", "runs": "Прогонов (без / с)", "without": "Без плагина", "with": "С autopilot",
            "delta": "Разница", "cost": "$ за прогон (без / с)", "all": "**Среднее по задачам**",
            "unit": "скрытых тестов пройдено", "pp": "п.п.", "few": "меньше %d прогонов: вывод ненадёжен",
-           "model": "Модель"},
+           "model": "Модель", "solve": "Время до решения, с (без / с)",
+           "tokens": "Токенов за прогон (без / с)"},
 }
 
 
@@ -682,8 +822,9 @@ def format_markdown(summary, lang="en"):
     for model in sorted(by):
         out.append("%s: `%s` · %s" % (t["model"], model, t["unit"]))
         out.append("")
-        out.append("| %s | %s | %s | %s | %s | %s |" % (t["task"], t["without"], t["with"], t["delta"], t["runs"], t["cost"]))
-        out.append("|---|---:|---:|---:|---:|---:|")
+        out.append("| %s | %s | %s | %s | %s | %s | %s | %s |" % (t["task"], t["without"], t["with"], t["delta"],
+                                                             t["runs"], t["solve"], t["tokens"], t["cost"]))
+        out.append("|---|---:|---:|---:|---:|---:|---:|---:|")
         means = {"without": [], "with": []}
         few = False
         for task in sorted(by[model]):
@@ -695,12 +836,13 @@ def format_markdown(summary, lang="en"):
                 d = "%+.0f %s" % (100 * (b["mean_score"] - a["mean_score"]), t["pp"])
                 means["without"].append(a["mean_score"]); means["with"].append(b["mean_score"])
             few = few or any(x and not x["enough_runs"] for x in (a, b))
-            out.append("| %s | %s | %s | %s | %s / %s | %s / %s |" % (
+            pair = lambda k, fmt: "%s / %s" % tuple("-" if not x or x.get(k) is None else fmt % x[k] for x in (a, b))
+            out.append("| %s | %s | %s | %s | %s / %s | %s | %s | %s |" % (
                 task, cell(a), cell(b), d, a["n"] if a else 0, b["n"] if b else 0,
-                _f(a and a["cost_per_run_usd"]), _f(b and b["cost_per_run_usd"])))
+                pair("mean_solve_s", "%.0f"), pair("mean_tokens", "%.0f"), pair("cost_per_run_usd", "%.3f")))
         if means["without"]:
             mw, mb = _mean(means["without"]), _mean(means["with"])
-            out.append("| %s | %s | %s | %s | | |" % (t["all"], _pct(mw), _pct(mb), "%+.0f %s" % (100 * (mb - mw), t["pp"])))
+            out.append("| %s | %s | %s | %s | | | | |" % (t["all"], _pct(mw), _pct(mb), "%+.0f %s" % (100 * (mb - mw), t["pp"])))
         if few:
             out.append("")
             out.append("_%s_" % (t["few"] % MIN_N))
