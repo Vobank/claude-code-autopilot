@@ -271,3 +271,27 @@ new_case; rm -f "$A/on"; SID=s7
 intent 'Enable autopilot'; P0="$P"; P="$C/otherproj"; mkdir -p "$P/.claude/autopilot"; hook
 expect "a stop in another project does not hold" release; P="$P0"
 new_case; rm -f "$A/on"; SID=s8; hook; expect "no command, no flag: releases as before" release
+
+# Stop requests: the prompt hook records <config>/autopilot-stopreq/<session> when the user's whole prompt is a stop
+# command; only then may the model's own stop file end the run (the Stop hook and the flag guard check the record).
+SREQ() { printf '%s' "$H/.claude/autopilot-stopreq/$SID"; }
+want_stop()   { rm -f "$(SREQ)"; intent "$2"; if [ "$ICODE" = 0 ] && [ -f "$(SREQ)" ] && [ ! -e "$(PEND)" ]; then ok "$1"; else bad "$1" "no stop record (code $ICODE, out: $IOUT)"; fi; rm -f "$(SREQ)" "$(PEND)"; }
+want_nostop() { rm -f "$(SREQ)"; intent "$2"; if [ "$ICODE" = 0 ] && [ ! -e "$(SREQ)" ]; then ok "$1"; else bad "$1" "stop recorded by mistake"; fi; rm -f "$(SREQ)" "$(PEND)"; }
+new_case; SID=sq1
+want_stop   "stop request: stop"                 'stop'
+want_stop   "stop request: STOP!"                'STOP!'
+want_stop   "stop request: stop autopilot"       'stop autopilot'
+want_stop   "stop request: стоп"                 'стоп'
+want_stop   "stop request: хватит"               'Хватит.'
+want_stop   "stop request: выключи автопилот"    'выключи автопилот'
+want_stop   "stop request: /autopilot:stop"      '/autopilot:stop'
+want_stop   "stop request: /autopilot стоп"      '/autopilot стоп'
+want_stop   "stop request: expanded stop command" '<command-message>autopilot:stop</command-message>\n<command-name>/autopilot:stop</command-name>'
+want_nostop "no stop request: /autopilot status" '/autopilot status'
+want_nostop "no stop request: stop the server"   'stop the server and restart it on port 8080'
+want_nostop "no stop request: Стоп, а почему"    'Стоп, а почему тест падает?'
+want_nostop "no stop request: start"             'Enable autopilot'
+new_case; rm -f "$A/on"; SID=sq2; mkdir -p "$H/.claude/autopilot-stopreq"; printf 'session=sq2\n' > "$(SREQ)"
+intent 'Enable autopilot'
+[ ! -e "$(SREQ)" ] && ok "a new start clears an old stop request" || bad "stopreq after start" "still there"
+rm -f "$(PEND)"

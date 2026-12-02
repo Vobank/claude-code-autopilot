@@ -843,6 +843,14 @@ fivecap() {   # fivecap <five reset epoch>: sets lim5
   [ $((10#$ca)) -le 100 ] && [ $((10#$cb)) -le 100 ] && [ "$now" -lt $((10#$ce)) ] || return 0
   if [ "$1" -le $((10#$ct)) ]; then lim5=$((10#$ca)); else lim5=$((10#$cb)); fi
 }
+# Whose stop file is it? The panel's/phone app's ("stop=1"), or one written after the user's own stop request in this
+# session (the prompt hook's record <config>/autopilot-stopreq/<session id>) counts: stopreq=1. Any other stop file
+# was written by the model on its own and is removed. Only the owner session gets here; project runs and tasks alike.
+ureqf="$cfgdir/autopilot-stopreq/$sid"
+if [ -z "$stopreq" ] && [ -f "$stopf" ] && [ ! -L "$stopf" ]; then
+  sl=""; { IFS= read -r -n 64 sl < "$stopf"; } 2>/dev/null; sl="${sl%"$cr"}"; sl="${sl#"$bom"}"
+  if [ "$sl" = stop=1 ] || { [ -n "$sid" ] && [ -f "$ureqf" ] && [ ! -L "$ureqf" ]; }; then stopreq=1; else rm -f "$stopf"; fi
+fi
 # Task mode (flag mode=task): its own finish rules and reason, in a sourced file that always ends in block or exit; nothing
 # below applies to a task. Without that file (a standalone install copies only this hook) a task cannot run: switch off
 # once with a note instead of falling into the project rules.
@@ -854,17 +862,13 @@ fi
 # Stop requested: the panel's or phone app's `stop` file ("stop=1"; older panels appended stop=1 to the flag), or a
 # stop file written after the user's own stop in this session (/autopilot:stop, "/autopilot stop", «стоп»: the prompt
 # hook's record <config>/autopilot-stopreq/<session id>). A stop file the model wrote on its own is not the user's
-# (Arena 01.12: "the goal was met", so it wrote one): it is removed and the run goes on.
-# Only the owner session gets here.
-ureqf="$cfgdir/autopilot-stopreq/$sid"
-if [ -z "$stopreq" ] && [ -f "$stopf" ] && [ ! -L "$stopf" ]; then
-  sl=""; { IFS= read -r -n 64 sl < "$stopf"; } 2>/dev/null; sl="${sl%"$cr"}"; sl="${sl#"$bom"}"
-  if [ "$sl" = stop=1 ] || { [ -n "$sid" ] && [ -f "$ureqf" ] && [ ! -L "$ureqf" ]; }; then stopreq=1; else rm -f "$stopf"; fi
-fi
+# (Arena 01.12: "the goal was met", so it wrote one): it is removed and the run goes on. Classified above, before the
+# task branch, so a task follows the same rule.
 if [ -n "$stopreq" ]; then
   [ -n "$sid" ] && rm -f "$ureqf" 2>/dev/null
   offblock "Stop was requested (panel, phone app or /autopilot:stop) and autopilot is now OFF. Start nothing new: bring the current change to a working state or revert it, commit, update $logref and give the user the summary from section 9 (Stopping) of the autopilot skill, in their language."
 fi
+
 
 # Deadline.
 if [ -n "$deadline" ] && [ "$now" -ge "$deadline" ]; then

@@ -226,6 +226,26 @@ SID=st-2; hook; expect "panel stop file + owner: switched off with a clean-stop 
 new_case; rm -f "$A/on"; printf 'stop=1\n' > "$A/stop"; SID=st-3; hook
 expect "stray stop file without a flag: nothing to hold" release
 [ ! -f "$A/stop" ] && ok "stray stop file (run ended before Stop landed) is cleaned up" || bad "stray stop" "left behind"
+# Only the user stops a run: a stop file the model wrote itself (empty, or not stop=1) counts only when the
+# prompt hook recorded a stop request from the user (<config>/autopilot-stopreq/<session>).
+SRQ() { printf '%s' "$H/.claude/autopilot-stopreq/$SID"; }
+new_case; printf 'session=su-1\n' > "$A/on"; : > "$A/stop"; SID=su-1; hook
+expect "self-written empty stop file, no user request: the run goes on" continue "$ON"
+[ ! -e "$A/stop" ] && ok "...and the self-written stop file is removed" || bad "self stop file" "left behind"
+new_case; printf 'session=su-2\n' > "$A/on"; printf 'stop\n' > "$A/stop"; SID=su-2; hook
+expect "self-written stop file with other text: the run goes on" continue "$ON"
+new_case; printf 'session=su-3\n' > "$A/on"; : > "$A/stop"; SID=su-3; mkdir -p "$H/.claude/autopilot-stopreq"
+printf 'session=su-3\n' > "$(SRQ)"; hook
+expect "stop file + the user's stop request: switched off" off "Stop was requested"
+[ ! -e "$(SRQ)" ] && ok "the user's stop request is used up when the run stops" || bad "stopreq left" "$(SRQ)"
+new_case; printf 'session=su-4\n' > "$A/on"; : > "$A/stop"; mkdir -p "$H/.claude/autopilot-stopreq"
+printf 'session=other\n' > "$H/.claude/autopilot-stopreq/other"; SID=su-4; hook
+expect "another session's stop request does not count for this run" continue "$ON"
+new_case; printf 'session=su-5\n' > "$A/on"; : > "$A/stop"; mkdir -p "$H/.claude/autopilot-stopreq"; SID=su-5
+printf 'x\n' > "$C/elsewhere-req"
+if mklink "$C/elsewhere-req" "$(SRQ)"; then hook
+  expect "a linked stop request never counts" continue "$ON"
+else ok "linked stop request (skipped: no symlinks here)"; fi
 # Phone app instructions: one file per message in <config>/autopilot-remote/inbox/<session>/, delivered once to
 # that session, in order, whole (multi-byte text included), in front of the reason, as valid JSON.
 new_case; printf 'session=ph-1\n' > "$A/on"; IB="$H/.claude/autopilot-remote/inbox/ph-1"; mkdir -p "$IB"
@@ -651,7 +671,7 @@ EOF
   [ "$(flines)" = 2 ] && ok "another session's stop writes nothing" || bad "flight foreign session" "$(flines) lines"
   printf 'session=fr-1\nnonce=othernonce999\n' > "$A/on"; hook
   [ "$(fj round)" = 1 ] && [ "$(fj dt)" = null ] && ok "a new run (new flag nonce) counts from round 1 again" || bad "flight new run" "$(fj round)"
-  touch "$A/stop"; hook
+  printf 'stop=1\n' > "$A/stop"; hook
   [ "$(fj ev)" = '"off"' ] && [ "$(fj why)" = '"stop"' ] && fvalid && ok "switch-off recorded: Stop button" || bad "flight off stop" "$(tail -n 1 "$(FL)")"
   flcase; printf 'until=%s\n' $((NOW - 5)) >> "$A/on"; hook
   [ "$(fj why)" = '"deadline"' ] && ok "switch-off recorded: deadline" || bad "flight off deadline" "$(cat "$(FL)" 2>&1)"
@@ -3358,7 +3378,12 @@ task_case; printf 'goal=g\nstatus=running\n\n## Checklist\n- [x] a\n\n## Finding
 expect "only the Checklist section counts for open items" continue "reason: done"
 task_case; printf 'goal=g\nstatus=running\n\n## Findings\nstatus=done\nbudget=steps=1\n' > "$A/task.md"; hook; expect "header keys below a heading are ignored (first status wins)" continue "TASK MODE: continue"
 task_case; sed -i 's/^status=running/status=stopped/' "$A/task.md"; hook; expect "status=stopped (user said stop in chat): ends" continue "reason: stopped"
-task_case; touch "$A/stop"; hook; expect "panel/phone stop file: ends" continue "reason: stop"
+task_case; printf 'stop=1\n' > "$A/stop"; hook; expect "panel/phone stop file: ends" continue "reason: stop"
+task_case; : > "$A/stop"; hook; case "$OUT" in *"reason: stop"*) bad "task: self-written stop" "$OUT" ;; *) ok "task: a stop file the model wrote itself does not end the task" ;; esac
+[ ! -e "$A/stop" ] && ok "task: ...and that stop file is removed" || bad "task self stop file" "left behind"
+task_case; : > "$A/stop"; mkdir -p "$H/.claude/autopilot-stopreq"; printf 'session=ts1\n' > "$H/.claude/autopilot-stopreq/ts1"; hook
+expect "task: stop file after the user's own stop request ends the task" continue "reason: stop"
+[ ! -e "$H/.claude/autopilot-stopreq/ts1" ] && ok "task: the stop request is used up" || bad "task stopreq left" ""
 task_case; tstate "started=$((NOW - 1900))" five_start=0 ended= ended_at=0 waited=0 wait_at=0; hook; expect "time budget (30 min) spent: ends" continue "time budget (30 min)"
 task_case; sed -i "s/^budget=.*/budget=time=2h steps=200 limit=10/" "$A/task.md"; tstate "started=$((NOW - 1900))"; hook; expect "per-task --time 2h: not spent after 31 min" continue "TASK MODE: continue"
 task_case; sed -i "s/^budget=.*/budget=steps=5/" "$A/task.md"; echo 5 > "$A/task-count"; hook; expect "action budget (steps=5) spent: ends" continue "reason: actions"
@@ -3413,7 +3438,7 @@ hook; sed -i 's/^status=waiting/status=running/' "$A/task.md"; hook; expect "wai
 task_case; sed -i 's/^status=running/status=waiting/' "$A/task.md"; mkdir -p "$H/.claude/autopilot-remote/inbox/ts1"; echo "go on please" > "$H/.claude/autopilot-remote/inbox/ts1/1.msg"; hook
 expect "waiting with a phone message: delivered, not swallowed" continue "go on please"
 # the report from the hook's own data
-task_case; touch "$A/stop"; printf 'goal=check the links\nstatus=done\nbudget=steps=50\n\n## Checklist\n- [x] open the page\n- [!] log in (needs 2FA)\n\n## Findings\n- Link 3 is broken (404)\n' > "$A/task.md"; echo 7 > "$A/task-count"
+task_case; printf 'stop=1\n' > "$A/stop"; printf 'goal=check the links\nstatus=done\nbudget=steps=50\n\n## Checklist\n- [x] open the page\n- [!] log in (needs 2FA)\n\n## Findings\n- Link 3 is broken (404)\n' > "$A/task.md"; echo 7 > "$A/task-count"
 printf '%s\tclick\tallow\tclick {"x":1}\n%s\tclick_element\tpaused:Send\tclick_element {"name":"Send"}\n' "$NOW" "$NOW" > "$A/task-actions.log"; hook
 R_="$A/task-report.md"; [ -f "$R_" ] && ok "report skeleton written by the hook" || bad "report file" "$OUT"
 for frag in "# Task report" "check the links" "End state: stopped by the user" "actions counted by the gate: 7" "## Result" "TODO" "open the page" "log in (needs 2FA)" "Link 3 is broken" "calls logged: 2" "paused for confirmation: 1"; do
@@ -3959,7 +3984,7 @@ for st in "time" "steps" "stop" "waiting" "pending" "host-seen" "ended"; do
   case "$st" in
     time) tstate "started=$((T0 - 4000))" waited=0 wait_at=0 ;;
     steps) echo 200 > "$A/task-count" ;;
-    stop) touch "$A/stop" ;;
+    stop) printf 'stop=1\n' > "$A/stop" ;;
     waiting) sed -i 's/^status=running/status=waiting/' "$A/task.md" ;;
     pending) printf 'code=abc123\ntool=click_element\nhash=ff\nat=1\n' > "$A/task-pending" ;;
     host-seen) echo 1 > "$A/task-host"; rm -f "$A/task-world" ;;
@@ -4530,7 +4555,7 @@ for sf in daybase lastseen; do
   fi
 done
 pfresh; pusage 10 $FR 20 $WR; prun "$N"; [ -z "$(ls -A "$PC" | grep '^\.autopilot-')" ] && ok "state files: no temp files left behind" || bad "state temp files" "$(ls -A "$PC")"
-pause_fresh; pusage 70 $FR 5 $WR; prun "$N"; pusage 80 $FR 5 $WR; prun "$((N + 30))"; printf 'stop\n' > "$A/stop"; prun "$((N + 60))"
+pause_fresh; pusage 70 $FR 5 $WR; prun "$N"; pusage 80 $FR 5 $WR; prun "$((N + 30))"; printf 'stop=1\n' > "$A/stop"; prun "$((N + 60))"
 pnofile "pause: switching off removes .paused" "$A/.paused"
 pause_fresh; printf 'five_hour_action=pause\ndaily_budget=7\n' > "$PC/autopilot.conf"; pusage 70 $FR 27 $WR; printf '%s 20 %s\n' "$D" "$WR" > "$PC/autopilot-daybase"; prun "$N"
 expect "pause: the daily budget wins over the pause" off "daily budget of the weekly limit (7%)"
