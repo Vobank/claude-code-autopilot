@@ -176,10 +176,13 @@ def parse_output(raw):
 
 
 def engaged(workspace):
-    """Did autopilot really run? The skill's start writes .claude/autopilot/log.md (a Run-start line)."""
-    log = os.path.join(workspace, ".claude", "autopilot", "log.md")
+    """Did autopilot really run? The start writes a Run-start line to .claude/autopilot/log.md and the run file
+    .claude/autopilot/run (the model may rewrite its log later, so either one counts; a stale run file too)."""
+    d = os.path.join(workspace, ".claude", "autopilot")
     try:
-        with open(log, encoding="utf-8", errors="replace") as f:
+        if any(n == "run" or n.startswith("run.stale-") for n in os.listdir(d)):
+            return True
+        with open(os.path.join(d, "log.md"), encoding="utf-8", errors="replace") as f:
             return "Run-start:" in f.read(65536)
     except OSError:
         return False

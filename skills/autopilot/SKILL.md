@@ -21,9 +21,9 @@ When in doubt, do not activate.
 `autopilot:task` skill (its own flag, budgets and report), not this one.
 **Explicit means start.** With the plugin, a prompt hook recognises the user's own explicit command (`/autopilot`, or a first
 sentence that is only "enable autopilot", «включи автопилот», …) and says so in a context line starting `[autopilot]`.
-That command is the user's decision: start (section 1), whatever the size of the goal or the deadline. A small or
-finished-looking goal means raising the bar until the deadline (section 6, Convergence), never skipping the start;
-"for N minutes" is how the user bounds such a run. If the turn ends without the flag, the Stop hook holds it (at most
+That command is the user's decision: start (section 1), whatever the size of the goal or the deadline; a small or
+finished-looking goal never skips the start. A deadline ("for N minutes") is an upper bound, not a quota: once the
+goal and the bar are met, go for Convergence (section 6), which ends a run before its deadline. If the turn ends without the flag, the Stop hook holds it (at most
 twice) with the start instruction. Not starting is right only when the prompt was not a request to start now (it describes
 a feature or a bug, or quotes the phrase), or when a check in section 1 / 2 / 3 stops it (model, tools, another live
 session, foreign state, limits, no shell); then tell the user which one and record it with the command the hook's message
@@ -40,8 +40,8 @@ How it works:
   step 4 of `references/start-manual.md`), `worktree` (the run's own git worktree with `isolation=worktree`), `canary/` and
   `canary.tsv` (canary review rounds), `bar-status` (results of the bar's `check:` commands), service files `.stamp`,
   `.idle`, `.progress`, `.paused` (`five_hour_action=pause`: the 5-hour window the pause was announced for).
-- The hook is a safety net: never end the work on your own initiative. Work that looks finished inside a deadline is not a
-  reason to remove the flag: raise the bar (section 6, Convergence).
+- The hook is a safety net: never end the work on your own initiative. The one early exit is Convergence (section 6),
+  also before a deadline; work that only looks finished is not Convergence until the reviews confirm it.
 
 Reference files (read when the step says so, not all at once):
 - `references/engineering.md` — **the engineering playbook** (also verify bar and receipts). Read at the start of every run.
@@ -226,7 +226,9 @@ Read `references/engineering.md` now. In short:
    input" is. Cover what applies: everything promised works end to end with no stubs; architecture
    documented and coherent; reliability (errors, edge cases, bad data, clear messages); automated
    tests for the main journeys and failure paths; usability and look; performance; security;
-   one-command install and run; documentation; clean structure; CI and release hygiene.
+   one-command install and run; documentation a newcomer can use (README: what it is, install, a working usage
+   example, limits and error behaviour; a docstring on every public function and class); clean structure; CI
+   and release hygiene.
    **Make every criterion provable.** Under each one write `check: <command>` whenever a command can
    prove it (exit 0 = met: a test file, a lint, a build, a grep, a smoke script you add — read-only, a few
    minutes at most), else `judged by: review #N` (the strict review that judged it). Keep these two keys in
@@ -300,7 +302,8 @@ what the best products in this area do that a real user of *this* product would 
 
 **Convergence.** Raising the bar is for real value, not gold-plating. If two strict reviews in a row
 find only nits and you cannot name a new criterion a real user would notice, the product is
-finished for its scope: switch autopilot off per section 9 and say so honestly in the summary.
+finished for its scope: switch autopilot off per section 9 and say so honestly in the summary. Before the review
+that would confirm it, the documentation criterion of section 5 must already be met (cheap, and reviewers judge it).
 Do not invent work to stay busy. A nits-only review counts here only from a **canary round** in which
 the reviewer also reported every planted bug (`references/review.md`, "Canary round"): only the review that
 would confirm convergence (the one after a nits-only round) is a canary round, at most 2 per attempt (one stronger
