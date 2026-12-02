@@ -289,6 +289,16 @@ speed-up) — never one test, one assert or one comment per round and commit (Ar
 and 25 commits with an unmoved score). If you cannot name an increment of that size, run the review that decides
 Convergence (below) instead of inventing items.
 
+**Rigour by size.** Size the ceremony to the project, not the deadline. **Small** — one package, under ~3k lines of
+your own code, or a deadline of 1 h or less: a bar of 10–12 criteria, a one-line micro-design, no canary round, no
+second review. Once your tests and the bar pass, do one **finish pass** and stop: (a) the README to the section-5
+standard, covering every user-visible rule of the spec (formats, options, error messages), and a docstring on every
+public name; (b) a test for each failure path the spec names; (c) one strict review on opus. Run (a) and (b) as two
+sonnet subagents on disjoint files while you start (c). Fix what the review finds in one round, rerun the gates, then
+Convergence. Arena 02.12: two thirds of a run's tokens went after the tests already passed, and the cheapest run scored
+as high as one costing ×2.8 — the finish pass buys the docs and tests a reviewer rewards, not more rounds.
+**Medium and large**: the full rules of this section.
+
 **In parallel where possible.** Hand independent pieces (research, review, tests for a separate module) to subagents,
 each with a model per section 3; lead the main line yourself. Two agents never edit the same files at once.
 
@@ -304,6 +314,7 @@ what the best products in this area do that a real user of *this* product would 
 find only nits and you cannot name a new criterion a real user would notice, the product is
 finished for its scope: switch autopilot off per section 9 and say so honestly in the summary. Before the review
 that would confirm it, the documentation criterion of section 5 must already be met (cheap, and reviewers judge it).
+For a small project (Rigour by size) one review with only nits after the finish pass is enough.
 Do not invent work to stay busy. A nits-only review counts here only from a **canary round** in which
 the reviewer also reported every planted bug (`references/review.md`, "Canary round"): only the review that
 would confirm convergence (the one after a nits-only round) is a canary round, at most 2 per attempt (one stronger
