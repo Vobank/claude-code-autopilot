@@ -14,6 +14,9 @@ LINE="$REPO/scripts/autopilot-statusline.sh"
 SH="${TEST_BASH:-bash}"   # shell that runs the hook and status line (CI also tests macOS /bin/bash 3.2)
 SKILL="$REPO/skills/autopilot/SKILL.md"
 STARTM="$REPO/skills/autopilot/references/start-manual.md"   # the start procedure by hand: what used to be SKILL.md section 1 (the plugin runs scripts/autopilot-start.sh)
+LIMM="$REPO/skills/autopilot/references/limits.md"   # the full limit rules: what used to be SKILL.md section 2
+STOPM="$REPO/skills/autopilot/references/stopping.md"   # the full stopping procedure: what used to be SKILL.md section 9
+USERM="$REPO/skills/autopilot/references/user-requests.md"   # how-much-is-left and rollback: what used to be SKILL.md section 7
 ROOT="$(mktemp -d)"
 trap 'rm -rf "$ROOT"' EXIT
 # Hermetic git too: the developer's global/system git config (tag.gpgSign, commit.gpgSign, hooks, signing programs)
@@ -1103,7 +1106,7 @@ if mklink "$C/elsewhere" "$A"; then rep; [ "$CODE" = 1 ] && [ ! -e "$C/elsewhere
 else ok "report linked state folder (skipped: no symlinks here)"; fi
 rep_case; rm -rf "$P/.git" 2>/dev/null; rm "$H/.claude/autopilot-usage"; mkdir -p "$C/cfg"; printf 'lang=ru\n' > "$C/cfg/autopilot.conf"; DCFG="$C/cfg" rep
 case "$(cat "$A/report.md")" in *"Неизвестны (нет данных о лимитах)."*) ok "report: CLAUDE_CONFIG_DIR honoured (lang=ru there, no limit data)" ;; *) bad "report CLAUDE_CONFIG_DIR" "$(head -5 "$A/report.md")" ;; esac
-grep -q 'autopilot-report.sh' skills/stop/SKILL.md && grep -q 'autopilot-report.sh' "$SKILL" \
+grep -q 'autopilot-report.sh' skills/stop/SKILL.md && grep -q 'autopilot-report.sh' "$STOPM" \
   && ok "stop skill and the skill's stop section run the review packet" || bad "report wiring" "autopilot-report.sh not in the stop skill or SKILL.md section 9"
 
 echo "Verified vs claimed (autopilot-verify-bar.sh: the bar's check: commands)"
@@ -1845,10 +1848,10 @@ mode=worktree" ] && ok "helper: writes the run's identity .claude/autopilot/run 
   case "$(cat "$A/report.md")" in *"worktree"*) ok "report (r14): an unstamped run file without a flag is trusted as before" ;; *) bad "report r14 unstamped" "$(cat "$A/report.md")" ;; esac
   setrunf "autopilot-start-20261123-1200" branch; : > "$A/on"
   grep -q 'compares\|stamp-matches' "$REPO/skills/status/SKILL.md" && grep -q 'stamp-matches' "$REPO/skills/status/SKILL.md" && ok "status skill: compares the stamp without printing the nonce" || bad "status skill stamp command" "missing"
-  grep -q 'stopped=' "$SKILL" && grep -q 'run.stale-' "$SKILL" && ok "skill section 9: the run file is settled before the flag is deleted" || bad "skill sec 9" "missing"
-  grep -qF 'bash "${CLAUDE_PLUGIN_ROOT}/scripts/autopilot-settle.sh" '"'<project root>'" "$SKILL" \
-    && grep -qF 'bash "${CLAUDE_CONFIG_DIR:-$HOME/.claude}/hooks/autopilot-settle.sh" '"'<project root>'" "$SKILL" \
-    && ! grep -q "printf 'stopped=" "$SKILL" skills/stop/SKILL.md \
+  grep -q 'stopped=' "$STOPM" && grep -q 'run.stale-' "$STOPM" && ok "skill section 9: the run file is settled before the flag is deleted" || bad "skill sec 9" "missing"
+  grep -qF 'bash "${CLAUDE_PLUGIN_ROOT}/scripts/autopilot-settle.sh" '"'<project root>'" "$STOPM" \
+    && grep -qF 'bash "${CLAUDE_CONFIG_DIR:-$HOME/.claude}/hooks/autopilot-settle.sh" '"'<project root>'" "$STOPM" \
+    && ! grep -q "printf 'stopped=" "$SKILL" "$STOPM" skills/stop/SKILL.md \
     && ok "skill section 9 and the stop skill: one settle implementation (the script, plugin and standalone path, absolute project root), no inline copy" || bad "settle by hand" "an inline settle command is left, or the settle script is not named"
   grep -q "run exists and could not be removed" "$REPO/skills/autopilot/references/standalone-setup.md" && ok "standalone setup: refuses with a message when the run file cannot be replaced" || bad "standalone refuse msg" "missing"
   # a lock folder without a pid: a fresh one (its helper may be writing the pid right now) is waited for, never taken
@@ -1881,9 +1884,9 @@ mode=worktree" ] && ok "helper: writes the run's identity .claude/autopilot/run 
 else ok "isolation tests skipped (no git)"; fi
 grep -q 'isolation=worktree' "$SKILL" && grep -q 'autopilot-worktree.sh' "$SKILL" && grep -q 'absolute paths' "$SKILL" && grep -q 'Never merge' "$SKILL" \
   && ok "skill: isolation=worktree runs the helper, works by absolute path, never merges" || bad "skill isolation" "missing isolation text in SKILL.md"
-grep -q 'git worktree remove' skills/stop/SKILL.md && grep -q 'git worktree remove' "$SKILL" \
+grep -q 'git worktree remove' skills/stop/SKILL.md && grep -q 'git worktree remove' "$STOPM" \
   && ok "stop skill and section 9 explain review/merge/remove of the worktree" || bad "stop skill worktree" "no git worktree remove"
-for s in skills/stop/SKILL.md "$SKILL"; do
+for s in skills/stop/SKILL.md "$USERM"; do
   grep -q "run's own \`autopilot/…\` branch" "$s" && grep -q 'git revert <commit>' "$s" && grep -q 'names.*as `base=`' "$s"     && ok "$(basename "$(dirname "$s")") skill: a reset only on the run's own branch, never to a recorded base= tag; safe commands otherwise" || bad "$s rollback rules" "missing the reset conditions"
 done
 grep -q '^isolation=branch$' README.md && grep -q '^isolation=branch$' README.ru.md && ok "README config blocks document isolation=" || bad "README isolation" "no isolation= line"
@@ -4288,7 +4291,7 @@ if [ "$HASGIT" = 1 ]; then
   case "$OUT" in *"switches autopilot OFF"*) ok "doctor says what the hook will do" ;; *) bad "doctor consequence" "$OUT" ;; esac
 fi
 # the skill's start gate uses the schedule-aware thresholds
-grep -q 'autopilot-schedule.sh" --show' "$SKILL" && grep -q 'week_explicit' "$SKILL" && ok "SKILL section 2 reads the effective thresholds with autopilot-schedule.sh --show" || bad "SKILL schedule" "no --show call / week_explicit"
+grep -q 'autopilot-schedule.sh" --show' "$LIMM" && grep -q 'week_explicit' "$LIMM" && ok "SKILL section 2 reads the effective thresholds with autopilot-schedule.sh --show" || bad "SKILL schedule" "no --show call / week_explicit"
 # README: the examples parse, the Configuration block stays the first ini block, wording matches the behaviour
 for readme in README.md README.ru.md; do
   new_case; awk '/^### (Limits as a schedule|Лимиты по расписанию)$/ {h=1} h && /^```ini$/ {on=1; next} on && /^```$/ {exit} on { sub(/[ \t]+#.*$/, ""); print }' "$readme" > "$H/.claude/autopilot.conf"
@@ -4842,14 +4845,14 @@ printf '%s' "$out" | "$PY" -c 'import json,sys; d=json.load(sys.stdin)["hookSpec
   && ok "guard: the deny is valid JSON naming the way back (Convergence, the absolute stop file path: it works from a worktree)" || bad "guard json" "$out"
 grep -q 'autopilot-flag-guard.sh' hooks/hooks.json && grep -q '"\^(Bash|PowerShell)\$"' hooks/hooks.json \
   && ok "hooks.json registers the flag guard for Bash and PowerShell" || bad "hooks.json guard" "missing"
-grep -q "touch '<project root>/.claude/autopilot/stop'" "$SKILL" && ok "skill: stopping records the user's request first" || bad "skill stop file" "missing"
+grep -q "touch '<project root>/.claude/autopilot/stop'" "$STOPM" && ok "skill: stopping records the user's request first" || bad "skill stop file" "missing"
 # LOW12: docs
 gone="$(awk '/Another session.s run, gone/ {f=1} f && /^2\. / {exit} f' skills/stop/SKILL.md)"
 case "$gone" in *"touch '<project root>/.claude/autopilot/stop' && rm -f '<project root>/.claude/autopilot/on'"*) ok "stop skill: clearing a gone session's run records the stop before deleting the flag" ;; *) bad "stop skill gone path" "no touch of the stop file" ;; esac
 awk '/^## \[Unreleased\]/ {f=1; next} f && /^## \[/ {exit} f' CHANGELOG.md | grep -q 'autopilot-flag-guard.sh' \
   && grep -q '^| `scripts/autopilot-flag-guard.sh` |' docs/architecture.md \
   && grep -q '/autopilot:stop` and the skill.s section 9 touch it' docs/architecture.md \
-  && grep -q 'comes with the plugin only' skills/autopilot/references/standalone-setup.md && grep -q 'standalone installs have none' "$SKILL" \
+  && grep -q 'comes with the plugin only' skills/autopilot/references/standalone-setup.md && grep -q 'standalone installs have none' "$STOPM" \
   && ok "docs: CHANGELOG, architecture (scripts table, who writes stop), plugin-only guard in SKILL.md and standalone setup" || bad "guard docs" "missing"
 rm -rf "$gp" "$ROOT/guard-home"
 
