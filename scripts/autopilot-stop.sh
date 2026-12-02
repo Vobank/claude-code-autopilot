@@ -53,6 +53,7 @@ cfgdir="${CLAUDE_CONFIG_DIR:-$HOME/.claude}"
 root="${CLAUDE_PROJECT_DIR:-${cwd:-$PWD}}"
 d="$root/.claude/autopilot"
 flag="$d/on"; log="$d/log.md"; stamp="$d/.stamp"; idlef="$d/.idle"; progf="$d/.progress"; unl="$d/unlocked"; pausef="$d/.paused"
+pauseu="$d/paused-user"   # the user paused the answer with a bare "stop" (prompt hook): the turn may end, autopilot stays on
 stopf="$d/stop"   # a stop request: the panel's or phone app's Stop, /autopilot:stop, the skill's section 9
 
 # A standalone copy (~/.claude/hooks) steps aside when the plugin is enabled anywhere: the plugin's hook does the job.
@@ -204,6 +205,7 @@ sched_eff() {   # applies the picked rule to the caller's lim5 / limw (percent, 
 # <<< schedule
 
 if [ ! -f "$flag" ]; then
+  rm -f "$pauseu" 2>/dev/null   # no run, no pause
   # Autopilot was switched off by a stop whose reason ("finish, commit, give the summary") Claude Code may
   # have dropped (block cap, --max-turns). This session's next stop says whether it arrived: in a turn that
   # reason started (stop_hook_active) it did — forget it; in a fresh turn it may not have — repeat it once.
@@ -363,7 +365,7 @@ settle() {
 }
 # --- end settle ---
 # Every switch-off by the hook settles the run file first (as the stop flow does), while the flag still exists.
-off() { settle "$d"; rm -f "$flag" "$stamp" "$idlef" "$progf" "$pausef" "$unl" "$stopf" "$offnote"; }
+off() { settle "$d"; rm -f "$flag" "$stamp" "$idlef" "$progf" "$pausef" "$unl" "$stopf" "$offnote" "$pauseu"; }
 offblock() {   # switch autopilot off, remember the reason until it is known to have arrived, block with it
   # Phone messages still waiting would be deleted at the next stop (autopilot is off): hand over all that fit
   # a generous budget now, and say plainly how many were not delivered.
@@ -869,6 +871,9 @@ if [ -n "$stopreq" ]; then
   offblock "Stop was requested (panel, phone app or /autopilot:stop) and autopilot is now OFF. Start nothing new: bring the current change to a working state or revert it, commit, update $logref and give the user the summary from section 9 (Stopping) of the autopilot skill, in their language."
 fi
 
+# Paused by the user (a bare "stop"/«стоп», recorded by the prompt hook): let this turn end and keep autopilot on; the
+# user's next message lifts the pause. An explicit stop (above) wins; the deadline is checked after the next message.
+if [ -f "$pauseu" ] && [ ! -L "$pauseu" ]; then rm -f "$stamp" "$idlef"; exit 0; fi
 
 # Deadline.
 if [ -n "$deadline" ] && [ "$now" -ge "$deadline" ]; then

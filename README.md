@@ -13,7 +13,7 @@ keeps going for hours, without "Done!" after twenty minutes.
 
 ```
 > enable autopilot
-Autopilot is on. To stop: Esc, then "stop". To ask how much is left: Esc and ask.
+Autopilot is on. To pause: Esc, then "stop". To switch off: "turn off autopilot". To ask how much is left: Esc and ask.
 
   ● Discover   read code, ran tests: 3 failing, no CI, no lint config
   ● Bar        22 criteria for a finished product (benchmarked against 3 similar projects)
@@ -93,9 +93,9 @@ Then open any project in Claude Code and type:
 enable autopilot for 1 hour
 ```
 
-You will see "Autopilot is on. To stop: Esc, then "stop"", then the run's steps as in the example above
+You will see "Autopilot is on. To pause: Esc, then "stop"; to switch off: "turn off autopilot"", then the run's steps as in the example above
 (discover, the bar, architecture, slices, review), and a status line such as `5h: 23% · week: 41% · ▶ autopilot`. It
-stops by itself after an hour; to end it sooner press Esc and say `stop`.
+stops by itself after an hour; to end it sooner say `turn off autopilot` (a bare `stop` only pauses the answer; your next message resumes).
 
 **Requirements:** Claude Code with plugin support (the optional panel needs 2.1.330 or newer, so that
 version covers everything here); bash (built into macOS/Linux; on Windows install
@@ -170,7 +170,7 @@ agents, log): [docs/how-it-works.md](docs/how-it-works.md).
 | `enable autopilot` · `/autopilot:autopilot` · `включи автопилот` | Starts. If a log exists, continues where it left off |
 | `autopilot for 3 hours` · `autopilot until 8 am` | Starts with a deadline; the hook switches it off on time |
 | Esc → `how much is left?` · `/autopilot:status` | Readiness %, hours left as a range, main remaining blocks, what waits for you, limits. Work continues |
-| Esc → `stop` · `/autopilot:stop` | Saves, commits, and summarises: what was done, decisions to review, what waits for you. Also writes a review packet, `.claude/autopilot/report.md`: goal, readiness, commits since the start tag with diff totals, tests, decisions, limits, wall time and a ready-to-paste PR description. Only you can stop a run: if the model decides on its own that it is done and writes the stop file, that does not count and the work goes on. |
+| `turn off autopilot` · `/autopilot:stop` (a bare `stop` only pauses: autopilot stays on, the next message resumes) | Saves, commits, and summarises: what was done, decisions to review, what waits for you. Also writes a review packet, `.claude/autopilot/report.md`: goal, readiness, commits since the start tag with diff totals, tests, decisions, limits, wall time and a ready-to-paste PR description. Only you can stop a run: if the model decides on its own that it is done and writes the stop file, that does not count and the work goes on. |
 | `/autopilot:lessons` | Lists the lessons waiting for your approval and prints the command you run yourself to approve or reject them. Changes nothing |
 | `/autopilot:try` | The first-run proof card: runs the hook and status line in a temporary home, and a real read-only check of fresh-web (one search), arms (its doctor), the panel and the phone server, if installed: ✓ works / ✗ broken with the exact fix / – not installed, with the total time. `--json` for machines. Changes nothing |
 | `/autopilot:doctor` | Checks the installation (hook registered once, status line and limit data, block cap, git and rollback tag, foreign state, `autopilot.conf` errors, a flag left by a dead session) and shows a fix for each problem. Changes nothing. `/autopilot:doctor --family` adds a read-only look at the rest of the Vobank family: old v1 hooks registered next to the plugin (double hooks), Python 3.9+, Chrome/Edge for fresh-web, the Windows Sandbox feature for arms, and whether fresh-web and arms are configured, not verified connected (warnings only, each with a one-line fix) |
