@@ -10,6 +10,8 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions follo
   re-read on every later call (11–22 KB per Arena run).
 - Skill: long runs (full suite, builds) stay with the main session in the background; subagents run targeted tests
   only and return with nothing of theirs running (a fixer that polled a 25-minute suite spent 362k tokens).
+- Test guard: no SKILL.md may contain `$1`/`$ARGUMENTS` (Claude Code substitutes them when a skill is invoked with
+  arguments, so an embedded script would reach the model mangled).
 - Spin protection switches a run off after 3 stop attempts without progress (was 6), escalating at the 2nd:
   each forced continuation re-reads the whole context.
 - `autopilot:reviewer` runs on Sonnet by default; Opus only for the round that would confirm Convergence

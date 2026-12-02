@@ -3002,6 +3002,10 @@ else len="$(printf '%s' "$desc" | LC_ALL=C.UTF-8 wc -m | tr -d ' ')"; fi
 case "$desc" in *'<'*|*'>'*) bad "angle brackets in description" "$desc" ;; *) ok "no angle brackets in description" ;; esac
 case "$desc" in *autopilot*автопилот*|*автопилот*autopilot*) ok "description has EN and RU trigger words" ;; *) bad "trigger words" "$desc" ;; esac
 grep -q '^name: autopilot$' "$SKILL" && ok "skill name matches its folder" || bad "skill name" "expected name: autopilot"
+# Claude Code substitutes $ARGUMENTS, $0, $1 … in a SKILL.md when the skill is invoked with arguments: a script or command
+# written there would reach the model mangled (02.12: the old standalone skill showed `sed "s/^продолжить=//"` for `$1`).
+argsub="$(grep -n -E '\$(ARGUMENTS|[0-9])|\$\{[0-9]' skills/*/SKILL.md remote/skills/*/SKILL.md 2>/dev/null)"
+[ -z "$argsub" ] && ok "no SKILL.md contains \$1/\$ARGUMENTS (argument substitution would mangle it)" || bad "skill argument substitution" "$argsub"
 missing=""
 for ref in $(grep -o 'references/[a-z-]*\.md' "$SKILL" | sort -u); do [ -f "skills/autopilot/$ref" ] || missing="$missing $ref"; done
 [ -z "$missing" ] && ok "every referenced file exists" || bad "missing references" "$missing"
