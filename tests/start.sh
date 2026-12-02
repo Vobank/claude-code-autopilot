@@ -698,4 +698,10 @@ okif "helper failure: worktree list/remove before .git, .gitignore mentioned (cr
 scase; mkdir -p "$C/s"; cp "$START" "$C/s/autopilot-start.sh"; printf 'isolation=worktree\n' > "$CF/autopilot.conf"; printf '#!/bin/sh\necho boom >&2\nexit 1\n' > "$C/s/autopilot-worktree.sh"; printf 'x\n' > "$P/a.txt"; printf 'build/\n' > "$P/.gitignore"
 START_SAVE="$START"; START="$C/s/autopilot-start.sh"; st; START="$START_SAVE"
 okif "helper failure with own .gitignore: .gitignore not mentioned" '[ "$SCODE" = 2 ] && printf "%s" "$SOUT" | tr "\n" " " | grep -q "git worktree list.*delete .git\." && ! printf "%s" "$SOUT" | grep -q "gitignore"'
+# fresh init: many secret files are unstaged in one batch (fast), nested repositories are told as pointers
+scase; mkdir -p "$P/secrets/data" "$P/lib"; for i in $(seq 1 400); do printf 'k%s\n' "$i" > "$P/secrets/data/f$i.txt"; done; printf 'a\n' > "$P/app.txt"
+git -C "$P/lib" init -q; printf 'x\n' > "$P/lib/x.txt"; git -C "$P/lib" add -A; git -C "$P/lib" -c user.name=t -c user.email=t@t commit -q -m n; printf 'dirty\n' >> "$P/lib/x.txt"
+t0=$SECONDS; st; t1=$((SECONDS - t0))
+okif "fresh init: 400 secret files are unstaged in one batch (under 30 s) and none is committed" '[ "$SCODE" = 0 ] && [ "$t1" -lt 30 ] && ! g ls-files | grep -q "^secrets/" && g ls-files | grep -qx app.txt'
+okif "fresh init: a nested repository is told once as a pointer, with its name" '[ "$(printf "%s\n" "$SOUT" | grep -c "^tell user:.*nested repositories added only as a pointer.*: lib$")" = 1 ]'
 fi
