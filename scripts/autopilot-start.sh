@@ -1,0 +1,481 @@
+#!/usr/bin/env bash
+# claude-code-autopilot — deterministic start of an autopilot run (SKILL.md section 1, plugin install).
+# https://github.com/Vobank/claude-code-autopilot
+#
+# Why: the start used to be ~17 KB of prose that rode in the context of every call and took the model 5-8 calls.
+# This script does the same steps in one call, identically every time; the skill only acts on its output. The full
+# manual procedure (standalone installs) is skills/autopilot/references/start-manual.md; its step numbers are used here.
+#
+# Usage:  bash autopilot-start.sh '<project root>' --nonce <12+ letters/digits, written literally> \
+#              [--until <epoch>] [--unlocked] [--takeover]
+#         The session id comes from $CLAUDE_CODE_SESSION_ID (or $CLAUDE_SESSION_ID); the nonce is the proof for the Stop
+#         hook that this session wrote the flag when the id is missing (the example value k3v9q2xw7m4p never counts).
+#         --until   deadline epoch (the "[autopilot]" context line may name it); must be in the future
+#         --unlocked the user just answered "yes-yes-yes" to the weekly-limit question: creates .claude/autopilot/unlocked
+#         --takeover the user confirmed that the other session owning the flag is closed
+# Steps:  1 foreign state (links, git-tracked files in .claude/autopilot)  2 another live session  3 limits
+#         (autopilot-schedule.sh --show + the usage file)  4 git: repository, .gitignore, snapshot commit, exclude entry,
+#         branch autopilot/<ts> + tag autopilot-start-<ts> + .claude/autopilot/run (isolation=branch), or
+#         autopilot-worktree.sh (isolation=worktree)  5 plugin-install chores: status-line script and settings, block cap
+#         (python3 for the JSON edits)  6 the flag, LAST: nothing is switched on unless everything before it worked.
+# Output (stdout, short): exit 0: STARTED or CONTINUED, then `key: value` lines (mode, tag, branch, work in, log) and
+#         `tell user: ...` lines; exit 2: REFUSED: <reason> + `tell user: ...` (nothing was started; the flag is never
+#         touched by a refusal); exit 1: unexpected error on stderr. The flag is never printed.
+# Never:  pushes, merges, removes a worktree, changes the user's git config or signing, writes through a link, touches
+#         the user's own branch or commits (isolation=branch commits tracked changes on the NEW branch only).
+# Compat: bash 3.2+ (macOS), GNU and BSD userlands, Git Bash on Windows.
+
+cr=$'\r'; bom=$'\xef\xbb\xbf'
+here="${BASH_SOURCE[0]%/*}"; [ "$here" = "${BASH_SOURCE[0]}" ] && here="."
+out_tells=(); lognotes=()
+tell() { out_tells+=("tell user: $1"); }
+refuse() {   # refuse <reason> <what the user must do>
+  printf 'REFUSED: %s\n' "$1"; printf 'tell user: %s\n' "$2"; exit 2
+}
+die() { printf 'autopilot-start: %s\n' "$1" >&2; exit 1; }
+digits() { R="${1//[!0-9]/}"; R="${R:0:12}"; if [ -n "$R" ]; then R="${R#"${R%%[!0]*}"}"; R="${R:-0}"; fi; }
+hm() { date -d "@$1" '+%d.%m %H:%M' 2>/dev/null || date -r "$1" '+%d.%m %H:%M' 2>/dev/null || printf '%s' "$1"; }
+
+# ---- arguments ----
+root=""; nonce=""; until_=""; unlocked=0; takeover=0
+while [ $# -gt 0 ]; do
+  case "$1" in
+    --nonce) nonce="${2:-}"; shift ;;
+    --until) until_="${2:-}"; shift ;;
+    --unlocked) unlocked=1 ;;
+    --takeover) takeover=1 ;;
+    --*) die "unknown option $1" ;;
+    *) [ -z "$root" ] && root="$1" || die "unexpected argument $1" ;;
+  esac
+  shift
+done
+[ -n "$root" ] || root="${CLAUDE_PROJECT_DIR:-$PWD}"
+[ -d "$root" ] || die "project folder '$root' does not exist"
+root="$(cd "$root" && pwd)" || die "cannot enter '$root'"
+root="${root%/}"; [ -n "$root" ] || root="/"
+now="$(date +%s)"
+case "$nonce" in
+  *[!A-Za-z0-9]*|'') refuse "--nonce must be 12 or more letters and digits" "autopilot did not start; say \"enable autopilot\" again" ;;
+esac
+{ [ "${#nonce}" -ge 12 ] && [ "$nonce" != k3v9q2xw7m4p ]; } || refuse "--nonce must be 12 or more letters and digits and not the example value" "autopilot did not start; say \"enable autopilot\" again"
+if [ -n "$until_" ]; then
+  case "$until_" in *[!0-9]*) refuse "--until must be an epoch in seconds" "autopilot did not start; give the deadline again" ;; esac
+  [ "$until_" -gt "$now" ] || refuse "--until is in the past" "the deadline has already passed; autopilot did not start"
+fi
+sid="${CLAUDE_CODE_SESSION_ID:-${CLAUDE_SESSION_ID:-}}"
+case "$sid" in *[!A-Za-z0-9_-]*) sid="" ;; esac
+
+cfg="${CLAUDE_CONFIG_DIR:-$HOME/.claude}"; cfg="${cfg%/}"
+d="$root/.claude/autopilot"; flag="$d/on"; log="$d/log.md"; runf="$d/run"
+
+# ---- settings: <config>/autopilot.conf, first occurrence of a key wins (same parsing as the Stop hook) ----
+stale=30; isolation=branch; free_days="7"; seen=" "
+conf="$cfg/autopilot.conf"; lim5=70; limw=70
+if [ -f "$conf" ]; then
+  while IFS= read -r ln || [ -n "$ln" ]; do
+    ln="${ln#"$bom"}"; ln="${ln%%#*}"
+    case "$ln" in *=*) ;; *) continue ;; esac
+    k="${ln%%=*}"; k="${k//[[:space:]]/}"; raw="${ln#*=}"
+    n="${raw%%[.,]*}"; n="${n//[!0-9]/}"
+    v="${raw//,/ }"; v="${v//[[:space:]]/ }"
+    case "$seen" in *" $k "*) continue ;; esac
+    case "$k" in
+      stale_minutes)    [ -n "$n" ] && stale="$n" ;;
+      isolation)        case "${raw//[[:space:]]/}" in [Ww][Oo][Rr][Kk][Tt][Rr][Ee][Ee]) isolation=worktree ;; esac ;;
+      weekly_free_days) case "$v" in *[!0-9\ ]*) continue ;; *) free_days="$v" ;; esac ;;
+      five_hour_limit)  [ -n "$n" ] && lim5="$n" ;;
+      weekly_limit)     [ -n "$n" ] && limw="$n" ;;
+      *) continue ;;
+    esac
+    seen="$seen$k "
+  done < "$conf"
+fi
+digits "$stale"; stale="${R:-30}"
+
+# ---- 1. foreign state: never read it, never continue from it ----
+foreign=""
+if [ -L "$root/.claude" ]; then foreign="'$root/.claude' is a symbolic link"
+elif [ -L "$d" ]; then foreign="'$d' is a symbolic link"
+elif [ -d "$d" ]; then
+  l="$(find "$d" -maxdepth 2 -type l 2>/dev/null | head -n 1)"
+  [ -n "$l" ] && foreign="'$l' is a symbolic link"
+fi
+git --version >/dev/null 2>&1 && havegit=1 || havegit=0
+git_() { git -c core.fsmonitor=false -C "$root" "$@"; }
+if [ -z "$foreign" ] && [ "$havegit" = 1 ]; then
+  t="$(git_ ls-files -- .claude/autopilot 2>/dev/null | head -n 1)"
+  [ -n "$t" ] && foreign="git tracks '$t' in .claude/autopilot"
+fi
+[ -z "$foreign" ] || refuse "foreign state: $foreign (it came with the repository; not read, not continued)" "$foreign. Remove it (or confirm it is yours) and say \"enable autopilot\" again; autopilot did not start."
+
+# ---- 2. another session ----
+logexisted=0; { [ -f "$log" ] || [ -f "$root/.claude/autopilot-log.md" ]; } && logexisted=1
+if [ -f "$flag" ]; then
+  osid=""; ountil=""; omode=""
+  while IFS= read -r ln || [ -n "$ln" ]; do
+    ln="${ln%"$cr"}"
+    case "$ln" in
+      session=*) [ -z "$osid" ] && osid="${ln#session=}" ;;
+      until=*)   [ -z "$ountil" ] && ountil="${ln#until=}" ;;
+      mode=*)    [ -z "$omode" ] && omode="${ln#mode=}" ;;
+    esac
+  done < "$flag"
+  case "$osid" in *[!A-Za-z0-9_-]*) osid="" ;; esac
+  other=0
+  if [ -n "$osid" ]; then [ "$osid" = "$sid" ] || other=1
+  else
+    [ -f "$log" ] && [ -n "$(find "$log" -maxdepth 0 -mmin "-$stale" 2>/dev/null)" ] && [ "$stale" -gt 0 ] && other=1
+    [ "$stale" = 0 ] && other=1
+  fi
+  if [ "$other" = 1 ]; then
+    alive=0
+    if [ "$stale" = 0 ]; then alive=1
+    else
+      if [ -n "$osid" ]; then
+        [ -n "$(find "$cfg/projects" -name "$osid.jsonl" -mmin "-$stale" 2>/dev/null | head -n 1)" ] && alive=1
+      else
+        [ -n "$(find "$log" -maxdepth 0 -mmin "-$stale" 2>/dev/null)" ] && alive=1
+      fi
+      # a run paused by the 5-hour limit resumes by itself after the reset (reset ahead by at most 5 hours)
+      if [ -f "$d/.paused" ] && [ ! -L "$d/.paused" ]; then
+        pa=""; pb=""; read -r pa pb < "$d/.paused" || :; digits "$pa"; pa="${R:-0}"
+        [ "$pa" -gt "$now" ] && [ "$pa" -le $((now + 18000)) ] && alive=1
+      fi
+      # a task waiting for its user (under 12 hours)
+      if [ "$omode" = task ]; then
+        tst=""; tm="$d/task.md"
+        if [ -f "$tm" ]; then
+          while IFS= read -r ln || [ -n "$ln" ]; do
+            case "$ln" in "#"*) break ;; status=*) tst="${ln#status=}"; tst="${tst%"$cr"}"; break ;; esac
+          done < "$tm"
+        fi
+        wait_ok=0; { [ "$tst" = waiting ] || [ "$tst" = blocked ] || [ -e "$d/task-pending" ]; } && wait_ok=1
+        if [ "$wait_ok" = 1 ] && [ -f "$d/task-state" ]; then
+          wat=0; ended=""
+          while IFS= read -r ln || [ -n "$ln" ]; do
+            ln="${ln%"$cr"}"; case "$ln" in wait_at=*) digits "${ln#wait_at=}"; wat="${R:-0}" ;; ended=*) ended="${ln#ended=}" ;; esac
+          done < "$d/task-state"
+          [ -z "$ended" ] || wait_ok=0
+          if [ "$wait_ok" = 1 ]; then
+            if [ "$wat" -gt 0 ]; then [ $((now - wat)) -lt 43200 ] || wait_ok=0
+            else [ -n "$(find "$tm" -maxdepth 0 -mmin -720 2>/dev/null)" ] || wait_ok=0; fi
+          fi
+        fi
+        [ "$wait_ok" = 1 ] && alive=1
+      fi
+    fi
+    if [ "$stale" = 0 ]; then
+      refuse "another session owns the run here and stale_minutes=0 never takes a run over" "Another session is running autopilot in this project (stale_minutes=0 in autopilot.conf: never taken over). Stop it there, or delete .claude/autopilot/on if that session is gone, then say \"enable autopilot\" again."
+    fi
+    if [ "$alive" = 1 ] && [ "$takeover" = 0 ]; then
+      refuse "another session is running autopilot in this project" "Another session is running autopilot here (its files are not touched). If that session is closed (crashed, terminal closed), tell me and I will take the run over; otherwise stop it there first."
+    fi
+    [ "$omode" = task ] && tell "the old task of the other session is left behind (its files stay); a project run starts"
+  elif [ "$omode" = task ]; then
+    tell "the old task flag is left behind (its files stay); a project run starts"
+  fi
+fi
+
+# ---- 3. limits ----
+usage="$cfg/autopilot-usage"; fp=""; fr=0; wp=""; wr=0
+if [ -f "$usage" ]; then
+  while IFS= read -r ln || [ -n "$ln" ]; do
+    ln="${ln%"$cr"}"
+    case "$ln" in
+      five_pct=*) fp="${ln#*=}" ;; five_reset=*) fr="${ln#*=}" ;;
+      week_pct=*) wp="${ln#*=}" ;; week_reset=*) wr="${ln#*=}" ;;
+    esac
+  done < "$usage"
+  digits "${fp%%.*}"; fp="$R"; digits "${fr%%.*}"; fr="${R:-0}"; digits "${wp%%.*}"; wp="$R"; digits "${wr%%.*}"; wr="${R:-0}"
+else
+  tell "no limit data yet: the limit rules start as soon as limit data appears"
+fi
+wexplicit=0
+if [ -f "$here/autopilot-schedule.sh" ]; then
+  if show="$(bash "$here/autopilot-schedule.sh" --show "$conf" 2>/dev/null)"; then
+    while IFS= read -r ln; do
+      ln="${ln%"$cr"}"
+      case "$ln" in
+        five_limit=*) digits "${ln#*=}"; [ -n "$R" ] && lim5="$R" ;;
+        week_limit=*) digits "${ln#*=}"; [ -n "$R" ] && limw="$R" ;;
+        week_explicit=1) wexplicit=1 ;;
+      esac
+    done <<EOF
+$show
+EOF
+  else
+    case "$show" in
+      invalid:*) refuse "a schedule= line in autopilot.conf does not parse (${show#invalid: })" "A schedule= line in autopilot.conf does not parse: ${show#invalid: }. Fix it (/autopilot:doctor shows it too); autopilot did not start." ;;
+    esac
+  fi
+fi
+if [ "$lim5" -gt 0 ] && [ -n "$fp" ] && [ "$now" -lt "$fr" ] && [ "$fp" -ge "$lim5" ]; then
+  refuse "5-hour limit at the threshold (${fp}% of ${lim5}%), resets $(hm "$fr")" "The 5-hour limit is ${fp}% used (threshold ${lim5}%) and resets $(hm "$fr"); autopilot does not start now. I do the task in normal mode instead."
+fi
+if [ "$limw" -gt 0 ] && [ -n "$wp" ] && [ "$now" -lt "$wr" ] && [ "$wp" -ge "$limw" ] && [ "$unlocked" = 0 ] \
+   && { [ "$wexplicit" = 1 ] || [ $((wr - now)) -gt 86400 ]; }; then
+  fd=" $free_days "; [ "$wexplicit" = 1 ] && fd=" "
+  case "$fd" in *" $(date +%u) "*) ;; *)
+    refuse "weekly limit at the threshold (${wp}% of ${limw}%), needs the unlock" "The weekly limit is ${wp}% used and resets $(hm "$wr"). Autopilot may eat the rest of the week. To start anyway, reply \"yes-yes-yes\" (then I run the start again with --unlocked); any other reply: I do the task in normal mode."
+  esac
+fi
+
+# ---- v1 leftovers, state folder ----
+mkdir -p "$d" 2>/dev/null || die "cannot create '$d'"
+if [ -f "$root/.claude/autopilot-log.md" ] && [ ! -L "$root/.claude/autopilot-log.md" ]; then
+  [ -e "$log" ] || mv "$root/.claude/autopilot-log.md" "$log" 2>/dev/null
+fi
+[ -f "$root/.claude/autopilot.on" ] && rm -f "$root/.claude/autopilot.on"
+[ -f "$log" ] && logexisted=1
+
+# ---- 4. git ----
+ts=""; tag=""; branch=""; mode=branch; workin="$root"; verdict=STARTED
+isroot() { case "$1" in /|/[A-Za-z]|/[A-Za-z]/|[A-Za-z]:|[A-Za-z]:/) return 0 ;; esac; return 1; }
+skipgit=""
+if [ "$havegit" = 0 ]; then skipgit="git is not installed"
+elif isroot "$root" || { [ -n "${HOME:-}" ] && [ "$root" -ef "$HOME" ]; }; then skipgit="the project is the home directory or a filesystem root"
+fi
+top=""
+if [ -z "$skipgit" ]; then
+  top="$(git_ rev-parse --show-toplevel 2>/dev/null)" || top=""
+  if [ -n "$top" ] && { isroot "$top" || { [ -n "${HOME:-}" ] && [ "$top" -ef "$HOME" ]; }; }; then skipgit="the enclosing repository is the home directory or a filesystem root"; fi
+fi
+is_secret() {   # is_secret <path>: a file that must not be committed unasked
+  local b="${1##*/}"
+  case "$b" in
+    .env*|*.pem|*.key|id_*|credentials*|*.p12|*.pfx|*.keystore) return 0 ;;
+    *[Tt][Oo][Kk][Ee][Nn]*)
+      case "$b" in *.py|*.js|*.mjs|*.ts|*.tsx|*.jsx|*.go|*.rs|*.java|*.kt|*.c|*.h|*.cpp|*.hpp|*.cs|*.rb|*.php|*.swift|*.md|*.sh|*.lua) return 1 ;; esac
+      return 0 ;;
+  esac
+  return 1
+}
+runtag=""; runmode=""; secrets=""
+if [ -f "$runf" ] && [ ! -L "$runf" ]; then
+  while IFS= read -r ln || [ -n "$ln" ]; do
+    ln="${ln%"$cr"}"
+    case "$ln" in tag=*) [ -z "$runtag" ] && runtag="${ln#tag=}" ;; mode=*) [ -z "$runmode" ] && runmode="${ln#mode=}" ;; esac
+  done < "$runf"
+fi
+tagre='^autopilot-start-[0-9]{8}-[0-9]{4}(-[0-9]+)?$'
+[[ $runtag =~ $tagre ]] || { runtag=""; runmode=""; }
+
+if [ -n "$skipgit" ]; then
+  tell "git was skipped ($skipgit): there is no rollback point"; lognotes+=("git skipped: $skipgit")
+else
+  # the mode of a run whose flag still exists (taken over or resumed) is the run file's; otherwise isolation= decides
+  if [ -f "$flag" ] && { [ "$runmode" = worktree ] || [ "$runmode" = branch ]; }; then mode="$runmode"; else mode="$isolation"; fi
+  git_fail() { die "git $1 failed: $(printf '%s' "$2" | head -n 3 | tr '\n' ' ')"; }
+  gref() { git_ show-ref --verify -q "$1" 2>/dev/null; }
+  # repository, .gitignore, exclude entry, snapshot commit
+  if [ -z "$top" ]; then
+    gi="$(git_ init -q 2>&1)" || git_fail init "$gi"
+    top="$(git_ rev-parse --show-toplevel 2>/dev/null)" || top="$root"
+  fi
+  exfile="$(git_ rev-parse --git-path info/exclude 2>/dev/null)"
+  case "$exfile" in /*|[A-Za-z]:/*) ;; *) exfile="$root/$exfile" ;; esac
+  prefix="$(git_ rev-parse --show-prefix 2>/dev/null)"
+  entry="${prefix}.claude/autopilot/"
+  if [ -n "$exfile" ] && ! grep -qxF -e "$entry" -e ".claude/autopilot/" -e ".claude/autopilot" -- "$exfile" 2>/dev/null; then
+    mkdir -p "${exfile%/*}" 2>/dev/null
+    { [ -s "$exfile" ] && [ -n "$(tail -c 1 "$exfile" 2>/dev/null)" ] && printf '\n'; printf '%s\n' "$entry"; } >> "$exfile" 2>/dev/null || die "cannot write '$exfile'"
+  fi
+  if ! git_ rev-parse -q --verify HEAD >/dev/null 2>&1; then
+    if [ ! -e "$root/.gitignore" ]; then
+      printf '%s\n' '# created by autopilot before the first commit' 'node_modules/' 'vendor/' '.venv/' 'venv/' '__pycache__/' '*.pyc' \
+        'dist/' 'build/' 'target/' 'out/' '.next/' 'coverage/' '.DS_Store' '.env' '.env.*' '.claude/settings.local.json' > "$root/.gitignore" || die "cannot write .gitignore"
+    fi
+    secrets=""; flist="$(cd "$root" && find . \( -name .git -o -name node_modules -o -name .claude \) -prune -o -type f -print 2>/dev/null | head -n 5000)"
+    while IFS= read -r f; do
+      f="${f#./}"; [ -n "$f" ] || continue
+      is_secret "$f" && secrets="$secrets$f"$'\n'
+    done <<EOF
+$flist
+EOF
+    ga="$(git_ add -A 2>&1)" || git_fail add "$ga"
+    while IFS= read -r f; do [ -n "$f" ] && git_ rm -q --cached --ignore-unmatch -- "$f" >/dev/null 2>&1; done <<EOF
+$secrets
+EOF
+    if git_ diff --cached --quiet 2>/dev/null; then ae="--allow-empty"; else ae=""; fi
+    gc="$(git_ commit -q $ae -m "State before autopilot" 2>&1)" || { printf 'REFUSED: the snapshot commit failed: %s\ntell user: git could not make the "State before autopilot" commit (signing, identity or a hook); fix that (git config user.name / user.email, or the signing setup) and say "enable autopilot" again.\n' "$(printf '%s' "$gc" | head -n 2 | tr '\n' ' ')"; exit 2; }
+  fi
+  curbr="$(git_ symbolic-ref --short -q HEAD 2>/dev/null)"
+  if [ "$mode" = worktree ]; then
+    [ -f "$here/autopilot-worktree.sh" ] || die "autopilot-worktree.sh is missing next to this script"
+    recbefore=""; [ -f "$d/worktree" ] && [ ! -L "$d/worktree" ] && recbefore="$(cat "$d/worktree" 2>/dev/null)"
+    wt="$(bash "$here/autopilot-worktree.sh" "$root" 2>"$d/.start-wt-err")"; rc=$?
+    werr="$(head -c 600 "$d/.start-wt-err" 2>/dev/null | tr '\n' ' ')"; rm -f "$d/.start-wt-err"
+    [ "$rc" = 0 ] && [ -n "$wt" ] || refuse "worktree isolation is not possible: ${werr:-the helper failed}" "isolation=worktree failed: ${werr:-the helper failed}. Set isolation=branch in autopilot.conf to work in your checkout, then say \"enable autopilot\" again."
+    wt="$(printf '%s\n' "$wt" | tail -n 1)"
+    recafter=""; [ -f "$d/worktree" ] && recafter="$(cat "$d/worktree" 2>/dev/null)"
+    runtag=""; runmode=""
+    while IFS= read -r ln || [ -n "$ln" ]; do
+      ln="${ln%"$cr"}"; case "$ln" in tag=*) runtag="${ln#tag=}" ;; esac
+    done < "$runf"
+    tag="$runtag"; mode=worktree; branch="autopilot/${tag#autopilot-start-}"; workin="$wt"
+    if [ -n "$recbefore" ] && [ "$recbefore" = "$recafter" ]; then verdict=CONTINUED; fi
+  else
+    mode=branch
+    if [ "$runmode" = branch ] && [ -n "$runtag" ] && [ "$curbr" = "autopilot/${runtag#autopilot-start-}" ]; then
+      verdict=CONTINUED; tag="$runtag"; branch="$curbr"
+    else
+      ts0="$(date +%Y%m%d-%H%M)"; ts="$ts0"; k=1
+      while gref "refs/heads/autopilot/$ts" || gref "refs/tags/autopilot-start-$ts"; do
+        k=$((k + 1)); [ "$k" -le 99 ] || die "no free branch name near autopilot/$ts0"; ts="$ts0-$k"
+      done
+      branch="autopilot/$ts"; tag="autopilot-start-$ts"
+      sw="$(git_ checkout -q -b "$branch" 2>&1)" || git_fail "checkout -b $branch" "$sw"
+      if [ -n "$(git_ status --porcelain --untracked-files=no 2>/dev/null)" ]; then
+        ga="$(git_ add -u 2>&1)" || git_fail "add -u" "$ga"
+        gc="$(git_ commit -q -m "State before autopilot" 2>&1)" || { git_ checkout -q "$curbr" 2>/dev/null; git_ branch -D "$branch" >/dev/null 2>&1; printf 'REFUSED: the snapshot commit failed: %s\ntell user: git could not commit your tracked changes on the new branch (signing, identity or a hook); autopilot did not start and your branch is untouched.\n' "$(printf '%s' "$gc" | head -n 2 | tr '\n' ' ')"; exit 2; }
+      fi
+      gt="$(git_ -c tag.gpgsign=false tag "$tag" 2>&1)" || git_fail "tag $tag" "$gt"
+      rm -f "$runf"; printf 'tag=%s\nmode=branch\n' "$tag" > "$runf" || die "cannot write '$runf'"
+      un="$({ git_ ls-files --others --exclude-standard 2>/dev/null; printf '%s' "${secrets:-}"; } | grep -v '^\.claude/settings\.local\.json$' | grep . | sort -u | head -n 6)"
+      if [ -n "$un" ]; then
+        cnt="$(printf '%s\n' "$un" | wc -l | tr -d ' ')"; names="$(printf '%s\n' "$un" | head -n 5 | tr '\n' ',' | sed 's/,$//; s/,/, /g')"
+        [ "$cnt" -gt 5 ] && names="$names, ..."
+        tell "untracked files were left out of the snapshot (may be secrets or scratch files; list them under \"Waiting for you\"): $names"
+      fi
+    fi
+  fi
+fi
+
+# ---- 5. plugin-install chores ----
+pyedit() {   # pyedit <config> <config word for the command> <project root>: prints capset / error lines
+  "$PY" -I - "$1" "$2" "$3" 2>&1 <<'PYEOF'
+import json, os, sys
+cfg, cfgword, root = sys.argv[1], sys.argv[2], sys.argv[3]
+cmd = 'bash "%s/hooks/autopilot-statusline.sh"' % cfgword
+res = []
+
+def load(p):
+    if not os.path.exists(p):
+        return {}
+    with open(p, encoding="utf-8-sig") as f:
+        t = f.read()
+    return json.loads(t) if t.strip() else {}
+
+def save(p, o):
+    os.makedirs(os.path.dirname(p), exist_ok=True)
+    tmp = p + ".autopilot-tmp"
+    with open(tmp, "w", encoding="utf-8", newline="\n") as f:
+        json.dump(o, f, indent=2, ensure_ascii=False); f.write("\n")
+    os.replace(tmp, p)
+
+def wire_status(o):   # True when changed
+    sl = o.get("statusLine")
+    if isinstance(sl, dict) and "autopilot-statusline" in str(sl.get("command", "")):
+        return False
+    if isinstance(sl, dict) and sl.get("command"):
+        orig = os.path.join(cfg, "hooks", "autopilot-statusline-orig.sh")
+        os.makedirs(os.path.dirname(orig), exist_ok=True)
+        with open(orig, "w", encoding="utf-8", newline="\n") as f:
+            f.write(str(sl["command"]))
+        sl["command"] = cmd
+        o["statusLine"] = sl
+    else:
+        o["statusLine"] = {"type": "command", "command": cmd}
+    return True
+
+def step(name, fn):
+    try:
+        fn()
+    except Exception as e:
+        res.append("error %s: %s" % (name, e))
+
+def glob_():
+    p = os.path.join(cfg, "settings.json")
+    o = load(p); ch = wire_status(o)
+    h = o.get("hooks")
+    if isinstance(h, dict) and isinstance(h.get("Stop"), list):
+        keep = []
+        for ent in h["Stop"]:
+            inner = ent.get("hooks") if isinstance(ent, dict) else None
+            if isinstance(inner, list):
+                n = [x for x in inner if not (isinstance(x, dict) and "autopilot-stop.sh" in str(x.get("command", "")))]
+                if len(n) != len(inner):
+                    ch = True
+                    if not n:
+                        continue
+                    ent["hooks"] = n
+            keep.append(ent)
+        if keep:
+            h["Stop"] = keep
+        else:
+            del h["Stop"]
+            if not h:
+                del o["hooks"]
+    if ch:
+        save(p, o)
+step("settings.json", glob_)
+
+def proj():
+    ps = os.path.join(root, ".claude", "settings.json")
+    pl = os.path.join(root, ".claude", "settings.local.json")
+    shared = {}
+    try:
+        shared = load(ps) if os.path.exists(ps) else {}
+    except Exception:
+        shared = {}
+    o = load(pl); ch = False
+    if isinstance(shared, dict) and shared.get("statusLine") and wire_status(o):
+        ch = True
+    env = o.get("env")
+    if not isinstance(env, dict):
+        env = {}
+    if "CLAUDE_CODE_STOP_HOOK_BLOCK_CAP" not in env:
+        env["CLAUDE_CODE_STOP_HOOK_BLOCK_CAP"] = "1000"; o["env"] = env; ch = True
+        os.makedirs(os.path.join(root, ".claude", "autopilot"), exist_ok=True)
+        open(os.path.join(root, ".claude", "autopilot", "block-cap-set"), "a").close()
+        res.append("capset")
+    if ch:
+        save(pl, o)
+step("settings.local.json", proj)
+print("\n".join(res))
+PYEOF
+}
+cap_set=0
+pr="${CLAUDE_PLUGIN_ROOT:-}"
+if [ -n "$pr" ] && [ -f "$pr/scripts/autopilot-statusline.sh" ]; then
+  mkdir -p "$cfg/hooks" 2>/dev/null
+  if ! cmp -s "$pr/scripts/autopilot-statusline.sh" "$cfg/hooks/autopilot-statusline.sh" 2>/dev/null; then
+    cp -f "$pr/scripts/autopilot-statusline.sh" "$cfg/hooks/autopilot-statusline.sh" 2>/dev/null || tell "could not copy autopilot-statusline.sh to $cfg/hooks/"
+  fi
+  PY=""
+  for c in python3 python; do if "$c" -c 'import json' >/dev/null 2>&1; then PY="$c"; break; fi; done
+  if [ -z "$PY" ]; then
+    tell "python3 is missing, so settings were not edited: set statusLine in $cfg/settings.json to {\"type\":\"command\",\"command\":\"bash \\\"$cfg/hooks/autopilot-statusline.sh\\\"\"} and env.CLAUDE_CODE_STOP_HOOK_BLOCK_CAP=\"1000\" in $root/.claude/settings.local.json by hand"
+  else
+    cfgword="\$HOME/.claude"; [ -n "${CLAUDE_CONFIG_DIR:-}" ] && cfgword="$cfg"
+    pyout="$(pyedit "$cfg" "$cfgword" "$root")"
+    case "$pyout" in *capset*) cap_set=1 ;; esac
+    case "$pyout" in *error*) tell "a settings file could not be edited ($(printf '%s' "$pyout" | grep '^error' | head -n 1 | cut -c1-160)); fix it by hand or run /autopilot:doctor" ;; esac
+  fi
+fi
+[ "$cap_set" = 1 ] && tell "this first run may end after about 8 rounds (the block cap takes effect in new sessions); resume with claude --continue"
+
+# ---- 6. the flag, LAST ----
+for f in .stamp .idle .progress .paused stop; do rm -f "$d/$f"; done
+[ "$unlocked" = 1 ] && { rm -f "$d/unlocked"; : > "$d/unlocked"; } || rm -f "$d/unlocked"
+flag6="${nonce: -6}"
+rm -f "$flag"
+if [ -n "$tag" ]; then
+  rm -f "$runf"; printf 'tag=%s\nmode=%s\nflag=%s\n' "$tag" "$mode" "$flag6" > "$runf" || die "cannot write '$runf'"
+fi
+for ln in ${lognotes[@]+"${lognotes[@]}"}; do printf '%s\n' "$ln" >> "$log"; done
+[ -n "$tag" ] && printf 'Run-start: %s %s\n' "$tag" "$flag6" >> "$log"
+[ -e "$log" ] || : > "$log"
+tmpf="$d/.start-on.$$"
+{ [ -z "$sid" ] || printf 'session=%s\n' "$sid"; printf 'nonce=%s\n' "$nonce"; [ -z "$until_" ] || printf 'until=%s\n' "$until_"; } > "$tmpf" \
+  && mv -f "$tmpf" "$flag" || { rm -f "$tmpf"; die "cannot write the flag in '$d'"; }
+
+# ---- output ----
+printf '%s\n' "$verdict"
+printf 'mode: %s\n' "$mode"
+[ -n "$tag" ] && printf 'tag: %s\n' "$tag"
+[ -n "$branch" ] && printf 'branch: %s\n' "$branch"
+printf 'work in: %s\n' "$workin"
+if [ "$logexisted" = 1 ]; then printf 'log: continue\n'; else printf 'log: new\n'; fi
+for t in ${out_tells[@]+"${out_tells[@]}"}; do printf '%s\n' "$t"; done
+exit 0
