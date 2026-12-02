@@ -737,7 +737,7 @@ class EfficiencyTests(unittest.TestCase):
         e = arena.efficiency(rd, scorer=lambda sha: (seen.append(sha), 1.0)[1])
         self.assertEqual(len(seen), 1)  # stops at the first commit that already scores the final 1.0
         self.assertEqual((e["solved_by"], e["solve_s"], e["tokens_to_solve"], e["tokens_total"]),
-                         ("commit", 10.0, 200, 400))
+                         ("commit", 11.0, 200, 400))   # %ct has 1 s resolution: that second is included
         self.assertEqual(e["after_solve_share"], 0.5)
 
     def test_real_commit_is_scored_on_hidden_tests(self):
@@ -768,3 +768,17 @@ class EfficiencyTests(unittest.TestCase):
         t = arena.format_table([mk("with", 0.9, 112.3), mk("without", 0.3, 44.0)])
         for want in ("solve_s", "after%", "x$", "x3.0", "x1.0", "112.3", "25%"):
             self.assertIn(want, t)
+
+    def test_failed_run_scores_no_commit_and_bisect_bounds_the_scorings(self):
+        lines = [_asst("a", "2026-12-01T10:00:00Z", 100, 0), _asst("b", "2026-12-01T10:00:09Z", 100, 0)]
+        rd = self._run(lines, commits=3)
+        arena._write_json(os.path.join(rd, "score.json"), {"score": 0.0})
+        e = arena.efficiency(rd, scorer=lambda sha: 1 / 0)   # never called for a failed run
+        self.assertEqual(e["solved_by"], "end")
+        rd2 = self._run(lines, commits=16)
+        shas = [h for _, h in arena._commits(os.path.join(rd2, "workspace"))]
+        seen = []
+        e2 = arena.efficiency(rd2, scorer=lambda sha: (seen.append(sha), 1.0 if shas.index(sha) >= 11 else 0.5)[1])
+        self.assertEqual(e2["solved_by"], "commit")
+        self.assertLessEqual(len(seen), 5)                    # log2(16) + 1, not 16
+        self.assertIn(shas[11], seen)

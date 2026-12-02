@@ -184,7 +184,7 @@ Anti-patterns that a professional reviewer will flag immediately — do not ship
 
 ## Verify bar and receipts (moved from SKILL.md section 6, step 4)
 
- what was done, how it was verified, estimate vs. actual time; tick the bar
+Mark it in the log: what was done, how it was verified, estimate vs. actual time; tick the bar
    criteria it satisfies, then prove them: plugin install —
    `bash "${CLAUDE_PLUGIN_ROOT}/scripts/autopilot-verify-bar.sh" "<project root>"` (with isolation add
    `--in '<worktree>'`); it runs every `check:` (timeout, project dir) and

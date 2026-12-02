@@ -671,11 +671,19 @@ def efficiency(run_dir, scorer=None):
     scorer = scorer or (lambda sha: _score_commit(meta["task"], os.path.join(run_dir, "workspace"), sha))
     start, end = calls[0][0], calls[-1][0]
     solved_at, by = end, "end"
-    for t, sha in _commits(os.path.join(run_dir, "workspace")):
-        s = scorer(sha)
+    commits = _commits(os.path.join(run_dir, "workspace")) if final > 0 else []   # a failed run is never "solved"
+    # Binary search for the first commit that already scores the final score: scores rise with commits in practice,
+    # and each scoring runs the hidden tests (up to test_timeout_s), so a 50-commit run costs ~6 scorings, not 50.
+    lo, hi, hit = 0, len(commits) - 1, None
+    while lo <= hi:
+        mid = (lo + hi) // 2
+        s = scorer(commits[mid][1])
         if s is not None and s >= final:
-            solved_at, by = float(t), "commit"
-            break
+            hit, hi = mid, mid - 1
+        else:
+            lo = mid + 1
+    if hit is not None:
+        solved_at, by = float(commits[hit][0]) + 1, "commit"   # %ct has 1 s resolution: include that second
     total = sum(c[1] for c in calls)
     before = sum(c[1] for c in calls if c[0] <= solved_at)
     main = [c for c in calls if not c[2]]
