@@ -3403,7 +3403,7 @@ task_case; printf 'goal=g\nstatus=running\nstarted=99999999999999\n\n## Checklis
 grep -q '^started=[0-9]\{10\}$' "$A/task-state" && ok "the hook records started itself" || bad "started recorded" "$(cat "$A/task-state")"
 task_case; sed -i 's/^status=running/status=paused/' "$A/task.md"; hook; expect "unknown status: continues" continue "TASK MODE: continue"
 for k in 1 2 3 4; do printf 'goal=g\nstatus=paused\n\n## Checklist\n- [ ] a%s\n' "$k" > "$A/task.md"; hook; done; printf 'goal=g\nstatus=paused\n\n## Checklist\n- [ ] a5\n' > "$A/task.md"; hook; expect "unknown status for 5 stops: ends" continue "reason: unknown-status"
-task_case; for k in 1 2; do hook; done; hook; expect "no progress (nothing changes) for idle_limit stops: ends" continue "reason: idle"
+task_case; for k in 1 2 3; do hook; done; hook; expect "no progress (nothing changes) for idle_limit stops: ends" continue "reason: idle"
 task_case; hook; printf 'goal=g\nstatus=running\n\n## Checklist\n- [ ] changed\n' > "$A/task.md"; hook; expect "a changed task.md counts as progress" continue "TASK MODE: continue"
 task_case; rm "$A/task.md"; hook; expect "no task.md: blocks, goes on" continue "TASK MODE"
 task_case; printf 'status=done\r\ngoal=\xd0\xb7\xd0\xb0\xd0\xb4\xd0\xb0\xd0\xbd\xd0\xb8\xd0\xb5\r\n' > "$A/task.md"; hook; expect "CRLF + Cyrillic task.md: parsed (done)" continue "reason: done"
