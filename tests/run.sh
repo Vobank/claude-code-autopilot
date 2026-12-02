@@ -519,9 +519,9 @@ expect "standalone copy works when plugin is disabled" continue "$ON"
 
 echo "Stop hook: spinning"
 new_case; res=""
-for _ in 1 2 3 4 5 6 7; do sleep 0.05; hook; case "$OUT" in *"$ON"*) res="$res N" ;; *"spinning"*) res="$res X" ;; *"without progress"*) res="$res W" ;; *) res="$res ?" ;; esac; done
-# 1st call: log exists, no stamp yet — counts as progress; then 1,2 normal, 3..5 warning, 6 switch-off
-if [ "$res" = " N N N W W W X" ] && ! flag_on; then ok "warns from attempt 3, switches off at 6"; else bad "spinning" "got:$res"; fi
+for _ in 1 2 3 4; do sleep 0.05; hook; case "$OUT" in *"$ON"*) res="$res N" ;; *"spinning"*) res="$res X" ;; *"without progress"*) res="$res W" ;; *) res="$res ?" ;; esac; done
+# 1st call: log exists, no stamp yet — counts as progress; then 1 normal, 2 warning, 3 switch-off (default idle_limit=3)
+if [ "$res" = " N N W X" ] && ! flag_on; then ok "warns from attempt 2, switches off at 3"; else bad "spinning" "got:$res"; fi
 new_case; hook; hook; sleep 1.1; echo "step" >> "$A/log.md"; hook
 if [ "$(cat "$A/.idle")" = 0 ]; then ok "a log write resets the counter"; else bad "counter reset" "idle=$(cat "$A/.idle")"; fi
 # Waiting for this session's own background agent is not spinning (Arena 01.12): the stop is let through, uncounted,
@@ -531,16 +531,16 @@ launch() { printf '{"type":"user","message":{"role":"user","content":[]},"toolUs
 new_case; printf 'session=bg1\n' > "$A/on"; SID=bg1; TP="$C/bg.jsonl"; : > "$TP"; launch a1b2c3; bgspin 8
 [ "$res" = "N-------" ] && flag_on && [ "$(cat "$A/.idle")" = 0 ] && ok "a running background agent: the stops are let through and not counted" || bad "bg wait" "got:$res idle=$(cat "$A/.idle" 2>/dev/null)"
 grep -q '"why":"wait"' "$A/flight.jsonl" && ok "the flight recorder marks those stops as waits" || bad "bg wait flight" "$(tail -1 "$A/flight.jsonl" 2>/dev/null)"
-printf '%s\n' '{"type":"queue-operation","operation":"enqueue","timestamp":"t","content":"<task-notification>\n<task-id>a1b2c3</task-id>\n<status>completed</status>"}' >> "$TP"; bgspin 6
-[ "$res" = "NNWWWX" ] && ! flag_on && ok "once its notice is queued, stops count again (switch-off at 6)" || bad "bg done" "got:$res"
+printf '%s\n' '{"type":"queue-operation","operation":"enqueue","timestamp":"t","content":"<task-notification>\n<task-id>a1b2c3</task-id>\n<status>completed</status>"}' >> "$TP"; bgspin 3
+[ "$res" = "NWX" ] && ! flag_on && ok "once its notice is queued, stops count again (switch-off at 3)" || bad "bg done" "got:$res"
 new_case; printf 'session=bg2\n' > "$A/on"; SID=bg2; TP="$C/bg2.jsonl"; : > "$TP"; launch r1; launch r2
 printf '%s\n' '{"type":"queue-operation","operation":"enqueue","timestamp":"t","content":"<agent-message from=\"r1\">\nreport"}' >> "$TP"
 printf '%s\n' '{"type":"system","subtype":"task_notification","task_id":"r2","status":"completed"}' >> "$TP"; bgspin 3
-[ "$res" = "NNN" ] && ok "a hand-back or a task_notification record also ends the wait" || bad "bg handback" "got:$res"
+[ "$res" = "NNW" ] && ok "a hand-back or a task_notification record also ends the wait" || bad "bg handback" "got:$res"
 new_case; printf 'session=bg3\n' > "$A/on"; SID=bg3; TP="$C/bg3.jsonl"
 printf '%s\n' '{"type":"assistant","message":{"content":[{"type":"text","text":"\"status\":\"async_launched\",\"agentId\":\"zz9\""}]}}' > "$TP"
 printf '%s\n' '{"type":"user","toolUseResult":{"stdout":"Command running in background","backgroundTaskId":"b77"}}' >> "$TP"; bgspin 4
-[ "$res" = "NNNW" ] && ok "the model's own text and background shells (a dev server) are no wait" || bad "bg text" "got:$res"
+[ "$res" = "NNWX" ] && ok "the model's own text and background shells (a dev server) are no wait" || bad "bg text" "got:$res"
 SID=""; TP=""
 
 echo "Stop hook: limits"
@@ -787,6 +787,12 @@ stophook "$P/.claude/settings.json"; doc; dexpect "standalone entries in user an
 doc_case; printf '{"statusLine": {"command": "bash ~/.claude/hooks/autopilot-statusline.sh"}}' > "$CFG/settings.json"; doc
 dexpect "no plugin, no hooks.Stop: not registered" 1 "the Stop hook is not registered"
 PLUGIN="$REPO" doc; dexpect "plugin loaded in the session (CLAUDE_PLUGIN_ROOT) counts as the hook" 0 "registered once (plugin, loaded in this session)"
+doc_case; head -c 13000 /dev/zero | tr ' ' x > "$A/log.md"; doc
+case "$OUT" in *"the log is 12 KB (keep it under ~8 KB)"*) ok "doctor: a log over 12 KB is flagged (re-read every round)" ;; *) bad "doctor log size" "no warning: $(printf '%s' "$OUT" | grep -i log | head -3)" ;; esac
+doc_case; printf '# Goal
+small
+' > "$A/log.md"; doc
+case "$OUT" in *"the log is "*" KB"*) bad "doctor log size" "small log flagged" ;; *) ok "doctor: a small log is not flagged" ;; esac
 doc_case; printf '{"enabledPlugins": {"autopilot@vobank": false}, "statusLine": {"command": "bash ~/.claude/hooks/autopilot-statusline.sh"}, "hooks": {"Stop": [{"hooks": [{"type": "command", "command": "bash ~/.claude/hooks/autopilot-stop.sh"}]}]}}' > "$CFG/settings.json"; doc
 dexpect "standalone entry whose script is missing" 1 "hooks.Stop runs $CFG/hooks/autopilot-stop.sh, which does not exist"
 # A quoted script path with a space (C:/Users/John Doe/...) is read whole: no false "does not exist".
@@ -1507,7 +1513,7 @@ from=$(git -C "$P" symbolic-ref --short HEAD)" ] && ok "helper: record in the OR
   iso_case; wth "$P" "$TS"; gitq tag autopilot-start-20261124-0000; setrunf autopilot-start-20261124-0000 branch; rm -f "$H/.claude/autopilot.conf"; hook; withrec="$OUT"; mv "$A/worktree" "$A/worktree.hold"; hook; norec="$OUT"
   [ -n "$norec" ] && [ "$withrec" = "$norec" ] && case "$norec" in *"$ON"*) true ;; *) false ;; esac \
     && ok "hook: isolation off: the output is the same with a valid worktree record and without one" || bad "hook isolation off" "with: $withrec / without: $norec"
-  mv "$A/worktree.hold" "$A/worktree.done-20261123-1200"; hook; withdone="$OUT"; rm -f "$A/.idle"; printf 'isolation=branch\n' > "$H/.claude/autopilot.conf"; hook; explicit="$OUT"
+  mv "$A/worktree.hold" "$A/worktree.done-20261123-1200"; rm -f "$A/.idle"; hook; withdone="$OUT"; rm -f "$A/.idle"; printf 'isolation=branch\n' > "$H/.claude/autopilot.conf"; hook; explicit="$OUT"
   [ "$withdone" = "$norec" ] && [ "$explicit" = "$norec" ] \
     && ok "hook: isolation off (no conf, or isolation=branch), no record: the same output; an archived record changes nothing" || bad "hook isolation off (archived)" "archived: $withdone / branch: $explicit / none: $norec"
   # No run file at all (a run started before run files existed): isolation=branch ignores a valid record, as before.
@@ -3397,7 +3403,7 @@ task_case; printf 'goal=g\nstatus=running\nstarted=99999999999999\n\n## Checklis
 grep -q '^started=[0-9]\{10\}$' "$A/task-state" && ok "the hook records started itself" || bad "started recorded" "$(cat "$A/task-state")"
 task_case; sed -i 's/^status=running/status=paused/' "$A/task.md"; hook; expect "unknown status: continues" continue "TASK MODE: continue"
 for k in 1 2 3 4; do printf 'goal=g\nstatus=paused\n\n## Checklist\n- [ ] a%s\n' "$k" > "$A/task.md"; hook; done; printf 'goal=g\nstatus=paused\n\n## Checklist\n- [ ] a5\n' > "$A/task.md"; hook; expect "unknown status for 5 stops: ends" continue "reason: unknown-status"
-task_case; for k in 1 2 3 4 5 6; do hook; done; hook; expect "no progress (nothing changes) for idle_limit stops: ends" continue "reason: idle"
+task_case; for k in 1 2; do hook; done; hook; expect "no progress (nothing changes) for idle_limit stops: ends" continue "reason: idle"
 task_case; hook; printf 'goal=g\nstatus=running\n\n## Checklist\n- [ ] changed\n' > "$A/task.md"; hook; expect "a changed task.md counts as progress" continue "TASK MODE: continue"
 task_case; rm "$A/task.md"; hook; expect "no task.md: blocks, goes on" continue "TASK MODE"
 task_case; printf 'status=done\r\ngoal=\xd0\xb7\xd0\xb0\xd0\xb4\xd0\xb0\xd0\xbd\xd0\xb8\xd0\xb5\r\n' > "$A/task.md"; hook; expect "CRLF + Cyrillic task.md: parsed (done)" continue "reason: done"

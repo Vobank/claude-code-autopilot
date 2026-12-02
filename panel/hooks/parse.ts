@@ -57,7 +57,7 @@ export const parseFlag = (text: string): Flag => {
   return { owner, until, isStopRequested }
 }
 
-export const CONF_DEFAULTS: Conf = { lim5: 70, limw: 70, idle: 6, freeDays: [7], lang: 'en' }
+export const CONF_DEFAULTS: Conf = { lim5: 70, limw: 70, idle: 3, freeDays: [7], lang: 'en' }
 
 export const parseConf = (text: string): Conf => {
   const conf = { ...CONF_DEFAULTS }

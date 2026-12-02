@@ -286,7 +286,7 @@ if [ -f "$conf" ]; then
               warn "autopilot.conf line $i: $k=$v is read as $((10#$n))" "write a whole number"
               [ "$k" = stale_minutes ] && stale=$((10#$n))
             else
-              def=70; [ "$k" = idle_limit ] && def=6; [ "$k" = stale_minutes ] && def=30
+              def=70; [ "$k" = idle_limit ] && def=3; [ "$k" = stale_minutes ] && def=30
               fail "autopilot.conf line $i: $k=\"$v\" is not a number, so the default ($def) is used" "write a whole number, e.g. $k=$def (0 disables the rule)"
             fi ;;
           *) [ "$k" = stale_minutes ] && stale=$((10#${v:0:9})) ;;
@@ -417,6 +417,14 @@ if [ "$foreign" = 0 ] && [ -f "$flag" ] && [ ! -L "$flag" ]; then
     else
       fail "orphaned $what without an owner session, and the log has not changed for over $stale min$past" "$orphanfix"
     fi
+  fi
+fi
+
+# --- log size: the log is read again on every round, so each extra kilobyte is paid for over and over --------------
+if [ "$foreign" = 0 ] && [ -f "$log" ] && [ ! -L "$log" ]; then
+  lb="$(wc -c < "$log" 2>/dev/null | tr -dc '0-9')"
+  if [ -n "$lb" ] && [ "$lb" -gt 12288 ]; then
+    warn "the log is $((lb / 1024)) KB (keep it under ~8 KB): it is re-read every round and costs tokens each time" "move old Done items and settled decisions to .claude/autopilot/archive.md; one or two lines per entry"
   fi
 fi
 

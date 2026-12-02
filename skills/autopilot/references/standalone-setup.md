@@ -615,7 +615,7 @@ flagref="Autopilot flag: $flag."
 logref="the autopilot log ($log)"
 
 # Settings: <config>/autopilot.conf, key=value lines; '#' starts a comment; the first occurrence of a key wins.
-five_hour_limit=70; weekly_limit=70; weekly_free_days=7; idle_limit=6; isolation=branch; flight_recorder=1; daily_budget=0; five_hour_action=off; seen=" "; sched=""
+five_hour_limit=70; weekly_limit=70; weekly_free_days=7; idle_limit=3; isolation=branch; flight_recorder=1; daily_budget=0; five_hour_action=off; seen=" "; sched=""
 conf="$cfgdir/autopilot.conf"
 if [ -f "$conf" ]; then
   while IFS= read -r ln || [ -n "$ln" ]; do

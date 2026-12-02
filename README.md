@@ -153,7 +153,7 @@ declares victory, or it keeps going and piles up code nobody designed. Autopilot
 | "Done!" after 20 minutes, half the work missing | Works until **you** say stop — the Stop hook holds the session |
 | Code first, design never | **Architecture first**: ranked quality attributes, components, ADRs with real alternatives |
 | "Should work" | Every item has acceptance criteria and a **Definition of Done**; tests, linters and a real run before each commit |
-| Grades its own homework | An **independent reviewer** (fresh opus agent) installs it from scratch and tries to break it |
+| Grades its own homework | An **independent reviewer** (a fresh agent; opus for the final, convergence-deciding round) installs it from scratch and tries to break it |
 | Polishes trivia | Picks the **most valuable** item each time; small stuff is batched |
 | "Almost ready" | Readiness in % against the written bar, hours left as a range, corrected by real pace |
 | Burns your subscription | Stops at 70% of the 5-hour limit, asks before eating the weekly one, cheap models for mechanical work |
@@ -412,7 +412,7 @@ weekly_limit=70
 # weekdays without the weekly rule, 1 = Mon … 7 = Sun, space-separated; empty = none
 weekly_free_days=7
 # stop attempts without progress before autopilot switches off; 0 disables
-idle_limit=6
+idle_limit=3
 # an owner session whose transcript is silent this long counts as gone, so a new explicit
 # "enable autopilot" may take the run over; 0 = never (read by the skill, not the hook)
 stale_minutes=30
@@ -566,7 +566,7 @@ See `scripts/autopilot-lessons.sh`.
   For long unattended runs a container or VM is the safest place.
 - **Honesty rules.** Weakening tests or gates, ticking boxes without verification and inflating
   readiness are explicitly forbidden.
-- **Spin protection.** Six stop attempts in a row without progress switch autopilot off. Progress
+- **Spin protection.** Three stop attempts in a row without progress switch autopilot off. Progress
   means a log entry **and**, in git projects, an actual change to the project's files since the last
   stop (a new commit, or any changed or untracked file modified since the previous stop — editing the
   same file again counts); editing only the log does not count. Waiting for a background subagent of the

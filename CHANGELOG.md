@@ -4,6 +4,18 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions follo
 
 ## [Unreleased]
 
+### Changed (token diet — measured in Arena 01.12: same score at 3–4× the cost on Sonnet, 20–36× on Haiku)
+
+- Spin protection switches a run off after 3 stop attempts without progress (was 6), escalating at the 2nd:
+  each forced continuation re-reads the whole context.
+- `autopilot:reviewer` runs on Sonnet by default; Opus only for the round that would confirm Convergence
+  (and security-critical changes). On Haiku runs the Opus reviewer cost more than all the model's own work.
+- Skill section 3 ("Token economy") rewritten around the measured cost model (calls × context): no polling
+  of background agents, no invented rounds after the bar is met, a log under ~8 KB read by section.
+- Arena report: time to solve, calls, start context, tokens to solve, share of tokens spent after solving and
+  the cost multiple against the run without the plugin; tokens and turns now summed over every Stop-hook
+  segment (they were taken from the last segment only and under-counted autopilot runs 6–10×).
+
 ### Fixed (waiting for background agents)
 - Waiting for a background subagent no longer counts as spinning. In an Arena run the model started a review
   subagent in the background and stopped six times in 15 seconds while waiting for it; the idle check switched the

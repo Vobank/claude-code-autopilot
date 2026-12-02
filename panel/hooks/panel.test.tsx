@@ -39,7 +39,7 @@ test('the parsers read the files as the Stop hook does', async () => {
   expect(parseConf('five_hour_limit=85.5  # comment\nfive_hour_limit=50\nweekly_limit=\nidle_limit=08\nlang = ru\n'))
     .toEqual({ lim5: 85, limw: 70, idle: 8, freeDays: [7], lang: 'ru' })
   expect(parseConf('﻿five_hour_limit=40\nweekly_limit=85,5\nweekly_free_days=6,7\n'))
-    .toEqual({ lim5: 40, limw: 85, idle: 6, freeDays: [6, 7], lang: 'en' })
+    .toEqual({ lim5: 40, limw: 85, idle: 3, freeDays: [6, 7], lang: 'en' })
   expect(parseConf('weekly_free_days=Sat Sun\nweekly_free_days=3\n').freeDays).toEqual([7])
   expect(parseConf('weekly_free_days=\n').freeDays).toEqual([])
   expect(parseUsage('five_pct=12.7\nfive_reset=99\nweek_pct=3\n'))

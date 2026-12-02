@@ -79,7 +79,7 @@ enable autopilot for 1 hour
 | `five_hour_limit` | `70` | 5時間上限のしきい値(%)。`0` でルールを無効化 |
 | `weekly_limit` | `70` | 週次上限のしきい値(%)。`0` でルールを無効化 |
 | `weekly_free_days` | `7` | 週次ルールを適用しない曜日。1 = 月 … 7 = 日、スペース区切り。空 = なし |
-| `idle_limit` | `6` | autopilot が停止するまでの、進捗なしの停止試行回数。`0` で無効化 |
+| `idle_limit` | `3` | autopilot が停止するまでの、進捗なしの停止試行回数。`0` で無効化 |
 | `stale_minutes` | `30` | 所有セッションがこの分数だけ無反応だと不在とみなされ、新たな「enable autopilot」で引き継げます。`0` = 引き継がない |
 | `lang` | `en` | パネルの表示言語（12 コード: `en` `ru` `zh-CN` `es` `pt-BR` `de` `fr` `ja` `ko` `tr` `pl` `uk`。別名 `zh`、`pt`）。ステータスラインは `en` と `ru` のみ |
 
