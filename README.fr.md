@@ -79,7 +79,7 @@ Fichier facultatif `~/.claude/autopilot.conf` (valeurs par défaut indiquées) :
 | `five_hour_limit` | `70` | Seuil de la limite de 5 heures, % ; `0` désactive la règle |
 | `weekly_limit` | `70` | Seuil de la limite hebdomadaire, % ; `0` désactive la règle |
 | `weekly_free_days` | `7` | Jours de la semaine sans règle hebdomadaire, 1 = lun … 7 = dim, séparés par des espaces ; vide = aucun |
-| `idle_limit` | `6` | Tentatives d'arrêt sans progrès avant qu'autopilot s'éteigne ; `0` désactive |
+| `idle_limit` | `3` | Tentatives d'arrêt sans progrès avant qu'autopilot s'éteigne ; `0` désactive |
 | `stale_minutes` | `30` | Minutes de silence au bout desquelles la session propriétaire est considérée comme partie (un nouveau « enable autopilot » peut alors reprendre) ; `0` = jamais |
 | `lang` | `en` | Langue du panneau (12 codes : `en` `ru` `zh-CN` `es` `pt-BR` `de` `fr` `ja` `ko` `tr` `pl` `uk` ; alias `zh`, `pt`) ; la barre d’état seulement `en` ou `ru` |
 

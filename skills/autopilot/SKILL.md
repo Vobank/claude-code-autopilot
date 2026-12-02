@@ -347,36 +347,44 @@ parse: do not start autopilot (the hook would switch it off at once), tell the u
 
 ## 3. Token economy
 
+A session costs about **calls × context**: every call re-reads the whole conversation. Measured in Arena
+(01.12): the same hidden-test score cost 3–4× more with autopilot on Sonnet and 20–36× on Haiku, 64–79% of
+those tokens were spent *after* the task was already solved, and an opus reviewer cost more than all of
+Haiku's own work. Users judge autopilot by how far their limits go, so spend like it is your own money.
+
 **Models.**
 - Main session — Opus. If you are Fable or Mythos, do not start autopilot: ask the user to switch with
   `/model opus` and say "enable autopilot" again. If you are Sonnet or Haiku, start, but say in one
-  line that quality is higher on Opus.
-- Never use Fable or Mythos — neither for main work nor for subagents.
-- Always set the subagent model explicitly; otherwise it inherits the expensive main model. Use the
-  cheapest model that will certainly cope:
-  - **haiku** — mechanics: code search, reading and summarising files and logs, running tests and
-    extracting failures, uniform edits from an exact pattern, renames, formatting;
-  - **sonnet** — ordinary development from a clear plan, tests for existing code, documentation;
-  - **opus** — architecture, hard bugs, the strict reviewer, decisions that determine product quality.
-  When unsure whether Haiku will cope 100%, take Sonnet: redoing costs more.
-- With the plugin installed, prefer its agents — they pin the right model: `autopilot:architect`
-  (opus), `autopilot:reviewer` (opus), `autopilot:scout` (haiku), `autopilot:saboteur` (sonnet, canary
-  rounds only).
+  line that quality is higher on Opus. Never use Fable or Mythos, for subagents either.
+- Always set the subagent model explicitly (otherwise it inherits the main model): **haiku** —
+  search, reading and summarising, running tests and extracting failures, edits from an exact pattern;
+  **sonnet** — development from a clear plan, tests, docs, and the regular review rounds; **opus** —
+  architecture, hard bugs, and the review round that would confirm Convergence (section 6). Unsure
+  whether Haiku copes 100% — take Sonnet: redoing costs more.
+- Plugin agents pin a model; the `model` you pass overrides it: `autopilot:architect` (opus),
+  `autopilot:reviewer` (sonnet; pass `model: "opus"` for the Convergence round), `autopilot:scout`
+  (haiku), `autopilot:saboteur` (sonnet, canary rounds only).
 
-**Context.** Everything that enters the context rides along on every later step.
-- Search (grep, file search) instead of reading whole files; read only the needed parts. Do not
-  re-read a file you just edited.
-- Trim long command output: quiet modes, `| tail -n 40`, failing tests only.
-- Run the tests related to a change while working; the full suite before each commit.
-- Hand bulky research to a haiku subagent: have it return a few lines of conclusions, not raw data.
-- Run independent commands in one batch; long ones (builds, tests) in the background.
+**Fewer calls.**
+- Batch independent commands into one call; long ones (builds, tests) in the background.
+- Waiting for a background subagent: do other work or end your turn — its completion wakes you. Never
+  poll it (no sleep loops, `Monitor`, `ScheduleWakeup` or status checks just to wait).
+- Once the goal and the bar are met, do not invent rounds: run the review that decides Convergence.
+
+**Small context.** Everything that enters it rides along on every later call.
+- Search instead of reading whole files; read only the needed parts; never re-read a file you just edited.
+- Trim output: quiet modes, `| tail -n 40`, failing tests only. Tests for the change while working, the
+  full suite before each commit.
+- Bulky research goes to a haiku subagent that returns a few lines, not raw data.
+- Keep the log under ~8 KB (section 4) and read only the section you need (`grep -n '^# '` first).
 - Minimum words between steps; conclusions in the log, not walls of output.
 
 ## 4. The log `.claude/autopilot/log.md`
 
-Your memory between rounds: the context compacts over hours of work, the log stays. Keep it short,
-up to ~150 lines: "Done" lists the newest item first (add new ones at the top); move old items to
-`.claude/autopilot/archive.md`, keep the last 10–15 and a total count. Template: `references/templates.md` (sections: Goal, Bar, Quality gates, Architecture,
+Your memory between rounds: the context compacts over hours of work, the log stays. Keep it short —
+under ~8 KB (`wc -c`), one or two lines per entry: it is read again and again, so every extra kilobyte
+costs on every round. "Done" lists the newest item first (add new ones at the top); move old items to
+`.claude/autopilot/archive.md` (never read whole), keep the last 10–15 and a total count. Template: `references/templates.md` (sections: Goal, Bar, Quality gates, Architecture,
 Estimate, Plan, Done, Decisions to review, Waiting for you, Stuck). Write the log in the user's
 language. Every entry in "Decisions to review" gets the next id — `- D-7: <choice> — <why> (<where>)` —
 and keeps it for good: never renumber, never reuse an id, keep the `D-n` form and the `[approved]` /
@@ -513,8 +521,8 @@ separate module — each with a model per section 3. Lead the main line yourself
 edit the same files at the same time.
 
 **Strict reviewer.** When the plan runs empty, after each large phase, and in any case every few
-hours, run a strict review per `references/review.md`: an independent opus subagent that has not
-seen your work (`autopilot:reviewer` with the plugin), given the goal and the bar but not your
+hours, run a strict review per `references/review.md`: an independent subagent that has not
+seen your work (sonnet; opus for the round that would confirm Convergence) (`autopilot:reviewer` with the plugin), given the goal and the bar but not your
 opinion. Verify its findings, then put them in the plan by value. Plugin install with git: record the
 verdict for the run's receipt, `python -I "${CLAUDE_PLUGIN_ROOT}/scripts/autopilot-receipt.py" review
 --project "<project root>" --round <N> --verdict "<nits only|has issues>"` (with isolation add `--in '<worktree>'`). When the reviewer finds only nits,

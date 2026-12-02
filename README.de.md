@@ -87,7 +87,7 @@ Optionale Datei `~/.claude/autopilot.conf` (Standardwerte angegeben):
 | `five_hour_limit` | `70` | Schwelle für das 5-Stunden-Limit in %; `0` deaktiviert die Regel |
 | `weekly_limit` | `70` | Schwelle für das Wochenlimit in %; `0` deaktiviert die Regel |
 | `weekly_free_days` | `7` | Wochentage ohne Wochenregel, 1 = Mo … 7 = So, durch Leerzeichen getrennt; leer = keine |
-| `idle_limit` | `6` | Stopp-Versuche ohne Fortschritt, bevor sich Autopilot abschaltet; `0` deaktiviert |
+| `idle_limit` | `3` | Stopp-Versuche ohne Fortschritt, bevor sich Autopilot abschaltet; `0` deaktiviert |
 | `stale_minutes` | `30` | Minuten, nach denen eine stille Besitzer-Sitzung als verschwunden gilt (dann darf ein neues „enable autopilot“ übernehmen); `0` = nie |
 | `lang` | `en` | Sprache des Panels (12 Codes: `en` `ru` `zh-CN` `es` `pt-BR` `de` `fr` `ja` `ko` `tr` `pl` `uk`; Aliasse `zh`, `pt`); die Statuszeile kennt nur `en` und `ru` |
 

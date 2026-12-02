@@ -2,7 +2,7 @@
 name: reviewer
 description: Strict independent reviewer for autopilot runs. Use when the plan runs empty, after a large phase, or every few hours. Installs and runs the project from scratch, tries to break it, and returns severity-ranked, verified findings.
 tools: Read, Grep, Glob, Bash, WebSearch, WebFetch
-model: opus
+model: sonnet
 effort: high
 color: red
 ---
