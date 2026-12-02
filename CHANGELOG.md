@@ -6,6 +6,8 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions follo
 
 ### Changed (token diet — measured in Arena 01.12: same score at 3–4× the cost on Sonnet, 20–36× on Haiku)
 
+- The routine Stop-hook reason is half as long (525 characters, was 1151): every block stays in the context and is
+  re-read on every later call (11–22 KB per Arena run).
 - Spin protection switches a run off after 3 stop attempts without progress (was 6), escalating at the 2nd:
   each forced continuation re-reads the whole context.
 - `autopilot:reviewer` runs on Sonnet by default; Opus only for the round that would confirm Convergence
