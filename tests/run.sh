@@ -13,6 +13,7 @@ HOOK="$REPO/scripts/autopilot-stop.sh"
 LINE="$REPO/scripts/autopilot-statusline.sh"
 SH="${TEST_BASH:-bash}"   # shell that runs the hook and status line (CI also tests macOS /bin/bash 3.2)
 SKILL="$REPO/skills/autopilot/SKILL.md"
+STARTM="$REPO/skills/autopilot/references/start-manual.md"   # the start procedure by hand: what used to be SKILL.md section 1 (the plugin runs scripts/autopilot-start.sh)
 ROOT="$(mktemp -d)"
 trap 'rm -rf "$ROOT"' EXIT
 # Hermetic git too: the developer's global/system git config (tag.gpgSign, commit.gpgSign, hooks, signing programs)
@@ -204,7 +205,7 @@ SID=ps-1; TP="$C/tr/ps-1.jsonl"; hook; expect "PowerShell creator (\`n before no
 # The skill's own example command, as Claude Code stores it in the transcript (JSON-encoded Bash call, session
 # id not substituted): with a fresh nonce it proves authorship; the example nonce itself never does.
 if [ -n "$PY" ]; then
-  ex="$(grep -o "cd '<project root>' && rm -f .claude/autopilot/on && printf .*> .claude/autopilot/on" "$SKILL" | head -1)"
+  ex="$(grep -o "cd '<project root>' && rm -f .claude/autopilot/on && printf .*> .claude/autopilot/on" "$STARTM" | head -1)"
   for nn in fresh9nonce42 k3v9q2xw7m4p; do
     new_case; printf 'nonce=%s\n' "$nn" > "$A/on"; mkdir -p "$C/tr"
     printf '%s' "${ex//k3v9q2xw7m4p/$nn}" | utf8 'import json; print(json.dumps({"type":"assistant","message":{"content":[{"type":"tool_use","id":"toolu_1","name":"Bash","input":{"command":s}}]}}, ensure_ascii=False, separators=(",",":")))' > "$C/tr/ex-1.jsonl"
@@ -1734,13 +1735,13 @@ mode=worktree" ] && ok "helper: writes the run's identity .claude/autopilot/run 
   grep -qx 'flag=123456' "$A/run" && ok "helper: rewriting the run's identity keeps its flag= stamp" || bad "helper flag stamp" "$(cat "$A/run")"
   setrunf "autopilot-start-$TS" branch
   # skill text: what "continuing a run" means, the worktree replacement and the stamp
-  grep -q 'Continuing a run\*\* is valid only when `.claude/autopilot/run` says `mode=branch`' "$SKILL" && grep -q 'and the checkout is on `autopilot/<ts>` for that file' "$SKILL" && grep -q 'this is a new run: do the full order (1)–(4)' "$SKILL" \
+  grep -q 'Continuing a run\*\* is valid only when `.claude/autopilot/run` says `mode=branch`' "$STARTM" && grep -q 'and the checkout is on `autopilot/<ts>` for that file' "$STARTM" && grep -q 'this is a new run: do the full order (1)–(4)' "$STARTM" \
     && ok "skill: a run continues only with mode=branch on its own autopilot/<ts> branch; otherwise the full order (1)-(4)" || bad "skill continuing" "rule missing in SKILL.md"
-  grep -q 'Never write a run file whose `tag=` is not the start tag of the `autopilot/<ts>` branch' "$SKILL" && ! grep -q 'newest start tag on that branch' "$SKILL" \
+  grep -q 'Never write a run file whose `tag=` is not the start tag of the `autopilot/<ts>` branch' "$STARTM" && ! grep -q 'newest start tag on that branch' "$STARTM" \
     && ok "skill: never a run file for a tag whose branch is not the current autopilot/<ts>" || bad "skill run file rule" "rule missing or the old 'newest start tag' text is still there"
-  grep -q 'replace$' "$SKILL" && grep -q 'steps (1)–(4) above' "$SKILL" && grep -q 'do not write `mode=branch`' "$SKILL" && ! grep -q 'three-step branch order' "$SKILL" \
+  grep -q 'replace$' "$STARTM" && grep -q 'steps (1)–(4) above' "$STARTM" && grep -q 'do not write `mode=branch`' "$STARTM" && ! grep -q 'three-step branch order' "$STARTM" \
     && ok "skill: isolation=worktree replaces steps (1)-(4); the helper writes mode=worktree" || bad "skill worktree replace" "text missing"
-  grep -q 'flag=<the last 6 characters' "$SKILL" && grep -q 'flag=<the last 6 characters' "$REPO/skills/autopilot/references/standalone-setup.md" \
+  grep -q 'flag=<the last 6 characters' "$STARTM" && grep -q 'flag=<the last 6 characters' "$REPO/skills/autopilot/references/standalone-setup.md" \
     && ok "skill: the run file is stamped with the flag's nonce (SKILL.md and standalone setup)" || bad "skill flag stamp" "missing"
   for s in skills/status/SKILL.md skills/stop/SKILL.md; do
     grep -q 'without a$\|without a `base=` line' "$s" && grep -q 'branch=autopilot/<ts>' "$s" && ok "$s: a record without base= matches through branch=autopilot/<ts> (as runid)" || bad "$s base rule" "missing"
@@ -3001,10 +3002,10 @@ grep -q '^name: autopilot$' "$SKILL" && ok "skill name matches its folder" || ba
 missing=""
 for ref in $(grep -o 'references/[a-z-]*\.md' "$SKILL" | sort -u); do [ -f "skills/autopilot/$ref" ] || missing="$missing $ref"; done
 [ -z "$missing" ] && ok "every referenced file exists" || bad "missing references" "$missing"
-grep -q '\${CLAUDE_SESSION_ID}' "$SKILL" && ok "skill binds the flag to the session id" || bad "session id" "no \${CLAUDE_SESSION_ID} in SKILL.md"
+grep -q '\${CLAUDE_SESSION_ID}' "$STARTM" && ok "skill binds the flag to the session id" || bad "session id" "no \${CLAUDE_SESSION_ID} in SKILL.md"
 unknown="$(grep -o '\${CLAUDE_[A-Z_]*}' skills/*/SKILL.md | sed 's/.*://' | sort -u | grep -vE '^\$\{CLAUDE_(SESSION_ID|PLUGIN_ROOT|PLUGIN_DATA|SKILL_DIR)\}$')"
 [ -z "$unknown" ] && ok "only placeholders Claude Code substitutes" || bad "unknown placeholders" "$unknown"
-grep -q 'git ls-files .claude/autopilot' "$SKILL" && grep -q 'find .claude/autopilot -maxdepth 2 -type l' "$SKILL" \
+grep -q 'git ls-files .claude/autopilot' "$STARTM" && grep -q 'find .claude/autopilot -maxdepth 2 -type l' "$STARTM" \
   && ok "skill checks for foreign (linked or committed) state before continuing" || bad "foreign state" "no link / tracked-file check in SKILL.md"
 for s in skills/status/SKILL.md skills/stop/SKILL.md skills/doctor/SKILL.md skills/try/SKILL.md; do
   if grep -n '`[^`]*~/\.claude[^`]*`' "$s" | grep -v -e 'otherwise `~/.claude`' -e 'literal `~/.claude`' | grep -q .; then bad "$s" "a command uses a literal ~/.claude (ignores CLAUDE_CONFIG_DIR)"
@@ -4128,6 +4129,8 @@ grep -qi 'always waits\|before the final submit' README.md README.ru.md skills/t
 . "$REPO/tests/start-intent.sh"
 # shellcheck source=tests/lessons.sh
 n_keep=$n; . "$REPO/tests/lessons.sh"; n=$n_keep   # lessons.sh reuses the variable n: keep the case counter, or later cases reuse (and inherit the stale files of) earlier case folders
+# shellcheck source=tests/start.sh
+. "$REPO/tests/start.sh"   # (n keeps counting: its case folders must not be reused by later cases)
 
 echo
 echo "Limit schedule (schedule= lines, fake clock)"
