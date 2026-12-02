@@ -56,6 +56,8 @@ not the best run.
 `claude --max-budget-usd`. The summed cost is bounded by `--total-cap-usd`; the batch stops at the cap and
 whenever a cost is unknown. Ground truth is always the billing page.
 
+**Quality and effectiveness.** Hidden tests measure behaviour only, so `arena.py judge RUN_DIR...` has a model rate the final workspace blind (architecture, tests, error handling, readability, docs, overall; 1-10; `judge.json`). The judge gets an anonymized snapshot under a random label (no `.git`, `.claude`, hidden tests or anything mentioning the plugin) and never sees the arm, model or run name. quality = overall / 10; effectiveness = (mean score x mean quality) / mean time to solve, shown relative to the `without` row of the same model and task (without = x1.0). Reading guide: x3 tokens (`x$`) must buy x5 effectiveness, x5 tokens must buy x10.
+
 ## Limitations
 
 - **Small tasks.** These tasks take 20 to 45 minutes. Autopilot is built for hours-long work (architecture,
