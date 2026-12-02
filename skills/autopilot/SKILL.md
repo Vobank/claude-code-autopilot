@@ -124,7 +124,8 @@ write in the log where you stopped, then give the summary of section 9 (plus the
 Unlock: only the exact answer "yes-yes-yes" / «да-да-да» (case, spaces, hyphens ignored) unlocks; any other reply,
 even "yes", means normal mode (do the task, stop). After it, start with `--unlocked` (the unlock is for this run only).
 The 5-hour limit is never unlockable. Thresholds, `autopilot.conf` keys, `schedule=` rules and the full start-time checks:
-read `references/limits.md` when the user asks about limits or a limit message is unclear.
+read `references/limits.md` whenever the hook reports a limit or a pause (the exact "yes-yes-yes" question text,
+the pause wake-up prompt and its fallbacks are there) and when the user asks about limits.
 
 ## 3. Token economy
 
@@ -256,15 +257,19 @@ Repeat without end:
 3. **Verify for real** against the Definition of Done in `references/engineering.md`: acceptance criteria demonstrated;
    new tests for new behaviour (a bug fix starts with a failing test); all quality gates green with no new warnings; the
    actual program run. If there is a UI, open it and look (screenshot, browser) — "should work" is not verification.
-   Companion plugins: **fresh-web** (`web_search`, `web_read`, `web_research`) for current docs and examples; **arms**
+   Companion plugins, when installed: **fresh-web** (`web_search`, `web_read`, `web_research`) for current docs and examples; **arms**
    (`screenshot`, `click`, …) to click through a desktop or web UI in its parallel world only, never the user's real
    desktop unless they allowed it in this conversation. To run THIS project there, follow `references/world-preview.md`.
 4. Mark it in the log: what was done, how it was verified, estimate vs. actual time; tick the bar criteria it
    satisfies, then prove them with `autopilot-verify-bar.sh` (plugin install; it runs every `check:` and prints
    "verified X/Y · claimed Z/Y"). **A `check:` line is arbitrary code run with the user's rights, and its denylist is not a
    sandbox: run only checks you wrote yourself in this run.** Untick a box whose check fails; never weaken a check.
-   Run the item's gates through the receipt script, never record a gate you did not run. Exact commands, isolation
-   flags and taint rules: read the "Verify bar and receipts" section of `references/engineering.md` the first time you reach this step.
+   Run the item's gates through the receipt script, never record a gate you did not run:
+   `bash "${CLAUDE_PLUGIN_ROOT}/scripts/autopilot-verify-bar.sh" "<project root>"` and
+   `python -I "${CLAUDE_PLUGIN_ROOT}/scripts/autopilot-receipt.py" gate --project "<project root>" -- <gate command>`
+   (with isolation add `--in '<worktree>'`; standalone or no Python: skip the receipt; if the log changed while the
+   session was tainted, re-read every `check:` with `--list` first). Details: the "Verify bar and receipts" section
+   of `references/engineering.md` — read it the first time you reach this step and again after a context compaction.
    Update the architecture doc/ADRs if the design moved. If there is git — stage only the files you changed
    (`git add <paths>`; never `git add -A` or `git add .`) and commit with a message that explains why (no push).
 5. Every few items update the "Estimate to finished product".
@@ -337,7 +342,7 @@ The canary is hidden from the reviewer, not sandboxed. Say the canary recall in 
 When stopping, read `references/stopping.md` first and follow it. Order, never reordered:
 1. `touch '<project root>/.claude/autopilot/stop'` (only if the user asked to stop), then settle the run file with
    `autopilot-settle.sh` while the flag still exists, and only then `rm -f` the flag. Never skip settling before deleting the flag.
-2. Update the log (`Review-found:` / `Lesson:` lines), record lessons, final commit; never `approve`/`reject` lessons yourself.
+2. Update the log (`Review-found:` / `Lesson:` lines), record lessons, final commit; never run `approve`/`reject` of lessons yourself — if the user says "approve", tell them to run the command themselves (`/autopilot:lessons` shows it).
 3. Re-run the bar's checks, write the review packet `.claude/autopilot/report.md` (`autopilot-report.sh`).
 4. Summary in the user's language, starting with the packet path: what was done, readiness %, decisions to review, what
    waits for the user, what next, how to roll back (start tag), with isolation the worktree/branch and merge steps (never merge or remove it yourself).
