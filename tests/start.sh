@@ -607,4 +607,74 @@ scase; printf 'print(1)\n' > "$P/a.py"; mkdir -p "$P/cfg"; printf 'x\n' > "$P/cf
 okif "folder with only a secret file: told under secrets, not under untracked files" '[ "$SCODE" = 0 ] && printf "%s\n" "$SOUT" | grep -q "^tell user: possible secrets.*cfg/server.pem" && ! printf "%s\n" "$SOUT" | grep -q "^tell user: untracked files.*cfg"'
 okif "start-manual.md: 0 means no limit" 'grep -q "0 for either means no limit" "$REPO/skills/autopilot/references/start-manual.md"'
 
+# a tag named like the branch: the restore uses the full ref (--short would say heads/main)
+scase; grepo; g tag main; printf 'more\n' >> "$P/f.txt"; failc 'echo hookmsg-no >&2'; ST0="$(g status --porcelain)"; st
+okif "failing commit with a tag named like the branch: HEAD back on refs/heads/main, status as before" '[ "$SCODE" = 2 ] && [ "$(g symbolic-ref -q HEAD)" = refs/heads/main ] && [ "$(g status --porcelain)" = "$ST0" ] && [ -z "$(g branch --list "autopilot/*")" ]'
+# secret-named folders (fresh init and branch mode agree)
+scase; mkdir -p "$P/secrets" "$P/.ssh" "$P/.docker"; printf 'x\n' > "$P/secrets/db.txt"; printf 'x\n' > "$P/.ssh/config"; printf 'x\n' > "$P/.docker/config.json"; printf 'x\n' > "$P/.docker/other.txt"; printf 'print(1)\n' > "$P/a.py"; st
+okif "fresh folder: files under secrets/, .ssh/ and .docker/config.json are not in the snapshot and are listed" '[ "$SCODE" = 0 ] && ! g ls-files | grep -q "secrets/\|\.ssh/\|config.json" && g ls-files | grep -qx a.py && g ls-files | grep -qx .docker/other.txt && printf "%s" "$SOUT" | grep -q "^tell user: possible secrets.*secrets/db.txt" && printf "%s" "$SOUT" | grep -q "^tell user: possible secrets.*\.ssh/config" && printf "%s" "$SOUT" | grep -q "^tell user: possible secrets.*\.docker/config.json"'
+scase; grepo; mkdir -p "$P/secrets" "$P/.ssh"; printf 'x\n' > "$P/secrets/db.txt"; printf 'x\n' > "$P/.ssh/config"; st
+okif "branch mode: untracked files under secrets/ and .ssh/ are listed as possible secrets" '[ "$SCODE" = 0 ] && printf "%s" "$SOUT" | grep -q "^tell user: possible secrets.*secrets/db.txt" && printf "%s" "$SOUT" | grep -q "^tell user: possible secrets.*\.ssh/config"'
+# a mixed untracked folder: the secret-looking files inside are named too
+scase; grepo; mkdir -p "$P/mix"; printf 'x\n' > "$P/mix/a.txt"; printf 'K=1\n' > "$P/mix/.env"; st
+okif "mixed untracked folder: the folder is listed and the secret inside is named" '[ "$SCODE" = 0 ] && printf "%s" "$SOUT" | grep -q "^tell user: possible secrets.*mix/.env" && printf "%s" "$SOUT" | grep -q "^tell user: untracked files.*mix/"'
+# size refusal names only the exceeded limit; leading zeros are decimal
+scase; for i in 1 2 3 4 5 6; do printf 'x\n' > "$P/u$i.txt"; done; AUTOPILOT_START_MAX_FILES=5 st
+okif "file cap refusal names the file limit, not the MB limit" '[ "$SCODE" = 2 ] && printf "%s" "$SOUT" | grep "^REFUSED:" | grep -q "over 5 files" && ! printf "%s" "$SOUT" | grep "^REFUSED:" | grep -q "MB"'
+scase; printf 'x\n' > "$P/a.txt"; head -c 2097152 /dev/zero > "$P/big.bin"; AUTOPILOT_START_MAX_MB=1 st
+okif "size cap refusal names the MB limit, not the file limit" '[ "$SCODE" = 2 ] && printf "%s" "$SOUT" | grep "^REFUSED:" | grep -q "over 1 MB" && ! printf "%s" "$SOUT" | grep "^REFUSED:" | grep -q "files"'
+scase; for i in 1 2 3 4 5 6; do printf 'x\n' > "$P/u$i.txt"; done; AUTOPILOT_START_MAX_FILES=08 AUTOPILOT_START_MAX_MB=0500 st
+okif "AUTOPILOT_START_MAX_FILES=08 / MAX_MB=0500: read as decimal, STARTED, no base error" '[ "$SCODE" = 0 ] && g ls-files | grep -qx u1.txt && ! printf "%s" "$SERR" | grep -qi "value too great\|syntax error"'
+# the failure cause: a branch that cannot be created is not called a commit failure
+scase; grepo; mkdir -p "$P/.git/refs/heads/autopilot"; for o in 0 60 120 180; do : > "$P/.git/refs/heads/autopilot/$(date -d "+$o seconds" +%Y%m%d-%H%M).lock"; done; st
+okif "checkout -b failure: the cause says the branch could not be created, not a commit failure" '[ "$SCODE" = 2 ] && printf "%s" "$SOUT" | grep -q "^REFUSED: the new branch could not be created" && ! printf "%s" "$SOUT" | grep -q "signing, identity" && [ "$(g symbolic-ref -q HEAD)" = refs/heads/main ]'
+# --- round 9: secret folders, limits, bounded scan ---
+# secret/, secrets/, credentials/ hold source code too: only data files there are secrets
+scase; mkdir -p "$P/pkg/secret" "$P/app/credentials" "$P/secrets"; printf 'package s\n' > "$P/pkg/secret/secret.go"; printf 'x=1\n' > "$P/app/credentials/views.py"; printf 'pw\n' > "$P/secrets/db.txt"; printf 'a\n' > "$P/a.py"; st
+okif "secret/ and credentials/ folders: source code is committed, secrets/db.txt is not" '[ "$SCODE" = 0 ] && g ls-files | grep -qx pkg/secret/secret.go && g ls-files | grep -qx app/credentials/views.py && ! g ls-files | grep -q "^secrets/db.txt" && printf "%s" "$SOUT" | grep -q "^tell user: possible secrets.*secrets/db.txt"'
+scase; mkdir -p "$P/cfg/credentials" "$P/.aws"; printf '{}\n' > "$P/cfg/credentials/a.json"; printf 'k\n' > "$P/.aws/credentials"; printf 'a\n' > "$P/a.py"; st
+okif "credentials/a.json and .aws/credentials stay secret" '[ "$SCODE" = 0 ] && ! g ls-files | grep -q "a.json\|^\.aws" && printf "%s" "$SOUT" | grep -q "^tell user: possible secrets.*a.json"'
+# isolation=worktree on a fresh folder: the secrets tell line is printed
+scase; printf 'isolation=worktree\n' > "$CF/autopilot.conf"; printf 'a\n' > "$P/a.py"; printf 'K=1\n' > "$P/.env"; st
+okif "isolation=worktree, fresh folder: possible secrets are named" '[ "$SCODE" = 0 ] && printf "%s\n" "$SOUT" | grep -qx "mode: worktree" && printf "%s" "$SOUT" | grep -q "^tell user: possible secrets.*\.env"'
+# MAX_FILES / MAX_MB: spaces and digits only, everything else is the default (no error, no limit of 1 or 0)
+for v in -1 1e5 2k; do
+  scase; for i in 1 2 3 4 5 6; do printf 'x\n' > "$P/u$i.txt"; done; AUTOPILOT_START_MAX_FILES="$v" AUTOPILOT_START_MAX_MB="$v" st
+  okif "MAX_FILES/MB='$v': the default applies (STARTED)" '[ "$SCODE" = 0 ] && g ls-files | grep -qx u1.txt && [ -z "$SERR" ]'
+done
+scase; for i in 1 2 3 4 5 6; do printf 'x\n' > "$P/u$i.txt"; done; AUTOPILOT_START_MAX_FILES=" 5 " st
+okif "MAX_FILES=' 5 ': surrounding spaces are fine, the limit is 5" '[ "$SCODE" = 2 ] && printf "%s" "$SOUT" | grep "^REFUSED:" | grep -q "over 5 files"'
+# a mixed folder with thousands of files: the secret scan is bounded
+scase; grepo; mkdir -p "$P/many"; for i in $(seq 1 3000); do : > "$P/many/f$i.txt"; done; for i in 1 2 3 4 5 6 7 8 9 10 11 12; do : > "$P/many/zz$i.env"; done; st
+okif "3000-file untracked folder: completes, lists at most 10 names, scans at most 2000 files" '[ "$SCODE" = 0 ] && ! printf "%s" "$SOUT" | grep -q "many/zz" && [ "$(printf "%s\n" "$SOUT" | grep "^tell user: possible secrets" | grep -o "many/" | wc -l | tr -d " ")" -le 10 ]'
+# the snapshot hint when originals/ cannot be written
+scase; grepo; printf 'K=1\n' > "$P/.env"; g add .env; printf 'K=2\n' > "$P/.env"; printf 'more\n' >> "$P/f.txt"; mkdir -p "$A"; printf 'x\n' > "$A/originals"; st
+okif "originals cannot be written: the cause names the folder, not signing" '[ "$SCODE" = 2 ] && printf "%s" "$SOUT" | grep -q "the folder .claude/autopilot/originals cannot be written" && ! printf "%s" "$SOUT" | grep -q "signing, identity"'
+# an untracked folder is a secret only by a secret-folder segment, not by a filename pattern
+scase; grepo; mkdir -p "$P/tokens"; printf 'c\n' > "$P/tokens/colors.css"; st
+okif "untracked tokens/colors.css: listed as untracked, not as a possible secret" '[ "$SCODE" = 0 ] && ! printf "%s" "$SOUT" | grep -q "possible secrets" && printf "%s" "$SOUT" | grep -q "^tell user: untracked files.*tokens/"'
+# secret folders (final rule): every file inside secrets/, secret/, credentials/ is secret except source/doc extensions
+scase; mkdir -p "$P/secrets" "$P/credentials" "$P/pkg/secret" "$P/app/credentials"
+for f in secrets/private.asc secrets/mysql.pass secrets/accessKeys.csv secrets/api.secret secrets/prod.gpg credentials/gcp.der secrets/db.txt; do printf 's\n' > "$P/$f"; done
+for f in pkg/secret/secret.go app/credentials/views.py secrets/README.md; do printf 'x\n' > "$P/$f"; done
+printf 'k\n' > "$P/ok.txt"; st
+want "secret folders, fresh init: STARTED" 0 STARTED
+okif "secret folders, fresh init: asc/pass/csv/secret/gpg/der/txt are not committed" '! g ls-files | grep -E "private.asc|mysql.pass|accessKeys.csv|api.secret|prod.gpg|gcp.der|secrets/db.txt"'
+okif "secret folders, fresh init: secret.go, views.py, secrets/README.md are committed" 'g ls-files | grep -qx pkg/secret/secret.go && g ls-files | grep -qx app/credentials/views.py && g ls-files | grep -qx secrets/README.md'
+scase; grepo; mkdir -p "$P/secrets"; printf 's\n' > "$P/secrets/api.secret"; g add secrets/api.secret; printf 'more\n' >> "$P/f.txt"; st
+okif "staged secrets/api.secret in an existing repo: not committed, stays on disk" '[ "$SCODE" = 0 ] && ! g ls-tree -r --name-only HEAD | grep -qx secrets/api.secret && [ -f "$P/secrets/api.secret" ]'
+# a global core.hooksPath whose post-checkout fails must not break worktree mode
+scase; grepo; printf 'isolation=worktree\n' > "$CF/autopilot.conf"; mkdir -p "$C/hk"; printf '#!/bin/sh\nexit 1\n' > "$C/hk/post-checkout"; chmod +x "$C/hk/post-checkout"
+HOOKCFG="$C/gitconfig"; cp "$GIT_CONFIG_GLOBAL" "$HOOKCFG"; printf '[core]\n\thooksPath = %s\n' "$C/hk" >> "$HOOKCFG"
+SAVEG="$GIT_CONFIG_GLOBAL"; export GIT_CONFIG_GLOBAL="$HOOKCFG"; printf 'dirty\n' >> "$P/f.txt"; st; export GIT_CONFIG_GLOBAL="$SAVEG"
+want "global failing post-checkout hook: worktree mode still STARTED" 0 STARTED
+okif "global failing post-checkout hook: mode worktree" 'printf "%s\n" "$SOUT" | grep -qx "mode: worktree"'
+# size limit with leading zeros is read as a number before it is capped
+scase; for i in 1 2 3; do printf 'x\n' > "$P/u$i.txt"; done; AUTOPILOT_START_MAX_FILES=0000000000005 st
+okif "AUTOPILOT_START_MAX_FILES=0000000000005 means 5 (3 files pass)" '[ "$SCODE" = 0 ]'
+scase; for i in 1 2 3 4 5 6; do printf 'x\n' > "$P/u$i.txt"; done; AUTOPILOT_START_MAX_FILES=0000000000005 st
+okif "AUTOPILOT_START_MAX_FILES=0000000000005 refuses 6 files (not unlimited)" '[ "$SCODE" = 2 ] && printf "%s" "$SOUT" | grep -q "too big"'
+# an ignored secret folder (ends in /) is listed by folder name
+scase; mkdir -p "$P/secrets"; printf 'a\n' > "$P/secrets/x.bin"; printf 'secrets/\n' > "$P/.gitignore"; st
+okif "ignored secrets/ folder is listed as a possible secret" '[ "$SCODE" = 0 ] && printf "%s" "$SOUT" | grep -q "secrets"'
 fi
