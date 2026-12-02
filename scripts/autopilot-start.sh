@@ -331,8 +331,10 @@ fi
 # docs/secrets-management.md are committed; *passw* and *api?key* are deliberately broad (a skipped file is only listed).
 is_secret() { shopt -s nocasematch; _is_secret "$1"; local r=$?; shopt -u nocasematch; return $r; }
 _is_secret() {   # _is_secret <path> (nocasematch is on): a file that must not be committed unasked
-  local b="${1##*/}" x
+  local b="${1##*/}" x dp="/$1"
   case "$1" in .claude/settings.local.json|*/.claude/settings.local.json) return 0 ;; esac
+  # a file under a secret-named folder is secret too (the folder itself as well)
+  case "$dp/" in */secrets/*|*/secret/*|*/.ssh/*|*/.gnupg/*|*/.aws/*|*/.kube/*|*/credentials/*|*/.docker/config.json/) return 0 ;; esac
   case "$b" in
     .env*|*.env|.git-credentials|*.pem|*.key|*.p12|*.pfx|*.keystore|*.ppk|*.jks|id_rsa|id_ed25519|id_ecdsa|id_dsa|id_*_sk) return 0 ;;
     client_secret*|.npmrc|.netrc|.pgpass|.pypirc|.htpasswd|*.tfvars|*.tfstate|*.tfstate.*|kubeconfig|service-account*.json|auth.json) return 0 ;;
@@ -396,7 +398,7 @@ else
     [ -n "$inprog" ] || { [ -n "$(git -c core.fsmonitor=false -C "$top" ls-files -u 2>/dev/null | head -n 1)" ] && inprog="unmerged files"; }
     [ -z "$inprog" ] || refuse "a git operation is in progress here ($inprog)" "A git operation is unfinished in this repository ($inprog: merge, cherry-pick, revert, rebase, bisect or unresolved conflicts). Finish or abort it first, then say \"enable autopilot\" again; autopilot did not start and changed nothing."
   fi
-  curbr0="$(git_ symbolic-ref --short -q HEAD 2>/dev/null)"
+  curref="$(git_ symbolic-ref -q HEAD 2>/dev/null)"; curbr0="${curref#refs/heads/}"   # the full ref: a tag named like the branch makes --short say heads/<name>
   if [ -n "$top" ] && [ "$mode" = branch ] && ! { [ -f "$flag" ] && [ "$runmode" = branch ] && [ -n "$runtag" ] && [ "$curbr0" = "autopilot/${runtag#autopilot-start-}" ]; } && gpath index.lock && [ -e "$R" ]; then
     refuse "git's index is locked ($R exists)" "git's index is locked ('$R' exists: another git process, or a leftover of a crashed one). Wait for it or remove that file, then say \"enable autopilot\" again; autopilot did not start and changed nothing."
   fi
@@ -453,16 +455,19 @@ else
     # size guard before `git add -A`: a folder of assets or a build tree is not snapshotted by accident (cheap and bounded:
     # the file count is read through head, sizes only for a list that is under the cap)
     maxf="${AUTOPILOT_START_MAX_FILES:-20000}"; maxm="${AUTOPILOT_START_MAX_MB:-500}"
-    case "$maxf" in ''|*[!0-9]*) maxf=20000 ;; esac; case "$maxm" in ''|*[!0-9]*) maxm=500 ;; esac
+    digits "$maxf"; maxf="${R:-20000}"; digits "$maxm"; maxm="${R:-500}"
     nfiles=0   # 0 for either limit means no limit
     [ "$maxf" = 0 ] || nfiles="$(git -c core.fsmonitor=false -C "$top" ls-files -z --others --exclude-standard 2>/dev/null | tr '\0' '\n' | head -n $((maxf + 1)) | wc -l | tr -d ' ')"
     tbytes=0
     if [ "$maxm" != 0 ] && { [ "$maxf" = 0 ] || [ "${nfiles:-0}" -le "$maxf" ]; }; then
       tbytes="$(cd "$top" 2>/dev/null && git -c core.fsmonitor=false ls-files -z --others --exclude-standard 2>/dev/null | xargs -0 ls -ld -- 2>/dev/null | awk '{s += $5} END {printf "%.0f", s}')"
     fi
-    if { [ "$maxf" != 0 ] && [ "${nfiles:-0}" -gt "$maxf" ]; } || { [ "$maxm" != 0 ] && [ "${tbytes:-0}" -gt $((maxm * 1048576)) ]; }; then
+    bigwhat=""
+    if [ "$maxf" != 0 ] && [ "${nfiles:-0}" -gt "$maxf" ]; then bigwhat="$maxf files"
+    elif [ "$maxm" != 0 ] && [ "${tbytes:-0}" -gt $((maxm * 1048576)) ]; then bigwhat="$maxm MB"; fi
+    if [ -n "$bigwhat" ]; then
       fresh_undo
-      refuse "the folder is too big for an automatic snapshot (over $maxf files or $maxm MB)" "This folder has more than $maxf files or $maxm MB that are not ignored, too much for the automatic snapshot. Add a .gitignore for build and asset folders (node_modules, dist, media, data) and say \"enable autopilot\" again, or set the project up as a git repository yourself (isolation=branch works in a repository you made). Autopilot did not start and changed nothing."
+      refuse "the folder is too big for an automatic snapshot (over $bigwhat)" "This folder has more than $bigwhat that are not ignored, too much for the automatic snapshot. Add a .gitignore for build and asset folders (node_modules, dist, media, data) and say \"enable autopilot\" again, or set the project up as a git repository yourself (isolation=branch works in a repository you made). Autopilot did not start and changed nothing."
     fi
     ga="$(git -c core.fsmonitor=false -C "$top" add -A 2>&1)" || { fresh_undo; git_fail add "$ga"; }
     gtop rm -q --cached --ignore-unmatch -r -- .claude/autopilot-log.md .claude/autopilot.on "${prefix}.claude/autopilot" >/dev/null 2>&1
@@ -471,7 +476,7 @@ else
     gc="$(git_ "${hk[@]}" commit -q --no-verify $ae -m "State before autopilot" 2>&1)" || { fresh_undo; printf 'REFUSED: the snapshot commit failed: %s\ntell user: git could not make the "State before autopilot" commit (signing, identity or a hook); fix that (git config user.name / user.email, or the signing setup) and say "enable autopilot" again.\n' "$(printf '%s' "$gc" | head -n 2 | tr '\n' ' ')"; exit 2; }
     unborn=0; snapok=1
   fi
-  curbr="$(git_ symbolic-ref --short -q HEAD 2>/dev/null)"
+  curref="$(git_ symbolic-ref -q HEAD 2>/dev/null)"; curbr="${curref#refs/heads/}"
   if [ "$mode" = worktree ]; then
     [ -f "$here/autopilot-worktree.sh" ] || die "autopilot-worktree.sh is missing next to this script"
     recbefore=""; [ -f "$d/worktree" ] && [ ! -L "$d/worktree" ] && recbefore="$(cat "$d/worktree" 2>/dev/null)"
@@ -531,7 +536,7 @@ else
       }
       snap_fail() {   # snap_fail <git's message>: put the user's HEAD and exact index back, drop the new branch, refuse
         # HEAD only: the working tree is never touched (a checkout would throw away uncommitted edits)
-        if [ -n "$curbr" ]; then git_ "${hk[@]}" symbolic-ref HEAD "refs/heads/$curbr" >/dev/null 2>&1
+        if [ -n "$curbr" ]; then git_ "${hk[@]}" symbolic-ref HEAD "$curref" >/dev/null 2>&1
         elif [ -n "$curdet" ]; then git_ "${hk[@]}" update-ref --no-deref HEAD "$curdet" >/dev/null 2>&1; fi
         local ixmsg="" lockhit=0   # the index goes back atomically: copy to index.lock (never over someone else's lock), then rename
         savecopy() {   # the original index next to the real one, for the user to copy back; says whether that worked
@@ -554,14 +559,16 @@ else
           else head -c "$exsz" "$exfile" > "$d/.start-ex.$$" 2>/dev/null && cat "$d/.start-ex.$$" > "$exfile" 2>/dev/null; rm -f "$d/.start-ex.$$"; fi
         fi
         local m what tl; m="$(printf '%s' "$1" | head -n 2 | tr '\n' ' ')"; m="${m:-git exited with an error}"
-        what="${snapwhat:-the snapshot commit failed}"
+        what="${snapwhat:-the snapshot commit failed}"; cause="${snaphint:-signing, identity, a hook or a ref problem}"
         tl="autopilot did not start and your branch and index are untouched."
         [ "${snapok:-0}" != 1 ] || tl="autopilot did not start; the \"State before autopilot\" commit of the repository this run created was kept."
         if [ "$lockhit" = 1 ]; then printf 'REFUSED: %s: %s (index.lock exists)\ntell user: git could not finish the snapshot on the new branch; autopilot did not start.%s\n' "$what" "$m" "$ixmsg"; exit 2; fi
         if [ -n "$ixmsg" ]; then printf 'REFUSED: %s: %s\ntell user: git could not finish the snapshot on the new branch; autopilot did not start.%s\n' "$what" "$m" "$ixmsg"; exit 2; fi
-        printf 'REFUSED: %s: %s\ntell user: git could not finish the snapshot on the new branch (signing, identity, a hook or a ref problem); %s\n' "$what" "$m" "$tl"; exit 2
+        printf 'REFUSED: %s: %s\ntell user: git could not finish the snapshot on the new branch (%s); %s\n' "$what" "$m" "$cause" "$tl"; exit 2
       }
+      snapwhat="the new branch could not be created"; snaphint="a ref problem: a lock file, or a name that is taken"
       sw="$(git_ "${hk[@]}" checkout -q -b "$branch" 2>&1)" || snap_fail "$sw"
+      snapwhat="the snapshot commit failed"; snaphint="signing, identity or a hook"
       if [ "$unborn" = 1 ] || [ -n "$(git_ status --porcelain --untracked-files=no 2>/dev/null)" ]; then
         ae=""; [ "$unborn" = 1 ] && ae="--allow-empty"
         # what the user staged but did not finish is committed as it is first, so `add -u` cannot overwrite it
@@ -574,7 +581,9 @@ else
             if [ "$unborn" = 1 ]; then unborn=0; ae=""; fi   # the root commit exists now
           fi
         fi
-        ga="$(gtop add -u 2>&1)" || snap_fail "$ga"   # every tracked change, whatever its name: it is in the history already
+        snapwhat="staging the tracked changes failed"; snaphint="a file git cannot read, or a lock file"
+        ga="$(gtop add -u 2>&1)" || snap_fail "$ga"
+        snapwhat="the snapshot commit failed"; snaphint="signing, identity or a hook"   # every tracked change, whatever its name: it is in the history already
         # the v1 state files are never part of the snapshot
         if [ "$unborn" = 1 ]; then gtop rm -q --cached --ignore-unmatch -- .claude/autopilot-log.md .claude/autopilot.on >/dev/null 2>&1
         else gtop reset -q -- .claude/autopilot-log.md .claude/autopilot.on >/dev/null 2>&1; fi
@@ -583,7 +592,7 @@ else
           gc="$(git_ "${hk[@]}" commit -q --no-verify $ae -m "State before autopilot" 2>&1)" || snap_fail "$gc"
         fi
       fi
-      gt="$(git_ "${hk[@]}" -c tag.gpgsign=false tag "$tag" 2>&1)" || { snapwhat="the rollback tag could not be created"; snap_fail "$gt"; }
+      gt="$(git_ "${hk[@]}" -c tag.gpgsign=false tag "$tag" 2>&1)" || { snapwhat="the rollback tag could not be created"; snaphint="a tag lock file, a tag signing setup or a name that is taken"; snap_fail "$gt"; }
       rm -f "$idxsave"
       rm -f "$runf"; printf 'tag=%s\nmode=branch\n' "$tag" > "$runf" || die "cannot write '$runf'"
       listuntracked=1
@@ -606,9 +615,16 @@ if [ "${listuntracked:-0}" = 1 ]; then   # only now: the v1 log is moved, so it 
     [ "$any" = 1 ] || return 1; printf '%s' "$out"
   }
   while IFS= read -r -d '' f; do
-    if is_secret "${f%/}"; then secrets="$secrets${f%/}"$'\n'
+    if [ "${f%/}" != "$f" ] && is_secret "${f%/}" && sfl="$(unl_secrets "$f")"; then secrets="$secrets$sfl"$'\n'   # a secret-named folder: its files are named
+    elif is_secret "${f%/}"; then secrets="$secrets${f%/}"$'\n'
     elif [ "${f%/}" != "$f" ] && sfl="$(unl_secrets "$f")"; then secrets="$secrets$sfl"$'\n'   # a folder holding only filtered secrets is not also listed as untracked
-    else unl+=("$f"); fi
+    else
+      unl+=("$f")
+      if [ "${f%/}" != "$f" ]; then   # a mixed folder: the secret-looking files inside are named too (at most 10)
+        sn=0
+        while IFS= read -r -d '' x && [ "$sn" -lt 10 ]; do is_secret "$x" && { secrets="$secrets$x"$'\n'; sn=$((sn + 1)); }; done < <(git_ ls-files -z --others --exclude-standard -- "$f" 2>/dev/null)
+      fi
+    fi
   done < <(git_ ls-files -z --others --exclude-standard --directory --no-empty-directory 2>/dev/null)
   un=""; [ "${#unl[@]}" -gt 0 ] && un="$(printf '%s\n' "${unl[@]}")"
   fmtn() { local u c; u="$(printf '%s\n' "$1" | grep . | grep -v '^\.claude/settings\.local\.json$' | sort -u)"; [ -n "$u" ] || return 1
