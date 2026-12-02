@@ -653,4 +653,28 @@ okif "originals cannot be written: the cause names the folder, not signing" '[ "
 # an untracked folder is a secret only by a secret-folder segment, not by a filename pattern
 scase; grepo; mkdir -p "$P/tokens"; printf 'c\n' > "$P/tokens/colors.css"; st
 okif "untracked tokens/colors.css: listed as untracked, not as a possible secret" '[ "$SCODE" = 0 ] && ! printf "%s" "$SOUT" | grep -q "possible secrets" && printf "%s" "$SOUT" | grep -q "^tell user: untracked files.*tokens/"'
+# secret folders (final rule): every file inside secrets/, secret/, credentials/ is secret except source/doc extensions
+scase; mkdir -p "$P/secrets" "$P/credentials" "$P/pkg/secret" "$P/app/credentials"
+for f in secrets/private.asc secrets/mysql.pass secrets/accessKeys.csv secrets/api.secret secrets/prod.gpg credentials/gcp.der secrets/db.txt; do printf 's\n' > "$P/$f"; done
+for f in pkg/secret/secret.go app/credentials/views.py secrets/README.md; do printf 'x\n' > "$P/$f"; done
+printf 'k\n' > "$P/ok.txt"; st
+want "secret folders, fresh init: STARTED" 0 STARTED
+okif "secret folders, fresh init: asc/pass/csv/secret/gpg/der/txt are not committed" '! g ls-files | grep -E "private.asc|mysql.pass|accessKeys.csv|api.secret|prod.gpg|gcp.der|secrets/db.txt"'
+okif "secret folders, fresh init: secret.go, views.py, secrets/README.md are committed" 'g ls-files | grep -qx pkg/secret/secret.go && g ls-files | grep -qx app/credentials/views.py && g ls-files | grep -qx secrets/README.md'
+scase; grepo; mkdir -p "$P/secrets"; printf 's\n' > "$P/secrets/api.secret"; g add secrets/api.secret; printf 'more\n' >> "$P/f.txt"; st
+okif "staged secrets/api.secret in an existing repo: not committed, stays on disk" '[ "$SCODE" = 0 ] && ! g ls-tree -r --name-only HEAD | grep -qx secrets/api.secret && [ -f "$P/secrets/api.secret" ]'
+# a global core.hooksPath whose post-checkout fails must not break worktree mode
+scase; grepo; printf 'isolation=worktree\n' > "$CF/autopilot.conf"; mkdir -p "$C/hk"; printf '#!/bin/sh\nexit 1\n' > "$C/hk/post-checkout"; chmod +x "$C/hk/post-checkout"
+HOOKCFG="$C/gitconfig"; cp "$GIT_CONFIG_GLOBAL" "$HOOKCFG"; printf '[core]\n\thooksPath = %s\n' "$C/hk" >> "$HOOKCFG"
+SAVEG="$GIT_CONFIG_GLOBAL"; export GIT_CONFIG_GLOBAL="$HOOKCFG"; printf 'dirty\n' >> "$P/f.txt"; st; export GIT_CONFIG_GLOBAL="$SAVEG"
+want "global failing post-checkout hook: worktree mode still STARTED" 0 STARTED
+okif "global failing post-checkout hook: mode worktree" 'printf "%s\n" "$SOUT" | grep -qx "mode: worktree"'
+# size limit with leading zeros is read as a number before it is capped
+scase; for i in 1 2 3; do printf 'x\n' > "$P/u$i.txt"; done; AUTOPILOT_START_MAX_FILES=0000000000005 st
+okif "AUTOPILOT_START_MAX_FILES=0000000000005 means 5 (3 files pass)" '[ "$SCODE" = 0 ]'
+scase; for i in 1 2 3 4 5 6; do printf 'x\n' > "$P/u$i.txt"; done; AUTOPILOT_START_MAX_FILES=0000000000005 st
+okif "AUTOPILOT_START_MAX_FILES=0000000000005 refuses 6 files (not unlimited)" '[ "$SCODE" = 2 ] && printf "%s" "$SOUT" | grep -q "too big"'
+# an ignored secret folder (ends in /) is listed by folder name
+scase; mkdir -p "$P/secrets"; printf 'a\n' > "$P/secrets/x.bin"; printf 'secrets/\n' > "$P/.gitignore"; st
+okif "ignored secrets/ folder is listed as a possible secret" '[ "$SCODE" = 0 ] && printf "%s" "$SOUT" | grep -q "secrets"'
 fi

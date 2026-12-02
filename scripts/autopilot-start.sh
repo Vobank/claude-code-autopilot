@@ -335,12 +335,17 @@ _is_secret() {   # _is_secret <path> (nocasematch is on): a file that must not b
   case "$1" in .claude/settings.local.json|*/.claude/settings.local.json) return 0 ;; esac
   # a file under a secret-named folder is secret too (the folder itself as well)
   case "$dp/" in */.ssh/*|*/.gnupg/*|*/.aws/*|*/.kube/*|*/.docker/config.json/) return 0 ;; esac
-  # secret/, secrets/, credentials/: the folder itself and its data files (json, txt, no extension ...); source code in a
-  # package or app folder of that name (pkg/secret/secret.go, app/credentials/views.py) is not a secret
+  # FINAL RULE: inside a folder named secrets/, secret/ or credentials/ (any depth, case-insensitive) EVERY file is secret
+  # EXCEPT source/doc files: go py js mjs cjs ts jsx tsx java kt kts rb rs cs php c h cc cpp hpp swift scala m mm sh bash
+  # ps1 sql md rst html css scss vue svelte, plus README* and LICENSE*. txt is NOT exempt (it stays secret). So
+  # pkg/secret/secret.go, app/credentials/views.py and secrets/README.md are committed; secrets/private.asc,
+  # secrets/mysql.pass, secrets/accessKeys.csv, secrets/api.secret, secrets/prod.gpg, credentials/gcp.der, secrets/db.txt are not.
   case "$dp/" in */secrets/|*/secret/|*/credentials/) return 0 ;; esac
   case "$dp/" in */secrets/*|*/secret/*|*/credentials/*)
-    case "$b" in *.*) x="${b##*.}" ;; *) return 0 ;; esac
-    case "$x" in json|yaml|yml|txt|ini|cfg|conf|toml|xml|properties|env) return 0 ;; esac ;;
+    case "$b" in README*|LICENSE*) ;; *.*)
+      x="${b##*.}"
+      case "$x" in go|py|js|mjs|cjs|ts|jsx|tsx|java|kt|kts|rb|rs|cs|php|c|h|cc|cpp|hpp|swift|scala|m|mm|sh|bash|ps1|sql|md|rst|html|css|scss|vue|svelte) ;; *) return 0 ;; esac ;;
+    *) return 0 ;; esac ;;
   esac
   case "$b" in
     .env*|*.env|.git-credentials|*.pem|*.key|*.p12|*.pfx|*.keystore|*.ppk|*.jks|id_rsa|id_ed25519|id_ecdsa|id_dsa|id_*_sk) return 0 ;;
@@ -463,7 +468,7 @@ else
     # size guard before `git add -A`: a folder of assets or a build tree is not snapshotted by accident (cheap and bounded:
     # the file count is read through head, sizes only for a list that is under the cap)
     maxf="${AUTOPILOT_START_MAX_FILES:-20000}"; maxm="${AUTOPILOT_START_MAX_MB:-500}"
-    lim() { local v="${1#"${1%%[! ]*}"}"; v="${v%"${v##*[! ]}"}"; case "$v" in ''|*[!0-9]*) R="$2" ;; *) v="${v:0:12}"; v="${v#"${v%%[!0]*}"}"; R="${v:-0}" ;; esac; }   # digits only (spaces around are fine); anything else: the default
+    lim() { local v="${1#"${1%%[! ]*}"}"; v="${v%"${v##*[! ]}"}"; case "$v" in ''|*[!0-9]*) R="$2" ;; *) v="${v#"${v%%[!0]*}"}"; v="${v:0:12}"; R="${v:-0}" ;; esac; }   # digits only (spaces around are fine); anything else: the default
     lim "$maxf" 20000; maxf="$R"; lim "$maxm" 500; maxm="$R"
     nfiles=0   # 0 for either limit means no limit
     [ "$maxf" = 0 ] || nfiles="$(git -c core.fsmonitor=false -C "$top" ls-files -z --others --exclude-standard 2>/dev/null | tr '\0' '\n' | head -n $((maxf + 1)) | wc -l | tr -d ' ')"
@@ -489,9 +494,14 @@ else
   if [ "$mode" = worktree ]; then
     [ -f "$here/autopilot-worktree.sh" ] || die "autopilot-worktree.sh is missing next to this script"
     recbefore=""; [ -f "$d/worktree" ] && [ ! -L "$d/worktree" ] && recbefore="$(cat "$d/worktree" 2>/dev/null)"
-    wt="$(bash "$here/autopilot-worktree.sh" "$root" 2>"$d/.start-wt-err")"; rc=$?
+    wt="$(GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=core.hooksPath GIT_CONFIG_VALUE_0="$nohooks" bash "$here/autopilot-worktree.sh" "$root" 2>"$d/.start-wt-err")"; rc=$?
     werr="$(head -c 600 "$d/.start-wt-err" 2>/dev/null | tr '\n' ' ')"; rm -f "$d/.start-wt-err"
-    [ "$rc" = 0 ] && [ -n "$wt" ] || refuse "worktree isolation is not possible: ${werr:-the helper failed}" "isolation=worktree failed: ${werr:-the helper failed}. Set isolation=branch in autopilot.conf to work in your checkout, then say \"enable autopilot\" again."
+    if ! { [ "$rc" = 0 ] && [ -n "$wt" ]; }; then
+      created=""
+      [ "$inited" = 1 ] && created=" This run had created in the project folder: .git (a new repository), .gitignore (if there was none) and the commit \"State before autopilot\"; remove them with: delete .git (and .gitignore if you did not have one)."
+      created="$created If the helper left a worktree: git worktree list, then git worktree remove --force <folder> (a sibling folder named <project>-autopilot-<stamp>), git branch -D autopilot/<stamp>, git tag -d autopilot-start-<stamp>."
+      refuse "worktree isolation is not possible: ${werr:-the helper failed}" "isolation=worktree failed: ${werr:-the helper failed}.$created Set isolation=branch in autopilot.conf to work in your checkout, then say \"enable autopilot\" again."
+    fi
     wt="$(printf '%s\n' "$wt" | tail -n 1)"
     recafter=""; [ -f "$d/worktree" ] && recafter="$(cat "$d/worktree" 2>/dev/null)"
     runtag=""; runmode=""
