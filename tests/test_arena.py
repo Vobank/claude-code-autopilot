@@ -8,7 +8,7 @@ REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(REPO, "tools"))
 import arena  # noqa: E402
 
-TASKS = ["todo-cli", "rate-limiter", "md2html", "semver", "cron", "inilite"]
+TASKS = ["todo-cli", "rate-limiter", "md2html", "semver", "cron", "inilite", "minisql"]
 
 
 def fake_agent(task, workspace, broken=False):
@@ -188,6 +188,19 @@ class StreamAndEngagement(unittest.TestCase):
             with open(log, "a", encoding="utf-8") as f:
                 f.write("Run-start: autopilot-start-20261127-0702 7k2x9v\n")
             self.assertTrue(arena.engaged(ws))
+
+    def test_engaged_survives_a_rewritten_log(self):
+        # Arena 02.12: the model rewrote log.md without the Run-start line; the run file still proves the start.
+        for name in ("run", "run.stale-1796231608"):
+            with tempfile.TemporaryDirectory() as ws:
+                d = os.path.join(ws, ".claude", "autopilot")
+                os.makedirs(d)
+                with open(os.path.join(d, "log.md"), "w", encoding="utf-8") as f:
+                    f.write("# Log\n")
+                self.assertFalse(arena.engaged(ws))
+                with open(os.path.join(d, name), "w", encoding="utf-8") as f:
+                    f.write("tag=autopilot-start-20261202-1838\nmode=branch\n")
+                self.assertTrue(arena.engaged(ws), name)
 
     def test_report_flags_runs_where_autopilot_did_not_engage(self):
         rows = [{"model": "m", "task": "t", "arm": "with", "score": 1.0, "has_result": True, "wall_s": 1,

@@ -51,6 +51,9 @@ scratch directory, follow the README from zero as a new user, and work through t
    ergonomics of the API.
 9. **Project hygiene.** README, LICENSE, CHANGELOG, CONTRIBUTING, CI, versioning, lockfiles,
    `.gitignore`, no committed artefacts or secrets.
+10. **Documentation.** README tells a newcomer what it is, how to install, a working usage example,
+   limits and error behaviour; every public function and class has a docstring (contract, errors).
+   A missing usage example or an undocumented public API is a finding, not a nit.
 
 ## After the review
 

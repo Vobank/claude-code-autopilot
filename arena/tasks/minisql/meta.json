@@ -1,0 +1,8 @@
+{
+  "id": "minisql",
+  "title": "Tiny in-memory SQL engine with persistence",
+  "difficulty": "hard",
+  "est_minutes": 180,
+  "test_timeout_s": 90,
+  "hidden_tests": 159
+}
