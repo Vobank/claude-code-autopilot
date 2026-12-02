@@ -6,7 +6,7 @@ When the user asks to stop:
 
 1. First record the user's request: `touch '<project root>/.claude/autopilot/stop'` — the plugin's flag guard (a
    PreToolUse hook; standalone installs have none, write the file all the same) refuses removing the flag without it
-   (or a passed deadline); never create it unless the user asked to stop. Then settle the run file while the flag still exists (afterwards an earlier run's leftover could not be
+   (or a passed deadline); never create it unless the user asked to switch autopilot off (a phrase naming it: "turn off autopilot", «выключи автопилот», /autopilot stop, /autopilot:stop — the prompt hook records it; a bare "stop" is only a pause). Then settle the run file while the flag still exists (afterwards an earlier run's leftover could not be
    told from this run's), with the settle script — the same code the Stop hook runs when it switches
    autopilot off itself. Pass the absolute project root (the hook's messages show it), whatever directory
    your shell is in — with isolation it is often inside the run's worktree. Plugin install:

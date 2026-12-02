@@ -27,6 +27,25 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions follo
   the cost multiple against the run without the plugin; tokens and turns now summed over every Stop-hook
   segment (they were taken from the last segment only and under-counted autopilot runs 6–10×).
 
+### Changed (a bare "stop" pauses)
+- A prompt that is only a stop word ("stop", "wait", "pause", «стоп», «стой», «хватит», «пауза», «подожди»; any case,
+  trailing punctuation or emoji ignored) now PAUSES the answer instead of switching autopilot off. The prompt hook
+  writes `.claude/autopilot/paused-user` and tells the model to end the answer with a one-line status; the Stop hook
+  lets the turn end while it exists; the user's next message removes it ("pause lifted") and the run goes on.
+  Only a phrase naming autopilot switches it off: "turn off autopilot", "stop autopilot", «выключи автопилот»,
+  «стоп автопилот», `/autopilot stop|off`, `/autopilot:stop`. A stop word inside a longer sentence is neither.
+- The status line shows a left indicator: `● autopilot: on` (green dot), `autopilot: paused`, or `autopilot: off`
+  (a log exists, no flag, not the home directory), before the percentages and the existing `▶ autopilot` marker.
+
+### Fixed (only the user stops a run)
+- A stop file the model writes on its own no longer stops a run. In an Arena run the model followed the flag
+  guard's own hint, wrote `.claude/autopilot/stop` itself ("the goal was met") and switched the run off. Now the
+  prompt hook records the user's own stop per session (`<config>/autopilot-stopreq/<session id>`: a prompt that is
+  "stop autopilot", «выключи автопилот», or `/autopilot stop|off`, `/autopilot:stop`; a bare "stop" only pauses);
+  the flag guard and the Stop hook honour an empty stop file only with that record (the panel's and phone app's
+  `stop=1` need none). Without it the Stop hook removes the file and the run goes on, and the guard's deny no longer
+  suggests writing the file.
+
 ### Fixed (waiting for background agents)
 - Waiting for a background subagent no longer counts as spinning. In an Arena run the model started a review
   subagent in the background and stopped six times in 15 seconds while waiting for it; the idle check switched the

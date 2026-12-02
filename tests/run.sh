@@ -104,6 +104,7 @@ expect() {
   esac
 }
 ON="AUTOPILOT IS ON"
+ONI=$'\033[2;32m●\033[0m autopilot: on'   # the status line's left indicator while a run is on
 
 echo "Stop hook: basics"
 new_case; rm "$A/on"; touch "$A/.stamp" "$A/.idle" "$A/unlocked"; hook
@@ -230,6 +231,26 @@ SID=st-2; hook; expect "panel stop file + owner: switched off with a clean-stop 
 new_case; rm -f "$A/on"; printf 'stop=1\n' > "$A/stop"; SID=st-3; hook
 expect "stray stop file without a flag: nothing to hold" release
 [ ! -f "$A/stop" ] && ok "stray stop file (run ended before Stop landed) is cleaned up" || bad "stray stop" "left behind"
+# Only the user stops a run: a stop file the model wrote itself (empty, or not stop=1) counts only when the
+# prompt hook recorded a stop request from the user (<config>/autopilot-stopreq/<session>).
+SRQ() { printf '%s' "$H/.claude/autopilot-stopreq/$SID"; }
+new_case; printf 'session=su-1\n' > "$A/on"; : > "$A/stop"; SID=su-1; hook
+expect "self-written empty stop file, no user request: the run goes on" continue "$ON"
+[ ! -e "$A/stop" ] && ok "...and the self-written stop file is removed" || bad "self stop file" "left behind"
+new_case; printf 'session=su-2\n' > "$A/on"; printf 'stop\n' > "$A/stop"; SID=su-2; hook
+expect "self-written stop file with other text: the run goes on" continue "$ON"
+new_case; printf 'session=su-3\n' > "$A/on"; : > "$A/stop"; SID=su-3; mkdir -p "$H/.claude/autopilot-stopreq"
+printf 'session=su-3\n' > "$(SRQ)"; hook
+expect "stop file + the user's stop request: switched off" off "Stop was requested"
+[ ! -e "$(SRQ)" ] && ok "the user's stop request is used up when the run stops" || bad "stopreq left" "$(SRQ)"
+new_case; printf 'session=su-4\n' > "$A/on"; : > "$A/stop"; mkdir -p "$H/.claude/autopilot-stopreq"
+printf 'session=other\n' > "$H/.claude/autopilot-stopreq/other"; SID=su-4; hook
+expect "another session's stop request does not count for this run" continue "$ON"
+new_case; printf 'session=su-5\n' > "$A/on"; : > "$A/stop"; mkdir -p "$H/.claude/autopilot-stopreq"; SID=su-5
+printf 'x\n' > "$C/elsewhere-req"
+if mklink "$C/elsewhere-req" "$(SRQ)"; then hook
+  expect "a linked stop request never counts" continue "$ON"
+else ok "linked stop request (skipped: no symlinks here)"; fi
 # Phone app instructions: one file per message in <config>/autopilot-remote/inbox/<session>/, delivered once to
 # that session, in order, whole (multi-byte text included), in front of the reason, as valid JSON.
 new_case; printf 'session=ph-1\n' > "$A/on"; IB="$H/.claude/autopilot-remote/inbox/ph-1"; mkdir -p "$IB"
@@ -655,7 +676,7 @@ EOF
   [ "$(flines)" = 2 ] && ok "another session's stop writes nothing" || bad "flight foreign session" "$(flines) lines"
   printf 'session=fr-1\nnonce=othernonce999\n' > "$A/on"; hook
   [ "$(fj round)" = 1 ] && [ "$(fj dt)" = null ] && ok "a new run (new flag nonce) counts from round 1 again" || bad "flight new run" "$(fj round)"
-  touch "$A/stop"; hook
+  printf 'stop=1\n' > "$A/stop"; hook
   [ "$(fj ev)" = '"off"' ] && [ "$(fj why)" = '"stop"' ] && fvalid && ok "switch-off recorded: Stop button" || bad "flight off stop" "$(tail -n 1 "$(FL)")"
   flcase; printf 'until=%s\n' $((NOW - 5)) >> "$A/on"; hook
   [ "$(fj why)" = '"deadline"' ] && ok "switch-off recorded: deadline" || bad "flight off deadline" "$(cat "$(FL)" 2>&1)"
@@ -710,13 +731,13 @@ line "{\"rate_limits\":{\"five_hour\":{\"used_percentage\":7,\"resets_at\":$((NO
 [ "$OUT" = "5h: 7%" ] && ok "lang=de: the status line has no German, English labels" || bad "lang=de" "output: $OUT"
 rm "$H/.claude/autopilot.conf"
 line "{\"workspace\":{\"project_dir\":\"$P\"},\"rate_limits\":{\"five_hour\":{\"used_percentage\":7,\"resets_at\":$((NOW + 60))}}}"
-[ "$OUT" = "5h: 7% · ▶ autopilot" ] && ok "marker while autopilot runs in the project" || bad "autopilot marker" "output: $OUT"
+[ "$OUT" = "$ONI · 5h: 7% · ▶ autopilot" ] && ok "marker while autopilot runs in the project" || bad "autopilot marker" "output: $OUT"
 printf 'session=own-1
 ' > "$A/on"
 line "{\"session_id\":\"other-2\",\"workspace\":{\"project_dir\":\"$P\"},\"rate_limits\":{\"five_hour\":{\"used_percentage\":7,\"resets_at\":$((NOW + 60))}}}"
 [ "$OUT" = "5h: 7%" ] && ok "no marker in a session that does not own the run" || bad "foreign marker" "output: $OUT"
 line "{\"session_id\":\"own-1\",\"workspace\":{\"project_dir\":\"$P\"},\"rate_limits\":{\"five_hour\":{\"used_percentage\":7,\"resets_at\":$((NOW + 60))}}}"
-[ "$OUT" = "5h: 7% · ▶ autopilot" ] && ok "marker in the owning session" || bad "owner marker" "output: $OUT"
+[ "$OUT" = "$ONI · 5h: 7% · ▶ autopilot" ] && ok "marker in the owning session" || bad "owner marker" "output: $OUT"
 # A linked state directory or .claude (the hook ignores both) shows no marker.
 mkdir -p "$C/real/autopilot" "$C/realc/.claude/autopilot" "$C/lp/.claude" "$C/lc"
 printf 'session=own-1\n' > "$C/real/autopilot/on"; printf 'session=own-1\n' > "$C/realc/.claude/autopilot/on"
@@ -731,7 +752,7 @@ line "{\"rate_limits\":{\"five_hour\":{\"used_percentage\":5,\"resets_at\":$((NO
 [ "$OUT" = "my line" ] && grep -q '^five_pct=5$' "$H/.claude/autopilot-usage" \
   && ok "user's previous status line is kept" || bad "previous status line" "output: $OUT"
 line "{\"workspace\":{\"project_dir\":\"$P\"}}"
-[ "$OUT" = "my line · ▶ autopilot" ] && ok "previous line + autopilot marker" || bad "previous line + marker" "output: $OUT"
+[ "$OUT" = "$ONI · my line · ▶ autopilot" ] && ok "previous line + autopilot marker" || bad "previous line + marker" "output: $OUT"
 # The saved "previous" line is the autopilot line itself: must not recurse forever (portable watchdog, no timeout(1) on macOS).
 printf 'bash "%s"\n' "$LINE" > "$H/.claude/hooks/autopilot-statusline-orig.sh"
 ( printf '{"rate_limits":{"five_hour":{"used_percentage":3,"resets_at":%s}}}' $((NOW + 60)) | HOME="$H" "$SH" "$LINE" > "$C/rec.out" ) &
@@ -1198,13 +1219,13 @@ done
 # Status line: verified/claimed next to the autopilot marker, from bar-status.
 printf 'updated=1\ntotal=12\nclaimed=9\nverified=7\n' > "$A/bar-status"; : > "$A/on"
 line "{\"workspace\":{\"project_dir\":\"$P\"}}"
-[ "$OUT" = "▶ autopilot · verified 7/12 · claimed 9/12" ] && ok "status line: verified X/Y · claimed Z/Y next to the marker" || bad "status line verified" "$OUT"
+[ "$OUT" = "$ONI · ▶ autopilot · verified 7/12 · claimed 9/12" ] && ok "status line: verified X/Y · claimed Z/Y next to the marker" || bad "status line verified" "$OUT"
 printf 'lang=ru\n' > "$H/.claude/autopilot.conf"; line "{\"workspace\":{\"project_dir\":\"$P\"}}"; rm -f "$H/.claude/autopilot.conf"
-[ "$OUT" = "▶ автопилот · проверено 7/12 · заявлено 9/12" ] && ok "status line: Russian labels for verified/claimed" || bad "status line verified ru" "$OUT"
+[ "$OUT" = "$ONI · ▶ автопилот · проверено 7/12 · заявлено 9/12" ] && ok "status line: Russian labels for verified/claimed" || bad "status line verified ru" "$OUT"
 printf 'total=x\nclaimed=9\nverified=7\n' > "$A/bar-status"; line "{\"workspace\":{\"project_dir\":\"$P\"}}"
-[ "$OUT" = "▶ autopilot" ] && ok "status line: a garbled bar-status shows nothing extra" || bad "status line garbled bar-status" "$OUT"
+[ "$OUT" = "$ONI · ▶ autopilot" ] && ok "status line: a garbled bar-status shows nothing extra" || bad "status line garbled bar-status" "$OUT"
 rm -f "$A/on"; printf 'total=12\nclaimed=9\nverified=7\n' > "$A/bar-status"; line "{\"workspace\":{\"project_dir\":\"$P\"}}"
-[ -z "$OUT" ] && ok "status line: no verified/claimed while autopilot is off" || bad "status line off" "$OUT"
+[ "$OUT" = "autopilot: off" ] && ok "status line: no verified/claimed while autopilot is off" || bad "status line off" "$OUT"
 # Review packet: the verified/claimed line and the gap under "Readiness and bar", and in the PR notes.
 vb_case; vb "$P"; rep; rpt="$(cat "$A/report.md" 2>/dev/null)"
 case "$rpt" in *"## Readiness and bar"*"Bar: 7 of 9 criteria met."*"Verified 3/9 · claimed 7/9"*"Gap — claimed [x] but not verified by a check (4):"*"- [x] Lint is clean — check fails"*"## What was done"*) ok "report: verified vs claimed and the gap under Readiness and bar" ;; *) bad "report verified" "$rpt" ;; esac
@@ -3372,7 +3393,12 @@ task_case; printf 'goal=g\nstatus=running\n\n## Checklist\n- [x] a\n\n## Finding
 expect "only the Checklist section counts for open items" continue "reason: done"
 task_case; printf 'goal=g\nstatus=running\n\n## Findings\nstatus=done\nbudget=steps=1\n' > "$A/task.md"; hook; expect "header keys below a heading are ignored (first status wins)" continue "TASK MODE: continue"
 task_case; sed -i 's/^status=running/status=stopped/' "$A/task.md"; hook; expect "status=stopped (user said stop in chat): ends" continue "reason: stopped"
-task_case; touch "$A/stop"; hook; expect "panel/phone stop file: ends" continue "reason: stop"
+task_case; printf 'stop=1\n' > "$A/stop"; hook; expect "panel/phone stop file: ends" continue "reason: stop"
+task_case; : > "$A/stop"; hook; case "$OUT" in *"reason: stop"*) bad "task: self-written stop" "$OUT" ;; *) ok "task: a stop file the model wrote itself does not end the task" ;; esac
+[ ! -e "$A/stop" ] && ok "task: ...and that stop file is removed" || bad "task self stop file" "left behind"
+task_case; : > "$A/stop"; mkdir -p "$H/.claude/autopilot-stopreq"; printf 'session=ts1\n' > "$H/.claude/autopilot-stopreq/ts1"; hook
+expect "task: stop file after the user's own stop request ends the task" continue "reason: stop"
+[ ! -e "$H/.claude/autopilot-stopreq/ts1" ] && ok "task: the stop request is used up" || bad "task stopreq left" ""
 task_case; tstate "started=$((NOW - 1900))" five_start=0 ended= ended_at=0 waited=0 wait_at=0; hook; expect "time budget (30 min) spent: ends" continue "time budget (30 min)"
 task_case; sed -i "s/^budget=.*/budget=time=2h steps=200 limit=10/" "$A/task.md"; tstate "started=$((NOW - 1900))"; hook; expect "per-task --time 2h: not spent after 31 min" continue "TASK MODE: continue"
 task_case; sed -i "s/^budget=.*/budget=steps=5/" "$A/task.md"; echo 5 > "$A/task-count"; hook; expect "action budget (steps=5) spent: ends" continue "reason: actions"
@@ -3427,7 +3453,7 @@ hook; sed -i 's/^status=waiting/status=running/' "$A/task.md"; hook; expect "wai
 task_case; sed -i 's/^status=running/status=waiting/' "$A/task.md"; mkdir -p "$H/.claude/autopilot-remote/inbox/ts1"; echo "go on please" > "$H/.claude/autopilot-remote/inbox/ts1/1.msg"; hook
 expect "waiting with a phone message: delivered, not swallowed" continue "go on please"
 # the report from the hook's own data
-task_case; touch "$A/stop"; printf 'goal=check the links\nstatus=done\nbudget=steps=50\n\n## Checklist\n- [x] open the page\n- [!] log in (needs 2FA)\n\n## Findings\n- Link 3 is broken (404)\n' > "$A/task.md"; echo 7 > "$A/task-count"
+task_case; printf 'stop=1\n' > "$A/stop"; printf 'goal=check the links\nstatus=done\nbudget=steps=50\n\n## Checklist\n- [x] open the page\n- [!] log in (needs 2FA)\n\n## Findings\n- Link 3 is broken (404)\n' > "$A/task.md"; echo 7 > "$A/task-count"
 printf '%s\tclick\tallow\tclick {"x":1}\n%s\tclick_element\tpaused:Send\tclick_element {"name":"Send"}\n' "$NOW" "$NOW" > "$A/task-actions.log"; hook
 R_="$A/task-report.md"; [ -f "$R_" ] && ok "report skeleton written by the hook" || bad "report file" "$OUT"
 for frag in "# Task report" "check the links" "End state: stopped by the user" "actions counted by the gate: 7" "## Result" "TODO" "open the page" "log in (needs 2FA)" "Link 3 is broken" "calls logged: 2" "paused for confirmation: 1"; do
@@ -3973,7 +3999,7 @@ for st in "time" "steps" "stop" "waiting" "pending" "host-seen" "ended"; do
   case "$st" in
     time) tstate "started=$((T0 - 4000))" waited=0 wait_at=0 ;;
     steps) echo 200 > "$A/task-count" ;;
-    stop) touch "$A/stop" ;;
+    stop) printf 'stop=1\n' > "$A/stop" ;;
     waiting) sed -i 's/^status=running/status=waiting/' "$A/task.md" ;;
     pending) printf 'code=abc123\ntool=click_element\nhash=ff\nat=1\n' > "$A/task-pending" ;;
     host-seen) echo 1 > "$A/task-host"; rm -f "$A/task-world" ;;
@@ -4546,7 +4572,7 @@ for sf in daybase lastseen; do
   fi
 done
 pfresh; pusage 10 $FR 20 $WR; prun "$N"; [ -z "$(ls -A "$PC" | grep '^\.autopilot-')" ] && ok "state files: no temp files left behind" || bad "state temp files" "$(ls -A "$PC")"
-pause_fresh; pusage 70 $FR 5 $WR; prun "$N"; pusage 80 $FR 5 $WR; prun "$((N + 30))"; printf 'stop\n' > "$A/stop"; prun "$((N + 60))"
+pause_fresh; pusage 70 $FR 5 $WR; prun "$N"; pusage 80 $FR 5 $WR; prun "$((N + 30))"; printf 'stop=1\n' > "$A/stop"; prun "$((N + 60))"
 pnofile "pause: switching off removes .paused" "$A/.paused"
 pause_fresh; printf 'five_hour_action=pause\ndaily_budget=7\n' > "$PC/autopilot.conf"; pusage 70 $FR 27 $WR; printf '%s 20 %s\n' "$D" "$WR" > "$PC/autopilot-daybase"; prun "$N"
 expect "pause: the daily budget wins over the pause" off "daily budget of the weekly limit (7%)"
@@ -4668,7 +4694,9 @@ gallow Bash 'rm -f .claude/autopilot/.stamp .claude/settings.local.json.bak' \
 gallow Bash 'grep -E ^until= .claude/autopilot/on' && ok "guard: reading the flag is allowed" || bad "guard read" "denied"
 gallow Bash 'rm -f .claude/autopilot/.stamp; cat .claude/autopilot/one' \
   && ok "guard: other files (.stamp, a file named one) are not the flag" || bad "guard other" "denied"
-# HIGH1: the documented stop writes the stop file earlier in the same command; the guard runs before that touch
+# HIGH1: the documented stop writes the stop file earlier in the same command; the guard runs before that touch.
+# It counts only after the user's own stop in this session (the prompt hook's record; Arena 01.12).
+gureq="$ROOT/guard-home/.claude/autopilot-stopreq"; mkdir -p "$gureq"; printf 'session=s1\n' > "$gureq/s1"
 gflag; rm -f "$gp/.claude/autopilot/stop"
 gst="$(grep -o "touch '<project root>/.claude/autopilot/stop' && rm -f '<project root>/.claude/autopilot/on'" skills/stop/SKILL.md | head -n 1)"
 if [ -n "$gst" ]; then
@@ -4682,6 +4710,13 @@ o="$(gall allow PowerShell "New-Item -ItemType File -Force '$gpw"'\\.claude\\aut
 o="$o$(gall allow Bash 'touch .claude/autopilot/stop && rm -f .claude/autopilot/on' 'echo stop=1 > .claude/autopilot/stop && rm -f .claude/autopilot/on' \
   'echo stop=1 | tee .claude/autopilot/stop; rm -f .claude/autopilot/on')"
 [ -z "$o" ] && ok "guard: a stop file written earlier in the command (touch, >, tee, New-Item, Set-Content) counts as a recorded stop" || bad "guard stop earlier" "denied:$o"
+rm -f "$gureq/s1"
+o="$(gall deny Bash 'touch .claude/autopilot/stop && rm -f .claude/autopilot/on' 'echo stop=1 > .claude/autopilot/stop && rm -f .claude/autopilot/on')"
+o="$o$(gall deny PowerShell 'New-Item -ItemType File .claude\\autopilot\\stop; Remove-Item .claude\\autopilot\\on')"
+touch "$gp/.claude/autopilot/stop"; o="$o$(gall deny Bash 'rm -f .claude/autopilot/on')"; rm -f "$gp/.claude/autopilot/stop"
+[ -z "$o" ] && ok "guard: without the user's own stop, a stop file the model writes (or an empty one) does not let it remove the flag" || bad "guard self stop" "allowed:$o"
+printf 'stop=1\n' > "$gp/.claude/autopilot/stop"; gallow Bash 'rm -f .claude/autopilot/on' && ok "guard: the panel's or phone app's stop file (stop=1) needs no record" || bad "guard panel stop" "denied"
+rm -f "$gp/.claude/autopilot/stop"
 gdeny Bash 'rm -f .claude/autopilot/on; touch .claude/autopilot/stop' && [ ! -e "$gp/.claude/autopilot/stop" ] \
   && ok "guard: a stop written after the removal does not count (and the guard writes nothing)" || bad "guard stop after" "allowed"
 # HIGH2: bash 3.2 (macOS): no bash-4-only syntax outside a version check
@@ -4735,8 +4770,10 @@ o="$(gall deny Bash 'git rm -rf .claude' 'git rm --force .claude/autopilot/on' '
 # review 6: env -C changes the directory of its own command only
 o="$(gall deny Bash 'env -C sub ls .claude; rm -f .claude/autopilot/on' 'env -C fx rm -rf .claude && rm -rf .claude/autopilot')"
 [ -z "$o" ] && ok "guard: env -C does not hide the commands after it" || bad "guard r6 env -C" "allowed:$o"
+printf 'session=s1\n' > "$gureq/s1"
 o="$(gall allow Bash 'env -C /x true > .claude/autopilot/stop; rm -f .claude/autopilot/on' 'env -C/x rm -rf .claude')"
-[ -z "$o" ] && ok "guard: env -C keeps its redirections (a stop write counts) and takes -C/dir glued" || bad "guard r7 env -C" "denied:$o"
+rm -f "$gureq/s1"
+[ -z "$o" ] && ok "guard: env -C keeps its redirections (a stop write counts after the user's stop) and takes -C/dir glued" || bad "guard r7 env -C" "denied:$o"
 gone="$(awk '/Another session.s task, gone/ {f=1} f && /end your turn/ {print; exit} f' skills/stop/SKILL.md)"
 case "$gone" in *"touch '<project root>/.claude/autopilot/stop' && rm -f '<project root>/.claude/autopilot/on'"*) ok "stop skill: clearing a gone session's task records the stop before deleting the flag" ;; *) bad "stop skill gone task" "no touch of the stop file" ;; esac
 # MED5: absolute paths outside this project are never guarded; mv only by its sources
@@ -4845,8 +4882,8 @@ gallow Bash 'rm -f .claude/autopilot/on' && ok "guard: a stop= line in the flag 
 gflag
 gdeny Bash 'rm -f .claude/autopilot/on' && ok "guard: before the deadline it is denied" || bad "guard before deadline" "allowed"
 out="$(grun Bash 'rm -f .claude/autopilot/on')"
-printf '%s' "$out" | "$PY" -c 'import json,sys; d=json.load(sys.stdin)["hookSpecificOutput"]; r=d["permissionDecisionReason"]; assert d["hookEventName"]=="PreToolUse" and "Convergence" in r and (sys.argv[1]+"/.claude/autopilot/stop") in r' "$gpm" \
-  && ok "guard: the deny is valid JSON naming the way back (Convergence, the absolute stop file path: it works from a worktree)" || bad "guard json" "$out"
+printf '%s' "$out" | "$PY" -c 'import json,sys; d=json.load(sys.stdin)["hookSpecificOutput"]; r=d["permissionDecisionReason"]; assert d["hookEventName"]=="PreToolUse" and "Convergence" in r and "does not count" in r and "/stop" not in r' "$gpm" \
+  && ok "guard: the deny is valid JSON naming the way back (Convergence, the user's stop) and never suggests writing the stop file" || bad "guard json" "$out"
 grep -q 'autopilot-flag-guard.sh' hooks/hooks.json && grep -q '"\^(Bash|PowerShell)\$"' hooks/hooks.json \
   && ok "hooks.json registers the flag guard for Bash and PowerShell" || bad "hooks.json guard" "missing"
 grep -q "touch '<project root>/.claude/autopilot/stop'" "$STOPM" && ok "skill: stopping records the user's request first" || bad "skill stop file" "missing"

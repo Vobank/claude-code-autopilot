@@ -53,6 +53,7 @@ cfgdir="${CLAUDE_CONFIG_DIR:-$HOME/.claude}"
 root="${CLAUDE_PROJECT_DIR:-${cwd:-$PWD}}"
 d="$root/.claude/autopilot"
 flag="$d/on"; log="$d/log.md"; stamp="$d/.stamp"; idlef="$d/.idle"; progf="$d/.progress"; unl="$d/unlocked"; pausef="$d/.paused"
+pauseu="$d/paused-user"   # the user paused the answer with a bare "stop" (prompt hook): the turn may end, autopilot stays on
 stopf="$d/stop"   # a stop request: the panel's or phone app's Stop, /autopilot:stop, the skill's section 9
 
 # A standalone copy (~/.claude/hooks) steps aside when the plugin is enabled anywhere: the plugin's hook does the job.
@@ -204,6 +205,7 @@ sched_eff() {   # applies the picked rule to the caller's lim5 / limw (percent, 
 # <<< schedule
 
 if [ ! -f "$flag" ]; then
+  rm -f "$pauseu" 2>/dev/null   # no run, no pause
   # Autopilot was switched off by a stop whose reason ("finish, commit, give the summary") Claude Code may
   # have dropped (block cap, --max-turns). This session's next stop says whether it arrived: in a turn that
   # reason started (stop_hook_active) it did — forget it; in a fresh turn it may not have — repeat it once.
@@ -363,7 +365,7 @@ settle() {
 }
 # --- end settle ---
 # Every switch-off by the hook settles the run file first (as the stop flow does), while the flag still exists.
-off() { settle "$d"; rm -f "$flag" "$stamp" "$idlef" "$progf" "$pausef" "$unl" "$stopf" "$offnote"; }
+off() { settle "$d"; rm -f "$flag" "$stamp" "$idlef" "$progf" "$pausef" "$unl" "$stopf" "$offnote" "$pauseu"; }
 offblock() {   # switch autopilot off, remember the reason until it is known to have arrived, block with it
   # Phone messages still waiting would be deleted at the next stop (autopilot is off): hand over all that fit
   # a generous budget now, and say plainly how many were not delivered.
@@ -843,6 +845,14 @@ fivecap() {   # fivecap <five reset epoch>: sets lim5
   [ $((10#$ca)) -le 100 ] && [ $((10#$cb)) -le 100 ] && [ "$now" -lt $((10#$ce)) ] || return 0
   if [ "$1" -le $((10#$ct)) ]; then lim5=$((10#$ca)); else lim5=$((10#$cb)); fi
 }
+# Whose stop file is it? The panel's/phone app's ("stop=1"), or one written after the user's own stop request in this
+# session (the prompt hook's record <config>/autopilot-stopreq/<session id>) counts: stopreq=1. Any other stop file
+# was written by the model on its own and is removed. Only the owner session gets here; project runs and tasks alike.
+ureqf="$cfgdir/autopilot-stopreq/$sid"
+if [ -z "$stopreq" ] && [ -f "$stopf" ] && [ ! -L "$stopf" ]; then
+  sl=""; { IFS= read -r -n 64 sl < "$stopf"; } 2>/dev/null; sl="${sl%"$cr"}"; sl="${sl#"$bom"}"
+  if [ "$sl" = stop=1 ] || { [ -n "$sid" ] && [ -f "$ureqf" ] && [ ! -L "$ureqf" ]; }; then stopreq=1; else rm -f "$stopf"; fi
+fi
 # Task mode (flag mode=task): its own finish rules and reason, in a sourced file that always ends in block or exit; nothing
 # below applies to a task. Without that file (a standalone install copies only this hook) a task cannot run: switch off
 # once with a note instead of falling into the project rules.
@@ -851,12 +861,19 @@ if [ "$fmode" = task ]; then
   offblock "Task mode needs scripts/autopilot-task-stop.sh next to this Stop hook and it is missing (a standalone install has only the project hook), so the task flag is now OFF. Tell the user in one line that task mode (/autopilot:task) needs the plugin install; do no more task work."
 fi
 
-# Stop requested (panel, phone app, /autopilot:stop, or the model recording the user's request): a regular `stop` file
-# (older panels appended stop=1 to the flag).
-# Only the owner session gets here.
-if [ -n "$stopreq" ] || { [ -f "$stopf" ] && [ ! -L "$stopf" ]; }; then
+# Stop requested: the panel's or phone app's `stop` file ("stop=1"; older panels appended stop=1 to the flag), or a
+# stop file written after the user's own stop in this session (/autopilot:stop, "/autopilot stop", «стоп»: the prompt
+# hook's record <config>/autopilot-stopreq/<session id>). A stop file the model wrote on its own is not the user's
+# (Arena 01.12: "the goal was met", so it wrote one): it is removed and the run goes on. Classified above, before the
+# task branch, so a task follows the same rule.
+if [ -n "$stopreq" ]; then
+  [ -n "$sid" ] && rm -f "$ureqf" 2>/dev/null
   offblock "Stop was requested (panel, phone app or /autopilot:stop) and autopilot is now OFF. Start nothing new: bring the current change to a working state or revert it, commit, update $logref and give the user the summary from section 9 (Stopping) of the autopilot skill, in their language."
 fi
+
+# Paused by the user (a bare "stop"/«стоп», recorded by the prompt hook): let this turn end and keep autopilot on; the
+# user's next message lifts the pause. An explicit stop (above) wins; the deadline is checked after the next message.
+if [ -f "$pauseu" ] && [ ! -L "$pauseu" ]; then rm -f "$stamp" "$idlef"; exit 0; fi
 
 # Deadline.
 if [ -n "$deadline" ] && [ "$now" -ge "$deadline" ]; then

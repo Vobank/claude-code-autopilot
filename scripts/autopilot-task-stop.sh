@@ -1,7 +1,7 @@
 # claude-code-autopilot v2.1.0 — task mode branch of the Stop hook. SOURCED by autopilot-stop.sh (never run alone) when the
 # flag says mode=task, after ownership is settled and before the generic stop/deadline/limit rules; it always ends in
 # block or exit, so nothing of the project-mode logic applies to a task.
-# Needs from the hook: d now flag stopf stopreq deadline root cfgdir conf cr bom lim5 limw free unl idlemax phone sched
+# Needs from the hook: d now flag stopf stopreq ureqf deadline root cfgdir conf cr bom lim5 limw free unl idlemax phone sched
 # dbud five_hour_action active, and the functions digits off flight block hm sched_ctx sched_pick sched_eff alonetrack
 # daybase dbover fivecap (the personal limit policy of autopilot.conf applies to a task as to a project run).
 # Reads (bounded, never through a link): task.md (through autopilot-task-lib.sh),
@@ -125,7 +125,9 @@ if [ -n "$s_ended" ]; then
 fi
 
 # (2) budgets and limits first
-if [ -n "$stopreq" ] || { [ -f "$stopf" ] && [ ! -L "$stopf" ]; }; then t_end stop "The user pressed Stop"; fi
+# stopreq is set by the hook only for the user's stop (panel/phone stop=1, or the prompt hook's stop record); a stop
+# file the model wrote on its own was already removed there.
+if [ -n "$stopreq" ]; then [ -n "$ureqf" ] && rm -f "$ureqf" 2>/dev/null; t_end stop "The user pressed Stop"; fi
 if [ -n "$deadline" ] && [ "$now" -ge "$deadline" ]; then t_end deadline "The autopilot deadline has passed"; fi
 [ -n "$SCH_BAD" ] && t_end schedule "Autopilot's limit schedule cannot be read ($SCH_BAD in $conf; fix it, see the schedule section of the README), so autopilot is off"
 if [ "$dbud" -gt 0 ] && dbover "$t_wpr" "$t_wr"; then
