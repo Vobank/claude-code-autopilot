@@ -334,7 +334,14 @@ _is_secret() {   # _is_secret <path> (nocasematch is on): a file that must not b
   local b="${1##*/}" x dp="/$1"
   case "$1" in .claude/settings.local.json|*/.claude/settings.local.json) return 0 ;; esac
   # a file under a secret-named folder is secret too (the folder itself as well)
-  case "$dp/" in */secrets/*|*/secret/*|*/.ssh/*|*/.gnupg/*|*/.aws/*|*/.kube/*|*/credentials/*|*/.docker/config.json/) return 0 ;; esac
+  case "$dp/" in */.ssh/*|*/.gnupg/*|*/.aws/*|*/.kube/*|*/.docker/config.json/) return 0 ;; esac
+  # secret/, secrets/, credentials/: the folder itself and its data files (json, txt, no extension ...); source code in a
+  # package or app folder of that name (pkg/secret/secret.go, app/credentials/views.py) is not a secret
+  case "$dp/" in */secrets/|*/secret/|*/credentials/) return 0 ;; esac
+  case "$dp/" in */secrets/*|*/secret/*|*/credentials/*)
+    case "$b" in *.*) x="${b##*.}" ;; *) return 0 ;; esac
+    case "$x" in json|yaml|yml|txt|ini|cfg|conf|toml|xml|properties|env) return 0 ;; esac ;;
+  esac
   case "$b" in
     .env*|*.env|.git-credentials|*.pem|*.key|*.p12|*.pfx|*.keystore|*.ppk|*.jks|id_rsa|id_ed25519|id_ecdsa|id_dsa|id_*_sk) return 0 ;;
     client_secret*|.npmrc|.netrc|.pgpass|.pypirc|.htpasswd|*.tfvars|*.tfstate|*.tfstate.*|kubeconfig|service-account*.json|auth.json) return 0 ;;
@@ -352,6 +359,7 @@ _is_secret() {   # _is_secret <path> (nocasematch is on): a file that must not b
   esac
   return 1
 }
+is_secret_dir() { case "/${1%/}/" in */secrets/*|*/secret/*|*/.ssh/*|*/.gnupg/*|*/.aws/*|*/.kube/*|*/credentials/*) return 0 ;; esac; return 1; }   # untracked folders: folder names only
 unstage_secrets() {   # fresh repository only: untracked (new) files with secret names are taken out of the index and remembered.
   # Tracked files are never filtered: they are already in the history and the snapshot is local, so the user's uncommitted
   # edits to them must survive a rollback. Names from git are relative to the repository top.
@@ -455,7 +463,8 @@ else
     # size guard before `git add -A`: a folder of assets or a build tree is not snapshotted by accident (cheap and bounded:
     # the file count is read through head, sizes only for a list that is under the cap)
     maxf="${AUTOPILOT_START_MAX_FILES:-20000}"; maxm="${AUTOPILOT_START_MAX_MB:-500}"
-    digits "$maxf"; maxf="${R:-20000}"; digits "$maxm"; maxm="${R:-500}"
+    lim() { local v="${1#"${1%%[! ]*}"}"; v="${v%"${v##*[! ]}"}"; case "$v" in ''|*[!0-9]*) R="$2" ;; *) v="${v:0:12}"; v="${v#"${v%%[!0]*}"}"; R="${v:-0}" ;; esac; }   # digits only (spaces around are fine); anything else: the default
+    lim "$maxf" 20000; maxf="$R"; lim "$maxm" 500; maxm="$R"
     nfiles=0   # 0 for either limit means no limit
     [ "$maxf" = 0 ] || nfiles="$(git -c core.fsmonitor=false -C "$top" ls-files -z --others --exclude-standard 2>/dev/null | tr '\0' '\n' | head -n $((maxf + 1)) | wc -l | tr -d ' ')"
     tbytes=0
@@ -524,7 +533,7 @@ else
             # staged one way, edited in the working tree after: the staged version would be lost by the reset, so it is kept
             if ! gtop diff --quiet -- "$f" 2>/dev/null; then
               if save_staged "$f"; then sgsaved="$sgsaved$f, "
-              else snapwhat="the staged version of $f could not be saved under .claude/autopilot/originals"; snap_fail "nothing was reset"; fi
+              else snapwhat="the staged version of $f could not be saved under .claude/autopilot/originals"; snaphint="the folder .claude/autopilot/originals cannot be written"; snap_fail "nothing was reset"; fi
             fi
             gtop reset -q -- "$f" >/dev/null 2>&1 || gtop rm -q --cached --ignore-unmatch -- "$f" >/dev/null 2>&1
             sgs="$sgs$f, "
@@ -615,21 +624,23 @@ if [ "${listuntracked:-0}" = 1 ]; then   # only now: the v1 log is moved, so it 
     [ "$any" = 1 ] || return 1; printf '%s' "$out"
   }
   while IFS= read -r -d '' f; do
-    if [ "${f%/}" != "$f" ] && is_secret "${f%/}" && sfl="$(unl_secrets "$f")"; then secrets="$secrets$sfl"$'\n'   # a secret-named folder: its files are named
-    elif is_secret "${f%/}"; then secrets="$secrets${f%/}"$'\n'
+    if [ "${f%/}" != "$f" ] && is_secret_dir "$f" && sfl="$(unl_secrets "$f")"; then secrets="$secrets$sfl"$'\n'   # a secret-named folder: its files are named
+    elif [ "${f%/}" = "$f" ] && is_secret "$f"; then secrets="$secrets${f%/}"$'\n'
     elif [ "${f%/}" != "$f" ] && sfl="$(unl_secrets "$f")"; then secrets="$secrets$sfl"$'\n'   # a folder holding only filtered secrets is not also listed as untracked
     else
       unl+=("$f")
       if [ "${f%/}" != "$f" ]; then   # a mixed folder: the secret-looking files inside are named too (at most 10)
-        sn=0
-        while IFS= read -r -d '' x && [ "$sn" -lt 10 ]; do is_secret "$x" && { secrets="$secrets$x"$'\n'; sn=$((sn + 1)); }; done < <(git_ ls-files -z --others --exclude-standard -- "$f" 2>/dev/null)
+        sn=0; sx=0   # at most 2000 files examined per folder
+        while IFS= read -r -d '' x && [ "$sn" -lt 10 ] && [ "$sx" -lt 2000 ]; do sx=$((sx + 1)); is_secret "$x" && { secrets="$secrets$x"$'\n'; sn=$((sn + 1)); }; done < <(git_ ls-files -z --others --exclude-standard -- "$f" 2>/dev/null)
       fi
     fi
   done < <(git_ ls-files -z --others --exclude-standard --directory --no-empty-directory 2>/dev/null)
   un=""; [ "${#unl[@]}" -gt 0 ] && un="$(printf '%s\n' "${unl[@]}")"
+fi
   fmtn() { local u c; u="$(printf '%s\n' "$1" | grep . | grep -v '^\.claude/settings\.local\.json$' | sort -u)"; [ -n "$u" ] || return 1
     c="$(printf '%s\n' "$u" | wc -l | tr -d ' ')"; R="$(printf '%s\n' "$u" | head -n 10 | tr '\n' ',' | sed 's/,$//; s/,/, /g')"; [ "$c" -gt 10 ] && R="$R, and $((c - 10)) more"; return 0; }
   fmtn "$secrets" && tell "possible secrets were NOT committed (left untracked; check them and commit by hand only if they are safe): $R"
+if [ "${listuntracked:-0}" = 1 ]; then
   fmtn "$un" && tell "untracked files were left out of the snapshot (may be scratch files; list them under \"Waiting for you\"): $R"
 fi
 
