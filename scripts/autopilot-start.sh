@@ -272,7 +272,13 @@ fi
 
 # ---- 4. git ----
 ts=""; tag=""; branch=""; mode=branch; workin="$root"; verdict=STARTED
-isroot() { case "$1" in /|/[A-Za-z]|/[A-Za-z]/|[A-Za-z]:|[A-Za-z]:/) return 0 ;; esac; return 1; }
+isroot() {   # a filesystem root; the drive-letter forms (/c, C:) only on Windows shells, /w is an ordinary folder elsewhere
+  case "$1" in /) return 0 ;; esac
+  case "$(uname -s 2>/dev/null)" in
+    MINGW*|MSYS*|CYGWIN*) case "$1" in /[A-Za-z]|/[A-Za-z]/|[A-Za-z]:|[A-Za-z]:/) return 0 ;; esac ;;
+  esac
+  return 1
+}
 skipgit=""
 if [ "$havegit" = 0 ]; then skipgit="git is not installed"
 elif isroot "$root" || { [ -n "${HOME:-}" ] && [ "$root" -ef "$HOME" ]; }; then skipgit="the project is the home directory or a filesystem root"
@@ -283,7 +289,11 @@ if [ -z "$skipgit" ]; then
   if [ "$toprc" = 0 ]; then top="$topout"
   else
     case "$topout" in
-      *"not a git repository"*) top="" ;;   # only this means: make one
+      *"not a git repository"*)   # only this means: make one, and only where there is no .git at all
+        if [ -e "$root/.git" ] || [ -L "$root/.git" ]; then
+          refuse "there is a .git here that git cannot open" "There is a .git in '$root' that git cannot open (damaged or incomplete). Repair it first (or move it away), then say \"enable autopilot\" again; autopilot did not start and changed nothing."
+        fi
+        top="" ;;
       *) topmsg="$(printf '%s' "$topout" | head -n 2 | tr '\n' ' ')"
          sdcmd="$(printf '%s\n' "$topout" | grep 'safe\.directory' | head -n 1 | sed 's/^[[:space:]]*//')"; [ -n "$sdcmd" ] || sdcmd="git config --global --add safe.directory '$root'"
          refuse "git cannot use this folder: $topmsg" "git refused to work in '$root' ($topmsg). If it says 'dubious ownership', the folder belongs to another user: run $sdcmd yourself if you trust it. Autopilot did not start and changed nothing." ;;
@@ -335,6 +345,9 @@ fi
 tagre='^autopilot-start-[0-9]{8}-[0-9]{4}(-[0-9]+)?$'
 [[ $runtag =~ $tagre ]] || { runtag=""; runmode=""; }
 
+if [ -n "$skipgit" ] && [ "$isolation" = worktree ] && ! { [ -f "$flag" ] && [ "$runmode" = branch ]; }; then
+  refuse "isolation=worktree needs a usable git ($skipgit)" "isolation=worktree is set but git cannot be used here ($skipgit), so there is no safe place to work. Set isolation=branch in autopilot.conf (or fix git), then say \"enable autopilot\" again; autopilot did not start."
+fi
 if [ -n "$skipgit" ]; then
   mode=none; tell "git was skipped ($skipgit): there is no rollback point"; lognotes+=("git skipped: $skipgit")
 else
@@ -352,7 +365,7 @@ else
   # (only where the user's own checkout would be touched: not for isolation=worktree on a repository with a commit)
   if [ -n "$top" ] && { [ "$mode" != worktree ] || ! git_ rev-parse -q --verify HEAD >/dev/null 2>&1; }; then
     inprog=""
-    for gn in MERGE_HEAD CHERRY_PICK_HEAD REVERT_HEAD rebase-merge rebase-apply BISECT_LOG; do
+    for gn in MERGE_HEAD CHERRY_PICK_HEAD REVERT_HEAD sequencer rebase-merge rebase-apply BISECT_LOG; do
       if gpath "$gn" && [ -e "$R" ]; then inprog="$gn"; break; fi
     done
     [ -n "$inprog" ] || { [ -n "$(git -c core.fsmonitor=false -C "$top" ls-files -u 2>/dev/null | head -n 1)" ] && inprog="unmerged files"; }
@@ -376,11 +389,22 @@ else
   # subfolder); 0 yes, 1 no, 128 git cannot tell: then the exact line decides. No --literal-pathspecs here (check-ignore rejects it)
   git -c core.fsmonitor=false -C "$top" check-ignore -q --no-index -- "${prefix}.claude/autopilot/on" 2>/dev/null; circ=$?
   if [ "$circ" != 0 ] && [ "$circ" != 1 ] && grep -qxF -e "$entry" -- "$exfile" 2>/dev/null; then circ=0; fi
+  sentry="${eprefix}.claude/settings.local.json"
+  git -c core.fsmonitor=false -C "$top" check-ignore -q --no-index -- "${prefix}.claude/settings.local.json" 2>/dev/null; scirc=$?
   exadded=0; exhad=0; exsz=0
-  if [ "$circ" != 0 ]; then
+  if [ "$circ" != 0 ] || [ "$scirc" = 1 ]; then
     exadded=1; [ -e "$exfile" ] && exhad=1; exsz="$(wc -c < "$exfile" 2>/dev/null | tr -d ' ')"; exsz="${exsz:-0}"
     mkdir -p "${exfile%/*}" 2>/dev/null
-    { [ -s "$exfile" ] && [ -n "$(tail -c 1 "$exfile" 2>/dev/null)" ] && printf '\n'; printf '%s\n' "$entry"; } >> "$exfile" 2>/dev/null || die "cannot write '$exfile'"
+    { [ -s "$exfile" ] && [ -n "$(tail -c 1 "$exfile" 2>/dev/null)" ] && printf '\n'; [ "$circ" != 0 ] && printf '%s\n' "$entry"; [ "$scirc" = 1 ] && printf '%s\n' "$sentry"; } >> "$exfile" 2>/dev/null || die "cannot write '$exfile'"
+    # a .gitignore negation (!.claude/autopilot/) beats the exclude file: then the state folder would be committed. Take
+    # the entries back and refuse
+    git -c core.fsmonitor=false -C "$top" check-ignore -q --no-index -- "${prefix}.claude/autopilot/on" 2>/dev/null; circ2=$?
+    if [ "$circ2" = 1 ]; then
+      if [ "$exhad" = 0 ]; then rm -f "$exfile"
+      else head -c "$exsz" "$exfile" > "$d/.start-ex.$$" 2>/dev/null && cat "$d/.start-ex.$$" > "$exfile" 2>/dev/null; rm -f "$d/.start-ex.$$"; fi
+      [ "$inited" = 1 ] && rm -rf "$root/.git"
+      refuse "a .gitignore re-includes .claude/autopilot/" "A .gitignore in this repository re-includes .claude/autopilot/ (a line like !.claude/autopilot/), so autopilot's state would end up in your commits. Drop that negation line, then say \"enable autopilot\" again; autopilot did not start and changed nothing."
+    fi
   fi
   unborn=0; git_ rev-parse -q --verify HEAD >/dev/null 2>&1 || unborn=1
   if [ "$unborn" = 1 ] && [ "$inited" = 1 ]; then   # a repository this script just created: snapshot of everything but secrets
@@ -393,9 +417,9 @@ else
     while IFS= read -r -d '' f; do f="${f%/}"; is_secret "$f" && secrets="$secrets$f"$'\n'; done < <(git_ ls-files -z --others --ignored --exclude-standard --directory 2>/dev/null)
     # v1 state files (.claude/autopilot-log.md, .claude/autopilot.on) are never staged; they are moved/deleted after the
     # commit, at the end of the script. A failed snapshot undoes what this run created, so REFUSED changes nothing
-    fresh_undo() { rm -rf "$root/.git"; [ "$gicreated" = 1 ] && rm -f "$root/.gitignore"; }
+    fresh_undo() { [ "$inited" = 1 ] && rm -rf "$root/.git"; [ "$gicreated" = 1 ] && rm -f "$root/.gitignore"; }
     ga="$(git -c core.fsmonitor=false -C "$top" add -A 2>&1)" || { fresh_undo; git_fail add "$ga"; }
-    gtop rm -q --cached --ignore-unmatch -- .claude/autopilot-log.md .claude/autopilot.on >/dev/null 2>&1
+    gtop rm -q --cached --ignore-unmatch -r -- .claude/autopilot-log.md .claude/autopilot.on "${prefix}.claude/autopilot" >/dev/null 2>&1
     unstage_secrets
     if git_ diff --cached --quiet 2>/dev/null; then ae="--allow-empty"; else ae=""; fi
     gc="$(git_ commit -q $ae -m "State before autopilot" 2>&1)" || { fresh_undo; printf 'REFUSED: the snapshot commit failed: %s\ntell user: git could not make the "State before autopilot" commit (signing, identity or a hook); fix that (git config user.name / user.email, or the signing setup) and say "enable autopilot" again.\n' "$(printf '%s' "$gc" | head -n 2 | tr '\n' ' ')"; exit 2; }
@@ -430,6 +454,18 @@ else
       idxf=""; idxhad=0; idxsave="$d/.start-index.$$"   # the user's exact index file, copied back on failure
       if gpath index; then idxf="$R"; [ -f "$idxf" ] && cp -p "$idxf" "$idxsave" 2>/dev/null && idxhad=1; fi
       sw="$(git_ checkout -q -b "$branch" 2>&1)" || git_fail "checkout -b $branch" "$sw"
+      sgfilter() {   # files the user staged as NEW (never committed) with secret names stay out of the snapshot
+        local sgl=() sgs f
+        while IFS= read -r -d '' f; do is_secret "$f" && sgl+=("$f"); done < <(gtop diff --cached --name-only --diff-filter=A -z 2>/dev/null)
+        if [ "${#sgl[@]}" -gt 0 ]; then
+          sgs=""
+          for f in "${sgl[@]}"; do
+            gtop reset -q -- "$f" >/dev/null 2>&1 || gtop rm -q --cached --ignore-unmatch -- "$f" >/dev/null 2>&1
+            sgs="$sgs$f, "
+          done
+          sgs="${sgs%, }"; tell "staged but not committed: $sgs - left out of the snapshot, still in your working tree"
+        fi
+      }
       snap_fail() {   # snap_fail <git's message>: put the user's HEAD and exact index back, drop the new branch, refuse
         if [ -n "$curbr" ]; then git_ symbolic-ref HEAD "refs/heads/$curbr" >/dev/null 2>&1
         elif [ -n "$curdet" ]; then git_ checkout -q --detach "$curdet" >/dev/null 2>&1; fi
@@ -455,20 +491,19 @@ else
       }
       if [ "$unborn" = 1 ] || [ -n "$(git_ status --porcelain --untracked-files=no 2>/dev/null)" ]; then
         ae=""; [ "$unborn" = 1 ] && ae="--allow-empty"
+        # what the user staged but did not finish is committed as it is first, so `add -u` cannot overwrite it
+        if [ "$unborn" = 0 ] && ! git_ diff --cached --quiet 2>/dev/null; then
+          gtop reset -q -- .claude/autopilot-log.md .claude/autopilot.on >/dev/null 2>&1
+          sgfilter
+          if ! git_ diff --cached --quiet 2>/dev/null; then
+            gc="$(git_ commit -q -m "Staged before autopilot" 2>&1)" || snap_fail "$gc"
+          fi
+        fi
         ga="$(gtop add -u 2>&1)" || snap_fail "$ga"   # every tracked change, whatever its name: it is in the history already
         # the v1 state files are never part of the snapshot
         if [ "$unborn" = 1 ]; then gtop rm -q --cached --ignore-unmatch -- .claude/autopilot-log.md .claude/autopilot.on >/dev/null 2>&1
         else gtop reset -q -- .claude/autopilot-log.md .claude/autopilot.on >/dev/null 2>&1; fi
-        # files the user staged as NEW (never committed) with secret names stay out of the snapshot
-        sgl=(); while IFS= read -r -d '' f; do is_secret "$f" && sgl+=("$f"); done < <(gtop diff --cached --name-only --diff-filter=A -z 2>/dev/null)
-        if [ "${#sgl[@]}" -gt 0 ]; then
-          sgs=""
-          for f in "${sgl[@]}"; do
-            gtop reset -q -- "$f" >/dev/null 2>&1 || gtop rm -q --cached --ignore-unmatch -- "$f" >/dev/null 2>&1
-            sgs="$sgs$f, "
-          done
-          sgs="${sgs%, }"; tell "staged but not committed: $sgs - left out of the snapshot, still in your working tree"
-        fi
+        sgfilter
         if [ "$unborn" = 1 ] || ! git_ diff --cached --quiet 2>/dev/null; then
           gc="$(git_ commit -q $ae -m "State before autopilot" 2>&1)" || snap_fail "$gc"
         fi
@@ -476,12 +511,13 @@ else
       rm -f "$idxsave"
       gt="$(git_ -c tag.gpgsign=false tag "$tag" 2>&1)" || git_fail "tag $tag" "$gt"
       rm -f "$runf"; printf 'tag=%s\nmode=branch\n' "$tag" > "$runf" || die "cannot write '$runf'"
-      un=""
+      unl=()
       while IFS= read -r -d '' f; do
-        if is_secret "$f"; then secrets="$secrets$f"$'\n'; else un="$un$f"$'\n'; fi
-      done < <(git_ ls-files -z --others --exclude-standard 2>/dev/null)
+        if is_secret "${f%/}"; then secrets="$secrets${f%/}"$'\n'; else unl+=("$f"); fi
+      done < <(git_ ls-files -z --others --exclude-standard --directory --no-empty-directory 2>/dev/null)
+      un=""; [ "${#unl[@]}" -gt 0 ] && un="$(printf '%s\n' "${unl[@]}")"
       fmtn() { local u c; u="$(printf '%s\n' "$1" | grep . | grep -v '^\.claude/settings\.local\.json$' | sort -u)"; [ -n "$u" ] || return 1
-        c="$(printf '%s\n' "$u" | wc -l | tr -d ' ')"; R="$(printf '%s\n' "$u" | head -n 5 | tr '\n' ',' | sed 's/,$//; s/,/, /g')"; [ "$c" -gt 5 ] && R="$R, ..."; return 0; }
+        c="$(printf '%s\n' "$u" | wc -l | tr -d ' ')"; R="$(printf '%s\n' "$u" | head -n 10 | tr '\n' ',' | sed 's/,$//; s/,/, /g')"; [ "$c" -gt 10 ] && R="$R, and $((c - 10)) more"; return 0; }
       fmtn "$secrets" && tell "possible secrets were NOT committed (left untracked; check them and commit by hand only if they are safe): $R"
       fmtn "$un" && tell "untracked files were left out of the snapshot (may be scratch files; list them under \"Waiting for you\"): $R"
     fi

@@ -174,7 +174,7 @@ else ok "plugin chores (skipped: no Python)"; fi
 
 # 16. review fixes: every case below failed on the first version of the script
 # secrets: nothing secret is committed (also under .claude and past any file-count cap), names are exact, one tell line
-scase; mkdir -p "$P/.claude" "$P/sub/deep" "$P/models"; printf '.claude/\n' > "$C/x"
+scase; mkdir -p "$P/.claude" "$P/sub/deep" "$P/models"
 for f in secrets.yaml client_secret_123.json .npmrc .netrc .pgpass prod.tfvars id_rsa id_ed25519 access_token.txt sub/deep/credentials.json sub/app_secret.yml .claude/settings.local.json; do printf 's\n' > "$P/$f"; done
 for f in id_generator.py tokenizer.json token_utils.py tokens.py id_rsa.pub notes.md models/tokenizer_config.json; do printf 'ok\n' > "$P/$f"; done
 printf 'n\n' > "$P/.gitignore"; st
@@ -399,7 +399,7 @@ okif "subfolder with the prefixed exclude line: no duplicate after repeated star
 scase; grepo; mkdir -p "$P/#notes" "$P/a[b]"; SROOT="$P/#notes"; st; want "a folder named #notes: STARTED" 0 STARTED
 okif "...escaped entry, the state folder is ignored, git status clean" 'grep -qxF "\\#notes/.claude/autopilot/" "$P/.git/info/exclude" && g check-ignore -q --no-index "#notes/.claude/autopilot/on" && [ -z "$(g status --porcelain)" ]'
 NONCE1="zzzzzzzz9999"; st; NONCE1="abcdefgh1234"
-okif "...and a repeated start adds no second line" '[ "$(wc -l < "$P/.git/info/exclude" | tr -d " ")" = "$(sort -u "$P/.git/info/exclude" | wc -l | tr -d " ")" ] && [ "$(grep -c "notes" "$P/.git/info/exclude")" = 1 ]'
+okif "...and a repeated start adds no second line" '[ "$(wc -l < "$P/.git/info/exclude" | tr -d " ")" = "$(sort -u "$P/.git/info/exclude" | wc -l | tr -d " ")" ] && [ "$(grep -c "notes/.claude/autopilot" "$P/.git/info/exclude")" = 1 ]'
 scase; grepo; mkdir -p "$P/a[b]c"; SROOT="$P/a[b]c"
 if g -C "$P/a[b]c" rev-parse >/dev/null 2>&1; then st; SROOT=""
 okif "a folder with glob characters: escaped entry, state folder ignored, status clean" 'grep -qxF "a\\[b\\]c/.claude/autopilot/" "$P/.git/info/exclude" && [ -z "$(g status --porcelain)" ]'
@@ -445,6 +445,40 @@ okif "v1 log and new log both exist (fresh folder): not tracked, left in place, 
 # a failed snapshot removes the exclude entry this run appended
 scase; grepo; printf 'more\n' >> "$P/f.txt"; mkdir -p "$P/.git/hooks"; printf '#!/bin/sh\nexit 1\n'> "$P/.git/hooks/pre-commit"; chmod +x "$P/.git/hooks/pre-commit"; st
 okif "snapshot failure: the exclude entry this run appended is removed" '[ "$SCODE" = 2 ] && ! grep -qF ".claude/autopilot/" "$P/.git/info/exclude"'
+
+# round 6 findings
+# a .git git cannot open is never initialised over and never deleted
+scase; grepo; rm "$P/.git/HEAD"; : > "$C/nogit"; OBJS="$(find "$P/.git/objects" -type f | wc -l | tr -d ' ')"
+GIT_CONFIG_GLOBAL="$C/nogit" GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=user.useConfigOnly GIT_CONFIG_VALUE_0=true st
+okif "a .git without HEAD: REFUSED (cannot open), objects intact, no flag" '[ "$SCODE" = 2 ] && printf "%s" "$SOUT" | grep -q "^REFUSED:.*cannot open" && [ "$(find "$P/.git/objects" -type f | wc -l | tr -d " ")" = "$OBJS" ] && [ "$OBJS" -gt 0 ] && [ ! -e "$A/on" ]'
+# many untracked files in one folder: fast, the folder is named
+scase; grepo; mkdir -p "$P/venv"; ( cd "$P/venv" && seq 1 3000 | sed 's/^/f/' | xargs touch ); T0=$SECONDS; st; T1=$((SECONDS - T0))
+okif "3000 untracked files under venv/: under 10 s and the tell line names venv/ (not its files)" '[ "$SCODE" = 0 ] && [ "$T1" -lt 10 ] && printf "%s\n" "$SOUT" | grep -q "^tell user: untracked files.*venv/" && ! printf "%s\n" "$SOUT" | grep -q "venv/f"' "took $T1 s"
+scase; grepo; for i in 1 2 3 4 5 6 7 8 9 10 11 12 13; do printf 'x\n' > "$P/u$i.txt"; done; st
+okif "untracked files: at most 10 names and 'and N more'" 'printf "%s\n" "$SOUT" | grep -q "^tell user: untracked files.*and 3 more"'
+# isolation=worktree without a usable git: refused
+scase; printf 'isolation=worktree\n' > "$CF/autopilot.conf"; SROOT="$H"; st; SROOT=""
+okif "isolation=worktree in the home directory: REFUSED with the isolation=branch hint, no flag" '[ "$SCODE" = 2 ] && printf "%s" "$SOUT" | grep -q "REFUSED" && printf "%s" "$SOUT" | grep -q "isolation=branch" && [ ! -e "$H/.claude/autopilot/on" ]'
+# a .gitignore negation of the state folder
+scase; grepo; printf '!.claude/autopilot/\n' > "$P/.gitignore"; g add .gitignore; g commit -q -m gi; st
+okif "!.claude/autopilot/ in .gitignore: REFUSED, exclude entry taken back, no flag" '[ "$SCODE" = 2 ] && printf "%s" "$SOUT" | grep -q "^REFUSED:.*re-includes" && ! grep -qF ".claude/autopilot/" "$P/.git/info/exclude" && [ ! -e "$A/on" ] && [ "$(g symbolic-ref --short HEAD)" = main ]'
+# partially staged content: the staged version is a commit of its own
+scase; grepo; printf 'v2\n' > "$P/f.txt"; g add f.txt; printf 'v3\n' > "$P/f.txt"; st
+okif "f staged v2, worktree v3: v2 is a commit on the branch, v3 in the next" '[ "$SCODE" = 0 ] && [ "$(g log --format=%s -1)" = "State before autopilot" ] && [ "$(g show HEAD:f.txt)" = v3 ] && [ "$(g log --format=%s -2 | tail -n 1)" = "Staged before autopilot" ] && [ "$(g show HEAD~1:f.txt)" = v2 ]'
+# isroot only knows drive letters on Windows shells
+scase; mkdir -p "$C/shim"; sed -n '/^isroot() {/,/^}/p' "$START" > "$C/isroot.sh"
+printf '#!/bin/sh\necho Linux\n' > "$C/shim/uname"; chmod +x "$C/shim/uname"
+okif "isroot: /w is not a root on Linux (stubbed uname), / is" '[ -s "$C/isroot.sh" ] && ( PATH="$C/shim:$PATH"; . "$C/isroot.sh"; ! isroot /w && ! isroot /c/ && isroot / )'
+printf '#!/bin/sh\necho MINGW64_NT-10.0\n' > "$C/shim/uname"
+okif "isroot: /c and C: are roots on a Windows shell" '( PATH="$C/shim:$PATH"; . "$C/isroot.sh"; isroot /c && isroot C:/ && ! isroot /c/Users )'
+# a sequencer (cherry-pick sequence) in progress
+scase; grepo; mkdir -p "$P/.git/sequencer"; st
+okif "a sequencer directory in .git: REFUSED" '[ "$SCODE" = 2 ] && printf "%s" "$SOUT" | grep -q "sequencer"'
+# settings.local.json is excluded too (root and subfolder)
+scase; grepo; st
+okif "exclude has .claude/settings.local.json" 'grep -qxF ".claude/settings.local.json" "$P/.git/info/exclude"'
+scase; grepo; mkdir -p "$P/sub"; SROOT="$P/sub"; st; SROOT=""
+okif "subfolder project: exclude has sub/.claude/settings.local.json" 'grep -qxF "sub/.claude/settings.local.json" "$P/.git/info/exclude"'
 
 # docs
 okif "start-manual.md: secret rule is for untracked files only, in-progress operations are refused" 'grep -q "tracked files always" "$REPO/skills/autopilot/references/start-manual.md" && grep -qi "operation in progress" "$REPO/skills/autopilot/references/start-manual.md"'
