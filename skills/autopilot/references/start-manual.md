@@ -5,6 +5,9 @@ section 1, for installs without the plugin (where `${CLAUDE_PLUGIN_ROOT}` shows 
 reference for what the script does. Step numbers: SKILL.md and the Stop hook refer to "start step 2" (another session), "start step 4"
 (branch / worktree) and so on by these numbers.
 
+The script prints `STARTED` or `CONTINUED`, then `mode: branch|worktree|none` (`none`: git was skipped, so there is no
+`tag:` or `branch:` line and no rollback point), `work in:`, `log:` and `tell user:` lines; a refusal prints `REFUSED:` (exit 2).
+
 ## Start
 
 **Foreign state first.** Earlier state counts only if this user's own runs wrote it. The folder is
