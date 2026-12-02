@@ -8,7 +8,7 @@ REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(REPO, "tools"))
 import arena  # noqa: E402
 
-TASKS = ["todo-cli", "rate-limiter", "md2html", "semver", "cron", "inilite"]
+TASKS = ["todo-cli", "rate-limiter", "md2html", "semver", "cron", "inilite", "minisql"]
 
 
 def fake_agent(task, workspace, broken=False):
