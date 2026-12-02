@@ -317,6 +317,7 @@ if [ -z "$skipgit" ]; then
          refuse "git cannot use this folder: $topmsg" "git refused to work in '$root' ($topmsg). If it says 'dubious ownership', the folder belongs to another user: run $sdcmd yourself if you trust it. Autopilot did not start and changed nothing." ;;
     esac
   fi
+  if [ -n "$top" ] && { isroot "$top" || { [ -n "${HOME:-}" ] && [ "$top" -ef "$HOME" ]; }; }; then skipgit="the enclosing repository is the home directory or a filesystem root"; fi
   if [ -n "$top" ] && [ -z "$skipgit" ]; then
     # a project folder that the enclosing repository ignores would be branched and committed without its files
     ptop="$(git -c core.fsmonitor=false -C "$root" rev-parse --show-prefix 2>/dev/null)"
@@ -324,7 +325,6 @@ if [ -z "$skipgit" ]; then
       refuse "the enclosing repository ignores this folder" "The repository around '$root' ignores this folder (a .gitignore or exclude line), so a snapshot would not contain its files. Run git init in this folder or un-ignore it, then say \"enable autopilot\" again; autopilot did not start and changed nothing."
     fi
   fi
-  if [ -n "$top" ] && { isroot "$top" || { [ -n "${HOME:-}" ] && [ "$top" -ef "$HOME" ]; }; }; then skipgit="the enclosing repository is the home directory or a filesystem root"; fi
 fi
 # Secret names (case-insensitive). *.key stays a secret on purpose: a missed real key is worse than a skipped Keynote file.
 # credentials*/secret* only with data extensions (or none), so credentials.py, credentials_test.go, secretary.md and
@@ -454,12 +454,13 @@ else
     # the file count is read through head, sizes only for a list that is under the cap)
     maxf="${AUTOPILOT_START_MAX_FILES:-20000}"; maxm="${AUTOPILOT_START_MAX_MB:-500}"
     case "$maxf" in ''|*[!0-9]*) maxf=20000 ;; esac; case "$maxm" in ''|*[!0-9]*) maxm=500 ;; esac
-    nfiles="$(git -c core.fsmonitor=false -C "$top" ls-files -z --others --exclude-standard 2>/dev/null | tr '\0' '\n' | head -n $((maxf + 1)) | wc -l | tr -d ' ')"
+    nfiles=0   # 0 for either limit means no limit
+    [ "$maxf" = 0 ] || nfiles="$(git -c core.fsmonitor=false -C "$top" ls-files -z --others --exclude-standard 2>/dev/null | tr '\0' '\n' | head -n $((maxf + 1)) | wc -l | tr -d ' ')"
     tbytes=0
-    if [ "${nfiles:-0}" -le "$maxf" ]; then
+    if [ "$maxm" != 0 ] && { [ "$maxf" = 0 ] || [ "${nfiles:-0}" -le "$maxf" ]; }; then
       tbytes="$(cd "$top" 2>/dev/null && git -c core.fsmonitor=false ls-files -z --others --exclude-standard 2>/dev/null | xargs -0 ls -ld -- 2>/dev/null | awk '{s += $5} END {printf "%.0f", s}')"
     fi
-    if [ "${nfiles:-0}" -gt "$maxf" ] || [ "${tbytes:-0}" -gt $((maxm * 1048576)) ]; then
+    if { [ "$maxf" != 0 ] && [ "${nfiles:-0}" -gt "$maxf" ]; } || { [ "$maxm" != 0 ] && [ "${tbytes:-0}" -gt $((maxm * 1048576)) ]; }; then
       fresh_undo
       refuse "the folder is too big for an automatic snapshot (over $maxf files or $maxm MB)" "This folder has more than $maxf files or $maxm MB that are not ignored, too much for the automatic snapshot. Add a .gitignore for build and asset folders (node_modules, dist, media, data) and say \"enable autopilot\" again, or set the project up as a git repository yourself (isolation=branch works in a repository you made). Autopilot did not start and changed nothing."
     fi
@@ -494,7 +495,7 @@ else
       while gref "refs/heads/autopilot/$ts" || gref "refs/tags/autopilot-start-$ts"; do
         k=$((k + 1)); [ "$k" -le 99 ] || die "no free branch name near autopilot/$ts0"; ts="$ts0-$k"
       done
-      branch="autopilot/$ts"; tag="autopilot-start-$ts"
+      branch="autopilot/$ts"; tag="autopilot-start-$ts"; snapwhat=""
       curdet=""; [ -z "$curbr" ] && curdet="$(git_ rev-parse -q --verify HEAD 2>/dev/null)"
       idxf=""; idxhad=0; idxexisted=0; idxsave="$d/.start-index.$$"   # the user's exact index file, copied back on failure
       if gpath index; then idxf="$R"; if [ -f "$idxf" ]; then idxexisted=1; cp -p "$idxf" "$idxsave" 2>/dev/null && idxhad=1; fi; fi
@@ -505,8 +506,9 @@ else
         while :; do
           case "$rest" in */*) part="${rest%%/*}"; rest="${rest#*/}"; cur="$cur/$part"; [ -L "$cur" ] && return 1; mkdir -p "$cur" 2>/dev/null || return 1 ;; *) break ;; esac
         done
-        [ -L "$cur/$rest.staged" ] && return 1
-        gtop cat-file blob "$sha" > "$cur/$rest.staged" 2>/dev/null
+        local tgt="$cur/$rest.staged" k=1   # an earlier .staged file is never overwritten
+        while [ -e "$tgt" ] || [ -L "$tgt" ]; do k=$((k + 1)); tgt="$cur/$rest.staged.$k"; [ "$k" -le 99 ] || return 1; done
+        gtop cat-file blob "$sha" > "$tgt" 2>/dev/null || { rm -f "$tgt"; return 1; }
       }
       sgfilter() {   # files the user staged as NEW (never committed) with secret names stay out of the snapshot
         local sgl=() sgs f sgsaved="" sgx
@@ -515,18 +517,22 @@ else
           sgs=""
           for f in "${sgl[@]}"; do
             # staged one way, edited in the working tree after: the staged version would be lost by the reset, so it is kept
-            if ! gtop diff --quiet -- "$f" 2>/dev/null && save_staged "$f"; then sgsaved="$sgsaved$f, "; fi
+            if ! gtop diff --quiet -- "$f" 2>/dev/null; then
+              if save_staged "$f"; then sgsaved="$sgsaved$f, "
+              else snapwhat="the staged version of $f could not be saved under .claude/autopilot/originals"; snap_fail "nothing was reset"; fi
+            fi
             gtop reset -q -- "$f" >/dev/null 2>&1 || gtop rm -q --cached --ignore-unmatch -- "$f" >/dev/null 2>&1
             sgs="$sgs$f, "
           done
           sgs="${sgs%, }"; sgx=""
-          [ -z "$sgsaved" ] || sgx="; the staged version of ${sgsaved%, } is saved as .claude/autopilot/originals/<path>.staged"
+          [ -z "$sgsaved" ] || sgx="; the staged version of ${sgsaved%, } is saved as .claude/autopilot/originals/<path>.staged (a number is added if that name is taken)"
           tell "staged but not committed: $sgs - left out of the snapshot, still in your working tree$sgx"
         fi
       }
       snap_fail() {   # snap_fail <git's message>: put the user's HEAD and exact index back, drop the new branch, refuse
-        if [ -n "$curbr" ]; then git_ symbolic-ref HEAD "refs/heads/$curbr" >/dev/null 2>&1
-        elif [ -n "$curdet" ]; then git_ "${hk[@]}" checkout -q --detach "$curdet" >/dev/null 2>&1; fi
+        # HEAD only: the working tree is never touched (a checkout would throw away uncommitted edits)
+        if [ -n "$curbr" ]; then git_ "${hk[@]}" symbolic-ref HEAD "refs/heads/$curbr" >/dev/null 2>&1
+        elif [ -n "$curdet" ]; then git_ "${hk[@]}" update-ref --no-deref HEAD "$curdet" >/dev/null 2>&1; fi
         local ixmsg="" lockhit=0   # the index goes back atomically: copy to index.lock (never over someone else's lock), then rename
         savecopy() {   # the original index next to the real one, for the user to copy back; says whether that worked
           if cp -p "$idxsave" "$idxf.autopilot-saved" 2>/dev/null; then ixmsg="$ixmsg your original index is saved as $idxf.autopilot-saved: copy that file over $idxf."
@@ -542,15 +548,18 @@ else
           else rm -f "$idxf"; fi
         fi
         rm -f "$idxsave"
-        git_ branch -D "$branch" >/dev/null 2>&1
+        git_ "${hk[@]}" branch -D "$branch" >/dev/null 2>&1
         if [ "$exadded" = 1 ]; then   # take back the exclude entry this run appended
           if [ "$exhad" = 0 ]; then rm -f "$exfile"
           else head -c "$exsz" "$exfile" > "$d/.start-ex.$$" 2>/dev/null && cat "$d/.start-ex.$$" > "$exfile" 2>/dev/null; rm -f "$d/.start-ex.$$"; fi
         fi
-        local m; m="$(printf '%s' "$1" | head -n 2 | tr '\n' ' ')"; m="${m:-git exited with an error}"
-        if [ "$lockhit" = 1 ]; then printf 'REFUSED: the snapshot commit failed: %s (index.lock exists)\ntell user: git could not commit your tracked changes on the new branch; autopilot did not start.%s\n' "$m" "$ixmsg"; exit 2; fi
-        if [ -n "$ixmsg" ]; then printf 'REFUSED: the snapshot commit failed: %s\ntell user: git could not commit your tracked changes on the new branch; autopilot did not start.%s\n' "$m" "$ixmsg"; exit 2; fi
-        printf 'REFUSED: the snapshot commit failed: %s\ntell user: git could not commit your tracked changes on the new branch (signing, identity or a hook); autopilot did not start and your branch and index are untouched.\n' "$m"; exit 2
+        local m what tl; m="$(printf '%s' "$1" | head -n 2 | tr '\n' ' ')"; m="${m:-git exited with an error}"
+        what="${snapwhat:-the snapshot commit failed}"
+        tl="autopilot did not start and your branch and index are untouched."
+        [ "${snapok:-0}" != 1 ] || tl="autopilot did not start; the \"State before autopilot\" commit of the repository this run created was kept."
+        if [ "$lockhit" = 1 ]; then printf 'REFUSED: %s: %s (index.lock exists)\ntell user: git could not finish the snapshot on the new branch; autopilot did not start.%s\n' "$what" "$m" "$ixmsg"; exit 2; fi
+        if [ -n "$ixmsg" ]; then printf 'REFUSED: %s: %s\ntell user: git could not finish the snapshot on the new branch; autopilot did not start.%s\n' "$what" "$m" "$ixmsg"; exit 2; fi
+        printf 'REFUSED: %s: %s\ntell user: git could not finish the snapshot on the new branch (signing, identity, a hook or a ref problem); %s\n' "$what" "$m" "$tl"; exit 2
       }
       sw="$(git_ "${hk[@]}" checkout -q -b "$branch" 2>&1)" || snap_fail "$sw"
       if [ "$unborn" = 1 ] || [ -n "$(git_ status --porcelain --untracked-files=no 2>/dev/null)" ]; then
@@ -574,7 +583,7 @@ else
           gc="$(git_ "${hk[@]}" commit -q --no-verify $ae -m "State before autopilot" 2>&1)" || snap_fail "$gc"
         fi
       fi
-      gt="$(git_ -c tag.gpgsign=false tag "$tag" 2>&1)" || snap_fail "$gt"
+      gt="$(git_ "${hk[@]}" -c tag.gpgsign=false tag "$tag" 2>&1)" || { snapwhat="the rollback tag could not be created"; snap_fail "$gt"; }
       rm -f "$idxsave"
       rm -f "$runf"; printf 'tag=%s\nmode=branch\n' "$tag" > "$runf" || die "cannot write '$runf'"
       listuntracked=1
@@ -591,8 +600,15 @@ fi
 [ -f "$log" ] && logexisted=1
 if [ "${listuntracked:-0}" = 1 ]; then   # only now: the v1 log is moved, so it is not listed as untracked
   unl=()
+  unl_secrets() {   # unl_secrets <folder/>: succeeds and prints its files when every untracked file in it is a secret
+    local x any=0 out=""
+    while IFS= read -r -d '' x; do any=1; is_secret "$x" || return 1; out="$out$x"$'\n'; done < <(git_ ls-files -z --others --exclude-standard -- "$1" 2>/dev/null)
+    [ "$any" = 1 ] || return 1; printf '%s' "$out"
+  }
   while IFS= read -r -d '' f; do
-    if is_secret "${f%/}"; then secrets="$secrets${f%/}"$'\n'; else unl+=("$f"); fi
+    if is_secret "${f%/}"; then secrets="$secrets${f%/}"$'\n'
+    elif [ "${f%/}" != "$f" ] && sfl="$(unl_secrets "$f")"; then secrets="$secrets$sfl"$'\n'   # a folder holding only filtered secrets is not also listed as untracked
+    else unl+=("$f"); fi
   done < <(git_ ls-files -z --others --exclude-standard --directory --no-empty-directory 2>/dev/null)
   un=""; [ "${#unl[@]}" -gt 0 ] && un="$(printf '%s\n' "${unl[@]}")"
   fmtn() { local u c; u="$(printf '%s\n' "$1" | grep . | grep -v '^\.claude/settings\.local\.json$' | sort -u)"; [ -n "$u" ] || return 1

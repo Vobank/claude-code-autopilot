@@ -9,6 +9,8 @@ echo "Deterministic start (autopilot-start.sh)"
 
 # failc '<shell>': every commit of the scenario fails after running <shell> (a failing signing program: --no-verify does not skip it)
 failc() { printf '#!/bin/sh\n%s\nexit 1\n' "$1" > "$C/gpgfail"; chmod +x "$C/gpgfail"; g config commit.gpgsign true; g config gpg.program "$C/gpgfail"; }
+# tagblock <dir that is or will be refs/tags>: a lock file for every tag name of this and the next two minutes, so `git tag` fails
+tagblock() { local o; mkdir -p "$1"; for o in 0 60 120 180; do : > "$1/autopilot-start-$(date -d "+$o seconds" +%Y%m%d-%H%M).lock"; done; }
 # scase: a fresh hermetic scenario: empty config dir, empty project folder, a session id
 scase() {
   n=$((n + 1)); C="$ROOT/case$n"; H="$C/home"; P="$C/proj"; A="$P/.claude/autopilot"; CF="$H/.claude"
@@ -513,7 +515,7 @@ scase; grepo; MAINTIP="$(g rev-parse main)"; printf 'two\n' >> "$P/f.txt"; mkdir
 g branch autopilot; st   # a branch named "autopilot" blocks every autopilot/<ts> ref (the snapshot's checkout runs none of the user's hooks)
 okif "checkout -b fails: REFUSED, on main, exclude entry taken back" '[ "$SCODE" = 2 ] && printf "%s" "$SOUT" | grep -q "^REFUSED:" && [ "$(g symbolic-ref --short HEAD)" = main ] && ! grep -qF ".claude/autopilot/" "$P/.git/info/exclude" && [ ! -e "$A/on" ]'
 scase; grepo; MAINTIP="$(g rev-parse main)"; printf 'two\n' >> "$P/f.txt"; mkdir -p "$P/.git/hooks"
-printf '#!/bin/sh\ncat | grep -q "refs/tags/autopilot" && exit 1\nexit 0\n' > "$P/.git/hooks/reference-transaction"; chmod +x "$P/.git/hooks/reference-transaction"; cp -p "$P/.git/index" "$C/index.before"; st
+tagblock "$P/.git/refs/tags"; cp -p "$P/.git/index" "$C/index.before"; st   # the snapshot runs none of the user's hooks: the tag failure is made with lock files
 okif "tag fails: REFUSED, back on main (tip unmoved), no autopilot branch, exclude entry taken back, the index byte-identical, no false lock claim" '[ "$SCODE" = 2 ] && cmp -s "$C/index.before" "$P/.git/index" && ! printf "%s" "$SOUT" | grep -q "index.lock\|saved" && [ "$SCODE" = 2 ] && printf "%s" "$SOUT" | grep -q "^REFUSED:" && [ "$(g symbolic-ref --short HEAD)" = main ] && [ "$(g rev-parse main)" = "$MAINTIP" ] && [ -z "$(g branch --list "autopilot/*")" ] && ! grep -qF ".claude/autopilot/" "$P/.git/info/exclude" && [ ! -e "$A/on" ]'
 okif "start-manual.md step 4 documents the split commit, secret filter, settings.local.json exclude and --no-verify" 'grep -q "Staged before autopilot" "$REPO/skills/autopilot/references/start-manual.md" && grep -q -- "--no-verify" "$REPO/skills/autopilot/references/start-manual.md" && grep -q "settings.local.json" "$REPO/skills/autopilot/references/start-manual.md"'
 
@@ -571,5 +573,38 @@ scase; mkdir -p "$C/shim"; sed -n '/^isroot() {/,/^}/p' "$START" > "$C/isroot.sh
 okif "isroot: /mnt/c and /cygdrive/c are roots on a Windows shell, their subfolders are not" '( PATH="$C/shim:$PATH"; . "$C/isroot.sh"; isroot /mnt/c && isroot /cygdrive/c/ && ! isroot /mnt/c/Users && ! isroot /cygdrive/c/Users )'
 # docs
 okif "start-manual.md: size guard, ignored-folder refusal, tracked settings.local.json" 'grep -q "20000" "$REPO/skills/autopilot/references/start-manual.md" && grep -qi "enclosing repository ignores\|ignored by the enclosing" "$REPO/skills/autopilot/references/start-manual.md" && grep -qi "tracked.*settings.local.json\|settings.local.json.*tracked" "$REPO/skills/autopilot/references/start-manual.md"'
+
+
+# round 9 findings (each case below failed on the round 8 version of the script)
+# a detached HEAD, an edited tracked file and a failing tag: the edit must survive the undo (no checkout)
+scase; grepo; g checkout -q --detach; DET="$(g rev-parse HEAD)"; printf 'edit\n' >> "$P/f.txt"; tagblock "$P/.git/refs/tags"; st
+okif "tag fails on a detached HEAD: REFUSED, same detached commit, the uncommitted edit is still in the file" '[ "$SCODE" = 2 ] && printf "%s" "$SOUT" | grep -q "^REFUSED:" && ! g symbolic-ref -q HEAD >/dev/null && [ "$(g rev-parse HEAD)" = "$DET" ] && grep -qx edit "$P/f.txt" && [ -z "$(g branch --list "autopilot/*")" ]'
+okif "tag failure: the cause says tag (not commit) and the branch/index are untouched" 'printf "%s" "$SOUT" | grep -q "^REFUSED: the rollback tag could not be created" && ! printf "%s" "$SOUT" | grep -q "snapshot commit failed" && printf "%s" "$SOUT" | grep -q "untouched"'
+# a dotfiles repository at HOME that ignores everything, project below it
+scase; mkdir -p "$H/work/proj"; printf 'x\n' > "$H/work/proj/a.txt"; g -C "$H" init -q 2>/dev/null || git -C "$H" init -q; printf '*\n' > "$H/.gitignore"
+SROOT="$H/work/proj"; st; SROOT=""
+okif "dotfiles repo at HOME with '*' ignored, project below: mode none (not REFUSED), no .git in the project" '[ "$SCODE" = 0 ] && printf "%s\n" "$SOUT" | grep -q "^mode: none" && [ ! -e "$H/work/proj/.git" ]'
+# staged secret edited after, and the saved copy cannot be written: refuse instead of resetting
+scase; grepo; printf 'K=1\n' > "$P/.env"; g add .env; printf 'K=2\n' > "$P/.env"; printf 'more\n' >> "$P/f.txt"; mkdir -p "$A"; printf 'x\n' > "$A/originals"; st
+okif "staged .env edited, originals is a file: REFUSED, on main, the staged K=1 still in the index, K=2 in the file" '[ "$SCODE" = 2 ] && printf "%s" "$SOUT" | grep -q "^REFUSED:.*could not be saved" && [ "$(g symbolic-ref --short HEAD)" = main ] && [ "$(g show :.env)" = "K=1" ] && [ "$(cat "$P/.env")" = "K=2" ] && [ -z "$(g branch --list "autopilot/*")" ]'
+# an earlier .staged file is never overwritten
+scase; grepo; printf 'K=1\n' > "$P/.env"; g add .env; printf 'K=2\n' > "$P/.env"; printf 'more\n' >> "$P/f.txt"; mkdir -p "$A/originals"; printf 'older\n' > "$A/originals/.env.staged"; st
+okif "an existing originals/.env.staged: kept as it was, the new staged blob gets a numeric suffix" '[ "$SCODE" = 0 ] && [ "$(cat "$A/originals/.env.staged")" = older ] && [ "$(cat "$A/originals/.env.staged.2")" = "K=1" ]'
+# the user's reference-transaction hook never runs for the undo (branch -D, HEAD restore)
+scase; grepo; printf 'two\n' >> "$P/f.txt"; mkdir -p "$P/.git/hooks"; printf '#!/bin/sh\n: > "%s/refhook-ran"\ncat >/dev/null\nexit 0\n' "$C" > "$P/.git/hooks/reference-transaction"; chmod +x "$P/.git/hooks/reference-transaction"
+tagblock "$P/.git/refs/tags"; st
+okif "failed snapshot: no reference-transaction hook ran (tag, branch -D, HEAD restore all hooks-off)" '[ "$SCODE" = 2 ] && printf "%s" "$SOUT" | grep -q "^REFUSED:" && [ ! -e "$C/refhook-ran" ]'
+# fresh init, tag fails: the kept first commit is not called untouched
+scase; printf 'print(1)\n' > "$P/a.py"; mkdir -p "$C/tpl"; tagblock "$C/tpl/refs/tags"; GIT_TEMPLATE_DIR="$C/tpl" st
+okif "fresh folder, tag fails: REFUSED and the text says the new repository's commit was kept (no 'untouched')" '[ "$SCODE" = 2 ] && printf "%s" "$SOUT" | grep -q "^REFUSED: the rollback tag" && printf "%s" "$SOUT" | grep -q "was kept" && ! printf "%s" "$SOUT" | grep -q "untouched"'
+# 0 means no limit
+scase; for i in 1 2 3 4 5 6; do printf 'x\n' > "$P/u$i.txt"; done; AUTOPILOT_START_MAX_FILES=0 st
+okif "AUTOPILOT_START_MAX_FILES=0: no file limit, STARTED" '[ "$SCODE" = 0 ] && g ls-files | grep -qx u1.txt'
+scase; printf 'x\n' > "$P/a.txt"; head -c 2097152 /dev/zero > "$P/big.bin"; AUTOPILOT_START_MAX_MB=0 st
+okif "AUTOPILOT_START_MAX_MB=0: no size limit, STARTED" '[ "$SCODE" = 0 ] && g ls-files | grep -qx big.bin'
+# a folder holding only a filtered secret is listed as a secret, not also as untracked
+scase; printf 'print(1)\n' > "$P/a.py"; mkdir -p "$P/cfg"; printf 'x\n' > "$P/cfg/server.pem"; st
+okif "folder with only a secret file: told under secrets, not under untracked files" '[ "$SCODE" = 0 ] && printf "%s\n" "$SOUT" | grep -q "^tell user: possible secrets.*cfg/server.pem" && ! printf "%s\n" "$SOUT" | grep -q "^tell user: untracked files.*cfg"'
+okif "start-manual.md: 0 means no limit" 'grep -q "0 for either means no limit" "$REPO/skills/autopilot/references/start-manual.md"'
 
 fi
