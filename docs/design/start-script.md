@@ -20,13 +20,15 @@ in one call, identically every time, and the skill keeps only a short "run the s
   (digits, conf reading) — do not source the Stop hook.
 
 ## Output contract (stdout; the model reads it — keep it short, ≤ 15 lines)
-- Exit 0: first line `STARTED` or `CONTINUED`, then `key: value` lines: `mode: branch|worktree`,
+- Exit 0: first line `STARTED` or `CONTINUED`, then `key: value` lines: `mode: branch|worktree|none` (`none` = git was skipped: home directory, filesystem root or no git; then there is no `tag:` or `branch:` line),
   `tag: autopilot-start-…`, `branch: autopilot/…`, `work in: <abs path>` (worktree mode; else the project root),
   `log: new|continue`, and zero or more `tell user: <one line>` notes (untracked files left out, git skipped and
   why, block cap set → "this first run may end after about 8 rounds; resume with claude --continue",
   no limit data yet → "limit rules start as soon as limit data appears").
 - Exit 2: `REFUSED: <reason in one line>` + `tell user: <what they must do>`: foreign state, another live
   session, .claude/autopilot is a symlink, worktree isolation impossible, limits (see step 3).
+  Also refused (nothing changed): a git operation in progress (merge, cherry-pick, revert, rebase, bisect, unmerged files)
+  and a repository git will not open (dubious ownership: a `safe.directory` hint; only "not a git repository" runs `git init`).
 - Exit 1: unexpected error, message on stderr; nothing half-done must remain (create the flag LAST).
 
 ## Steps (port the semantics of SKILL.md section 1 exactly; the prose there is the source of truth — read it whole)
