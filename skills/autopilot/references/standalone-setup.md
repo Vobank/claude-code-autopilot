@@ -27,7 +27,7 @@ Task mode (`/autopilot:task`) is not available standalone: it needs the plugin's
    (`~/.claude` here and below is `$CLAUDE_CONFIG_DIR` if that is set — then write its absolute path
    into the command instead of `$HOME/.claude`.)
 
-3. Configure the status line and the block cap as described in SKILL.md, section 1, step 5.
+3. Configure the status line and the block cap as described in `references/start-manual.md`, step 5.
 4. Test both scripts in a temporary directory so real data is not touched (the self-test script is below;
    write it to `~/.claude/hooks/autopilot-selftest.sh` like the others). It must print `selftest ok`:
 
