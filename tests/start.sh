@@ -628,4 +628,29 @@ okif "AUTOPILOT_START_MAX_FILES=08 / MAX_MB=0500: read as decimal, STARTED, no b
 # the failure cause: a branch that cannot be created is not called a commit failure
 scase; grepo; mkdir -p "$P/.git/refs/heads/autopilot"; for o in 0 60 120 180; do : > "$P/.git/refs/heads/autopilot/$(date -d "+$o seconds" +%Y%m%d-%H%M).lock"; done; st
 okif "checkout -b failure: the cause says the branch could not be created, not a commit failure" '[ "$SCODE" = 2 ] && printf "%s" "$SOUT" | grep -q "^REFUSED: the new branch could not be created" && ! printf "%s" "$SOUT" | grep -q "signing, identity" && [ "$(g symbolic-ref -q HEAD)" = refs/heads/main ]'
+# --- round 9: secret folders, limits, bounded scan ---
+# secret/, secrets/, credentials/ hold source code too: only data files there are secrets
+scase; mkdir -p "$P/pkg/secret" "$P/app/credentials" "$P/secrets"; printf 'package s\n' > "$P/pkg/secret/secret.go"; printf 'x=1\n' > "$P/app/credentials/views.py"; printf 'pw\n' > "$P/secrets/db.txt"; printf 'a\n' > "$P/a.py"; st
+okif "secret/ and credentials/ folders: source code is committed, secrets/db.txt is not" '[ "$SCODE" = 0 ] && g ls-files | grep -qx pkg/secret/secret.go && g ls-files | grep -qx app/credentials/views.py && ! g ls-files | grep -q "^secrets/db.txt" && printf "%s" "$SOUT" | grep -q "^tell user: possible secrets.*secrets/db.txt"'
+scase; mkdir -p "$P/cfg/credentials" "$P/.aws"; printf '{}\n' > "$P/cfg/credentials/a.json"; printf 'k\n' > "$P/.aws/credentials"; printf 'a\n' > "$P/a.py"; st
+okif "credentials/a.json and .aws/credentials stay secret" '[ "$SCODE" = 0 ] && ! g ls-files | grep -q "a.json\|^\.aws" && printf "%s" "$SOUT" | grep -q "^tell user: possible secrets.*a.json"'
+# isolation=worktree on a fresh folder: the secrets tell line is printed
+scase; printf 'isolation=worktree\n' > "$CF/autopilot.conf"; printf 'a\n' > "$P/a.py"; printf 'K=1\n' > "$P/.env"; st
+okif "isolation=worktree, fresh folder: possible secrets are named" '[ "$SCODE" = 0 ] && printf "%s\n" "$SOUT" | grep -qx "mode: worktree" && printf "%s" "$SOUT" | grep -q "^tell user: possible secrets.*\.env"'
+# MAX_FILES / MAX_MB: spaces and digits only, everything else is the default (no error, no limit of 1 or 0)
+for v in -1 1e5 2k; do
+  scase; for i in 1 2 3 4 5 6; do printf 'x\n' > "$P/u$i.txt"; done; AUTOPILOT_START_MAX_FILES="$v" AUTOPILOT_START_MAX_MB="$v" st
+  okif "MAX_FILES/MB='$v': the default applies (STARTED)" '[ "$SCODE" = 0 ] && g ls-files | grep -qx u1.txt && [ -z "$SERR" ]'
+done
+scase; for i in 1 2 3 4 5 6; do printf 'x\n' > "$P/u$i.txt"; done; AUTOPILOT_START_MAX_FILES=" 5 " st
+okif "MAX_FILES=' 5 ': surrounding spaces are fine, the limit is 5" '[ "$SCODE" = 2 ] && printf "%s" "$SOUT" | grep "^REFUSED:" | grep -q "over 5 files"'
+# a mixed folder with thousands of files: the secret scan is bounded
+scase; grepo; mkdir -p "$P/many"; for i in $(seq 1 3000); do : > "$P/many/f$i.txt"; done; for i in 1 2 3 4 5 6 7 8 9 10 11 12; do : > "$P/many/zz$i.env"; done; st
+okif "3000-file untracked folder: completes, lists at most 10 names, scans at most 2000 files" '[ "$SCODE" = 0 ] && ! printf "%s" "$SOUT" | grep -q "many/zz" && [ "$(printf "%s\n" "$SOUT" | grep "^tell user: possible secrets" | grep -o "many/" | wc -l | tr -d " ")" -le 10 ]'
+# the snapshot hint when originals/ cannot be written
+scase; grepo; printf 'K=1\n' > "$P/.env"; g add .env; printf 'K=2\n' > "$P/.env"; printf 'more\n' >> "$P/f.txt"; mkdir -p "$A"; printf 'x\n' > "$A/originals"; st
+okif "originals cannot be written: the cause names the folder, not signing" '[ "$SCODE" = 2 ] && printf "%s" "$SOUT" | grep -q "the folder .claude/autopilot/originals cannot be written" && ! printf "%s" "$SOUT" | grep -q "signing, identity"'
+# an untracked folder is a secret only by a secret-folder segment, not by a filename pattern
+scase; grepo; mkdir -p "$P/tokens"; printf 'c\n' > "$P/tokens/colors.css"; st
+okif "untracked tokens/colors.css: listed as untracked, not as a possible secret" '[ "$SCODE" = 0 ] && ! printf "%s" "$SOUT" | grep -q "possible secrets" && printf "%s" "$SOUT" | grep -q "^tell user: untracked files.*tokens/"'
 fi
