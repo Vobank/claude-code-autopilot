@@ -607,4 +607,25 @@ scase; printf 'print(1)\n' > "$P/a.py"; mkdir -p "$P/cfg"; printf 'x\n' > "$P/cf
 okif "folder with only a secret file: told under secrets, not under untracked files" '[ "$SCODE" = 0 ] && printf "%s\n" "$SOUT" | grep -q "^tell user: possible secrets.*cfg/server.pem" && ! printf "%s\n" "$SOUT" | grep -q "^tell user: untracked files.*cfg"'
 okif "start-manual.md: 0 means no limit" 'grep -q "0 for either means no limit" "$REPO/skills/autopilot/references/start-manual.md"'
 
+# a tag named like the branch: the restore uses the full ref (--short would say heads/main)
+scase; grepo; g tag main; printf 'more\n' >> "$P/f.txt"; failc 'echo hookmsg-no >&2'; ST0="$(g status --porcelain)"; st
+okif "failing commit with a tag named like the branch: HEAD back on refs/heads/main, status as before" '[ "$SCODE" = 2 ] && [ "$(g symbolic-ref -q HEAD)" = refs/heads/main ] && [ "$(g status --porcelain)" = "$ST0" ] && [ -z "$(g branch --list "autopilot/*")" ]'
+# secret-named folders (fresh init and branch mode agree)
+scase; mkdir -p "$P/secrets" "$P/.ssh" "$P/.docker"; printf 'x\n' > "$P/secrets/db.txt"; printf 'x\n' > "$P/.ssh/config"; printf 'x\n' > "$P/.docker/config.json"; printf 'x\n' > "$P/.docker/other.txt"; printf 'print(1)\n' > "$P/a.py"; st
+okif "fresh folder: files under secrets/, .ssh/ and .docker/config.json are not in the snapshot and are listed" '[ "$SCODE" = 0 ] && ! g ls-files | grep -q "secrets/\|\.ssh/\|config.json" && g ls-files | grep -qx a.py && g ls-files | grep -qx .docker/other.txt && printf "%s" "$SOUT" | grep -q "^tell user: possible secrets.*secrets/db.txt" && printf "%s" "$SOUT" | grep -q "^tell user: possible secrets.*\.ssh/config" && printf "%s" "$SOUT" | grep -q "^tell user: possible secrets.*\.docker/config.json"'
+scase; grepo; mkdir -p "$P/secrets" "$P/.ssh"; printf 'x\n' > "$P/secrets/db.txt"; printf 'x\n' > "$P/.ssh/config"; st
+okif "branch mode: untracked files under secrets/ and .ssh/ are listed as possible secrets" '[ "$SCODE" = 0 ] && printf "%s" "$SOUT" | grep -q "^tell user: possible secrets.*secrets/db.txt" && printf "%s" "$SOUT" | grep -q "^tell user: possible secrets.*\.ssh/config"'
+# a mixed untracked folder: the secret-looking files inside are named too
+scase; grepo; mkdir -p "$P/mix"; printf 'x\n' > "$P/mix/a.txt"; printf 'K=1\n' > "$P/mix/.env"; st
+okif "mixed untracked folder: the folder is listed and the secret inside is named" '[ "$SCODE" = 0 ] && printf "%s" "$SOUT" | grep -q "^tell user: possible secrets.*mix/.env" && printf "%s" "$SOUT" | grep -q "^tell user: untracked files.*mix/"'
+# size refusal names only the exceeded limit; leading zeros are decimal
+scase; for i in 1 2 3 4 5 6; do printf 'x\n' > "$P/u$i.txt"; done; AUTOPILOT_START_MAX_FILES=5 st
+okif "file cap refusal names the file limit, not the MB limit" '[ "$SCODE" = 2 ] && printf "%s" "$SOUT" | grep "^REFUSED:" | grep -q "over 5 files" && ! printf "%s" "$SOUT" | grep "^REFUSED:" | grep -q "MB"'
+scase; printf 'x\n' > "$P/a.txt"; head -c 2097152 /dev/zero > "$P/big.bin"; AUTOPILOT_START_MAX_MB=1 st
+okif "size cap refusal names the MB limit, not the file limit" '[ "$SCODE" = 2 ] && printf "%s" "$SOUT" | grep "^REFUSED:" | grep -q "over 1 MB" && ! printf "%s" "$SOUT" | grep "^REFUSED:" | grep -q "files"'
+scase; for i in 1 2 3 4 5 6; do printf 'x\n' > "$P/u$i.txt"; done; AUTOPILOT_START_MAX_FILES=08 AUTOPILOT_START_MAX_MB=0500 st
+okif "AUTOPILOT_START_MAX_FILES=08 / MAX_MB=0500: read as decimal, STARTED, no base error" '[ "$SCODE" = 0 ] && g ls-files | grep -qx u1.txt && ! printf "%s" "$SERR" | grep -qi "value too great\|syntax error"'
+# the failure cause: a branch that cannot be created is not called a commit failure
+scase; grepo; mkdir -p "$P/.git/refs/heads/autopilot"; for o in 0 60 120 180; do : > "$P/.git/refs/heads/autopilot/$(date -d "+$o seconds" +%Y%m%d-%H%M).lock"; done; st
+okif "checkout -b failure: the cause says the branch could not be created, not a commit failure" '[ "$SCODE" = 2 ] && printf "%s" "$SOUT" | grep -q "^REFUSED: the new branch could not be created" && ! printf "%s" "$SOUT" | grep -q "signing, identity" && [ "$(g symbolic-ref -q HEAD)" = refs/heads/main ]'
 fi
