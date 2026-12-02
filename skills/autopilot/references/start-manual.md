@@ -87,7 +87,7 @@ set, otherwise `~/.claude`.
      nothing to commit, make the commit with `--allow-empty`: the tag below needs a commit to point at.
    - **Size guard (fresh `git init` only).** Before the first `git add -A`, count the untracked files that
      no ignore rule covers (the `.gitignore` made above included). Over 20000 files or 500 MB (the script reads
-     `AUTOPILOT_START_MAX_FILES` / `AUTOPILOT_START_MAX_MB` to change the limits): undo the `git init` (and the
+     `AUTOPILOT_START_MAX_FILES` / `AUTOPILOT_START_MAX_MB` to change the limits; 0 for either means no limit): undo the `git init` (and the
      `.gitignore` you made) and refuse; tell the user to add a `.gitignore` for build and asset folders, or
      to set the project up as a repository themselves (`isolation=branch` then works in it).
    - **A project folder that its enclosing repository ignores** (`git check-ignore <folder>/` from the repository
