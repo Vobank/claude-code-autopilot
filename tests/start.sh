@@ -677,4 +677,31 @@ okif "AUTOPILOT_START_MAX_FILES=0000000000005 refuses 6 files (not unlimited)" '
 # an ignored secret folder (ends in /) is listed by folder name
 scase; mkdir -p "$P/secrets"; printf 'a\n' > "$P/secrets/x.bin"; printf 'secrets/\n' > "$P/.gitignore"; st
 okif "ignored secrets/ folder is listed as a possible secret" '[ "$SCODE" = 0 ] && printf "%s" "$SOUT" | grep -q "secrets"'
+# ignored folders: only real secret folder names are listed (case-insensitive), not tokens/ secretary/ api_keys_docs/
+scase; mkdir -p "$P/tokens" "$P/secretary" "$P/api_keys_docs" "$P/Secrets"; for x in tokens secretary api_keys_docs Secrets; do printf 'a\n' > "$P/$x/x.bin"; printf '%s/\n' "$x" >> "$P/.gitignore"; done; st
+okif "ignored tokens/ secretary/ api_keys_docs/ are not listed, Secrets/ is" '[ "$SCODE" = 0 ] && ! printf "%s" "$SOUT" | grep -q "tokens\|secretary\|api_keys_docs" && printf "%s" "$SOUT" | grep -q "Secrets"'
+# a user's own GIT_CONFIG_COUNT survives worktree mode (the helper gets its hooks folder through its own variable)
+scase; grepo; printf 'isolation=worktree\n' > "$CF/autopilot.conf"; mkdir -p "$C/hk"; printf '#!/bin/sh\nexit 1\n' > "$C/hk/post-checkout"; chmod +x "$C/hk/post-checkout"
+HOOKCFG="$C/gitconfig"; cp "$GIT_CONFIG_GLOBAL" "$HOOKCFG"; printf '[core]\n\thooksPath = %s\n' "$C/hk" >> "$HOOKCFG"
+SAVEG="$GIT_CONFIG_GLOBAL"; export GIT_CONFIG_GLOBAL="$HOOKCFG"; printf 'dirty\n' >> "$P/f.txt"
+mkdir -p "$C/s"; cp "$START" "$C/s/autopilot-start.sh"; printf '#!/bin/sh
+printf "%%s|%%s|%%s\n" "$GIT_CONFIG_COUNT" "$GIT_CONFIG_KEY_0" "$AUTOPILOT_GIT_NOHOOKS" > "%s/env"
+exec bash "%s/scripts/autopilot-worktree.sh" "$@"
+' "$C" "$REPO" > "$C/s/autopilot-worktree.sh"
+START_SAVE="$START"; START="$C/s/autopilot-start.sh"; export GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=user.zz GIT_CONFIG_VALUE_0=kept; st; unset GIT_CONFIG_COUNT GIT_CONFIG_KEY_0 GIT_CONFIG_VALUE_0; START="$START_SAVE"; export GIT_CONFIG_GLOBAL="$SAVEG"
+want "failing global hook + user GIT_CONFIG_COUNT: worktree STARTED" 0 STARTED
+okif "user GIT_CONFIG_COUNT/KEY_0 reach the helper untouched, hooks folder via AUTOPILOT_GIT_NOHOOKS" 'grep -q "^1|user.zz|.\+$" "$C/env"'
+# helper failure: worktree clean-up first, then .git; .gitignore only when this run created it
+scase; mkdir -p "$C/s"; cp "$START" "$C/s/autopilot-start.sh"; printf 'isolation=worktree\n' > "$CF/autopilot.conf"; printf '#!/bin/sh\necho boom >&2\nexit 1\n' > "$C/s/autopilot-worktree.sh"; printf 'x\n' > "$P/a.txt"
+START_SAVE="$START"; START="$C/s/autopilot-start.sh"; st; START="$START_SAVE"
+okif "helper failure: worktree list/remove before .git, .gitignore mentioned (created)" '[ "$SCODE" = 2 ] && printf "%s" "$SOUT" | tr "\n" " " | grep -q "git worktree list.*delete .git and .gitignore"'
+scase; mkdir -p "$C/s"; cp "$START" "$C/s/autopilot-start.sh"; printf 'isolation=worktree\n' > "$CF/autopilot.conf"; printf '#!/bin/sh\necho boom >&2\nexit 1\n' > "$C/s/autopilot-worktree.sh"; printf 'x\n' > "$P/a.txt"; printf 'build/\n' > "$P/.gitignore"
+START_SAVE="$START"; START="$C/s/autopilot-start.sh"; st; START="$START_SAVE"
+okif "helper failure with own .gitignore: .gitignore not mentioned" '[ "$SCODE" = 2 ] && printf "%s" "$SOUT" | tr "\n" " " | grep -q "git worktree list.*delete .git\." && ! printf "%s" "$SOUT" | grep -q "gitignore"'
+# fresh init: many secret files are unstaged in one batch (fast), nested repositories are told as pointers
+scase; mkdir -p "$P/secrets/data" "$P/lib"; for i in $(seq 1 400); do printf 'k%s\n' "$i" > "$P/secrets/data/f$i.txt"; done; printf 'a\n' > "$P/app.txt"
+git -C "$P/lib" init -q; printf 'x\n' > "$P/lib/x.txt"; git -C "$P/lib" add -A; git -C "$P/lib" -c user.name=t -c user.email=t@t commit -q -m n; printf 'dirty\n' >> "$P/lib/x.txt"
+t0=$SECONDS; st; t1=$((SECONDS - t0))
+okif "fresh init: 400 secret files are unstaged in one batch (under 30 s) and none is committed" '[ "$SCODE" = 0 ] && [ "$t1" -lt 30 ] && ! g ls-files | grep -q "^secrets/" && g ls-files | grep -qx app.txt'
+okif "fresh init: a nested repository is told once as a pointer, with its name" '[ "$(printf "%s\n" "$SOUT" | grep -c "^tell user:.*nested repositories added only as a pointer.*: lib$")" = 1 ]'
 fi

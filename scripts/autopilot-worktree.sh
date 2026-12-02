@@ -5,6 +5,8 @@
 #
 # Usage:  bash autopilot-worktree.sh [project dir] [YYYYMMDD-HHMM]
 #         (default: $CLAUDE_PROJECT_DIR, else the current directory; the time defaults to now)
+#         AUTOPILOT_GIT_NOHOOKS=<empty folder> (optional env): every git call runs with core.hooksPath=<folder>, so
+#         the user's git hooks do not run (autopilot-start.sh sets it).
 # Does:   tags HEAD autopilot-start-<ts> (an existing tag of that name is used as it is), then
 #           git worktree add <parent>/<project>-autopilot-<ts> -b autopilot/<ts> autopilot-start-<ts>
 #         and records the result in <project>/.claude/autopilot/worktree (worktree=, branch=, base=, from=) — the
@@ -46,7 +48,9 @@ q() {   # q <s> -> stdout: s single-quoted for a POSIX shell (' becomes '\'')
 
 git --version >/dev/null 2>&1 || die "git is not installed: isolation=worktree needs git"
 [ -d "$root" ] || die "project folder $(q "$root") does not exist"
-git_() { git -c core.fsmonitor=false -C "$root" "$@"; }
+# AUTOPILOT_GIT_NOHOOKS=<folder>: every git call here runs with core.hooksPath=<folder> (the start script passes an empty one)
+if [ -n "${AUTOPILOT_GIT_NOHOOKS:-}" ]; then git_() { git -c core.fsmonitor=false -c "core.hooksPath=$AUTOPILOT_GIT_NOHOOKS" -C "$root" "$@"; }
+else git_() { git -c core.fsmonitor=false -C "$root" "$@"; }; fi
 
 top="$(git_ rev-parse --show-toplevel 2>/dev/null)" || top=""
 [ -n "$top" ] || die "$(q "$root") is not a git repository (start step 4 runs git init and the first commit before this)"

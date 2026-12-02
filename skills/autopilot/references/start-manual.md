@@ -81,6 +81,8 @@ set, otherwise `~/.claude`.
      is none: dependencies, build output, `.env` and other secrets. Then commit the project's files as
      "State before autopilot" — after checking that no new (untracked) file with a secret name is staged
      (`.env*`, keys, credentials, tokens: leave those untracked and list them under "Waiting for you").
+     Folder rule: inside `secrets/`, `secret/` or `credentials/` every file is secret except source/doc extensions and
+     `README*`/`LICENSE*`; files in `.ssh/`, `.gnupg/`, `.aws/`, `.kube/` and `.docker/config.json` are secret unconditionally.
      The secret rule is for untracked files only: tracked files always go into the snapshot whatever their
      name (they are in the history already, the snapshot is local and never pushed, and leaving them out
      would lose the user's uncommitted edits on a `git reset --hard <tag>`). If there is
@@ -114,7 +116,9 @@ set, otherwise `~/.claude`.
      commit), so `git add -u` cannot overwrite it; the unstaged changes then go into "State before
      autopilot". With only staged changes there is one commit. In branch mode the secret rule applies to
      newly staged files too (`git diff --cached --no-renames --diff-filter=A`, so a renamed
-     `env.example` -> `.env` is caught): they are unstaged and stay in the working tree.
+     `env.example` -> `.env` is caught): they are unstaged and stay in the working tree. The same folder rule applies
+     (`secrets/`, `secret/`, `credentials/`: everything but source/doc files and `README*`/`LICENSE*`; `.ssh/` and the other
+     credential folders without exception).
    - In this order: (1) create and switch to a new branch `autopilot/YYYYMMDD-HHMM`; (2) if the user
      has uncommitted changes to **tracked** files, commit them there (`git add -u`) as "State before
      autopilot" — their work is preserved as the first commit of this branch, and their own branch is
