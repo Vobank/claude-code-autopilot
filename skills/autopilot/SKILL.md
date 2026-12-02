@@ -294,8 +294,9 @@ Convergence (below) instead of inventing items.
 your own code, or a deadline of 1 h or less: a bar of 10–12 criteria, a one-line micro-design, no canary round, no
 second review. Once your tests and the bar pass, do one **finish pass** and stop: (a) the README to the section-5
 standard, covering every user-visible rule of the spec (formats, options, error messages), and a docstring on every
-public name; (b) a test for each failure path the spec names; (c) one strict review on opus. Run (a) and (b) as two
-sonnet subagents on disjoint files while you start (c). Fix what the review finds in one round, rerun the gates, then
+public name; (b) a test for each failure path the spec names; (c) one strict review on opus. Start (c) in the background, then
+write (a) and (b) yourself meanwhile: in a small project a helper's start-up context (~50k tokens) costs more than it saves
+(Arena 02.12: the cheapest run wrote both itself). Fix what the review finds in one round, rerun the gates, then
 Convergence. Arena 02.12: two thirds of a run's tokens went after the tests already passed, and the cheapest run scored
 as high as one costing ×2.8 — the finish pass buys the docs and tests a reviewer rewards, not more rounds.
 **Medium and large**: the full rules of this section.
