@@ -87,8 +87,9 @@ another live session, limits, branch or worktree, rollback tag, run file, status
 4. **Goal.** Take it from the conversation: what you were working on and what the user wants. If the
    conversation has nothing, infer it from the README, code and commit history: what the project is
    and who it is for.
-5. **Tell the user briefly, in their language, and start immediately:** "Autopilot is on. To stop:
-   Esc, then 'stop'. To ask how much is left: Esc and ask." With a worktree add its path and branch: "I work
+5. **Tell the user briefly, in their language, and start immediately:** "Autopilot is on. To pause:
+   Esc, then 'stop' (autopilot stays on; your next message resumes it). To switch off: 'turn off autopilot'.
+   To ask how much is left: Esc and ask." With a worktree add its path and branch: "I work
    in <worktree> on autopilot/…; your checkout stays yours." If Claude Code asks permission for
    commands, add: "So I don't sit waiting for permissions, allow the routine commands for this project
    or switch the mode with Shift+Tab — for long unattended runs a container or VM is the safest
@@ -324,7 +325,10 @@ The canary is hidden from the reviewer, not sandboxed. Say the canary recall in 
 
 ## 7. If the user writes during work
 
-- **"Stop", "enough", "стоп", "хватит", "стой"** — section 9.
+- **A bare "stop", "wait", "pause", "стоп", "стой", "хватит", "пауза", "подожди"** — a PAUSE, not a switch-off: end this
+  answer now with a one-line status; autopilot stays on (the prompt hook writes `.claude/autopilot/paused-user`, the
+  Stop hook lets the turn end) and the next message resumes it. Only a phrase naming autopilot switches it off
+  ("turn off autopilot", «выключи автопилот», "stop autopilot", `/autopilot stop`, `/autopilot:stop`) — section 9.
 - **"How much is left?", "How ready is it?", "Сколько ещё нужно?", "Насколько готово?"** — read
   `references/user-requests.md` ("How much is left"), answer from the log by bar criteria (verified vs. claimed), give
   hours as a range, update the estimate in the log and continue working immediately.
@@ -354,8 +358,9 @@ The canary is hidden from the reviewer, not sandboxed. Say the canary recall in 
 
 ## 9. Stopping
 
-When stopping, read `references/stopping.md` first and follow it. Order, never reordered:
-1. `touch '<project root>/.claude/autopilot/stop'` (only if the user asked to stop), then settle the run file with
+When the user asks to switch autopilot off (an explicit phrase naming it; a bare "stop"/«стоп» is only a pause,
+section 7), or autopilot stops itself, read `references/stopping.md` first and follow it. Order, never reordered:
+1. `touch '<project root>/.claude/autopilot/stop'` (only if the user asked to switch autopilot off), then settle the run file with
    `autopilot-settle.sh` while the flag still exists, and only then `rm -f` the flag. Never skip settling before deleting the flag.
 2. Update the log (`Review-found:` / `Lesson:` lines), record lessons, final commit; never run `approve`/`reject` of lessons yourself — if the user says "approve", tell them to run the command themselves (`/autopilot:lessons` shows it).
 3. Re-run the bar's checks, write the review packet `.claude/autopilot/report.md` (`autopilot-report.sh`).

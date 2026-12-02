@@ -51,6 +51,13 @@ fi
 # (bash's pattern operations are quadratic on long strings), cut back to its last whole line.
 lim=16384; h="${input:0:8192}"
 ps=0; re='"tool_name"[[:space:]]*:[[:space:]]*"PowerShell"'; [[ $h =~ $re ]] && ps=1
+# The user's own stop of this session, recorded by the prompt hook (autopilot-start-intent.sh): only with it does a
+# stop file the model writes count (Arena 01.12: the model wrote the stop file itself to switch a run off).
+ureq=0; re='"session_id"[[:space:]]*:[[:space:]]*"([A-Za-z0-9_-]{1,128})"'
+if [[ $h =~ $re ]]; then
+  urf="${CLAUDE_CONFIG_DIR:-$HOME/.claude}/autopilot-stopreq/${BASH_REMATCH[1]}"
+  [ -f "$urf" ] && [ ! -L "$urf" ] && ureq=1
+fi
 # the shell's directory: the input's "cwd" (absent or empty: the project root; an escape left in it: unknown)
 cwd="$root"; re='"cwd"[[:space:]]*:[[:space:]]*"([^"]*)"'
 if [[ $h =~ $re ]] && [ -n "${BASH_REMATCH[1]}" ]; then cwd="${BASH_REMATCH[1]//"$bs$bs"/$sl}"; case "$cwd" in *"$bs"*) cwd="" ;; esac; fi
@@ -193,7 +200,7 @@ guarded() {   # guarded <word>: it names the flag, the state folder or .claude
 }
 wr() {   # wr <word>: a write — of the stop file (a recorded stop) or of the flag (a rewrite after a removal)
   local c; unq "$1"; near "$U" || return 0
-  expand "$U"; for c in "${CANDS[@]}"; do classify "$c"; case "$X" in stop) stopped=1 ;; on) hit=0 ;; esac; done
+  expand "$U"; for c in "${CANDS[@]}"; do classify "$c"; case "$X" in stop) [ "$ureq" = 1 ] && stopped=1 ;; on) hit=0 ;; esac; done
 }
 words() {   # words <text> -> W: words; RT: redirection targets (> and >>)
   local x="$1" w r=0
@@ -399,8 +406,12 @@ mode=b; [ "$ps" = 1 ] && mode=p
 check "$cmd" "$mode" 0
 shopt -u nocasematch
 [ "$hit" = 1 ] || exit 0
-# the user's stop is recorded
-[ -f "$d/stop" ] && [ ! -L "$d/stop" ] && exit 0
+# the user's stop is recorded: theirs (with the prompt hook's record), or the panel's or phone app's (stop=1)
+if [ -f "$d/stop" ] && [ ! -L "$d/stop" ]; then
+  [ "$ureq" = 1 ] && exit 0
+  IFS= read -r -n 64 ln < "$d/stop" 2>/dev/null; ln="${ln%"$cr"}"; ln="${ln#"$bom"}"
+  [ "$ln" = stop=1 ] && exit 0
+fi
 # the deadline has passed, or the flag carries a stop= line (read as the Stop hook reads the flag)
 until=""; legacy=""; kv=0; i=0; ln=""
 while [ "$i" -lt 16 ] && { IFS= read -r -n 256 ln || [ -n "$ln" ]; }; do
@@ -413,7 +424,6 @@ until="${until%%[.,]*}"; until="${until//[!0-9]/}"; until="${until:0:12}"
 if [ -n "$until" ]; then until="${until#"${until%%[!0]*}"}"; until="${until:-0}"; fi
 now="${EPOCHSECONDS:-}"; [ -n "$now" ] || now="$(date +%s)"
 [ -n "$until" ] && [ "$now" -ge "$until" ] && exit 0
-sp="$d/stop"; sp="${sp//"$bs"/$bs$bs}"; sp="${sp//"$dq"/$bs$dq}"
-reason="Autopilot: you may not switch autopilot off yourself. A run ends only when the user says stop, the deadline (until=) passes, or a limit rule fires - the Stop hook handles all of those. Work that looks finished is the cue to raise the bar (section 6, Convergence: strict review, edge cases, error handling, docs, polish), not to stop. Only if the user asked you to stop in this conversation (never on your own): create $sp first (it records their request), then follow section 9."
+reason="Autopilot: you may not switch autopilot off yourself. A run ends only when the user says stop (their own prompt: stop, /autopilot stop, /autopilot:stop, or the panel or phone app), the deadline (until=) passes, or a limit rule fires - the Stop hook handles all of those. Writing the stop file yourself does not count. Work that looks finished is the cue to raise the bar (section 6, Convergence: strict review, edge cases, error handling, docs, polish), not to stop. If you believe the run should end, say so to the user and keep working until they say stop."
 printf '{"hookSpecificOutput":{"hookEventName":"PreToolUse","permissionDecision":"deny","permissionDecisionReason":"%s"}}\n' "$reason"
 exit 0

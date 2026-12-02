@@ -36,6 +36,10 @@
 #   Everything else is left to the skill on purpose (the phrase later in the text, quoted, a question, negated,
 #   other languages, typos): a missed command only means the skill decides as before. A false one costs one short
 #   hold: the hold message tells the model to record "declined" when the prompt was not a request to start now.
+# A prompt that is ONLY a stop word (стоп, стой, хватит, пауза, подожди, stop, pause, wait) PAUSES: it writes
+# <project>/.claude/autopilot/paused-user (the Stop hook lets the turn end) and tells the model so; the next prompt
+# removes it ("pause lifted"). Only a phrase naming autopilot ("turn off autopilot", «выключи автопилот», /autopilot
+# stop) is a stop request. Writes there: that marker only, and only while a run is on.
 # A prompt of this session that is not a command removes the session's record, so a command from an earlier turn
 # (interrupted with Esc, superseded, or not started because another session's run was on) never holds a later one.
 # Deadline: only right after the command — "/autopilot for 3 hours …", "Enable autopilot for the next 90 min",
@@ -58,7 +62,20 @@ hd="${input:0:8192}"
 re='"session_id"[[:space:]]*:[[:space:]]*"([A-Za-z0-9_-]{1,128})"'; sid=""; [[ $hd =~ $re ]] && sid="${BASH_REMATCH[1]}"
 [ -n "$sid" ] || exit 0
 cfg="${CLAUDE_CONFIG_DIR:-$HOME/.claude}"; pd="$cfg/autopilot-pending"; pf="$pd/$sid"
-miss() {   # not a command: forget an earlier command of this session (builtin test; rm only when there is one)
+re='"cwd"[[:space:]]*:[[:space:]]*"([^"]*)"'; cwd=""; [[ $hd =~ $re ]] && cwd="${BASH_REMATCH[1]//\\\\//}"
+root="${CLAUDE_PROJECT_DIR:-${cwd:-$PWD}}"
+pu="$root/.claude/autopilot/paused-user"   # the user paused the answer with a bare "stop" (see below)
+lift() {   # any prompt but a pause or an explicit stop ends a pause: say so (builtin test; rm only when there is one)
+  # A subagent's report or a background-task notification arrives as a prompt too, but it is not the user: it never
+  # lifts the user's pause (02.12: a hand-back quoting "switches autopilot off" reached this hook).
+  case "$hd" in *'<agent-message'*|*'<task-notification'*|*'"prompt":"Another Claude session'*|*'[SYSTEM NOTIFICATION'*) return 0 ;; esac
+  if [ -e "$pu" ] && [ ! -L "$pu" ]; then
+    rm -f "$pu" 2>/dev/null
+    printf '%s\n' "[autopilot] Pause lifted: do what the user asks, then continue the autopilot work."
+  fi
+}
+miss() {   # not a command: forget an earlier command of this session; lift a pause
+  lift
   if [ -e "$pf" ] || [ -L "$pf" ]; then rm -f "$pf" 2>/dev/null; fi
   exit 0
 }
@@ -115,11 +132,63 @@ asks() {   # asks <text>: does the argument end with "?" ("/autopilot status?", 
   case "$t" in *'?') return 0 ;; esac
   return 1
 }
+# The user's own stop (Arena, 01.12: the model wrote .claude/autopilot/stop itself and switched a run off "because
+# the goal was met"): /autopilot stop|off|…, /autopilot:stop, or a prompt that is only "stop" / «стоп» / «хватит»
+# (optionally + "autopilot"). Recorded per session in <config>/autopilot-stopreq/<session id>; the flag guard and the
+# Stop hook honour a stop file written by the model only with this record (the panel's and phone's stop=1 need none).
+sd="$cfg/autopilot-stopreq"
+stopreq() {
+  [ -L "$sd" ] && return 0
+  mkdir -p "$sd" 2>/dev/null || return 0
+  local t="$sd/.$sid.$$" n="${EPOCHSECONDS:-}"; [ -n "$n" ] || n="$(date +%s)"
+  rm -f "$t" 2>/dev/null
+  { printf 'session=%s\nat=%s\n' "$sid" "$n" > "$t" && mv -f "$t" "$sd/$sid"; } 2>/dev/null || rm -f "$t" 2>/dev/null
+  rm -f "$pu" 2>/dev/null   # switching off ends a pause (no "pause lifted" note)
+  return 0
+}
+# A prompt that is ONLY a stop word (стоп, стой, хватит, пауза, подожди, stop, pause, wait, enough, halt; any case,
+# trailing punctuation/emoji ignored) is a PAUSE, not a stop (user's rule, 02.12): the current answer ends, autopilot
+# stays on, the next message resumes. Marker: <project>/.claude/autopilot/paused-user (the Stop hook lets the turn
+# end while it exists). Only when a run is on; it is not a stop request.
+pause() {
+  local ad="$root/.claude/autopilot"
+  if [ -f "$ad/on" ] && [ ! -L "$ad/on" ] && [ ! -L "$ad" ] && [ ! -L "$root/.claude" ] && [ ! -L "$pu" ] && : > "$pu" 2>/dev/null; then
+    if [ -e "$pf" ] || [ -L "$pf" ]; then rm -f "$pf" 2>/dev/null; fi
+    printf '%s\n' "[autopilot] The user wrote a bare stop word: this is a PAUSE, not a switch-off. Do not touch the autopilot flag. End this answer now with a one-line status (where you stopped); do not start anything new. Autopilot stays on; the user's next message resumes it (to switch it off the user says \"turn off autopilot\")."
+    exit 0
+  fi
+  miss
+}
+isstop() {   # isstop <argument>: an off-word that switches off (not status, help or a question)
+  local e="${1#"${1%%[![:space:]]*}"}"; e="${e%"${e##*[![:space:][:punct:]]}"}"
+  asks "$1" && return 1
+  case "$e" in [Ss]tatus|STATUS|[Hh]elp|HELP|статус|Статус|СТАТУС) return 1 ;; esac
+  shopt -s nocasematch; if [[ $1 =~ $offen ]]; then shopt -u nocasematch; return 0; fi; shopt -u nocasematch
+  offru "$1"
+}
+e="${p%"${p##*[![:space:][:punct:]]}"}"
+# Emoji / non-ASCII signs after the word ("стоп🛑", "stop。"): UTF-8 lead bytes C2 E2 E3 F0 never start a Cyrillic letter
+w="${e%%[$'\xc2\xe2\xe3\xf0']*}"; w="${w%"${w##*[![:space:][:punct:]]}"}"
+shopt -s nocasematch
+re='^(stop[[:space:]]+autopilot|autopilot[[:space:]]+(stop|off)|(turn|switch)[[:space:]]+off[[:space:]]+(the[[:space:]]+)?autopilot)$'
+if [[ $w =~ $re ]]; then shopt -u nocasematch; stopreq; miss; fi
+shopt -u nocasematch
+case "$w" in   # explicit: the phrase names the autopilot (Cyrillic: lower case, capitalised, all caps)
+  "стоп автопилот"|"Стоп автопилот"|"СТОП АВТОПИЛОТ"|"автопилот стоп"|"Автопилот стоп"|"АВТОПИЛОТ СТОП"|\
+  "автопилот выкл"|"Автопилот выкл"|"АВТОПИЛОТ ВЫКЛ"|"выключи автопилот"|"Выключи автопилот"|"ВЫКЛЮЧИ АВТОПИЛОТ"|\
+  "останови автопилот"|"Останови автопилот"|"ОСТАНОВИ АВТОПИЛОТ"|"отключи автопилот"|"Отключи автопилот"|"ОТКЛЮЧИ АВТОПИЛОТ"|\
+  /autopilot:stop|"/autopilot:stop "*) stopreq; miss ;;
+  # a bare stop word is only a pause
+  [Ss]top|STOP|[Pp]ause|PAUSE|[Ww]ait|WAIT|[Ee]nough|ENOUGH|[Hh]alt|HALT|\
+  стоп|Стоп|СТОП|стой|Стой|СТОЙ|хватит|Хватит|ХВАТИТ|пауза|Пауза|ПАУЗА|подожди|Подожди|ПОДОЖДИ) pause ;;
+esac
+case "$p" in "<command-"*"<command-name>/autopilot:stop</command-name>"*|"<command-"*"<command-name>autopilot:stop</command-name>"*) stopreq; miss ;; esac
 # 1. the slash command, typed or expanded by Claude Code (a new line after it became ". ")
 shopt -s nocasematch
 re='^/(autopilot:)?autopilot([[:space:]]|\.+([[:space:]]|$)|$)'   # "/autopilot.sh …" is not the command
 if [[ $p =~ $re ]]; then
   after="${p:${#BASH_REMATCH[0]}}"; after=" $after"
+  shopt -u nocasematch; isstop "$after" && stopreq; shopt -s nocasematch
   if [[ $after =~ $offen ]]; then shopt -u nocasematch; miss; fi
   shopt -u nocasematch; offru "$after" && miss; asks "$after" && miss; shopt -s nocasematch
   hit=1
@@ -129,6 +198,7 @@ case "$p" in
     re='<command-name>/?(autopilot:)?autopilot</command-name>'
     if [[ $p =~ $re ]]; then
       after=""; are='<command-args>([^<]*)'; [[ $p =~ $are ]] && after=" ${BASH_REMATCH[1]}"
+      shopt -u nocasematch; isstop "$after" && stopreq; shopt -s nocasematch
       if [[ $after =~ $offen ]]; then shopt -u nocasematch; miss; fi
       shopt -u nocasematch; offru "$after" && miss; asks "$after" && miss; shopt -s nocasematch
       hit=1
@@ -215,6 +285,7 @@ tmp="$pd/.$sid.$$"
 rm -f "$tmp" 2>/dev/null
 printf 'session=%s\nat=%s\nuntil=%s\nroot=%s\nblocks=0\n' "$sid" "$now" "$until" "$root" > "$tmp" 2>/dev/null || exit 0
 mv -f "$tmp" "$pf" 2>/dev/null || { rm -f "$tmp"; exit 0; }
+[ -f "$sd/$sid" ] && [ ! -L "$sd" ] && rm -f "$sd/$sid" 2>/dev/null   # a new start: an earlier stop of this session is used up
 
 msg="[autopilot] The user's own prompt looks like an explicit autopilot command (recognised by the plugin, not by you). If it is one, start autopilot now with the start steps of the autopilot skill. The user decided: a small, finite or already-finished-looking goal is NOT a reason to skip the start; a deadline is an upper bound, not a quota, and the one early exit is Convergence (section 6). Valid reasons not to start are only those the skill names (limits, model, no shell, another live session, foreign state) - or that the prompt was not a request to start autopilot now (it describes a feature or a bug, or quotes the phrase)."
 [ -n "$until" ] && msg="$msg Deadline from the command: write until=$until into the flag."

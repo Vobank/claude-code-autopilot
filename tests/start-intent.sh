@@ -271,3 +271,86 @@ new_case; rm -f "$A/on"; SID=s7
 intent 'Enable autopilot'; P0="$P"; P="$C/otherproj"; mkdir -p "$P/.claude/autopilot"; hook
 expect "a stop in another project does not hold" release; P="$P0"
 new_case; rm -f "$A/on"; SID=s8; hook; expect "no command, no flag: releases as before" release
+
+# Stop requests: the prompt hook records <config>/autopilot-stopreq/<session> when the user's whole prompt is a stop
+# command; only then may the model's own stop file end the run (the Stop hook and the flag guard check the record).
+SREQ() { printf '%s' "$H/.claude/autopilot-stopreq/$SID"; }
+want_stop()   { rm -f "$(SREQ)"; intent "$2"; if [ "$ICODE" = 0 ] && [ -f "$(SREQ)" ] && [ ! -e "$(PEND)" ]; then ok "$1"; else bad "$1" "no stop record (code $ICODE, out: $IOUT)"; fi; rm -f "$(SREQ)" "$(PEND)"; }
+want_nostop() { rm -f "$(SREQ)"; intent "$2"; if [ "$ICODE" = 0 ] && [ ! -e "$(SREQ)" ]; then ok "$1"; else bad "$1" "stop recorded by mistake"; fi; rm -f "$(SREQ)" "$(PEND)"; }
+new_case; SID=sq1
+want_stop   "stop request: stop autopilot"       'stop autopilot'
+want_stop   "stop request: Stop Autopilot, any case"  'STOP AUTOPILOT!'
+want_stop   "stop request: автопилот стоп"     'автопилот стоп'
+want_stop   "stop request: turn off autopilot" 'Turn off autopilot.'
+want_stop   "stop request: autopilot off"      'autopilot off'
+want_stop   "stop request: отключи автопилот"  'Отключи автопилот!'
+want_stop   "stop request: выключи автопилот"    'выключи автопилот'
+want_stop   "stop request: /autopilot:stop"      '/autopilot:stop'
+want_stop   "stop request: /autopilot стоп"      '/autopilot стоп'
+want_stop   "stop request: expanded stop command" '<command-message>autopilot:stop</command-message>\n<command-name>/autopilot:stop</command-name>'
+want_nostop "no stop request: /autopilot status" '/autopilot status'
+want_nostop "no stop request: stop the server"   'stop the server and restart it on port 8080'
+want_nostop "no stop request: Стоп, а почему"    'Стоп, а почему тест падает?'
+want_nostop "no stop request: start"             'Enable autopilot'
+new_case; rm -f "$A/on"; SID=sq2; mkdir -p "$H/.claude/autopilot-stopreq"; printf 'session=sq2\n' > "$(SREQ)"
+intent 'Enable autopilot'
+[ ! -e "$(SREQ)" ] && ok "a new start clears an old stop request" || bad "stopreq after start" "still there"
+rm -f "$(PEND)"
+
+# A bare stop word PAUSES (user's rule, 02.12): <project>/.claude/autopilot/paused-user, the answer ends, autopilot stays
+# on; it is not a stop request. Any other prompt lifts the pause. Only an explicit phrase naming autopilot switches off.
+PU() { printf '%s' "$A/paused-user"; }
+want_pause() {   # want_pause <name> <prompt>
+  rm -f "$(PU)" "$(SREQ)"; intent "$2"
+  if [ "$ICODE" = 0 ] && [ -f "$(PU)" ] && [ ! -e "$(SREQ)" ] && [ -f "$A/on" ] && [ -n "$IOUT" ]; then ok "$1"; else bad "$1" "no pause (code $ICODE, out: $IOUT)"; fi
+  rm -f "$(PU)" "$(SREQ)" "$(PEND)"
+}
+want_nopause() {
+  rm -f "$(PU)" "$(SREQ)"; intent "$2"
+  if [ "$ICODE" = 0 ] && [ ! -e "$(PU)" ]; then ok "$1"; else bad "$1" "paused by mistake"; fi
+  rm -f "$(PU)" "$(SREQ)" "$(PEND)"
+}
+new_case; SID=pz1
+for w in 'стоп' 'Стоп!' 'СТОЙ' 'хватит.' 'Пауза' 'подожди...' 'stop' 'STOP!' 'Stop.' 'pause' 'wait' '  стоп  ' 'стоп🛑'; do
+  want_pause "bare stop word pauses: $w" "$w"
+done
+intent 'стоп'; case "$IOUT" in *"PAUSE"*"one-line status"*"not"*"switch"*) ok "pause: the model is told to end the answer with a status and not to switch off" ;; *) bad "pause message" "$IOUT" ;; esac
+rm -f "$(PU)"
+want_stop   "explicit phrase is a stop request: выключи автопилот" 'выключи автопилот'
+[ ! -e "$(PU)" ] && ok "explicit off phrase: no pause" || bad "off phrase paused" "marker exists"
+want_nopause "stop word inside a sentence: Стоп, а почему тест падает?" 'Стоп, а почему тест падает?'
+want_nopause "stop word inside a sentence: stop the server" 'stop the server and restart it'
+want_nopause "stop word inside a sentence: подожди, сначала тесты" 'подожди, сначала запусти тесты'
+new_case; rm -f "$A/on"; SID=pz2
+want_nopause "no run on: a bare stop word pauses nothing" 'стоп'
+new_case; SID=pz3; : > "$(PU)"
+intent 'Another Claude session sent a message: <agent-message from="x">done</agent-message>'
+[ -z "$IOUT" ] && [ -e "$(PU)" ] && ok "a subagent report is not the user: the pause stays" || bad "agent message lifted the pause" "$IOUT"
+intent '<task-notification><task-id>b1</task-id><status>completed</status></task-notification>'
+[ -z "$IOUT" ] && [ -e "$(PU)" ] && ok "a task notification is not the user: the pause stays" || bad "notification lifted the pause" "$IOUT"
+intent 'сделай ещё тест'
+case "$IOUT" in *"Pause lifted"*"continue the autopilot work"*) ok "next prompt while paused: pause lifted message" ;; *) bad "pause lifted message" "$IOUT" ;; esac
+[ ! -e "$(PU)" ] && ok "next prompt while paused: the marker is removed" || bad "pause marker" "left behind"
+intent 'ещё одно сообщение'; [ -z "$IOUT" ] && ok "after the pause is lifted: no more messages" || bad "lift once" "$IOUT"
+: > "$(PU)"; intent 'выключи автопилот'
+[ ! -e "$(PU)" ] && [ -f "$(SREQ)" ] && ok "explicit off while paused: marker removed, stop recorded" || bad "off while paused" "pu/req wrong"
+rm -f "$(SREQ)"
+# Stop hook: paused -> the turn may end, autopilot stays on; no flag -> the marker is removed; the model is not forced on
+new_case; SID=pz4; printf 'session=pz4\n' > "$A/on"; : > "$A/paused-user"; touch "$A/.stamp" "$A/.idle"; hook
+expect "paused: the Stop hook lets the turn end" release
+[ -f "$A/on" ] && [ -f "$A/paused-user" ] && [ ! -e "$A/.stamp" ] && [ ! -e "$A/.idle" ] && ok "paused: flag and marker stay, stamp and idle are cleaned" || bad "paused state" "$(ls -A "$A")"
+rm -f "$A/paused-user"; hook; expect "pause lifted: the Stop hook holds the run again" continue "$ON"
+new_case; SID=pz5; rm -f "$A/on"; : > "$A/paused-user"; hook
+[ ! -e "$A/paused-user" ] && ok "no flag: the Stop hook removes a stale pause marker" || bad "stale pause" "left behind"
+new_case; SID=pz6; printf 'session=pz6\n' > "$A/on"; : > "$A/paused-user"; : > "$A/stop"; mkdir -p "$H/.claude/autopilot-stopreq"; printf 'session=pz6\n' > "$(SREQ)"; hook
+expect "explicit stop while paused: still switched off" off "Stop was requested"
+# Status line: ● autopilot: on / autopilot: paused / autopilot: off, on the left
+sl() { OUT="$(printf '{"session_id":"%s","workspace":{"project_dir":"%s"},"rate_limits":{"five_hour":{"used_percentage":7,"resets_at":%s}}}' "$SID" "$P" $((NOW + 60)) | HOME="$H" "$SH" "$LINE")"; }
+new_case; SID=sl1; printf 'session=sl1\n' > "$A/on"; sl
+[ "$OUT" = $'\033[2;32m●\033[0m autopilot: on · 5h: 7% · ▶ autopilot' ] && ok "status line: on" || bad "status line on" "$OUT"
+: > "$A/paused-user"; sl
+[ "$OUT" = "autopilot: paused · 5h: 7% · ▶ autopilot" ] && ok "status line: paused" || bad "status line paused" "$OUT"
+rm -f "$A/on" "$A/paused-user"; sl
+[ "$OUT" = "autopilot: off · 5h: 7%" ] && ok "status line: off (a log, no flag)" || bad "status line off" "$OUT"
+rm -f "$A/log.md"; sl
+[ "$OUT" = "5h: 7%" ] && ok "status line: no log, no flag: no indicator" || bad "status line none" "$OUT"
