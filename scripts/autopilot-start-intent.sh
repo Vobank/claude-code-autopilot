@@ -66,6 +66,9 @@ re='"cwd"[[:space:]]*:[[:space:]]*"([^"]*)"'; cwd=""; [[ $hd =~ $re ]] && cwd="$
 root="${CLAUDE_PROJECT_DIR:-${cwd:-$PWD}}"
 pu="$root/.claude/autopilot/paused-user"   # the user paused the answer with a bare "stop" (see below)
 lift() {   # any prompt but a pause or an explicit stop ends a pause: say so (builtin test; rm only when there is one)
+  # A subagent's report or a background-task notification arrives as a prompt too, but it is not the user: it never
+  # lifts the user's pause (02.12: a hand-back quoting "switches autopilot off" reached this hook).
+  case "$hd" in *'<agent-message'*|*'<task-notification'*|*'"prompt":"Another Claude session'*|*'[SYSTEM NOTIFICATION'*) return 0 ;; esac
   if [ -e "$pu" ] && [ ! -L "$pu" ]; then
     rm -f "$pu" 2>/dev/null
     printf '%s\n' "[autopilot] Pause lifted: do what the user asks, then continue the autopilot work."
