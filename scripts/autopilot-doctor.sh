@@ -246,10 +246,12 @@ foreign=0
 if [ -L "$root/.claude" ] || [ -L "$d" ]; then
   foreign=1
   lk="$root/.claude"; [ -L "$lk" ] || lk="$d"; lt="$(readlink "$lk" 2>/dev/null || :)"; lt="${lt%/}"
+  lpj="${lt%/.claude/autopilot}"; lrm="rm '$lk'"   # on Windows: paths cmd and PowerShell understand, and rmdir (removes a junction, never its target)
+  if command -v cygpath >/dev/null 2>&1; then lpj="$(cygpath -w "$lpj" 2>/dev/null || printf '%s' "$lpj")"; lrm="in cmd: rmdir \"$(cygpath -w "$lk" 2>/dev/null || printf '%s' "$lk")\""; fi
   case "$lt" in
     */.claude/autopilot)   # the v1 shared-folder layout: one project's state linked into a parent folder
-      fail ".claude/autopilot is a link (symbolic link or junction) to the state of the project '${lt%/.claude/autopilot}' (the old v1 shared-folder layout); autopilot never works through a link"         "open Claude Code in '${lt%/.claude/autopilot}' and enable autopilot there, or remove only the link (Windows cmd: rmdir; macOS/Linux: rm, no -r; the files it points to stay); see docs/migrate-to-plugin.md" ;;
-    *) fail "$( [ -L "$root/.claude" ] && echo ".claude" || echo ".claude/autopilot" ) is a symbolic link: it may have come with the repository, and autopilot refuses to start from it"         "if the link is yours, remove only the link (the files it points to stay), then say \"enable autopilot\" again" ;;
+      fail ".claude/autopilot is a link (symbolic link or junction) to the state of the project '$lpj' (the old v1 shared-folder layout); autopilot never works through a link"         "open Claude Code in '$lpj' and enable autopilot there, or remove only the link ($lrm; the files it points to stay); see docs/migrate-to-plugin.md" ;;
+    *) fail "$( [ -L "$root/.claude" ] && echo ".claude" || echo ".claude/autopilot" ) is a symbolic link: it may have come with the repository, and autopilot refuses to start from it"         "if the link is yours, remove only the link ($lrm; the files it points to stay), then say \"enable autopilot\" again" ;;
   esac
 elif [ -d "$d" ]; then
   links="$(find "$d" -maxdepth 2 -type l 2>/dev/null | head -n 5)"

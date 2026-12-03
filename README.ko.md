@@ -31,7 +31,7 @@ Claude Code에서 아무 프로젝트나 열고 다음과 같이 입력하세요
 enable autopilot for 1 hour
 ```
 
-(ru: `включи автопилот на 1 час`) 한 시간 뒤에 스스로 멈춥니다. 더 일찍 끝내려면 Esc를 누르고 `stop`이라고 말하세요.
+(ru: `включи автопилот на 1 час`) 한 시간 뒤에 스스로 멈춥니다. 더 일찍 끝내려면 `turn off autopilot`이라고 말하세요(`stop`만 말하면 일시 중지만 됩니다).
 
 선택 사항: `/plugin install autopilot-panel@vobank`는 채팅 옆에 실시간 패널을 추가합니다([panel/README.md](panel/README.md) 참조). `/plugin install autopilot-remote@vobank`는 휴대폰에서 실행을 확인하고 제어할 수 있는 작은 로컬 서버와 앱을 추가합니다([remote/README.md](remote/README.md) 참조).
 
@@ -44,7 +44,7 @@ enable autopilot for 1 hour
 | `enable autopilot` · `/autopilot:autopilot` · `включи автопилот` | 시작합니다. 로그가 있으면 중단한 지점부터 이어서 진행합니다 |
 | `autopilot for 3 hours` · `autopilot until 8 am` | 마감 시간을 두고 시작합니다. 시간이 되면 훅이 끕니다 |
 | Esc → `how much is left?` · `/autopilot:status` | 진행률(%), 남은 시간(범위), 남은 주요 작업, 사용자를 기다리는 항목, 한도를 보여 줍니다. 작업은 계속됩니다 |
-| Esc → `stop` · `/autopilot:stop` | 저장하고 커밋한 뒤 요약합니다: 완료한 일, 검토할 결정, 사용자를 기다리는 항목 |
+| `turn off autopilot` · `/autopilot:stop` | `stop`만 말하면 일시 중지만 됩니다(다음 메시지가 재개합니다). 저장하고 커밋한 뒤 요약합니다: 완료한 일, 검토할 결정, 사용자를 기다리는 항목 |
 | `roll everything back` | 잃게 될 내용을 보여 주고, 확인 후 `autopilot-start-…` 태그로 되돌립니다. 사용자의 브랜치는 건드리지 않습니다 |
 | `remove autopilot completely` | 훅을 제거하고, 상태 표시줄을 복원하고, 관련 파일을 삭제합니다 |
 

@@ -31,7 +31,7 @@ Abra qualquer projeto no Claude Code e digite:
 enable autopilot for 1 hour
 ```
 
-(ru: `включи автопилот на 1 час`) Ele para sozinho após uma hora; para encerrar antes, pressione Esc e diga `stop`.
+(ru: `включи автопилот на 1 час`) Ele para sozinho após uma hora; para encerrar antes, diga `turn off autopilot` (um simples `stop` apenas pausa).
 
 Opcional: `/plugin install autopilot-panel@vobank` adiciona um painel ao vivo ao lado do chat (veja [panel/README.md](panel/README.md)); `/plugin install autopilot-remote@vobank` adiciona um pequeno servidor local e um app para acompanhar a execução e controlá-la pelo celular (veja [remote/README.md](remote/README.md)).
 
@@ -44,7 +44,7 @@ Opcional: `/plugin install autopilot-panel@vobank` adiciona um painel ao vivo ao
 | `enable autopilot` · `/autopilot:autopilot` · `включи автопилот` | Inicia. Se existir um log, continua de onde parou |
 | `autopilot for 3 hours` · `autopilot until 8 am` | Inicia com prazo; o hook desliga na hora certa |
 | Esc → `how much is left?` · `/autopilot:status` | Prontidão em %, horas restantes como intervalo, principais blocos pendentes, o que espera por você, limites. O trabalho continua |
-| Esc → `stop` · `/autopilot:stop` | Salva, faz commit e resume: o que foi feito, decisões a revisar, o que espera por você |
+| `turn off autopilot` · `/autopilot:stop` | Um simples `stop` apenas pausa (a próxima mensagem retoma). Salva, faz commit e resume: o que foi feito, decisões a revisar, o que espera por você |
 | `roll everything back` | Mostra o que seria perdido e, após sua confirmação, volta para a tag `autopilot-start-…`. Sua própria branch não é tocada |
 | `remove autopilot completely` | Remove o hook, restaura sua linha de status e apaga os arquivos |
 
@@ -89,6 +89,6 @@ Arquivo opcional `~/.claude/autopilot.conf` (valores padrão mostrados):
 - **Reversão e branch.** O autopilot primeiro cria a branch `autopilot/YYYYMMDD-HHMM`, faz ali commit das suas alterações não commitadas em arquivos *rastreados* como «State before autopilot» e cria a tag `autopilot-start-…`. Sua branch original não é tocada. Cada passo é um commit local próprio, só dos arquivos alterados (nunca `git add -A`).
 - **Sem credenciais reais.** Não usa suas contas reais, chaves de API, APIs pagas nem sistemas de produção, e não instala nada globalmente. Para execuções longas sem supervisão, um contêiner ou VM é o mais seguro.
 - **Honestidade.** É expressamente proibido enfraquecer testes ou gates, marcar itens sem verificar e inflar a prontidão.
-- **Proteção contra giro em falso.** Seis tentativas de parada seguidas sem progresso desligam o autopilot.
+- **Proteção contra giro em falso.** Três tentativas de parada seguidas sem progresso desligam o autopilot.
 
 Documentação completa: [README.md (inglês)](README.md).

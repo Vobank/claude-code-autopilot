@@ -31,7 +31,7 @@ Abre cualquier proyecto en Claude Code y escribe:
 enable autopilot for 1 hour
 ```
 
-(ru: `включи автопилот на 1 час`) Se detiene solo al cabo de una hora; para terminar antes, pulsa Esc y di `stop`.
+(ru: `включи автопилот на 1 час`) Se detiene solo al cabo de una hora; para terminar antes, di `turn off autopilot` (un simple `stop` solo pausa).
 
 Opcional: `/plugin install autopilot-panel@vobank` añade un panel en vivo junto al chat (ver [panel/README.md](panel/README.md)); `/plugin install autopilot-remote@vobank` añade un pequeño servidor local y una app para seguir la ejecución y controlarla desde el móvil (ver [remote/README.md](remote/README.md)).
 
@@ -44,7 +44,7 @@ Opcional: `/plugin install autopilot-panel@vobank` añade un panel en vivo junto
 | `enable autopilot` · `/autopilot:autopilot` · `включи автопилот` | Arranca. Si existe un log, continúa donde lo dejó |
 | `autopilot for 3 hours` · `autopilot until 8 am` | Arranca con fecha límite; el hook lo apaga a tiempo |
 | Esc → `how much is left?` · `/autopilot:status` | Preparación en %, horas restantes como rango, bloques principales pendientes, lo que espera por ti, límites. El trabajo continúa |
-| Esc → `stop` · `/autopilot:stop` | Guarda, hace commit y resume: lo hecho, decisiones por revisar, lo que espera por ti |
+| `turn off autopilot` · `/autopilot:stop` | Un simple `stop` solo pausa (el siguiente mensaje reanuda). Guarda, hace commit y resume: lo hecho, decisiones por revisar, lo que espera por ti |
 | `roll everything back` | Muestra lo que se perdería y, tras tu confirmación, vuelve a la etiqueta `autopilot-start-…`. Tu propia rama no se toca |
 | `remove autopilot completely` | Elimina el hook, restaura tu línea de estado y borra sus archivos |
 
@@ -89,6 +89,6 @@ Archivo opcional `~/.claude/autopilot.conf` (se muestran los valores por defecto
 - **Reversión y rama.** Autopilot crea primero la rama `autopilot/YYYYMMDD-HHMM`, hace allí commit de tus cambios sin confirmar en archivos *rastreados* como «State before autopilot» y pone la etiqueta `autopilot-start-…`. Tu rama original no se toca. Cada paso es un commit local propio, solo de los archivos modificados (nunca `git add -A`).
 - **Sin credenciales reales.** No usa tus cuentas reales, claves de API, APIs de pago ni sistemas de producción, y no instala nada globalmente. Para ejecuciones largas sin supervisión, lo más seguro es un contenedor o una VM.
 - **Honestidad.** Está expresamente prohibido debilitar tests o gates, marcar casillas sin verificar e inflar la preparación.
-- **Protección contra vueltas en vacío.** Seis intentos de parada seguidos sin progreso apagan autopilot.
+- **Protección contra vueltas en vacío.** Tres intentos de parada seguidos sin progreso apagan autopilot.
 
 Documentación completa: [README.md (inglés)](README.md).

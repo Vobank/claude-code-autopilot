@@ -31,7 +31,7 @@ Otwórz dowolny projekt w Claude Code i wpisz:
 enable autopilot for 1 hour
 ```
 
-(ru: `включи автопилот на 1 час`) Po godzinie zatrzyma się sam; aby zakończyć wcześniej, naciśnij Esc i powiedz `stop`.
+(ru: `включи автопилот на 1 час`) Po godzinie zatrzyma się sam; aby zakończyć wcześniej, powiedz `turn off autopilot` (samo `stop` tylko wstrzymuje).
 
 Opcjonalnie: `/plugin install autopilot-panel@vobank` dodaje panel na żywo obok czatu (zob. [panel/README.md](panel/README.md)); `/plugin install autopilot-remote@vobank` dodaje mały lokalny serwer i aplikację do śledzenia przebiegu i sterowania nim z telefonu (zob. [remote/README.md](remote/README.md)).
 
@@ -44,7 +44,7 @@ Opcjonalnie: `/plugin install autopilot-panel@vobank` dodaje panel na żywo obok
 | `enable autopilot` · `/autopilot:autopilot` · `включи автопилот` | Uruchamia. Jeśli istnieje log, kontynuuje od miejsca, w którym przerwał |
 | `autopilot for 3 hours` · `autopilot until 8 am` | Uruchamia z terminem; hook wyłącza go na czas |
 | Esc → `how much is left?` · `/autopilot:status` | Gotowość w %, pozostały czas jako przedział, główne zostające bloki, co czeka na ciebie, limity. Praca trwa dalej |
-| Esc → `stop` · `/autopilot:stop` | Zapisuje, robi commit i podsumowuje: co zrobiono, decyzje do przeglądu, co czeka na ciebie |
+| `turn off autopilot` · `/autopilot:stop` | Samo `stop` tylko wstrzymuje (następna wiadomość wznawia). Zapisuje, robi commit i podsumowuje: co zrobiono, decyzje do przeglądu, co czeka na ciebie |
 | `roll everything back` | Pokazuje, co zostałoby utracone, i po twoim potwierdzeniu wraca do tagu `autopilot-start-…`. Twoja własna gałąź pozostaje nietknięta |
 | `remove autopilot completely` | Usuwa hook, przywraca twój pasek stanu i kasuje swoje pliki |
 
@@ -89,6 +89,6 @@ Opcjonalny plik `~/.claude/autopilot.conf` (pokazano wartości domyślne):
 - **Cofanie i gałąź.** Autopilot najpierw tworzy gałąź `autopilot/YYYYMMDD-HHMM`, commituje tam twoje niezatwierdzone zmiany w plikach *śledzonych* jako „State before autopilot” i ustawia tag `autopilot-start-…`. Twoja oryginalna gałąź pozostaje nietknięta. Każdy krok to osobny lokalny commit tylko zmienionych plików (nigdy `git add -A`).
 - **Żadnych prawdziwych poświadczeń.** Nie używa twoich prawdziwych kont, kluczy API, płatnych API ani systemów produkcyjnych i niczego nie instaluje globalnie. Przy długich przebiegach bez nadzoru najbezpieczniejszy jest kontener lub VM.
 - **Uczciwość.** Osłabianie testów lub gates, odhaczanie bez weryfikacji i zawyżanie gotowości są wyraźnie zakazane.
-- **Ochrona przed kręceniem się w miejscu.** Sześć prób zatrzymania z rzędu bez postępu wyłącza autopilot.
+- **Ochrona przed kręceniem się w miejscu.** Trzy próby zatrzymania z rzędu bez postępu wyłącza autopilot.
 
 Pełna dokumentacja: [README.md (po angielsku)](README.md).

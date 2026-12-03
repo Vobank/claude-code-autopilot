@@ -33,7 +33,7 @@ Aus einer Shell: `claude plugin marketplace add Vobank/claude-code-autopilot && 
 enable autopilot for 1 hour
 ```
 
-(ru: `включи автопилот на 1 час`) Nach einer Stunde stoppt er von selbst; um früher zu beenden, drücke Esc und sage `stop`.
+(ru: `включи автопилот на 1 час`) Nach einer Stunde stoppt er von selbst; um früher zu beenden, sage `turn off autopilot` (ein einfaches `stop` pausiert nur).
 
 Optional: `/plugin install autopilot-panel@vobank` fügt ein Live-Panel neben dem Chat hinzu (siehe [panel/README.md](panel/README.md)); `/plugin install autopilot-remote@vobank` fügt einen kleinen lokalen Server und eine App hinzu, um den Lauf vom Handy aus zu beobachten und zu steuern (siehe [remote/README.md](remote/README.md)).
 
@@ -46,7 +46,7 @@ Optional: `/plugin install autopilot-panel@vobank` fügt ein Live-Panel neben de
 | `enable autopilot` · `/autopilot:autopilot` · `включи автопилот` | Startet. Gibt es ein Log, wird dort weitergemacht, wo es aufgehört hat |
 | `autopilot for 3 hours` · `autopilot until 8 am` | Startet mit Deadline; der Hook schaltet pünktlich ab |
 | Esc → `how much is left?` · `/autopilot:status` | Fortschritt in %, Restzeit als Spanne, größte offene Blöcke, was auf dich wartet, Limits. Die Arbeit läuft weiter |
-| Esc → `stop` · `/autopilot:stop` | Speichert, committet und fasst zusammen: Erledigtes, zu prüfende Entscheidungen, was auf dich wartet |
+| `turn off autopilot` · `/autopilot:stop` | Ein einfaches `stop` pausiert nur (die nächste Nachricht setzt fort). Speichert, committet und fasst zusammen: Erledigtes, zu prüfende Entscheidungen, was auf dich wartet |
 | `roll everything back` | Zeigt, was verloren ginge, und setzt nach deiner Bestätigung auf das Tag `autopilot-start-…` zurück. Dein eigener Branch bleibt unberührt |
 | `remove autopilot completely` | Entfernt den Hook, stellt deine Statuszeile wieder her und löscht die Dateien |
 
@@ -97,6 +97,6 @@ Optionale Datei `~/.claude/autopilot.conf` (Standardwerte angegeben):
 - **Rollback und Branch.** Autopilot legt zuerst den Branch `autopilot/YYYYMMDD-HHMM` an, committet dort deine uncommitteten Änderungen an *getrackten* Dateien als „State before autopilot“ und setzt das Tag `autopilot-start-…`. Dein ursprünglicher Branch bleibt unberührt. Jeder Schritt ist ein eigener lokaler Commit nur der geänderten Dateien (nie `git add -A`).
 - **Keine echten Zugangsdaten.** Keine echten Konten, API-Keys, kostenpflichtigen APIs oder Produktivsysteme; nichts wird global installiert. Für lange unbeaufsichtigte Läufe ist ein Container oder eine VM am sichersten.
 - **Ehrlichkeit.** Tests oder Gates abzuschwächen, Häkchen ohne Prüfung zu setzen und den Fortschritt aufzublasen ist ausdrücklich verboten.
-- **Schutz vor Leerlauf.** Sechs Stopp-Versuche in Folge ohne Fortschritt schalten Autopilot ab.
+- **Schutz vor Leerlauf.** Drei Stopp-Versuche in Folge ohne Fortschritt schalten Autopilot ab.
 
 Vollständige Dokumentation: [README.md (Englisch)](README.md).

@@ -31,7 +31,7 @@
 enable autopilot for 1 hour
 ```
 
-(ru: `включи автопилот на 1 час`) 它会在一小时后自行停止;想提前结束,按 Esc 并说 `stop`。
+(ru: `включи автопилот на 1 час`) 它会在一小时后自行停止;想提前结束,说 `turn off autopilot`(单独说 `stop` 只会暂停)。
 
 可选:`/plugin install autopilot-panel@vobank` 会在聊天旁添加实时面板(见 [panel/README.md](panel/README.md));`/plugin install autopilot-remote@vobank` 会添加一个本地小型服务器和应用,用手机查看并控制运行(见 [remote/README.md](remote/README.md))。
 
@@ -44,7 +44,7 @@ enable autopilot for 1 hour
 | `enable autopilot` · `/autopilot:autopilot` · `включи автопилот` | 启动。如果已有日志,则从上次中断处继续 |
 | `autopilot for 3 hours` · `autopilot until 8 am` | 带截止时间启动;到点由 hook 关闭 |
 | Esc → `how much is left?` · `/autopilot:status` | 完成度(%)、剩余时间(区间)、主要剩余部分、等你处理的事项、额度。工作继续进行 |
-| Esc → `stop` · `/autopilot:stop` | 保存、提交并总结:已完成的工作、待你审阅的决定、等你处理的事项 |
+| `turn off autopilot` · `/autopilot:stop` | 单独说 `stop` 只会暂停(下一条消息会继续)。保存、提交并总结:已完成的工作、待你审阅的决定、等你处理的事项 |
 | `roll everything back` | 先列出将丢失的内容,经你确认后重置到标签 `autopilot-start-…`。你自己的分支不受影响 |
 | `remove autopilot completely` | 移除 hook,恢复你的状态栏,并删除它的文件 |
 
@@ -89,6 +89,6 @@ enable autopilot for 1 hour
 - **回滚与分支。** Autopilot 首先创建并切换到分支 `autopilot/YYYYMMDD-HHMM`,把你对*已跟踪*文件的未提交改动以“State before autopilot”提交到该分支,然后打上标签 `autopilot-start-…`。你的原分支不受影响。之后每一步都是独立的本地提交,只包含它改动的文件(绝不使用 `git add -A`)。
 - **不使用真实凭据。** 不使用你的真实账户、API 密钥、付费 API 或生产系统,也不做任何全局安装。对于长时间无人值守的运行,容器或虚拟机最为安全。
 - **诚实原则。** 明确禁止削弱测试或门禁、未经验证就打勾、夸大完成度。
-- **空转保护。** 连续六次无进展的停止尝试会关闭 autopilot。
+- **空转保护。** 连续三次无进展的停止尝试会关闭 autopilot。
 
 完整文档:[README.md(英文)](README.md)。
