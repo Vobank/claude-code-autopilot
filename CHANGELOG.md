@@ -6,6 +6,12 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions follo
 
 ### Changed (token diet — measured in Arena 01.12: same score at 3–4× the cost on Sonnet, 20–36× on Haiku)
 
+- The autopilot skill (`SKILL.md`, loaded into every run) is half as long: 33.8 KB → 16.9 KB. Rare procedures moved
+  to references read only when needed: phone decisions (`references/decisions.md`), worktree mode
+  (`references/worktree.md`), the state-file list (`references/start-manual.md`); the canary and receipt details were
+  already in `review.md` and `engineering.md`. No rule was dropped (checked rule by rule against the old text). Fixed on
+  the way: the Convergence command printed as `printf 'converged` + a line break instead of `printf 'converged
+'`.
 - Convergence is now a real exit: the model writes `converged` to `.claude/autopilot/stop`, and the Stop hook switches
   autopilot off only when the last strict review recorded in this run (`autopilot-receipt.py review`) is nits-only at a
   commit of this run. Before, the flag guard left no way out, and finished runs kept adding tests for 4–17 more turns

@@ -106,7 +106,8 @@ Status: accepted · Date: <YYYY-MM-DD>
 
 # Bar (definition of a finished professional product)
 (10–30 verifiable criteria — what a strong professional team would ship; under each, `check: <command>`
-when a command can prove it — exit 0 = met, read-only, minutes at most — else `judged by: review #N`)
+when a command can prove it — exit 0 = met, read-only, minutes at most — else `judged by: review #N`; keep both
+keys in English, literally, whatever the log's language: the verify script parses them)
 - [ ] Every CLI error names the bad input and exits non-zero
   check: bash tests/cli-errors.sh
 - [ ] The README quick start works on a clean checkout
