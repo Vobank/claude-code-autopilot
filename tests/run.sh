@@ -911,6 +911,10 @@ else ok "doctor git checks skipped (no git)"; fi
 doc_case; rm -rf "$A"; mkdir -p "$C/elsewhere"; printf 'session=x\n' > "$C/elsewhere/on"
 if mklink "$C/elsewhere" "$A"; then doc; dexpect "linked state folder: refused" 1 ".claude/autopilot is a symbolic link"
 else ok "doctor linked state folder (skipped: no symlinks here)"; fi
+doc_case; rm -rf "$A"; mkdir -p "$C/v1proj/.claude/autopilot"
+if mklink "$C/v1proj/.claude/autopilot" "$A"; then doc; dexpect "v1 shared-folder layout: refused, names the project and the migration guide" 1 "the old v1 shared-folder layout"
+  case "$OUT" in *v1proj*"remove only the link"*"migrate-to-plugin.md"*) ok "...the fix names the project and says to remove only the link" ;; *) bad "doctor v1 link fix" "$OUT" ;; esac
+else ok "doctor v1 linked state folder (skipped: no symlinks here)"; fi
 doc_case; rm -rf "$P/.git"; doc; dexpect "run in a folder without git: a warning, not a failure" 0 "a run exists here but the project is not a git repository"
 # CLAUDE_CONFIG_DIR.
 doc_case; mv "$CFG" "$C/cfg"; mkdir -p "$H/.claude"; sed 's#\$HOME/.claude#$CLAUDE_CONFIG_DIR#' "$C/cfg/settings.json" > "$C/s" && mv "$C/s" "$C/cfg/settings.json"

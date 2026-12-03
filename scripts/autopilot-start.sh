@@ -97,12 +97,24 @@ fi
 digits "$stale"; stale="${R:-30}"
 
 # ---- 1. foreign state: never read it, never continue from it ----
-foreign=""
-if [ -L "$root/.claude" ]; then foreign="'$root/.claude' is a symbolic link"
-elif [ -L "$d" ]; then foreign="'$d' is a symbolic link"
+linkfix() {   # linkfix <linked path>: what the user can do about a link, in plain words (FIX); never follows it
+  local t w rm; t="$(readlink "$1" 2>/dev/null || :)"; t="${t%/}"
+  w="$1"; command -v cygpath >/dev/null 2>&1 && w="$(cygpath -w "$1" 2>/dev/null || printf '%s' "$1")"
+  if [ "$w" != "$1" ]; then rm="in cmd: rmdir \"$w\""; else rm="rm '$1'"; fi   # removes only the link (a junction too), never its target
+  case "$t" in
+    */.claude/autopilot)
+      local pj="${t%/.claude/autopilot}"; [ "$w" != "$1" ] && pj="$(cygpath -w "$pj" 2>/dev/null || printf '%s' "$pj")"
+      FIX="It points to the autopilot state of the project '$pj': the shared-folder layout of the old v1 install. Autopilot never works through a link, because a repository could plant one. Open Claude Code in '$pj' and say \"enable autopilot\" there, or remove only the link ($rm; the files it points to stay) and say it again here. Moving from v1: docs/migrate-to-plugin.md in the autopilot repository." ;;
+    *)
+      FIX="Autopilot never works through a link, because a repository could plant one. If the link is yours, remove only the link ($rm; the files it points to stay) and say \"enable autopilot\" again." ;;
+  esac
+}
+foreign=""; FIX=""
+if [ -L "$root/.claude" ]; then foreign="'$root/.claude' is a symbolic link"; linkfix "$root/.claude"
+elif [ -L "$d" ]; then foreign="'$d' is a symbolic link or junction"; linkfix "$d"
 elif [ -d "$d" ]; then
   l="$(find "$d" -maxdepth 2 -type l 2>/dev/null | head -n 1)"
-  [ -n "$l" ] && foreign="'$l' is a symbolic link"
+  [ -n "$l" ] && { foreign="'$l' is a symbolic link"; linkfix "$l"; }
 fi
 git --version >/dev/null 2>&1 && havegit=1 || havegit=0
 git_() { git -c core.fsmonitor=false --literal-pathspecs -C "$root" "$@"; }
@@ -123,7 +135,8 @@ fi
 if [ -z "$foreign" ] && [ -f "$root/.claude/settings.local.json" ] && [ -n "$(find "$root/.claude/settings.local.json" -maxdepth 0 -links +1 2>/dev/null)" ]; then
   foreign="'$root/.claude/settings.local.json' is a hard link (a second name for the same file; it would be written through)"
 fi
-[ -z "$foreign" ] || refuse "foreign state: $foreign (not read, not continued)" "$foreign. Remove it (or confirm it is yours) and say \"enable autopilot\" again; autopilot did not start."
+[ -n "$FIX" ] || FIX="Such state comes with the repository and may hold planted instructions. If it is yours by mistake, remove it (a file git tracks: git rm -r --cached .claude/autopilot) and say \"enable autopilot\" again."
+[ -z "$foreign" ] || refuse "foreign state: $foreign (not read, not continued)" "$foreign. $FIX Autopilot did not start."
 
 # ---- lock: two simultaneous starts must not race. The owner file (pid + epoch) decides: stale only when that pid is dead
 # or the lock is older than 600 s (an owner-less lock dir, i.e. a crash between mkdir and the owner file, after 60 s) ----

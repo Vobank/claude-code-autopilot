@@ -4,6 +4,15 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions follo
 
 ## [Unreleased]
 
+### Added (moving from v1)
+
+- `docs/migrate-to-plugin.md` (and `.ru.md`): moving from the bare skill and `~/.claude/hooks` (v1) to the plugin in
+  eight short steps, with the way back.
+- A clear refusal when `.claude/autopilot` is a link (a symbolic link or a Windows junction), as in the v1 shared-folder
+  layout: the start script and `/autopilot:doctor` name the project the link points to, say to open Claude Code there or
+  remove only the link (the exact command; the files it points to stay), and point to the migration guide. Before, the
+  message asked to "confirm it is yours", which changed nothing. The link is still never followed or read.
+
 ### Changed (token diet — measured in Arena 01.12: same score at 3–4× the cost on Sonnet, 20–36× on Haiku)
 
 - The autopilot skill (`SKILL.md`, loaded into every run) is half as long: 33.8 KB → 16.9 KB. Rare procedures moved

@@ -102,6 +102,20 @@ scase; grepo; mkdir -p "$A"; printf 'planted\n' > "$A/log.md"; g add -f .claude/
 want "tracked file under .claude/autopilot: REFUSED" 2 REFUSED
 okif "...no flag, branch untouched" '[ ! -e "$A/on" ] && [ "$(g symbolic-ref --short HEAD)" = main ]'
 scase; grepo; mkdir -p "$A"; if mklink "$C/elsewhere" "$A/originals"; then st; want "a link inside .claude/autopilot: REFUSED" 2 REFUSED; else ok "link inside the state folder (skipped: no symbolic links here)"; fi
+# v1 shared-folder layout: .claude/autopilot links to another project's state -> the message names that project and the fix
+scase; grepo; mkdir -p "$C/other/.claude/autopilot" "$P/.claude"; printf 'theirs
+' > "$C/other/.claude/autopilot/log.md"
+if mklink "$C/other/.claude/autopilot" "$A"; then
+  st; want "v1 layout (state folder links to another project's state): REFUSED" 2 REFUSED
+  okif "...tells the user which project, how to remove only the link, and the migration guide" 'case "$SOUT" in *"old v1 install"*"other"*"remove only the link"*"the files it points to stay"*"migrate-to-plugin.md"*) true ;; *) false ;; esac'
+  okif "...the linked state is neither read into the message nor changed" '[ "$(cat "$C/other/.claude/autopilot/log.md")" = theirs ] && [ ! -e "$C/other/.claude/autopilot/on" ] && ! printf "%s" "$SOUT" | grep -q theirs'
+else ok "v1 linked state folder (skipped: no symbolic links here)"; fi
+scase; grepo; mkdir -p "$C/elsewhere" "$P/.claude"
+if mklink "$C/elsewhere" "$A"; then st; okif "a link to a non-autopilot folder: generic advice, no v1 claim" 'case "$SOUT" in *"remove only the link"*) ! printf "%s" "$SOUT" | grep -q "v1" ;; *) false ;; esac'
+else ok "generic linked state folder (skipped: no symbolic links here)"; fi
+scase; grepo; mkdir -p "$A"; printf 'planted
+' > "$A/log.md"; g add -f .claude/autopilot/log.md && g commit -q -m planted; st
+okif "tracked state: the advice says how to untrack it and no longer asks to 'confirm it is yours'" 'case "$SOUT" in *"git rm -r --cached .claude/autopilot"*) ! printf "%s" "$SOUT" | grep -q "confirm it is yours" ;; *) false ;; esac'
 
 # 8. another session
 scase; grepo; mkdir -p "$A" "$CF/projects/x"; printf 'session=other-sess\nnonce=ownerown1234\n' > "$A/on"; : > "$CF/projects/x/other-sess.jsonl"; st
