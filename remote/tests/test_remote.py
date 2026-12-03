@@ -1424,8 +1424,12 @@ class DecisionDocs(unittest.TestCase):
         log_tpl = tpl.split("## Autopilot log", 1)[1]
         self.assertEqual([d["id"] for d in ar.parse_decisions(log_tpl)], ["D-4", "D-1", "D-3", "D-2"])
         self.assertIn("Decisions from the phone", skill)   # the instruction the server sends points here
-        for words in ("approve D-n", "veto D-n", "explain D-n", "[vetoed]", "- Why:", "git revert"):
+        self.assertIn("references/decisions.md", skill)    # ... and the skill sends the model on to the full procedure
+        ref = (REPO / "skills" / "autopilot" / "references" / "decisions.md").read_text(encoding="utf-8")
+        for words in ("approve D-n", "veto D-n", "explain D-n"):
             self.assertIn(words, skill)
+        for words in ("approve D-n", "veto D-n", "explain D-n", "[vetoed]", "- Why:", "git revert", "--check D-n"):
+            self.assertIn(words, ref)
         self.assertIn("## 4. The log", skill)
 
 
