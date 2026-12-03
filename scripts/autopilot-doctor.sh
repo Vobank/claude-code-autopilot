@@ -799,14 +799,16 @@ if [ "$family" = 1 ]; then
       n=$((n + 1)); [ "$n" -le 2000 ] || break
       ln="${ln%$'\r'}"; ln="${ln#$'\xef\xbb\xbf'}"; ln="${ln#"${ln%%[![:space:]]*}"}"
       case "$ln" in ""|"#"*|";"*) continue ;;
-        "["*"]") sec="${ln#[}"; sec="${sec%]}"; sec="${sec// /}"; case "$sec" in [Ff]resh-web|[Aa]rms|[Aa]utopilot) ;; *) sane "$sec"; pother="$pother${pother:+, }[$R]" ;; esac; continue ;;
+        "["*"]") sec="${ln#[}"; sec="${sec%]}"; sec="${sec#"${sec%%[![:space:]]*}"}"; sec="${sec%"${sec##*[![:space:]]}"}"   # any case, as the products read it
+          case "$sec" in [Ff][Rr][Ee][Ss][Hh]-[Ww][Ee][Bb]) sec=fresh-web ;; [Aa][Rr][Mm][Ss]) sec=arms ;; [Aa][Uu][Tt][Oo][Pp][Ii][Ll][Oo][Tt]) sec=autopilot ;;
+            *) sane "$sec"; pother="$pother${pother:+, }[$R]"; sec="" ;; esac; continue ;;
       esac
       k="${ln%%[=:]*}"; k="${k%"${k##*[![:space:]]}"}"; [ "$k" = "$ln" ] && continue
-      case "$k" in *[!A-Za-z0-9_-]*|"") k="(odd key)" ;; esac
+      case "$k" in *[!A-Za-z0-9_-]*|"") k="(odd key)" ;; *[A-Z]*) k="$(printf '%s' "$k" | tr 'A-Z' 'a-z')" ;; esac
       case "$sec" in
-        [Ff]resh-web) pfw="$pfw${pfw:+, }$k" ;;
-        [Aa]rms) par="$par${par:+, }$k"; case "$armsafe" in *" $k "*) ;; *) armweak="$armweak${armweak:+, }$k" ;; esac ;;
-        [Aa]utopilot) pap="$pap${pap:+, }$k" ;;
+        fresh-web) pfw="$pfw${pfw:+, }$k" ;;
+        arms) par="$par${par:+, }$k"; case "$armsafe" in *" $k "*) ;; *) armweak="$armweak${armweak:+, }$k" ;; esac ;;
+        autopilot) pap="$pap${pap:+, }$k" ;;
       esac
     done < "$vb"
     ok "family profile $vb: [fresh-web] ${pfw:-nothing}; [arms] ${par:-nothing} (each product's doctor shows what it took)"
