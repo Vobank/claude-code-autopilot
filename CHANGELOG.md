@@ -13,6 +13,9 @@ these versions; this section becomes `[2.1.0]` on release.
   `[arms]` keys (fresh-web and arms read them since 03.12; environment variables win), a warning for each arms key that
   can weaken host safety, for an `[autopilot]` section (autopilot does not read it: use `autopilot.conf`), for a section
   no product reads, and for a linked or oversized file that every product ignores. Read-only, builtins, bounded.
+  Section names ignore case, as the products read them.
+- The taint guard treats `vobank.conf` as sensitive wherever `CLAUDE_CONFIG_DIR` points (a write to it, or a command
+  that mentions it, asks while the session is tainted): it can loosen arms and fresh-web for every project.
 
 ### Added (moving from v1)
 
