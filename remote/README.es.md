@@ -36,6 +36,7 @@ Para desemparejar todos los móviles, detén el servidor e inícialo de nuevo co
 | Ver el estado | Lee `.claude/autopilot/on` y `log.md`; los límites salen de `~/.claude/autopilot-usage`, frente a `five_hour_limit` / `weekly_limit` de `autopilot.conf` |
 | Enviar una instrucción | Escribe un archivo, `<config>/autopilot-remote/inbox/<owner session id>/<time>-<rand>.msg` (fuera del proyecto, escrito de forma atómica; como máximo 20 sin entregar, de 2000 caracteres cada una). En su siguiente parada, el hook Stop de la sesión propietaria se las entrega a Claude, en orden y completas, como un mensaje tuyo, las renombra a `.sent` y las borra en la siguiente parada del turno que iniciaron (si ese motivo se perdió, un turno nuevo las recibe otra vez, marcadas como «reenviado», dentro del día siguiente a la entrega). |
 | Detener | Escribe `.claude/autopilot/stop` (el mismo archivo que usa el Stop del panel de autopilot). Claude termina el paso actual, hace commit y resume. |
+| Pausa / Reanudar | Escribe o borra `.claude/autopilot/paused-user`. Claude termina el paso actual y espera; Reanudar borra el archivo. Si Claude ya está inactivo, escribe cualquier mensaje en el ordenador. |
 | Abrir el registro | Muestra `log.md` (hasta los últimos 64 KB) |
 
 Para hablar con una sesión que **no** está en autopilot, usa Remote Control en la app oficial de Claude. Autopilot Remote lo complementa con un panel de un vistazo y funciona sin cuenta de Claude en el móvil.
@@ -73,7 +74,7 @@ python3 remote/server/autopilot_remote.py --project . --local --host https://<pc
 - **Sin endpoint de emparejamiento.** El servidor escribe `<config>/autopilot-remote/pair.html` como archivo local privado y lo abre; `/pair` y `/pair/info` no existen, así que un proxy inverso o un túnel no pueden filtrar el token.
 - **Limitación:** solo se cuentan las firmas fallidas (20 por dirección cada 10 minutos); una firma válida nunca se bloquea. Máximo 32 conexiones (8 por dirección), cuerpo de petición de hasta 16 KB.
 - **Las instrucciones viven fuera del proyecto:** `<config>/autopilot-remote/inbox/<session id>/*.msg`, un archivo por mensaje, escrito de forma atómica; como máximo 20 sin entregar, de 2000 caracteres. Nada dentro del proyecto se trata como mensaje del móvil, así que un repositorio clonado no puede plantar uno.
-- **Superficie de escritura estrecha:** el servidor solo escribe esos archivos de mensaje y `stop` (en los proyectos que indicaste, solo mientras autopilot funciona). Nunca ejecuta comandos ni lee otros archivos.
+- **Superficie de escritura estrecha:** el servidor solo escribe esos archivos de mensaje y `stop`, `paused-user` (en los proyectos que indicaste, solo mientras autopilot funciona). Nunca ejecuta comandos ni lee otros archivos.
 - **Las instrucciones son entrada de confianza por diseño:** quien tenga el token puede decirle a Claude qué hacer, igual que escribiendo en el chat. Trata la página de emparejamiento y `~/.claude/autopilot-remote.json` como una contraseña; `--new-token` revoca todos los móviles.
 
 Documentación completa: [README.md (inglés)](README.md)

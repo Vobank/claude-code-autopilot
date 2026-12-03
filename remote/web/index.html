@@ -41,8 +41,8 @@
     </section>
 
     <section id="limits" class="card limits" hidden>
-      <div class="limit"><div class="lrow"><span data-i18n="five">5-hour limit</span><span id="fiveVal">—</span></div><div class="bar"><i id="fiveBar"></i></div><div class="muted small" id="fiveReset"></div></div>
-      <div class="limit"><div class="lrow"><span data-i18n="week">Weekly limit</span><span id="weekVal">—</span></div><div class="bar"><i id="weekBar"></i></div><div class="muted small" id="weekReset"></div></div>
+      <div class="limit"><div class="lrow"><span data-i18n="five">5-hour limit</span><span class="lval" id="fiveVal">—</span></div><div class="bar"><i id="fiveBar"></i></div><div class="muted small" id="fiveReset"></div></div>
+      <div class="limit"><div class="lrow"><span data-i18n="week">Weekly limit</span><span class="lval" id="weekVal">—</span></div><div class="bar"><i id="weekBar"></i></div><div class="muted small" id="weekReset"></div></div>
     </section>
 
     <div id="projects"></div>
@@ -58,7 +58,7 @@
       </div>
       <p class="goal muted"></p>
       <dl class="facts">
-        <div class="fact readiness"><dt data-i18n="readiness">Readiness</dt><dd></dd></div>
+        <div class="fact readiness"><dt data-i18n="readiness">Readiness</dt><dd></dd><div class="pbar" hidden><i></i></div></div>
         <div class="fact next"><dt data-i18n="next">Working on</dt><dd></dd></div>
         <div class="fact done"><dt data-i18n="lastDone">Last done</dt><dd></dd></div>
         <div class="fact deadline"><dt data-i18n="deadline">Deadline</dt><dd></dd></div>
@@ -74,6 +74,7 @@
       </details>
       <p class="muted small offhint" data-i18n="offHint" hidden></p>
       <p class="muted small offhint stophint" hidden></p>
+      <p class="muted small offhint pausehint" data-i18n="pausedHint" hidden>Paused. Resume here or type any message at the computer.</p>
       <form class="send">
         <label class="sr-only" data-i18n="instruction">Instruction for Claude</label>
         <textarea rows="2" maxlength="2000" data-i18n-placeholder="instructionPh" placeholder="Instruction for Claude…"></textarea>
@@ -84,6 +85,7 @@
       </form>
       <div class="actions">
         <button type="button" class="ghost logBtn" data-i18n="openLog">Open log</button>
+        <button type="button" class="warn pauseBtn">Pause</button>
         <button type="button" class="danger stopBtn" data-i18n="stop">Stop autopilot</button>
       </div>
     </section>
