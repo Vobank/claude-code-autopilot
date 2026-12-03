@@ -1,7 +1,8 @@
 # One profile for the Vobank family (`vobank.conf`) — design
 
-Status: design, 26.11.2026. Not implemented. Implement after the pending branches are committed and merged
-(it touches autopilot, fresh-web and arms, which all have uncommitted work now).
+Status: design 26.11.2026; v1 implemented 03.12.2026 in fresh-web (49a1b5c) and arms (22abc4b) with a shared,
+byte-identical loader, and listed by `/autopilot:doctor --family`. Not yet: autopilot reading `[autopilot]` (its
+settings stay in `autopilot.conf`), an installer template (`install --profile`), strict review rounds.
 
 ## Problem
 

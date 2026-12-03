@@ -7,6 +7,13 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions follo
 Next release: autopilot 2.1.0 (the Stop hook's behaviour changed), autopilot-panel 0.2.0. The manifests already carry
 these versions; this section becomes `[2.1.0]` on release.
 
+### Added (family profile)
+
+- `/autopilot:doctor --family` lists what the Vobank family profile `~/.claude/vobank.conf` sets: the `[fresh-web]` and
+  `[arms]` keys (fresh-web and arms read them since 03.12; environment variables win), a warning for each arms key that
+  can weaken host safety, for an `[autopilot]` section (autopilot does not read it: use `autopilot.conf`), for a section
+  no product reads, and for a linked or oversized file that every product ignores. Read-only, builtins, bounded.
+
 ### Added (moving from v1)
 
 - Switching off understands natural phrasing: the whole short message may be "disable autopilot", "turn autopilot

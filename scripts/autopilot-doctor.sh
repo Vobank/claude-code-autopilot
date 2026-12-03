@@ -787,6 +787,34 @@ if [ "$family" = 1 ]; then
     esac
   else ok "arms: Windows Sandbox check skipped (not Windows)"; fi
 
+  # 7. the family profile <config>/vobank.conf: which product sections set which keys (each product's own doctor shows
+  #    what it took and why it ignored the rest). Read with builtins, bounded (64 KiB, 2000 lines); never a link.
+  vb="$cfgdir/vobank.conf"
+  if [ -L "$vb" ]; then warn "family profile $vb is a symbolic link: every product ignores it" "fix: make it a regular file"
+  elif [ ! -f "$vb" ]; then ok "family profile: none ($vb is optional; environment variables and autopilot.conf work without it)"
+  elif [ "$(wc -c < "$vb" 2>/dev/null | tr -d ' ')" -gt 65536 ]; then warn "family profile $vb is larger than 64 KiB: every product ignores it" "fix: keep only the settings you need"
+  else
+    sec=""; pfw=""; par=""; pap=""; pother=""; n=0; armsafe=" max_side settle_ms draw_cursor auto_screenshot world_start_timeout world_idle_stop_min sandbox_memory_mb "; armweak=""
+    while IFS= read -r ln || [ -n "$ln" ]; do
+      n=$((n + 1)); [ "$n" -le 2000 ] || break
+      ln="${ln%$'\r'}"; ln="${ln#$'\xef\xbb\xbf'}"; ln="${ln#"${ln%%[![:space:]]*}"}"
+      case "$ln" in ""|"#"*|";"*) continue ;;
+        "["*"]") sec="${ln#[}"; sec="${sec%]}"; sec="${sec// /}"; case "$sec" in [Ff]resh-web|[Aa]rms|[Aa]utopilot) ;; *) sane "$sec"; pother="$pother${pother:+, }[$R]" ;; esac; continue ;;
+      esac
+      k="${ln%%[=:]*}"; k="${k%"${k##*[![:space:]]}"}"; [ "$k" = "$ln" ] && continue
+      case "$k" in *[!A-Za-z0-9_-]*|"") k="(odd key)" ;; esac
+      case "$sec" in
+        [Ff]resh-web) pfw="$pfw${pfw:+, }$k" ;;
+        [Aa]rms) par="$par${par:+, }$k"; case "$armsafe" in *" $k "*) ;; *) armweak="$armweak${armweak:+, }$k" ;; esac ;;
+        [Aa]utopilot) pap="$pap${pap:+, }$k" ;;
+      esac
+    done < "$vb"
+    ok "family profile $vb: [fresh-web] ${pfw:-nothing}; [arms] ${par:-nothing} (each product's doctor shows what it took)"
+    [ -z "$armweak" ] || warn "family profile sets arms keys that can weaken host safety: $armweak" "check you want them: arms takes them only from a file no other user can write (POSIX), and host control still needs Allow"
+    [ -z "$pap" ] || warn "family profile has an [autopilot] section ($pap): autopilot does not read it yet" "fix: put autopilot settings in $cfgdir/autopilot.conf"
+    [ -z "$pother" ] || warn "family profile has sections no product reads: $pother" "fix: use [fresh-web], [arms] (autopilot: autopilot.conf)"
+  fi
+
   # 6. fresh-web and arms: configured where the user, not a repository, decides. MCP server names come from the user
   #    scope and this project's own entry in ~/.claude.json, plus .mcp.json servers the user enabled
   #    (enabledMcpjsonServers, or enableAllProjectMcpServers in the user's own files),

@@ -935,6 +935,19 @@ fam_case; before="$(snap)"; fdoc
 case "$OUT" in *"family (fresh-web, arms, remote; read-only)"*) ok "--family: the family section is printed" ;; *) bad "family section" "$OUT" ;; esac
 [ "$(snap)" = "$before" ] && ok "--family is read-only: no file changed" || bad "family wrote" "$(diff <(echo "$before") <(snap) | head -5)"
 case "$OUT" in *"python 3.12 (python3)"*) ok "family: Python 3.9+ found" ;; *) bad "family python" "$OUT" ;; esac
+# The family profile (vobank.conf): optional; its sections and keys listed (BOM and CRLF read), weakening arms keys, an
+# [autopilot] section and unknown sections warned about; a link or an oversized file is ignored by every product.
+case "$OUT" in *"family profile: none ("*"vobank.conf is optional"*) ok "family profile: none is fine" ;; *) bad "family profile none" "$OUT" ;; esac
+mkdir -p "$H/.claude"; printf '\xef\xbb\xbf# profile\r\n[fresh-web]\r\nregion = de-DE\r\nrender: off\r\n[arms]\r\nmax_side = 900\r\nallow_host = 1\r\n[autopilot]\r\nweekly_limit = 60\r\n[foo]\r\nx=1\r\n' > "$H/.claude/vobank.conf"
+before="$(snap)"; fdoc
+case "$OUT" in *"[fresh-web] region, render; [arms] max_side, allow_host"*) ok "family profile: sections and keys listed (BOM, CRLF)" ;; *) bad "family profile keys" "$OUT" ;; esac
+case "$OUT" in *"arms keys that can weaken host safety: allow_host"*) ok "family profile: a weakening arms key is a warning (max_side is not)" ;; *) bad "family profile weak" "$OUT" ;; esac
+case "$OUT" in *"[autopilot] section (weekly_limit): autopilot does not read it yet"*"no product reads: [foo]"*) ok "family profile: [autopilot] and unknown sections are warned about" ;; *) bad "family profile sections" "$OUT" ;; esac
+[ "$(snap)" = "$before" ] && ok "family profile check is read-only" || bad "family profile wrote" "changed"
+rm -f "$H/.claude/vobank.conf"; printf '[arms]\nmax_side = 1\n' > "$C/elsewhere.conf"
+if mklink "$C/elsewhere.conf" "$H/.claude/vobank.conf"; then fdoc; case "$OUT" in *"vobank.conf is a symbolic link: every product ignores it"*) ok "family profile: a linked file is reported as ignored" ;; *) bad "family profile link" "$OUT" ;; esac
+else ok "family profile link (skipped: no symbolic links here)"; fi
+rm -f "$H/.claude/vobank.conf"
 doc_case; doc; case "$OUT" in *"family ("*) bad "no --family" "section printed without the flag: $OUT" ;; *) ok "without --family the report is unchanged (no family section)" ;; esac
 # Exit code: the family section only warns.
 fam_case; fdoc; [ "$CODE" = 0 ] && ok "family: warnings never fail the doctor (exit 0)" || bad "family exit" "exit $CODE: $OUT"
