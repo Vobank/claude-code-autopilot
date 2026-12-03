@@ -8,6 +8,7 @@ also wrapped as an Android APK) and a JSON API, every call signed with the pairi
     GET  /api/log?id=<project>  the run's log.md
     POST /api/message           {"id", "text"}: an instruction for the run
     POST /api/stop              {"id"}: ask the run to stop cleanly
+    POST /api/pause             {"id", "pause": true|false}: pause the run (it ends its turn and waits) or lift the pause
     GET  /api/decisions?id=<project>   the log's "Decisions to review" items (D-1, D-2...)
     POST /api/decisions         {"id", "decision": "D-7", "fp": "<8 hex>", "action": "approve|veto|explain", "note"}: queued
                                 as an instruction ("veto D-7: ...") exactly like a message
@@ -24,6 +25,8 @@ Security model (details in README.md, "Security"):
   sends them again (within a day) if Claude Code may have dropped it. A repository can therefore never
   plant an "instruction from the user". Inboxes of sessions inactive for a week are removed here.
 - Stop writes <project>/.claude/autopilot/stop, the file the autopilot panel's Stop button uses.
+- Pause writes <project>/.claude/autopilot/paused-user: the Stop hook then lets the session end its turn
+  instead of continuing; resume removes it (a message typed at the computer lifts it too).
 
 Python 3.9+ standard library only. Nothing is sent anywhere: the server only answers requests.
 Run `python3 autopilot_remote.py --help`.
@@ -543,6 +546,7 @@ class Project:
         out.update(parse_log(_read_head(self.state / "log.md", MAX_LOG) or ""))
         f = self.flag()
         dec = self.decisions(f["owner"] if f else "")
+        out["paused"] = _regular(self.state / "paused-user")
         out["decisions_open"] = sum(1 for d in dec if d["status"] == "open")
         out["decisions_total"] = len(dec)
         # Changes whenever a card would change (text, details, status, a request sent or delivered): the app
@@ -684,6 +688,18 @@ class Project:
             if path.is_symlink():
                 raise ApiError(HTTPStatus.CONFLICT, "stop file is a link; refusing to write", "link")
             path.write_text("stop=1\n", encoding="utf-8")
+
+
+    def set_paused(self, pause: bool) -> None:
+        with self.lock:
+            path = self.state / "paused-user"
+            if pause:
+                self._running_owner()
+                if path.is_symlink():
+                    raise ApiError(HTTPStatus.CONFLICT, "pause file is a link; refusing to write", "link")
+                path.write_text("paused=phone\n", encoding="utf-8")
+            elif path.is_symlink() or path.is_file():
+                path.unlink()
 
 
 _MESSAGE_SEQ = itertools.count()
@@ -1083,7 +1099,7 @@ def make_handler(remote: Remote):
         def do_POST(self) -> None:  # noqa: N802
             url = urlparse(self.path)
             try:
-                if url.path not in ("/api/message", "/api/stop", "/api/decisions", "/api/shutdown"):
+                if url.path not in ("/api/message", "/api/stop", "/api/pause", "/api/decisions", "/api/shutdown"):
                     return self._error(HTTPStatus.NOT_FOUND, "not found")
                 if url.path == "/api/shutdown" and self.client_address[0] not in ("127.0.0.1", "::1"):
                     return self._error(HTTPStatus.NOT_FOUND, "not found")   # `--stop` on this computer only
@@ -1114,6 +1130,14 @@ def make_handler(remote: Remote):
                     self._json(HTTPStatus.OK, {"ok": True, "queued": queued,
                                                "note": "queued: Claude gets it at the run's next step" if queued
                                                else "already waiting for the run's next step"})
+                elif url.path == "/api/pause":
+                    pause = data.get("pause")
+                    if not isinstance(pause, bool):
+                        raise ApiError(HTTPStatus.BAD_REQUEST, "pause must be true or false")
+                    project.set_paused(pause)
+                    self._json(HTTPStatus.OK, {"ok": True, "paused": pause, "note":
+                               "autopilot will finish the current step and wait" if pause else
+                               "pause lifted; if Claude is already idle, type any message at the computer to continue"})
                 else:
                     project.request_stop()
                     self._json(HTTPStatus.OK, {"ok": True, "note": "autopilot will finish the current step and stop"})
