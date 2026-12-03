@@ -4,14 +4,28 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions follo
 
 ## [Unreleased]
 
+Next release: autopilot 2.1.0 (the Stop hook's behaviour changed), autopilot-panel 0.2.0. The manifests already carry
+these versions; this section becomes `[2.1.0]` on release.
+
 ### Added (moving from v1)
 
+- Switching off understands natural phrasing: the whole short message may be "disable autopilot", "turn autopilot
+  off", "please stop the autopilot", "turn off autopilot, thanks" or «выключи автопилот, пожалуйста»; before, only the
+  exact "turn off autopilot" worked, and the flag guard then refused the model's stop. A longer text that only mentions
+  such a phrase never switches off.
 - `docs/migrate-to-plugin.md` (and `.ru.md`): moving from the bare skill and `~/.claude/hooks` (v1) to the plugin in
   eight short steps, with the way back.
 - A clear refusal when `.claude/autopilot` is a link (a symbolic link or a Windows junction), as in the v1 shared-folder
   layout: the start script and `/autopilot:doctor` name the project the link points to, say to open Claude Code there or
   remove only the link (the exact command; the files it points to stay), and point to the migration guide. Before, the
   message asked to "confirm it is yours", which changed nothing. The link is still never followed or read.
+
+### Fixed (start hung on commit signing)
+
+- The start's snapshot commit has a 45 s time limit. With signing that waits for a hardware key's touch or a passphrase
+  prompt nobody sees, the start used to hang for good with the new branch already checked out and a stale start lock
+  left behind. Now git is stopped (its whole process tree on Windows), a lock it left is removed, the branch and index
+  are put back, and the refusal says what to do (`git config commit.gpgsign false`, or a key without a touch).
 
 ### Changed (token diet — measured in Arena 01.12: same score at 3–4× the cost on Sonnet, 20–36× on Haiku)
 
@@ -87,7 +101,8 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions follo
   argument names this project's flag, `.claude/autopilot` or `.claude` (absolute under the project root, or relative to
   the hook input's `cwd` and a leading literal `cd`; globs, brace lists, `\`, any case; also inside `bash -c`,
   `powershell -Command`, `cmd /c`). The deny points at Convergence and at the absolute stop-file path. Allowed even
-  then: `.claude/autopilot/stop` exists or is written earlier in the same command, the flag has `stop=` or a passed
+  then: `.claude/autopilot/stop` exists or is written earlier in the same command (an empty one only with the user's
+  recorded stop request, see "only the user stops a run" above; `stop=1` from the panel or phone app always), the flag has `stop=` or a passed
   `until=`, or the flag is rewritten after the removal (start, take-over). Everything indirect is allowed on purpose
   (variables, `~`, `$( )`, `xargs` and pipes, `eval`/`iex`, extglob, `find` with other tests, `-Include`/`-Exclude`/
   `-Filter`/`-WhatIf`, `git rm --cached`, scripts), and writes are not guarded: an accident guard, not a sandbox, where
@@ -248,7 +263,6 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions follo
   in `scripts/autopilot-schedule.sh` (the hook carries a byte-identical copy, compared by a test). The status line
   (`⏱ rule`) and the review packet show the active rule. Tests use a fake clock, `AUTOPILOT_TEST_NOW`, honoured only with `AUTOPILOT_TEST=1`.
 
-Next release: autopilot 2.1.0 (the Stop hook's behaviour changed), autopilot-panel 0.2.0.
 ### Added
 - Run receipt wired into the skill: during a run the autopilot runs its quality gates through `autopilot-receipt.py gate` and records each strict review's verdict with `review`. New `--in <worktree>` for `isolation=worktree`: the gate runs in the worktree at its HEAD while the log stays in the project's `.claude/autopilot/` (before, the log would have landed in the worktree, where the review packet never reads it). README: where `tools/` and `scripts/` live after a plugin install.
 - `autopilot-lessons.sh list` on an empty store prints `no lessons`; `approve` without a terminal now exits 2 instead of 0.

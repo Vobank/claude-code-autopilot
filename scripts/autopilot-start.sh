@@ -118,6 +118,30 @@ elif [ -d "$d" ]; then
 fi
 git --version >/dev/null 2>&1 && havegit=1 || havegit=0
 git_() { git -c core.fsmonitor=false --literal-pathspecs -C "$root" "$@"; }
+# gcommit <git commit args...>: a snapshot commit with a time limit. Commit signing that waits for a hardware key's touch
+# or a passphrase prompt nobody sees would otherwise hang the start for good, with the branch already switched. On
+# timeout git is stopped (its whole process tree on Windows), an index.lock it left behind is removed (only if it was not
+# there before), and the caller's usual failure path puts the branch and index back.
+gcommit() {
+  local lim=45 out pid t0="$SECONDS" rc lockf hadlock=0
+  case "${AUTOPILOT_TEST:-}:${AUTOPILOT_SIGN_TIMEOUT:-}" in 1:[1-9]|1:[1-9][0-9]) lim="$AUTOPILOT_SIGN_TIMEOUT" ;; esac
+  lockf="$(git_ rev-parse --git-path index.lock 2>/dev/null)"; case "$lockf" in /*|[A-Za-z]:*) ;; ?*) lockf="$root/$lockf" ;; esac
+  [ -n "$lockf" ] && [ -e "$lockf" ] && hadlock=1
+  out="$(mktemp 2>/dev/null || printf '%s' "$d/.start-commit.$$")"
+  git_ "${hk[@]}" commit -q --no-verify "$@" > "$out" 2>&1 < /dev/null & pid=$!
+  while kill -0 "$pid" 2>/dev/null; do
+    if [ $((SECONDS - t0)) -ge "$lim" ]; then
+      if [ -r "/proc/$pid/winpid" ] && command -v taskkill >/dev/null 2>&1; then taskkill //F //T //PID "$(cat "/proc/$pid/winpid")" >/dev/null 2>&1; fi
+      kill "$pid" 2>/dev/null; wait "$pid" 2>/dev/null
+      [ "$hadlock" = 0 ] && [ -n "$lockf" ] && rm -f "$lockf"
+      rm -f "$out"
+      printf 'commit signing did not finish within %s s (a hardware key waiting for a touch, or a passphrase prompt?)' "$lim"
+      return 124
+    fi
+    sleep 0.1 2>/dev/null || sleep 1
+  done
+  wait "$pid"; rc=$?; cat "$out" 2>/dev/null; rm -f "$out"; return "$rc"
+}
 gtop() { git -c core.fsmonitor=false --literal-pathspecs -C "$top" "$@"; }   # for paths that git prints relative to the repository top
 if [ -z "$foreign" ] && [ "$havegit" = 1 ]; then
   t="$(git_ ls-files -- .claude/autopilot .claude/autopilot-log.md .claude/autopilot.on 2>/dev/null | head -n 1)"
@@ -501,7 +525,7 @@ else
     gl="$(gtop ls-files -s 2>/dev/null | awk '$1 == "160000" {sub(/^[^\t]*\t/, ""); print}' | head -n 20 | paste -sd, - | sed 's/,/, /g')"
     [ -n "$gl" ] && tell "nested repositories added only as a pointer, their uncommitted work is not in the rollback point: $gl"
     if git_ diff --cached --quiet 2>/dev/null; then ae="--allow-empty"; else ae=""; fi
-    gc="$(git_ "${hk[@]}" commit -q --no-verify $ae -m "State before autopilot" 2>&1)" || { fresh_undo; printf 'REFUSED: the snapshot commit failed: %s\ntell user: git could not make the "State before autopilot" commit (signing, identity or a hook); fix that (git config user.name / user.email, or the signing setup) and say "enable autopilot" again.\n' "$(printf '%s' "$gc" | head -n 2 | tr '\n' ' ')"; exit 2; }
+    gc="$(gcommit $ae -m "State before autopilot" 2>&1)" || { fresh_undo; printf 'REFUSED: the snapshot commit failed: %s\ntell user: git could not make the "State before autopilot" commit (signing, identity or a hook); fix that (git config user.name / user.email, or the signing setup) and say "enable autopilot" again.\n' "$(printf '%s' "$gc" | head -n 2 | tr '\n' ' ')"; exit 2; }
     unborn=0; snapok=1
   fi
   curref="$(git_ symbolic-ref -q HEAD 2>/dev/null)"; curbr="${curref#refs/heads/}"
@@ -598,6 +622,7 @@ else
         fi
         local m what tl; m="$(printf '%s' "$1" | head -n 2 | tr '\n' ' ')"; m="${m:-git exited with an error}"
         what="${snapwhat:-the snapshot commit failed}"; cause="${snaphint:-signing, identity, a hook or a ref problem}"
+        case "$1" in "commit signing did not finish"*) cause="commit signing waited for a hardware key or a passphrase; sign with a key that needs no touch here, or turn signing off for this repository: git config commit.gpgsign false" ;; esac
         tl="autopilot did not start and your branch and index are untouched."
         [ "${snapok:-0}" != 1 ] || tl="autopilot did not start; the \"State before autopilot\" commit of the repository this run created was kept."
         if [ "$lockhit" = 1 ]; then printf 'REFUSED: %s: %s (index.lock exists)\ntell user: git could not finish the snapshot on the new branch; autopilot did not start.%s\n' "$what" "$m" "$ixmsg"; exit 2; fi
@@ -615,7 +640,7 @@ else
           else gtop reset -q -- .claude/autopilot-log.md .claude/autopilot.on >/dev/null 2>&1; fi
           sgfilter
           if ! git_ diff --cached --quiet 2>/dev/null; then
-            gc="$(git_ "${hk[@]}" commit -q --no-verify $ae -m "Staged before autopilot" 2>&1)" || snap_fail "$gc"
+            gc="$(gcommit $ae -m "Staged before autopilot" 2>&1)" || snap_fail "$gc"
             if [ "$unborn" = 1 ]; then unborn=0; ae=""; fi   # the root commit exists now
           fi
         fi
@@ -627,7 +652,7 @@ else
         else gtop reset -q -- .claude/autopilot-log.md .claude/autopilot.on >/dev/null 2>&1; fi
         sgfilter
         if [ "$unborn" = 1 ] || ! git_ diff --cached --quiet 2>/dev/null; then
-          gc="$(git_ "${hk[@]}" commit -q --no-verify $ae -m "State before autopilot" 2>&1)" || snap_fail "$gc"
+          gc="$(gcommit $ae -m "State before autopilot" 2>&1)" || snap_fail "$gc"
         fi
       fi
       gt="$(git_ "${hk[@]}" -c tag.gpgsign=false tag "$tag" 2>&1)" || { snapwhat="the rollback tag could not be created"; snaphint="a tag lock file, a tag signing setup or a name that is taken"; snap_fail "$gt"; }
