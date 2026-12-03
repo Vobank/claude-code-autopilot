@@ -849,9 +849,31 @@ fivecap() {   # fivecap <five reset epoch>: sets lim5
 # session (the prompt hook's record <config>/autopilot-stopreq/<session id>) counts: stopreq=1. Any other stop file
 # was written by the model on its own and is removed. Only the owner session gets here; project runs and tasks alike.
 ureqf="$cfgdir/autopilot-stopreq/$sid"
+# Convergence (SKILL section 6) is the model's one own exit, and it is checked here, not taken on its word: a stop file
+# reading "converged" counts only when the last strict review recorded in this run (autopilot-receipt.py review, in
+# receipt-log.jsonl) says nits only, at a commit made in this run (after the run's start tag) that HEAD contains.
+# Without that the file is removed and the reason says why (Arena 03.12: with no way out, finished runs added tests
+# for 11-17 more turns until the spinning rule ended them; Arena 01.12: a model stopped on "the goal was met").
+convc=""; convnote=""
+convok() {
+  local rl="$d/receipt-log.jsonl" ln="" last="" w="$root" c="" v="" t=""
+  [ -n "$rtag" ] && [ -f "$rl" ] && [ ! -L "$rl" ] || return 1
+  [ "$wtok" = 1 ] && w="$wt"
+  while IFS= read -r ln || [ -n "$ln" ]; do case "$ln" in *'"type": "review"'*) last="$ln" ;; esac; done < <(tail -n 200 "$rl" 2>/dev/null)
+  [[ $last =~ \"commit\":\ \"([0-9a-f]{7,64})\" ]] && c="${BASH_REMATCH[1]}" || return 1
+  [[ $last =~ \"verdict\":\ \"([^\"]*)\" ]] && v="${BASH_REMATCH[1]}" || return 1
+  case "$v" in [Nn][Ii][Tt][Ss]*|[Nn]o\ issues*|[Nn]one*) ;; *) return 1 ;; esac
+  t="$(git -C "$w" rev-parse -q --verify "$rtag^{commit}" 2>/dev/null)" && [ -n "$t" ] && [ "$t" != "$c" ] || return 1
+  git -C "$w" merge-base --is-ancestor "$t" "$c" 2>/dev/null && git -C "$w" merge-base --is-ancestor "$c" HEAD 2>/dev/null || return 1
+  convc="$c"
+}
 if [ -z "$stopreq" ] && [ -f "$stopf" ] && [ ! -L "$stopf" ]; then
   sl=""; { IFS= read -r -n 64 sl < "$stopf"; } 2>/dev/null; sl="${sl%"$cr"}"; sl="${sl#"$bom"}"
-  if [ "$sl" = stop=1 ] || { [ -n "$sid" ] && [ -f "$ureqf" ] && [ ! -L "$ureqf" ]; }; then stopreq=1; else rm -f "$stopf"; fi
+  if [ "$sl" = stop=1 ] || { [ -n "$sid" ] && [ -f "$ureqf" ] && [ ! -L "$ureqf" ]; }; then stopreq=1
+  elif [ "${sl%% *}" = converged ]; then
+    rm -f "$stopf"
+    convok || convnote=" Your 'converged' stop file was NOT accepted and is removed: the last strict review recorded in this run is not 'nits only' at a commit of this run that HEAD contains (record the deciding review with autopilot-receipt.py review --verdict \"nits only\" after committing, per section 6, Convergence)."
+  else rm -f "$stopf"; fi
 fi
 # Task mode (flag mode=task): its own finish rules and reason, in a sourced file that always ends in block or exit; nothing
 # below applies to a task. Without that file (a standalone install copies only this hook) a task cannot run: switch off
@@ -869,6 +891,11 @@ fi
 if [ -n "$stopreq" ]; then
   [ -n "$sid" ] && rm -f "$ureqf" 2>/dev/null
   offblock "Stop was requested (panel, phone app or /autopilot:stop) and autopilot is now OFF. Start nothing new: bring the current change to a working state or revert it, commit, update $logref and give the user the summary from section 9 (Stopping) of the autopilot skill, in their language."
+fi
+
+# Convergence confirmed above (convok): switch off for the model, which may not delete the flag itself.
+if [ -n "$convc" ]; then
+  offblock "Convergence accepted: the last strict review of this run found only nits (at ${convc:0:12}), and autopilot is now OFF. Start nothing new: follow section 9 (Stopping) of the autopilot skill from step 2 (log, lessons, review packet) and give the user the summary in their language."
 fi
 
 # Paused by the user (a bare "stop"/«стоп», recorded by the prompt hook): let this turn end and keep autopilot on; the
@@ -924,12 +951,25 @@ if [ -f "$u" ]; then
       offblock "The weekly limit is ${wp}% used (threshold ${limw}%) with no unlock, and autopilot is now OFF. Bring the current change to a working state or revert it, commit and note in $logref where you stopped. Then ask the user per section 2 (Limits) of the autopilot skill whether to continue at the risk of using up the rest of the weekly limit; only the reply 'yes-yes-yes' unlocks it."
     esac
   fi
+  # One-off weekly stop ("work until the week is at 50% today"): <config>/autopilot-week-stop = "<pct> <until epoch>".
+  # While it holds, the daily budget is suspended (the user set today's amount themselves) and autopilot switches off when
+  # the weekly limit reaches pct. Expired, malformed or linked: ignored, the normal rules apply.
+  wsp=""; wse=""; wsf="$cfgdir/autopilot-week-stop"; wson=""
+  if [ -f "$wsf" ] && [ ! -L "$wsf" ]; then { read -r wsp wse < "$wsf" || :; } 2>/dev/null; fi
+  digits "${wsp%%.*}"; wsp="$R"; digits "${wse%%.*}"; wse="$R"
+  if [ -n "$wsp" ] && [ "$wsp" -gt 0 ] && [ -n "$wse" ] && [ "$now" -lt "$wse" ]; then
+    wson=1
+    if [ -n "$wp" ] && [ "$now" -lt "$wr" ] && [ "$wp" -ge "$wsp" ]; then
+      offblock "The weekly limit reached ${wp}% (the user's one-off stop at ${wsp}%, $wsf) and autopilot is now OFF. Start nothing new: bring the current change to a working state or revert it, commit, note in $logref where you stopped, and give the user the summary from section 9 (Stopping) of the autopilot skill, in their language. If the user asked for the PC to be shut down at this point, create $cfgdir/autopilot-shutdown-ready after that (their shutdown watcher acts on it)."
+    fi
+  fi
+  [ -n "$wson" ] && dbud=0   # suspended for this stop only (the baseline file is kept)
   if [ "$dbud" -gt 0 ] && [ "$dbwfail" = 1 ]; then
     dbnote=" Note: daily_budget=${dbud} is NOT enforced: the baseline file $cfgdir/autopilot-daybase cannot be written (read-only folder or not a regular file), so the day's usage cannot be counted; if this persists, mention it under 'Waiting for you'."
   elif [ "$dbud" -gt 0 ] && { [ -z "$dbbase" ] || [ "$now" -ge "$wr" ] || ! [[ $wpr =~ $repct ]]; }; then
     dbnote=" Note: daily_budget=${dbud} is NOT enforced at this stop: the weekly figures in $u are missing, malformed or past their reset (or there is no usable clock); if this persists, mention it under 'Waiting for you'."
   fi
-  if dbover "$wpr" "$wr"; then   # daily budget (daily_budget=N): points of the weekly limit used today
+  if [ "$dbud" -gt 0 ] && dbover "$wpr" "$wr"; then   # daily budget (daily_budget=N): points of the weekly limit used today
     du="$DBU"
     if [ "$wr" -lt $((dbmidn + 86400)) ]; then when="at $(hm "$wr"), when the weekly limit resets"; else when="tomorrow at 00:00"; fi
     offblock "The daily budget of the weekly limit (${dbud}%) is used up: today the weekly limit grew by $((du / 10)).$((du % 10)) points (from ${dbbase}% to ${wpr}%) and autopilot is now OFF. Start nothing new: bring the current change to a working state or revert it, commit, note in $logref where you stopped, and give the user the summary from section 9 (Stopping) of the autopilot skill, in their language. Tell them: 'daily budget of the weekly limit (${dbud}%) used up — continuing tomorrow'; the new daily budget opens $when, and then they can say 'enable autopilot' again."
@@ -950,7 +990,7 @@ else
   [ "$dbud" -gt 0 ] && dbnote=" Note: daily_budget=${dbud} is NOT enforced: there is no limit data."
   limnote=" Note: there is no subscription-limit data ($u is missing; the autopilot status line or panel writes it), so the limit thresholds are not enforced; if this persists, mention it under 'Waiting for you'."
 fi
-[ "$lim5" -gt 0 ] || [ "$limw" -gt 0 ] || [ "$dbud" -gt 0 ] || limnote=""   # all rules disabled: nothing to warn about (the daily budget needs fresh data too)
+[ "$lim5" -gt 0 ] || [ "$limw" -gt 0 ] || [ "$dbud" -gt 0 ] || [ -n "$wson" ] || limnote=""   # all rules disabled: nothing to warn about (the daily budget needs fresh data too)
 
 # Spinning: stop attempts in a row without progress. Progress = the log changed AND, in a git repository,
 # the project's files changed since the previous stop: the status (HEAD, set of changed paths) differs, or a
@@ -1045,7 +1085,7 @@ if [ "$idlemax" -gt 0 ] && [ "$idle" -ge "$idlemax" ]; then
 fi
 flight round
 if [ "$idlemax" -gt 0 ] && [ "$idle" -ge $(((idlemax + 1) / 2)) ]; then
-  block "Autopilot is ON, but you are trying to stop without progress ($idle attempts in a row; progress means real changes to the project plus a log entry). Do not stop: take the most valuable plan item or run a strict review and find new work. If something depends on the user, put it under 'Waiting for you' and do what does not. $flagref$wtnote$wtfix$limnote$dbnote$burnnote"
+  block "Autopilot is ON, but you are trying to stop without progress ($idle attempts in a row; progress means real changes to the project plus a log entry). Do not stop: take the most valuable plan item or run a strict review and find new work. If something depends on the user, put it under 'Waiting for you' and do what does not. $flagref$convnote$wtnote$wtfix$limnote$dbnote$burnnote"
 fi
 
 # Oscillation check (rare, bounded, never fatal): scripts/autopilot-churn.sh looks for code that keeps flipping across the
@@ -1075,4 +1115,4 @@ if [ "$idle" = 0 ] && [ -n "$gitst" ] && [ -n "$rtag" ] && [ ! -L "$d/.churn" ];
   echo "$cn $clast $rtag" > "$d/.churn" 2>/dev/null
 fi
 
-block "AUTOPILOT IS ON: the user has not said stop, so do not end your turn. They wrote stop/стоп/хватит → section 9 of the autopilot skill; a question → answer from the log and go on. Otherwise: the most valuable unfinished item in $logref (empty plan: strict review), build it, verify it for real against the quality gates, log it, commit only your files (rules forgotten after a compaction: reopen the autopilot skill). No questions, no reports, never say 'done' — the one exit is the Convergence rule of section 6: then switch autopilot off per section 9. $flagref$wtnote$wtfix$limnote$dbnote$burnnote$churnnote"
+block "AUTOPILOT IS ON: the user has not said stop, so do not end your turn. They wrote stop/стоп/хватит → section 9 of the autopilot skill; a question → answer from the log and go on. Otherwise: the most valuable unfinished item in $logref (empty plan: strict review), build it, verify it for real against the quality gates, log it, commit only your files (rules forgotten after a compaction: reopen the autopilot skill). No questions, no reports, never say 'done' — the one exit is the Convergence rule of section 6 (write 'converged' to the stop file; the hook checks the recorded review). $flagref$convnote$wtnote$wtfix$limnote$dbnote$burnnote$churnnote"

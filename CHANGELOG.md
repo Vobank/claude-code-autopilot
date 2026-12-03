@@ -6,6 +6,15 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions follo
 
 ### Changed (token diet — measured in Arena 01.12: same score at 3–4× the cost on Sonnet, 20–36× on Haiku)
 
+- Convergence is now a real exit: the model writes `converged` to `.claude/autopilot/stop`, and the Stop hook switches
+  autopilot off only when the last strict review recorded in this run (`autopilot-receipt.py review`) is nits-only at a
+  commit of this run. Before, the flag guard left no way out, and finished runs kept adding tests for 4–17 more turns
+  until the spinning rule ended them (Arena 03.12: 68–74% of the tokens after the task was solved).
+- A small project's finish-pass review runs on sonnet (Arena 03.12, minisql ×3: 2.18 USD a run and judge 9.0, against
+  2.63 USD and 8.0 with opus); medium and large projects keep opus for the round that confirms Convergence.
+- New `<config>/autopilot-week-stop` = `<pct> <until epoch>`: a one-off weekly stop ("work until the week is at 50%
+  today"); while it holds, the daily budget is suspended and autopilot switches off at that weekly percentage.
+
 - The routine Stop-hook reason is half as long (525 characters, was 1151): every block stays in the context and is
   re-read on every later call (11–22 KB per Arena run).
 - Skill: long runs (full suite, builds) stay with the main session in the background; subagents run targeted tests

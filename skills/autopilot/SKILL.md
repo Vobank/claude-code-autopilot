@@ -143,10 +143,11 @@ Haiku's own work. Users judge autopilot by how far their limits go, so spend lik
   search, reading and summarising, running tests and extracting failures, edits from an exact pattern;
   **sonnet** — development from a clear plan, tests, docs, and the regular review rounds; **opus** —
   architecture, hard bugs, reviews of security-critical changes and the review round that would confirm
-  Convergence (section 6) — measured 02.12: sonnet rounds missed data-loss bugs that opus then found. Unsure
+  Convergence (section 6) of a medium or large project — measured 02.12: sonnet rounds missed data-loss bugs
+  that opus then found (a small project's finish pass reviews on sonnet, section 6, Rigour by size). Unsure
   whether Haiku copes 100% — take Sonnet: redoing costs more.
 - Plugin agents pin a model; the `model` you pass overrides it: `autopilot:architect` (opus),
-  `autopilot:reviewer` (sonnet; pass `model: "opus"` for the Convergence round), `autopilot:scout`
+  `autopilot:reviewer` (sonnet; pass `model: "opus"` for the Convergence round of a medium or large project), `autopilot:scout`
   (haiku), `autopilot:saboteur` (sonnet, canary rounds only).
 
 **Fewer calls.**
@@ -294,7 +295,8 @@ Convergence (below) instead of inventing items.
 your own code, or a deadline of 1 h or less: a bar of 10–12 criteria, a one-line micro-design, no canary round, no
 second review. Once your tests and the bar pass, do one **finish pass** and stop: (a) the README to the section-5
 standard, covering every user-visible rule of the spec (formats, options, error messages), and a docstring on every
-public name; (b) a test for each failure path the spec names; (c) one strict review on opus. Start (c) in the background, then
+public name; (b) a test for each failure path the spec names; (c) one strict review on sonnet (the `autopilot:reviewer` default; do not pass opus, even though this review
+confirms Convergence; Arena 03.12: sonnet review 2.18 USD a run, judge 9.0, vs opus 2.63 USD, 8.0). Start (c) in the background, then
 write (a) and (b) yourself meanwhile: in a small project a helper's start-up context (~50k tokens) costs more than it saves
 (Arena 02.12: the cheapest run wrote both itself). Fix what the review finds in one round, rerun the gates, then
 Convergence. Arena 02.12: two thirds of a run's tokens went after the tests already passed, and the cheapest run scored
@@ -314,7 +316,12 @@ what the best products in this area do that a real user of *this* product would 
 
 **Convergence.** Raising the bar is for real value, not gold-plating. If two strict reviews in a row
 find only nits and you cannot name a new criterion a real user would notice, the product is
-finished for its scope: switch autopilot off per section 9 and say so honestly in the summary. Before the review
+finished for its scope. You may not delete the flag yourself; instead commit, record the deciding review with
+`autopilot-receipt.py review ... --verdict "nits only"` (section 6, Strict reviewer), then
+`printf 'converged
+' > '<project root>/.claude/autopilot/stop'` and end the turn: the Stop hook accepts it only when
+the last review recorded in this run is nits-only at a commit of this run, switches autopilot off and sends you to
+section 9 from step 2; say so honestly in the summary. Before the review
 that would confirm it, the documentation criterion of section 5 must already be met (cheap, and reviewers judge it).
 For a small project (Rigour by size) one review with only nits after the finish pass is enough.
 Do not invent work to stay busy. A nits-only review counts here only from a **canary round** in which
@@ -361,7 +368,7 @@ The canary is hidden from the reviewer, not sandboxed. Say the canary recall in 
 
 When the user asks to switch autopilot off (an explicit phrase naming it; a bare "stop"/«стоп» is only a pause,
 section 7), or autopilot stops itself, read `references/stopping.md` first and follow it. Order, never reordered:
-1. `touch '<project root>/.claude/autopilot/stop'` (only if the user asked to switch autopilot off), then settle the run file with
+1. (Convergence: the Stop hook does this step for you, section 6.) `touch '<project root>/.claude/autopilot/stop'` (only if the user asked to switch autopilot off), then settle the run file with
    `autopilot-settle.sh` while the flag still exists, and only then `rm -f` the flag. Never skip settling before deleting the flag.
 2. Update the log (`Review-found:` / `Lesson:` lines), record lessons, final commit; never run `approve`/`reject` of lessons yourself — if the user says "approve", tell them to run the command themselves (`/autopilot:lessons` shows it).
 3. Re-run the bar's checks, write the review packet `.claude/autopilot/report.md` (`autopilot-report.sh`).
