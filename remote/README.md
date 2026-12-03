@@ -63,6 +63,7 @@ In the Android app there is one token per computer, and a "Pair with another com
 | See status | Reads `.claude/autopilot/on` (only the owner's short id and the deadline) and `log.md`; limits from `~/.claude/autopilot-usage`, bars against `five_hour_limit` / `weekly_limit` from `autopilot.conf` |
 | Send an instruction | Writes one file, `<config>/autopilot-remote/inbox/<owner session id>/<time>-<rand>.msg` (outside the project, written atomically; at most 20 undelivered, 2000 characters each). At its next stop the owning session's Stop hook hands all of them, in order and whole, to Claude as a message from you, renames them to `.sent` and deletes them at the next stop of the turn they started (if Claude Code dropped that reason, a fresh turn gets them again, marked "sent again", within a day of delivery). Accepted only once the run has a session owner (otherwise "autopilot is just starting"). |
 | Stop | Writes `.claude/autopilot/stop` (the same file the autopilot panel's Stop uses). Claude finishes the current step, commits and summarises; the hook's reason says "Stop was requested (panel, phone app or /autopilot:stop)". |
+| Pause / Resume | Writes or removes `.claude/autopilot/paused-user`. Claude finishes the current step and waits; Resume removes the file. If Claude is already idle, type any message at the computer to continue. |
 | Open the log | Shows `log.md` (up to the last 64 KB) |
 | Review decisions | See [Decisions inbox](#decisions-inbox) below |
 
@@ -118,7 +119,7 @@ tunnel's access control as well.
 
 - **Signed requests, no token on the wire.** The 256-bit token is shared once through the pairing QR code; after that every API call carries an HMAC-SHA256 signature, valid for 120 s and accepted once, so someone listening on the Wi-Fi cannot replay or alter requests.
 - **Not encrypted on the LAN.** Status, log text and your instructions travel as plain HTTP and can be read by someone sniffing the Wi-Fi. Away from home, or on networks you do not trust, use Tailscale (encrypted); prefer the Android app over the browser there. Never expose the server to the public internet.
-- **Narrow reach.** The server writes only message files (outside the project) and `stop`, never runs commands, and whoever holds the token can instruct Claude: treat the pairing page and `~/.claude/autopilot-remote.json` like a password; `--new-token` revokes every phone.
+- **Narrow reach.** The server writes only message files (outside the project) and `stop`, `paused-user`, never runs commands, and whoever holds the token can instruct Claude: treat the pairing page and `~/.claude/autopilot-remote.json` like a password; `--new-token` revokes every phone.
 
 Full details, the data-flow diagram and every rule: [docs/security.md](docs/security.md).
 

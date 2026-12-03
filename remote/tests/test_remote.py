@@ -321,6 +321,35 @@ class Control(ServerCase):
         self.assertEqual((self.state / "stop").read_text(), "stop=1\n")
         self.assertTrue(self.req("GET", "/api/status")[1]["projects"][0]["stop_requested"])
 
+    def test_pause_writes_and_removes_the_paused_file(self):
+        body = {"id": self.project.id, "pause": True}
+        self.assertEqual(self.req("POST", "/api/pause", body)[0], 409)   # not running
+        self.assertFalse((self.state / "paused-user").exists())
+        self.turn_on()
+        self.assertFalse(self.req("GET", "/api/status")[1]["projects"][0]["paused"])
+        self.assertEqual(self.req("POST", "/api/pause", body, sign=False)[0], 401)
+        self.assertFalse((self.state / "paused-user").exists())
+        self.assertEqual(self.req("POST", "/api/pause", {"id": self.project.id, "pause": "yes"})[0], 400)
+        self.assertEqual(self.req("POST", "/api/pause", body)[0], 200)
+        self.assertEqual((self.state / "paused-user").read_text(), "paused=phone\n")
+        self.assertTrue(self.req("GET", "/api/status")[1]["projects"][0]["paused"])
+        off = {"id": self.project.id, "pause": False}
+        self.assertEqual(self.req("POST", "/api/pause", off)[0], 200)
+        self.assertFalse((self.state / "paused-user").exists())
+        self.assertEqual(self.req("POST", "/api/pause", off)[0], 200)   # already lifted: fine
+        self.assertFalse(self.req("GET", "/api/status")[1]["projects"][0]["paused"])
+
+    def test_pause_refuses_a_linked_file(self):
+        self.turn_on()
+        target = self.tmp / "victim.txt"
+        target.write_text("keep")
+        try:
+            os.symlink(target, self.state / "paused-user")
+        except (OSError, NotImplementedError):
+            self.skipTest("symlinks unavailable")
+        self.assertEqual(self.req("POST", "/api/pause", {"id": self.project.id, "pause": True})[0], 409)
+        self.assertEqual(target.read_text(), "keep")
+
     def _link(self, target, link):
         try:
             os.symlink(target, link, target_is_directory=True)
