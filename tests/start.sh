@@ -117,6 +117,17 @@ scase; grepo; mkdir -p "$A"; printf 'planted
 ' > "$A/log.md"; g add -f .claude/autopilot/log.md && g commit -q -m planted; st
 okif "tracked state: the advice says how to untrack it and no longer asks to 'confirm it is yours'" 'case "$SOUT" in *"git rm -r --cached .claude/autopilot"*) ! printf "%s" "$SOUT" | grep -q "confirm it is yours" ;; *) false ;; esac'
 
+# commit signing that never finishes (a hardware key waiting for a touch): a time limit, then the usual clean refusal
+scase; grepo; printf '#!/bin/sh
+sleep 30
+' > "$C/slowsign"; chmod +x "$C/slowsign"
+g config user.name t; g config user.email t@t; g config commit.gpgsign true; g config gpg.program "$C/slowsign"; printf 'two
+' >> "$P/f.txt"
+t0=$SECONDS; AUTOPILOT_TEST=1 AUTOPILOT_SIGN_TIMEOUT=2 st; took=$((SECONDS - t0))
+want "signing that never finishes: REFUSED" 2 REFUSED
+okif "...within the time limit, naming the signing wait and the fix" '[ "$took" -lt 25 ] && case "$SOUT" in *"did not finish within 2 s"*"commit.gpgsign false"*) true ;; *) false ;; esac'
+okif "...the branch, the index and the working tree are as before, no lock and no state left" '[ "$(g symbolic-ref --short HEAD)" = main ] && [ -z "$(g diff --cached --name-only)" ] && grep -q two "$P/f.txt" && [ ! -e "$P/.git/index.lock" ] && [ ! -e "$A/on" ] && [ -z "$(g tag)" ] && [ "$(g branch | wc -l | tr -d " ")" = 1 ]'
+
 # 8. another session
 scase; grepo; mkdir -p "$A" "$CF/projects/x"; printf 'session=other-sess\nnonce=ownerown1234\n' > "$A/on"; : > "$CF/projects/x/other-sess.jsonl"; st
 want "live other session: REFUSED" 2 REFUSED

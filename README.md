@@ -647,6 +647,7 @@ watch get past it. See [SECURITY.md](SECURITY.md) for the exact threat model. It
 | `bash: not found` on Windows | Install Git for Windows (Git Bash) |
 | Hook fires twice | Remove the `autopilot-stop.sh` entry from `~/.claude/settings.json` when using the plugin (autopilot does this itself on start) |
 | Start refused: `.claude/autopilot` "is a symbolic link or junction" | The old v1 setup linked one project's state into a parent folder; the plugin never works through a link. Open Claude Code in the project folder the message names, or remove only the link. Moving from v1: [docs/migrate-to-plugin.md](docs/migrate-to-plugin.md) |
+| Start refused: "commit signing did not finish within 45 s" | Your commits are signed with a key that waits for a touch or a passphrase (a hardware key, pinentry). The start stops after 45 s and puts your branch back. Sign with a key that needs no touch in this repository, or `git config commit.gpgsign false` here |
 
 ## Uninstall
 
