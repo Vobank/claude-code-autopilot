@@ -257,3 +257,13 @@ set, otherwise `~/.claude`.
    or switch the mode with Shift+Tab — for long unattended runs a container or VM is the safest
    place." If there is no limit data (`~/.claude/autopilot-usage` is missing), add: "No limit data
    yet — the limit rules start working as soon as it appears."
+
+## State files
+
+Project state lives in `.claude/autopilot/`: `on` (flag), `log.md`, `archive.md` (done-items archive), `unlocked` (weekly
+unlock), `stop` (Stop pressed in the panel or phone app), `run` (the run's identity: start tag and isolation mode, start
+step 4 of `references/start-manual.md`), `worktree` (the run's own git worktree with `isolation=worktree`), `canary/` and
+`canary.tsv` (canary review rounds), `bar-status` (results of the bar's `check:` commands), service files `.stamp`,
+`.idle`, `.progress`, `.paused` (`five_hour_action=pause`: the 5-hour window the pause was announced for).
+Also `paused-user` (a bare "stop" from the user: the Stop hook lets the turn end), `report.md` (the review packet),
+`originals/` (secret untracked files saved before editing, branch mode).
