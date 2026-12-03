@@ -36,6 +36,7 @@ Aby odparować wszystkie telefony, zatrzymaj serwer i uruchom go ponownie z `--n
 | Zobaczyć status | Czyta `.claude/autopilot/on` i `log.md`; limity z `~/.claude/autopilot-usage`, porównane z `five_hour_limit` / `weekly_limit` z `autopilot.conf` |
 | Wysłać instrukcję | Zapisuje jeden plik, `<config>/autopilot-remote/inbox/<owner session id>/<time>-<rand>.msg` (poza projektem, zapis atomowy; najwyżej 20 niedostarczonych, po 2000 znaków każda). Przy następnym zatrzymaniu hook Stop sesji-właściciela przekazuje je wszystkie Claude, po kolei i w całości, jako wiadomość od ciebie, zmienia ich nazwy na `.sent` i usuwa je przy następnym zatrzymaniu tury, którą zaczęły (jeśli ten powód zaginął, nowa tura dostaje je ponownie, z oznaczeniem „wysłane ponownie”, w ciągu doby od dostarczenia). |
 | Zatrzymać | Zapisuje `.claude/autopilot/stop` (ten sam plik, którego używa Stop w panelu autopilot). Claude kończy bieżący krok, robi commit i podsumowuje. |
+| Pauza / Wznów | Zapisuje lub usuwa `.claude/autopilot/paused-user`. Claude kończy bieżący krok i czeka; Wznów usuwa plik. Jeśli Claude już czeka bezczynnie, wpisz dowolną wiadomość na komputerze. |
 | Otworzyć dziennik | Pokazuje `log.md` (do ostatnich 64 KB) |
 
 Aby rozmawiać z sesją, która **nie** jest na autopilocie, użyj Remote Control w oficjalnej aplikacji Claude. Autopilot Remote uzupełnia go panelem do spojrzenia „na szybko” i działa bez konta Claude na telefonie.
@@ -73,7 +74,7 @@ python3 remote/server/autopilot_remote.py --project . --local --host https://<pc
 - **Brak endpointu parowania.** Serwer zapisuje `<config>/autopilot-remote/pair.html` jako prywatny plik lokalny i go otwiera; `/pair` i `/pair/info` nie istnieją, więc reverse proxy ani tunel nie mogą ujawnić tokenu.
 - **Ograniczanie tempa:** liczone są tylko błędne podpisy (20 na adres na 10 minut); poprawny podpis nigdy nie jest blokowany. Najwyżej 32 połączenia (8 na adres), treść żądania do 16 KB.
 - **Instrukcje żyją poza projektem:** `<config>/autopilot-remote/inbox/<session id>/*.msg`, jeden plik na wiadomość, zapis atomowy; najwyżej 20 niedostarczonych, po 2000 znaków. Nic wewnątrz projektu nie jest traktowane jako wiadomość z telefonu, więc sklonowane repozytorium nie może jej podłożyć.
-- **Wąska powierzchnia zapisu:** serwer zapisuje tylko te pliki wiadomości i `stop` (w podanych przez ciebie projektach, tylko gdy autopilot działa). Nigdy nie uruchamia poleceń i nie czyta innych plików.
+- **Wąska powierzchnia zapisu:** serwer zapisuje tylko te pliki wiadomości i `stop`, `paused-user` (w podanych przez ciebie projektach, tylko gdy autopilot działa). Nigdy nie uruchamia poleceń i nie czyta innych plików.
 - **Instrukcje są z założenia zaufanym wejściem:** kto ma token, może mówić Claude, co ma robić, dokładnie tak, jakby pisał na czacie. Traktuj stronę parowania i `~/.claude/autopilot-remote.json` jak hasło; `--new-token` unieważnia wszystkie telefony.
 
 Pełna dokumentacja: [README.md (angielski)](README.md)

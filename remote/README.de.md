@@ -36,6 +36,7 @@ Um alle Handys zu entkoppeln, den Server stoppen und mit `--new-token` neu start
 | Status ansehen | Liest `.claude/autopilot/on` und `log.md`; Limits aus `~/.claude/autopilot-usage`, gegen `five_hour_limit` / `weekly_limit` aus `autopilot.conf` |
 | Anweisung senden | Schreibt eine Datei, `<config>/autopilot-remote/inbox/<owner session id>/<time>-<rand>.msg` (außerhalb des Projekts, atomar geschrieben; höchstens 20 unzugestellte, je 2000 Zeichen). Beim nächsten Stopp übergibt der Stop-Hook der besitzenden Sitzung sie alle der Reihe nach und vollständig als Nachricht von dir an Claude benennt sie in `.sent` um und löscht sie beim nächsten Stopp des Zuges, den sie ausgelöst haben (ging dieser Grund verloren, bekommt ein neuer Zug sie innerhalb eines Tages nach der Zustellung erneut, als „erneut gesendet“ markiert). |
 | Stopp | Schreibt `.claude/autopilot/stop` (dieselbe Datei, die das Stop im autopilot-Panel nutzt). Claude beendet den aktuellen Schritt, committet und fasst zusammen. |
+| Pause / Fortsetzen | Schreibt oder löscht `.claude/autopilot/paused-user`. Claude beendet den aktuellen Schritt und wartet; Fortsetzen löscht die Datei. Ist Claude schon untätig, tippe am Computer eine beliebige Nachricht. |
 | Log öffnen | Zeigt `log.md` (bis zu den letzten 64 KB) |
 
 Um mit einer Sitzung zu sprechen, die **nicht** im autopilot läuft, nutze Remote Control in der offiziellen Claude-App. Autopilot Remote ergänzt es um ein Dashboard auf einen Blick und funktioniert ohne Claude-Konto auf dem Handy.
@@ -73,7 +74,7 @@ python3 remote/server/autopilot_remote.py --project . --local --host https://<pc
 - **Kein Kopplungs-Endpunkt.** Der Server schreibt `<config>/autopilot-remote/pair.html` als private lokale Datei und öffnet sie; `/pair` und `/pair/info` existieren nicht, daher kann ein Reverse-Proxy oder Tunnel das Token nicht preisgeben.
 - **Drosselung:** Nur fehlgeschlagene Signaturen werden gezählt (20 pro Adresse je 10 Minuten); eine gültige Signatur wird nie gesperrt. Höchstens 32 Verbindungen (8 pro Adresse), Anfragekörper bis 16 KB.
 - **Anweisungen liegen außerhalb des Projekts:** `<config>/autopilot-remote/inbox/<session id>/*.msg`, eine Datei pro Nachricht, atomar geschrieben; höchstens 20 unzugestellte, je 2000 Zeichen. Nichts innerhalb des Projekts wird als Handy-Nachricht behandelt, ein geklontes Repository kann also keine einschleusen.
-- **Schmale Schreibfläche:** Der Server schreibt nur diese Nachrichtendateien und `stop` (in den von dir aufgeführten Projekten, nur solange autopilot läuft). Er führt nie Befehle aus und liest keine anderen Dateien.
+- **Schmale Schreibfläche:** Der Server schreibt nur diese Nachrichtendateien und `stop`, `paused-user` (in den von dir aufgeführten Projekten, nur solange autopilot läuft). Er führt nie Befehle aus und liest keine anderen Dateien.
 - **Anweisungen sind bewusst vertrauenswürdige Eingaben:** Wer das Token besitzt, kann Claude sagen, was zu tun ist, genau wie beim Tippen im Chat. Behandle die Kopplungsseite und `~/.claude/autopilot-remote.json` wie ein Passwort; `--new-token` widerruft alle Handys.
 
 Vollständige Dokumentation: [README.md (Englisch)](README.md)
