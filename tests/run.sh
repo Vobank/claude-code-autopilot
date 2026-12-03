@@ -112,7 +112,7 @@ expect "no flag: releases" release
 if [ ! -e "$A/.stamp" ] && [ ! -e "$A/.idle" ] && [ ! -e "$A/unlocked" ]; then ok "no flag: removes service files and unlock"; else bad "no flag cleanup" "left: $(ls -A "$A")"; fi
 new_case; hook; expect "flag: keeps working" continue "$ON"
 new_case; hook; case "$OUT" in *"$A/log.md"*) ok "reason names the absolute log path";; *) bad "absolute log path" "$OUT";; esac
-case "$OUT" in *"never say 'done' — the one exit is the Convergence rule of section 6"*"switch autopilot off per section 9"*) ok "every-stop reason agrees with the skill's Convergence rule" ;; *) bad "Convergence in reason" "$OUT" ;; esac
+case "$OUT" in *"never say 'done' — the one exit is the Convergence rule of section 6 (write 'converged' to the stop file; the hook checks the recorded review)"*) ok "every-stop reason agrees with the skill's Convergence rule" ;; *) bad "Convergence in reason" "$OUT" ;; esac
 grep -q 'The one exit is "Convergence" (section 6)' "$SKILL" && ok "skill: 'never say done' names the Convergence exit" || bad "skill Convergence" "rule 'Never say done' does not name the exit"
 new_case; echo $((NOW - 5)) > "$A/on"; hook; expect "legacy deadline passed: switches off" off "deadline has passed"
 new_case; echo $((NOW + 3600)) > "$A/on"; hook; expect "legacy deadline ahead: keeps working" continue "$ON"
@@ -251,6 +251,39 @@ printf 'x\n' > "$C/elsewhere-req"
 if mklink "$C/elsewhere-req" "$(SRQ)"; then hook
   expect "a linked stop request never counts" continue "$ON"
 else ok "linked stop request (skipped: no symlinks here)"; fi
+# Convergence, the model's one own exit: a stop file reading "converged" switches off only when the last strict review
+# recorded in this run (receipt-log.jsonl) is nits-only at a commit made after the run's start tag that HEAD contains.
+cvcase() {   # cvcase <sid> <verdict> [at-tag]: a git project, its start tag, one commit of the run, one review record
+  new_case; printf 'session=%s
+' "$1" > "$A/on"; SID="$1"; printf '.claude/
+' > "$P/.gitignore"
+  gitq init -q; echo a > "$P/f"; gitq add -A; gitq commit -qm start; gitq tag autopilot-start-20261203-0600
+  printf 'tag=autopilot-start-20261203-0600
+mode=branch
+' > "$A/run"
+  echo b > "$P/f"; gitq commit -qam work
+  local c; c="$(git -C "$P" rev-parse HEAD)"; [ -n "${3:-}" ] && c="$(git -C "$P" rev-parse autopilot-start-20261203-0600)"
+  printf '{"commit": "%s", "round": 1, "type": "review", "verdict": "%s"}
+' "$c" "$2" > "$A/receipt-log.jsonl"
+  printf 'converged
+' > "$A/stop"
+}
+cvcase cv-1 "nits only"; hook
+expect "converged + a nits-only review of this run: switched off by the hook" off "Convergence accepted"
+[ ! -e "$A/stop" ] && ok "...and the converged stop file is cleaned up" || bad "converged stop file" "left behind"
+cvcase cv-2 "has issues"; hook
+expect "converged, but the last review has issues: the run goes on, the reason says why" continue "was NOT accepted"
+[ ! -e "$A/stop" ] && ok "...and the refused converged file is removed" || bad "refused converged file" "left behind"
+cvcase cv-3 "nits only"; printf '{"commit": "%s", "round": 2, "type": "review", "verdict": "has issues"}
+' "$(git -C "$P" rev-parse HEAD)" >> "$A/receipt-log.jsonl"; hook
+expect "converged: only the LAST recorded review counts" continue "was NOT accepted"
+cvcase cv-4 "nits only" at-tag; hook
+expect "converged: a review recorded at the start tag (an earlier run's) does not count" continue "was NOT accepted"
+cvcase cv-5 "nits only"; rm -f "$A/run"; hook
+expect "converged: no run identity, nothing to scope the review to: refused" continue "was NOT accepted"
+cvcase cv-6 "nits only"; printf 'done
+' > "$A/stop"; hook
+expect "a self-written stop file other than converged is still not an exit" continue "$ON"
 # Phone app instructions: one file per message in <config>/autopilot-remote/inbox/<session>/, delivered once to
 # that session, in order, whole (multi-byte text included), in front of the reason, as valid JSON.
 new_case; printf 'session=ph-1\n' > "$A/on"; IB="$H/.claude/autopilot-remote/inbox/ph-1"; mkdir -p "$IB"
@@ -4397,6 +4430,34 @@ pfresh; pusage 10 $FR 40 $WR; prun "$N"; pusage 10 $FR 33 $WR; prun "$((N + 60))
 pfile "daily budget: two writers alternating 40/33 do not reset the baseline" "$PC/autopilot-daybase" "$D 40 $WR"
 pusage 10 $FR 47 $WR; prun "$((N + 240))"
 expect "daily budget: ... and the real +7 is still caught" off "daily budget of the weekly limit (7%)"
+# --- one-off weekly stop (autopilot-week-stop = "<pct> <until>"): suspends the daily budget, stops at pct ---
+pfresh; printf '%s 20 %s
+' "$D" "$WR" > "$PC/autopilot-daybase"; printf '50 %s
+' "$(ep "$D 23:59")" > "$PC/autopilot-week-stop"
+pusage 10 $FR 35 $WR; prun "$N"
+expect "week-stop: +15 today, below the one-off 50%: the daily budget is suspended, continues" continue "$ON"
+pusage 10 $FR 50 $WR; prun "$((N + 60))"
+expect "week-stop: the week reaches 50%: off, names the user's one-off stop" off "one-off stop at 50%"
+case "$OUT" in *"autopilot-shutdown-ready"*) ok "week-stop: the message names the shutdown hand-off (only if the user asked)" ;; *) bad "week-stop shutdown note" "$OUT" ;; esac
+pfresh; printf '%s 20 %s
+' "$D" "$WR" > "$PC/autopilot-daybase"; printf '50 %s
+' "$(ep "$D 11:00")" > "$PC/autopilot-week-stop"
+pusage 10 $FR 35 $WR; prun "$N"
+expect "week-stop: expired, the daily budget applies again" off "daily budget of the weekly limit (7%)"
+pfresh; printf '%s 20 %s
+' "$D" "$WR" > "$PC/autopilot-daybase"; printf 'soon
+' > "$PC/autopilot-week-stop"
+pusage 10 $FR 35 $WR; prun "$N"
+expect "week-stop: malformed, ignored" off "daily budget of the weekly limit (7%)"
+pfresh; printf '%s 20 %s
+' "$D" "$WR" > "$PC/autopilot-daybase"; printf '50 %s
+' "$(ep "$D 23:59")" > "$H/ws-target"
+ln -s "$H/ws-target" "$PC/autopilot-week-stop" 2>/dev/null && [ -L "$PC/autopilot-week-stop" ] && {
+  pusage 10 $FR 35 $WR; prun "$N"
+  expect "week-stop: a linked file is not the user's, ignored" off "daily budget of the weekly limit (7%)"; }
+pfresh; printf '50 %s
+' "$(ep "$D 23:59")" > "$PC/autopilot-week-stop"; pusage 10 $FR 72 $WR; prun "$N"
+expect "week-stop: the weekly 70% rule still comes first" off "threshold 70%"
 pfresh; mkdir "$PC/autopilot-daybase"; pusage 10 $FR 20 $WR; prun "$N"
 case "$OUT" in *"daily_budget=7 is NOT enforced"*"cannot be written"*) ok "daily budget: baseline file cannot be written — said, not silent" ;; *) bad "daily budget unwritable note" "$OUT" ;; esac
 pfresh; printf 'daily_budget=7\nfive_hour_limit=0\nweekly_limit=0\n' > "$PC/autopilot.conf"; printf 'five_pct=10\nfive_reset=%s\nweek_pct=20\nweek_reset=%s\nupdated=%s\n' "$FR" "$WR" "$((N - 3600))" > "$PC/autopilot-usage"; prun "$N"
