@@ -128,19 +128,25 @@ gcommit() {
   lockf="$(git_ rev-parse --git-path index.lock 2>/dev/null)"; case "$lockf" in /*|[A-Za-z]:*) ;; ?*) lockf="$root/$lockf" ;; esac
   [ -n "$lockf" ] && [ -e "$lockf" ] && hadlock=1
   out="$(mktemp 2>/dev/null || printf '%s' "$d/.start-commit.$$")"
-  git_ "${hk[@]}" commit -q --no-verify "$@" > "$out" 2>&1 < /dev/null & pid=$!
+  # exec: the background pid IS git (not a subshell around it); set -m: git and the signer it starts get their own
+  # process group, so a timeout stops both, and git can never finish the commit after the branch was put back
+  set -m
+  ( exec git -c core.fsmonitor=false --literal-pathspecs -C "$root" "${hk[@]}" commit -q --no-verify "$@" > "$out" 2>&1 < /dev/null ) & pid=$!
+  set +m
   while kill -0 "$pid" 2>/dev/null; do
     if [ $((SECONDS - t0)) -ge "$lim" ]; then
       if [ -r "/proc/$pid/winpid" ] && command -v taskkill >/dev/null 2>&1; then taskkill //F //T //PID "$(cat "/proc/$pid/winpid")" >/dev/null 2>&1; fi
-      kill "$pid" 2>/dev/null; wait "$pid" 2>/dev/null
+      { kill -TERM -- "-$pid" || kill -TERM "$pid"; } 2>/dev/null
+      sleep 1; { kill -KILL -- "-$pid" || kill -KILL "$pid"; } 2>/dev/null
+      wait "$pid" 2>/dev/null
       [ "$hadlock" = 0 ] && [ -n "$lockf" ] && rm -f "$lockf"
       rm -f "$out"
       printf 'commit signing did not finish within %s s (a hardware key waiting for a touch, or a passphrase prompt?)' "$lim"
       return 124
     fi
-    sleep 0.1 2>/dev/null || sleep 1
+    sleep 0.2 2>/dev/null || sleep 1
   done
-  wait "$pid"; rc=$?; cat "$out" 2>/dev/null; rm -f "$out"; return "$rc"
+  wait "$pid" 2>/dev/null; rc=$?; cat "$out" 2>/dev/null; rm -f "$out"; return "$rc"
 }
 gtop() { git -c core.fsmonitor=false --literal-pathspecs -C "$top" "$@"; }   # for paths that git prints relative to the repository top
 if [ -z "$foreign" ] && [ "$havegit" = 1 ]; then
@@ -622,7 +628,7 @@ else
         fi
         local m what tl; m="$(printf '%s' "$1" | head -n 2 | tr '\n' ' ')"; m="${m:-git exited with an error}"
         what="${snapwhat:-the snapshot commit failed}"; cause="${snaphint:-signing, identity, a hook or a ref problem}"
-        case "$1" in "commit signing did not finish"*) cause="commit signing waited for a hardware key or a passphrase; sign with a key that needs no touch here, or turn signing off for this repository: git config commit.gpgsign false" ;; esac
+        case "$1" in *"commit signing did not finish"*) cause="commit signing waited for a hardware key or a passphrase; sign with a key that needs no touch here, or turn signing off for this repository: git config commit.gpgsign false" ;; esac
         tl="autopilot did not start and your branch and index are untouched."
         [ "${snapok:-0}" != 1 ] || tl="autopilot did not start; the \"State before autopilot\" commit of the repository this run created was kept."
         if [ "$lockhit" = 1 ]; then printf 'REFUSED: %s: %s (index.lock exists)\ntell user: git could not finish the snapshot on the new branch; autopilot did not start.%s\n' "$what" "$m" "$ixmsg"; exit 2; fi

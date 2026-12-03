@@ -2,7 +2,7 @@
 
 [English](README.md) | [Русский](README.ru.md) | [**简体中文**](README.zh-CN.md) | [Español](README.es.md) | [Português (Brasil)](README.pt-BR.md) | [Deutsch](README.de.md) | [Français](README.fr.md) | [日本語](README.ja.md) | [한국어](README.ko.md) | [Türkçe](README.tr.md) | [Polski](README.pl.md) | [Українська](README.uk.md)
 
-**让 Claude Code 变成一支资深工程团队,一直工作到你说“stop”。** Autopilot 在写代码之前先规划架构,以经过验证的垂直切片逐步构建,在每次改动时运行你的质量门禁(quality gates),请独立的评审者对成果挑刺,并持续工作数小时,而不是二十分钟后就喊“完成!”。
+**让 Claude Code 变成一支资深工程团队,一直工作到你把它关掉。** Autopilot 在写代码之前先规划架构,以经过验证的垂直切片逐步构建,在每次改动时运行你的质量门禁(quality gates),请独立的评审者对成果挑刺,并持续工作数小时,而不是二十分钟后就喊“完成!”。
 
 > 下文用到两个术语。**Bar** = “完成”的定义:针对你的项目写出的一份可检查的标准清单。**Stop hook** = Claude Code 的一种 hook,在 Claude 试图结束本轮时运行;autopilot 用它把 Claude 送回去继续工作。
 

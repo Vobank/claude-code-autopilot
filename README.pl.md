@@ -2,7 +2,7 @@
 
 [English](README.md) | [Русский](README.ru.md) | [简体中文](README.zh-CN.md) | [Español](README.es.md) | [Português (Brasil)](README.pt-BR.md) | [Deutsch](README.de.md) | [Français](README.fr.md) | [日本語](README.ja.md) | [한국어](README.ko.md) | [Türkçe](README.tr.md) | [**Polski**](README.pl.md) | [Українська](README.uk.md)
 
-**Zamień Claude Code w doświadczony zespół inżynierów, który pracuje, dopóki nie powiesz „stop”.** Autopilot planuje architekturę przed napisaniem kodu, buduje w zweryfikowanych pionowych plasterkach, przy każdej zmianie uruchamia twoje quality gates, wzywa niezależnego recenzenta, który rozbiera pracę na części, i pracuje godzinami, bez „Gotowe!” po dwudziestu minutach.
+**Zamień Claude Code w doświadczony zespół inżynierów, który pracuje, dopóki go nie wyłączysz.** Autopilot planuje architekturę przed napisaniem kodu, buduje w zweryfikowanych pionowych plasterkach, przy każdej zmianie uruchamia twoje quality gates, wzywa niezależnego recenzenta, który rozbiera pracę na części, i pracuje godzinami, bez „Gotowe!” po dwudziestu minutach.
 
 > Dwa pojęcia używane poniżej. **Bar** = definicja „gotowe”: spisana lista sprawdzalnych kryteriów dla Twojego projektu. **Stop hook** = hook Claude Code uruchamiany, gdy Claude próbuje zakończyć swoją turę; autopilot używa go, by odesłać Claude'a z powrotem do pracy.
 

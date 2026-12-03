@@ -12,7 +12,8 @@ these versions; this section becomes `[2.1.0]` on release.
 - Switching off understands natural phrasing: the whole short message may be "disable autopilot", "turn autopilot
   off", "please stop the autopilot", "turn off autopilot, thanks" or «выключи автопилот, пожалуйста»; before, only the
   exact "turn off autopilot" worked, and the flag guard then refused the model's stop. A longer text that only mentions
-  such a phrase never switches off.
+  such a phrase, or a question ("turn off autopilot?"), never switches off. Taglines and manifests now say autopilot
+  works "until you switch it off" (a bare "stop" pauses).
 - `docs/migrate-to-plugin.md` (and `.ru.md`): moving from the bare skill and `~/.claude/hooks` (v1) to the plugin in
   eight short steps, with the way back.
 - A clear refusal when `.claude/autopilot` is a link (a symbolic link or a Windows junction), as in the v1 shared-folder
@@ -24,7 +25,8 @@ these versions; this section becomes `[2.1.0]` on release.
 
 - The start's snapshot commit has a 45 s time limit. With signing that waits for a hardware key's touch or a passphrase
   prompt nobody sees, the start used to hang for good with the new branch already checked out and a stale start lock
-  left behind. Now git is stopped (its whole process tree on Windows), a lock it left is removed, the branch and index
+  left behind. Now git and the signer it started are stopped (their own process group; the process tree on Windows),
+  so the commit can never complete after the rollback; a lock it left is removed, the branch and index
   are put back, and the refusal says what to do (`git config commit.gpgsign false`, or a key without a touch).
 
 ### Changed (token diet — measured in Arena 01.12: same score at 3–4× the cost on Sonnet, 20–36× on Haiku)

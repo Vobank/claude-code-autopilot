@@ -6,7 +6,7 @@
 
 [**English**](README.md) | [Русский](README.ru.md) | [简体中文](README.zh-CN.md) | [Español](README.es.md) | [Português (Brasil)](README.pt-BR.md) | [Deutsch](README.de.md) | [Français](README.fr.md) | [日本語](README.ja.md) | [한국어](README.ko.md) | [Türkçe](README.tr.md) | [Polski](README.pl.md) | [Українська](README.uk.md)
 
-**Turn Claude Code into a senior engineering team that works until you say "stop".**
+**Turn Claude Code into a senior engineering team that works until you switch it off.**
 Autopilot plans the architecture before writing code, builds in verified vertical slices, runs
 your quality gates on every change, calls an independent reviewer to tear the work apart — and
 keeps going for hours, without "Done!" after twenty minutes.
@@ -153,7 +153,7 @@ declares victory, or it keeps going and piles up code nobody designed. Autopilot
 
 | Without autopilot | With autopilot |
 |---|---|
-| "Done!" after 20 minutes, half the work missing | Works until **you** say stop — the Stop hook holds the session |
+| "Done!" after 20 minutes, half the work missing | Works until **you** switch it off — the Stop hook holds the session |
 | Code first, design never | **Architecture first**: ranked quality attributes, components, ADRs with real alternatives |
 | "Should work" | Every item has acceptance criteria and a **Definition of Done**; tests, linters and a real run before each commit |
 | Grades its own homework | An **independent reviewer** (a fresh agent; opus for the round that decides convergence of a medium or large project, sonnet in a small one) installs it from scratch and tries to break it |
@@ -203,7 +203,7 @@ plugin draws its panel there too, and you get a notification when autopilot stop
 
 ## Tasks: let autopilot do a job for you
 
-Project mode works on a codebase until you say "stop". **Task mode** does one job for you and **finishes** with a report.
+Project mode works on a codebase until you switch it off. **Task mode** does one job for you and **finishes** with a report.
 It uses the same Stop hook, plus [claude-arms](https://github.com/Vobank/claude-arms) (screen, mouse and keyboard in a
 parallel world) and [fresh-web](https://github.com/Vobank/fresh-web) (reading the web).
 
@@ -278,7 +278,7 @@ stop ends it and builds the report. A task that is paused or waiting for you cou
 finished or abandoned until you answer or 12 hours pass).
 
 The task ends by itself when its checklist (`.claude/autopilot/task.md`) is done, the time, action, limit or the usual
-5-hour/weekly budget is spent, nothing changes for several stops, or you say "stop". The hook then writes a report skeleton
+5-hour/weekly budget is spent, nothing changes for several stops, or you switch it off. The hook then writes a report skeleton
 `.claude/autopilot/task-report.md` from its own records (end state, times, action counts), Claude fills in the narrative
 (result, what was done, findings with screenshot paths, what it could not do, next steps), and the task finishes only when no
 `TODO` is left. `scripts/autopilot-task-report.sh` builds the skeleton. Claude closes the world with `world_stop` (always
@@ -342,7 +342,7 @@ Arena is a benchmark of autopilot against plain Claude Code on 5 tasks; results 
 Next to `report.md` the report writes `.claude/autopilot/receipt.json`: a hash chain over the run's commits (sha, tree
 sha, the gates and reviewer rounds recorded for each; `hash = sha256(prev_hash + canonical entry JSON)`). Gates and
 reviews get into it only if recorded: `python scripts/autopilot-receipt.py gate -- npm test` runs a gate and stores the
-sha256 of its output in `.claude/autopilot/receipt-log.jsonl`; `... review --round 1 --verdict "nits only"` (or `"has issues"`) stores a verdict. The autopilot records these itself during a run; with `isolation=worktree` it adds
+sha256 of its output in `.claude/autopilot/receipt-log.jsonl`; `... review --round 1 --verdict "nits only"` (or `"has issues"`) stores a verdict (any text is stored; only `nits only` lets the Stop hook accept Convergence). The autopilot records these itself during a run; with `isolation=worktree` it adds
 `--in <worktree>` (the gate runs there, at the worktree's HEAD; the log stays in the project). That log is the receipt's own append-only file; the Stop hook's `flight.jsonl` is rotated and trimmed, so the receipt
 never reads it.
 

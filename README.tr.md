@@ -2,7 +2,7 @@
 
 [English](README.md) | [Русский](README.ru.md) | [简体中文](README.zh-CN.md) | [Español](README.es.md) | [Português (Brasil)](README.pt-BR.md) | [Deutsch](README.de.md) | [Français](README.fr.md) | [日本語](README.ja.md) | [한국어](README.ko.md) | [**Türkçe**](README.tr.md) | [Polski](README.pl.md) | [Українська](README.uk.md)
 
-**Claude Code'u, siz «stop» diyene kadar çalışan kıdemli bir mühendislik ekibine dönüştürün.** Autopilot kod yazmadan önce mimariyi planlar, doğrulanmış dikey dilimler hâlinde geliştirir, her değişiklikte kalite kapılarınızı (quality gates) çalıştırır, işi didik didik eden bağımsız bir gözden geçirici çağırır ve yirmi dakika sonra «Bitti!» demek yerine saatlerce çalışmayı sürdürür.
+**Claude Code'u, siz kapatana kadar çalışan kıdemli bir mühendislik ekibine dönüştürün.** Autopilot kod yazmadan önce mimariyi planlar, doğrulanmış dikey dilimler hâlinde geliştirir, her değişiklikte kalite kapılarınızı (quality gates) çalıştırır, işi didik didik eden bağımsız bir gözden geçirici çağırır ve yirmi dakika sonra «Bitti!» demek yerine saatlerce çalışmayı sürdürür.
 
 > Aşağıda iki terim geçiyor. **Bar** = “bitti” tanımı: projeniz için yazılı, denetlenebilir ölçütler listesi. **Stop hook** = Claude turunu bitirmeye çalıştığında çalışan bir Claude Code hook'u; autopilot bunu Claude'u işe geri göndermek için kullanır.
 

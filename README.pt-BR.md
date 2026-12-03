@@ -2,7 +2,7 @@
 
 [English](README.md) | [Русский](README.ru.md) | [简体中文](README.zh-CN.md) | [Español](README.es.md) | [**Português (Brasil)**](README.pt-BR.md) | [Deutsch](README.de.md) | [Français](README.fr.md) | [日本語](README.ja.md) | [한국어](README.ko.md) | [Türkçe](README.tr.md) | [Polski](README.pl.md) | [Українська](README.uk.md)
 
-**Transforme o Claude Code em uma equipe de engenharia sênior que trabalha até você dizer «stop».** O Autopilot planeja a arquitetura antes de escrever código, constrói em fatias verticais verificadas, roda seus quality gates a cada mudança, chama um revisor independente para desmontar o trabalho e continua por horas, sem um «Pronto!» depois de vinte minutos.
+**Transforme o Claude Code em uma equipe de engenharia sênior que trabalha até você desligá-lo.** O Autopilot planeja a arquitetura antes de escrever código, constrói em fatias verticais verificadas, roda seus quality gates a cada mudança, chama um revisor independente para desmontar o trabalho e continua por horas, sem um «Pronto!» depois de vinte minutos.
 
 > Dois termos usados abaixo. **Bar** = a definição de «pronto»: uma lista escrita de critérios verificáveis para o seu projeto. **Stop hook** = um hook do Claude Code que roda quando o Claude tenta encerrar o turno; o autopilot o usa para mandar o Claude de volta ao trabalho.
 

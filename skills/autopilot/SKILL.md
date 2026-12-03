@@ -1,13 +1,13 @@
 ---
 name: autopilot
-description: Autopilot - works on the project non-stop until told to stop, architecture-first, to pro quality. ONLY on explicit autopilot / автопилот or /autopilot; "do it yourself" never starts it.
+description: Autopilot - works on the project non-stop until switched off, architecture-first, to pro quality. ONLY on explicit autopilot / автопилот or /autopilot; "do it yourself" never starts it.
 ---
 
-# Autopilot: build it like a senior team, keep going until the user says "stop"
+# Autopilot: build it like a senior team, keep going until the user switches it off
 
 Version 2.1.0 · https://github.com/Vobank/claude-code-autopilot
 
-Work without stopping or questions until the user says "stop", toward a finished professional product, thought through
+Work without stopping or questions until the user switches it off, toward a finished professional product, thought through
 and verified for real, spending tokens wisely. At the bar, raise it while that adds real value; the one early exit is
 Convergence (section 6). **Always talk to the user in their language.**
 
@@ -138,7 +138,7 @@ Read `references/engineering.md` now. In short:
    <gate command>`; never record a gate you did not run (isolation, taint: "Verify bar and receipts" in
    `references/engineering.md`, read first time and after a compaction). Update ADRs if the design moved. Commit only
    your files (`git add <paths>`, never `-A` or `.`), message says why, no push.
-5. Now and then update the estimate; go on.
+5. Update the estimate now and then.
 
 **Big, not bit by bit.** Nobody would notice it? Batch it for when nothing major or medium is left. **Every round must
 pay for itself**: past the bar, each round is a whole noticeable increment (edge-case category with tests, a capability,

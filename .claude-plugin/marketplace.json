@@ -9,7 +9,7 @@
     {
       "name": "autopilot",
       "source": "./",
-      "description": "Autonomous mode for Claude Code: works on your project non-stop until you say stop, architecture-first, verified for real, up to professional-product quality. Starts only on an explicit 'autopilot' command.",
+      "description": "Autonomous mode for Claude Code: works on your project non-stop until you switch it off, architecture-first, verified for real, up to professional-product quality. Starts only on an explicit 'autopilot' command.",
       "category": "productivity",
       "tags": [
         "autonomous",
