@@ -42,10 +42,13 @@ Autopilot is on. To pause: Esc, then "stop". To switch off: "turn off autopilot"
   shown); its status-line script is copied to `~/.claude/hooks/`. The project's
   `.claude/settings.local.json`: sets `CLAUDE_CODE_STOP_HOOK_BLOCK_CAP` to `"1000"` (this project only),
   and `statusLine` too when the project's shared settings define their own. Claude Code may ask your
-  permission. A project's shared `.claude/settings.json` is never edited. Full list and uninstall:
+  permission. If `~/.claude/settings.json` still registers an old `autopilot-stop.sh` Stop hook (a v1 install), that entry is
+  removed, so one Stop hook runs, not two; `.claude/settings.local.json` is added to `.git/info/exclude` unless git
+  already ignores it. A project's shared `.claude/settings.json` is never edited. Full list and uninstall:
   [Uninstall](#uninstall).
 - **Hooks on every call.** The plugin registers hooks that run on every tool call and on every prompt (the task
-  gate, the task-confirm hook and the taint guard, next to the Stop hook). They are cheap and local: with no task and
+  gate, the task-confirm hook, the taint guard and the flag guard on Bash/PowerShell, next to the Stop hook and the
+  sure-start prompt hook that recognises your explicit autopilot command). They are cheap and local: with no task and
   `taint=off` each one only checks a file and exits, and nothing is sent anywhere. Typing `/autopilot:task ...` or
   "autopilot, task: ..." writes a one-shot `.claude/autopilot/task-start-token` in that project even when no task
   starts (it expires after 10 minutes).
@@ -94,7 +97,7 @@ enable autopilot for 1 hour
 ```
 
 You will see "Autopilot is on. To pause: Esc, then "stop"; to switch off: "turn off autopilot"", then the run's steps as in the example above
-(discover, the bar, architecture, slices, review), and a status line such as `5h: 23% · week: 41% · ▶ autopilot`. It
+(discover, the bar, architecture, slices, review), and a status line such as `● autopilot: on · 5h: 23% · week: 41% · ▶ autopilot` (if you already had a status line, yours is shown in place of the percentages). It
 stops by itself after an hour; to end it sooner say `turn off autopilot` (a bare `stop` only pauses the answer; your next message resumes).
 
 **Requirements:** Claude Code with plugin support (the optional panel needs 2.1.330 or newer, so that
@@ -153,7 +156,7 @@ declares victory, or it keeps going and piles up code nobody designed. Autopilot
 | "Done!" after 20 minutes, half the work missing | Works until **you** say stop — the Stop hook holds the session |
 | Code first, design never | **Architecture first**: ranked quality attributes, components, ADRs with real alternatives |
 | "Should work" | Every item has acceptance criteria and a **Definition of Done**; tests, linters and a real run before each commit |
-| Grades its own homework | An **independent reviewer** (a fresh agent; opus for the final, convergence-deciding round) installs it from scratch and tries to break it |
+| Grades its own homework | An **independent reviewer** (a fresh agent; opus for the round that decides convergence of a medium or large project, sonnet in a small one) installs it from scratch and tries to break it |
 | Polishes trivia | Picks the **most valuable** item each time; small stuff is batched |
 | "Almost ready" | Readiness in % against the written bar, hours left as a range, corrected by real pace |
 | Burns your subscription | Stops at 70% of the 5-hour limit, asks before eating the weekly one, cheap models for mechanical work |
@@ -170,7 +173,7 @@ agents, log): [docs/how-it-works.md](docs/how-it-works.md).
 | `enable autopilot` · `/autopilot:autopilot` · `включи автопилот` | Starts. If a log exists, continues where it left off |
 | `autopilot for 3 hours` · `autopilot until 8 am` | Starts with a deadline; the hook switches it off on time |
 | Esc → `how much is left?` · `/autopilot:status` | Readiness %, hours left as a range, main remaining blocks, what waits for you, limits. Work continues |
-| `turn off autopilot` · `/autopilot:stop` (a bare `stop` only pauses: autopilot stays on, the next message resumes) | Saves, commits, and summarises: what was done, decisions to review, what waits for you. Also writes a review packet, `.claude/autopilot/report.md`: goal, readiness, commits since the start tag with diff totals, tests, decisions, limits, wall time and a ready-to-paste PR description. Only you can stop a run: if the model decides on its own that it is done and writes the stop file, that does not count and the work goes on. |
+| `turn off autopilot` · `/autopilot:stop` (a bare `stop` only pauses: autopilot stays on, the next message resumes) | Saves, commits, and summarises: what was done, decisions to review, what waits for you. Also writes a review packet, `.claude/autopilot/report.md`: goal, readiness, commits since the start tag with diff totals, tests, decisions, limits, wall time and a ready-to-paste PR description. Only you can stop a run: if the model decides on its own that it is done and writes the stop file, that does not count and the work goes on, with one checked exception: `converged`, accepted only after a recorded nits-only strict review of this run (Convergence). |
 | `/autopilot:lessons` | Lists the lessons waiting for your approval and prints the command you run yourself to approve or reject them. Changes nothing |
 | `/autopilot:try` | The first-run proof card: runs the hook and status line in a temporary home, and a real read-only check of fresh-web (one search), arms (its doctor), the panel and the phone server, if installed: ✓ works / ✗ broken with the exact fix / – not installed, with the total time. `--json` for machines. Changes nothing |
 | `/autopilot:doctor` | Checks the installation (hook registered once, status line and limit data, block cap, git and rollback tag, foreign state, `autopilot.conf` errors, a flag left by a dead session) and shows a fix for each problem. Changes nothing. `/autopilot:doctor --family` adds a read-only look at the rest of the Vobank family: old v1 hooks registered next to the plugin (double hooks), Python 3.9+, Chrome/Edge for fresh-web, the Windows Sandbox feature for arms, and whether fresh-web and arms are configured, not verified connected (warnings only, each with a one-line fix) |
@@ -300,7 +303,9 @@ the hook reminds it once. A kept world is never reused by the next task.
 6. **Strict review** whenever the plan runs empty and every few hours. When the reviewer finds only
    nits, autopilot **raises the bar** and keeps going — until two strict reviews in a row find only
    nits and no criterion a real user would notice can be added. Then the product is finished for its
-   scope: autopilot switches itself off and says so honestly.
+   scope (a small project: one nits-only review after a finish pass): autopilot switches itself off and says so
+   honestly. The Stop hook enforces the last step: it accepts the run's `converged` request only when the last strict
+   review recorded in this run is nits-only at a commit of this run; the two-in-a-row and canary rules are the skill's.
 
 Everything is recorded in `.claude/autopilot/log.md` — goal, bar, gates, plan, estimates, decisions
 to review, what waits for you. The log survives context compaction; the next run continues from it. [See an illustrative log](examples/log-example.md).
@@ -337,7 +342,7 @@ Arena is a benchmark of autopilot against plain Claude Code on 5 tasks; results 
 Next to `report.md` the report writes `.claude/autopilot/receipt.json`: a hash chain over the run's commits (sha, tree
 sha, the gates and reviewer rounds recorded for each; `hash = sha256(prev_hash + canonical entry JSON)`). Gates and
 reviews get into it only if recorded: `python scripts/autopilot-receipt.py gate -- npm test` runs a gate and stores the
-sha256 of its output in `.claude/autopilot/receipt-log.jsonl`; `... review --round 1 --verdict approved` stores a verdict. The autopilot records these itself during a run; with `isolation=worktree` it adds
+sha256 of its output in `.claude/autopilot/receipt-log.jsonl`; `... review --round 1 --verdict "nits only"` (or `"has issues"`) stores a verdict. The autopilot records these itself during a run; with `isolation=worktree` it adds
 `--in <worktree>` (the gate runs there, at the worktree's HEAD; the log stays in the project). That log is the receipt's own append-only file; the Stop hook's `flight.jsonl` is rotated and trimmed, so the receipt
 never reads it.
 
@@ -465,7 +470,7 @@ Grammar, words separated by spaces; the window, if any, must be the FIRST word, 
 
 Rule conditions that need a little state, plus a daily budget of the weekly limit. Everything is optional and off unless you write it.
 
-`daily_budget=N` (a key, not a schedule word; 0 or absent = off): the autopilot may use at most N points of the WEEKLY limit per calendar day (local time). The hook keeps `autopilot-daybase` ("YYYY-MM-DD week_pct week_reset") in the config folder, the day's first stop sets the baseline, a new day or a new week (`week_reset` moved) starts a new one, and when `week_pct` has grown by N or more (compared in tenths of a point) autopilot is switched OFF with "daily budget of the weekly limit (N%) used up — continuing tomorrow" and when the new budget opens (tomorrow at 00:00, or at the weekly reset if that comes first). A malformed `autopilot-daybase` is replaced by a fresh baseline, and a week figure lower than the baseline within the same week never moves it down (usage only grows; a lower figure is a stale writer of the usage file, e.g. two sessions alternating). It is a hard cap above everything else: `burn`/`only` schedule lines and the `yes-yes-yes` unlock do not lift it. When it cannot be enforced (no limit data, malformed or past-reset weekly figures, no usable clock, an unwritable `autopilot-daybase`) every hook reason says so instead of staying silent. If the baseline file cannot be written, the budget is not enforced (it fails open, deliberately) and every stop says so.
+`daily_budget=N` (a key, not a schedule word; 0 or absent = off): the autopilot may use at most N points of the WEEKLY limit per calendar day (local time). The hook keeps `autopilot-daybase` ("YYYY-MM-DD week_pct week_reset") in the config folder, the day's first stop sets the baseline, a new day or a new week (`week_reset` moved) starts a new one, and when `week_pct` has grown by N or more (compared in tenths of a point) autopilot is switched OFF with "daily budget of the weekly limit (N%) used up — continuing tomorrow" and when the new budget opens (tomorrow at 00:00, or at the weekly reset if that comes first). A malformed `autopilot-daybase` is replaced by a fresh baseline, and a week figure lower than the baseline within the same week never moves it down (usage only grows; a lower figure is a stale writer of the usage file, e.g. two sessions alternating). It is a hard cap above everything else: `burn`/`only` schedule lines and the `yes-yes-yes` unlock do not lift it. The one exception is a one-off weekly stop you set yourself for today: the file `autopilot-week-stop` in the config folder, one line `<pct> <until epoch>` (e.g. `50 1796338800`: "work until the week is at 50%, until midnight"). While it holds, the daily budget is suspended and autopilot switches OFF when the weekly limit reaches `<pct>`; once `<until>` has passed, or the file is malformed or a link, it is ignored and the normal rules apply. When it cannot be enforced (no limit data, malformed or past-reset weekly figures, no usable clock, an unwritable `autopilot-daybase`) every hook reason says so instead of staying silent. If the baseline file cannot be written, the budget is not enforced (it fails open, deliberately) and every stop says so.
 
 Conditions usable in `schedule=` lines (after the window, any order, each at most once; ALL the named ones must hold for the line to match; first matching line wins as before):
 
@@ -655,7 +660,7 @@ exists, remove `CLAUDE_CODE_STOP_HOOK_BLOCK_CAP` from that project's `.claude/se
 `~/.claude/autopilot-taint/` (taint records), `~/.claude/autopilot-daybase`, `~/.claude/autopilot-lastseen`, `~/.claude/autopilot-other`
 (markers the Stop hook writes), `~/.claude/autopilot-present` and `~/.claude/autopilot-five-cap` (only if you made them),
 `~/.claude/autopilot/` (approved and pending lessons), `~/.claude/autopilot-canary/` (sealed reviewer-canary files; normally removed
-after each round), `~/.claude/autopilot-pending/` (sure-start records). Everything under `~/.claude` is `$CLAUDE_CONFIG_DIR` when that is set. Project state
+after each round), `~/.claude/autopilot-pending/` (sure-start records), `~/.claude/autopilot-stopreq/` (your recorded switch-off requests) and `~/.claude/autopilot-week-stop` (only if you made it). Everything under `~/.claude` is `$CLAUDE_CONFIG_DIR` when that is set. Project state
 (`.claude/autopilot/`, `autopilot-start-*` tags, `autopilot/*` branches) is left alone unless you ask
 for it to be deleted.
 
@@ -689,7 +694,7 @@ claude plugin validate . # plugin and marketplace manifests
 
 See [CONTRIBUTING.md](CONTRIBUTING.md). Releases: bump the version in `.claude-plugin/plugin.json`,
 `SKILL.md`, the script headers and `CHANGELOG.md` (the tests check they agree), then
-`git tag vX.Y.Z && git push --tags` — CI tests and publishes `autopilot.zip`.
+`git tag vX.Y.Z && git push origin vX.Y.Z` (only that tag: `--tags` would also push the local `autopilot-start-*` rollback tags) — CI tests and publishes `autopilot.zip`.
 
 How this family was built, by whom, and what broke along the way: [docs/how-it-was-built.md](docs/how-it-was-built.md).
 

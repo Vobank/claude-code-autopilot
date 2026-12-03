@@ -4442,7 +4442,7 @@ pusage 10 $FR 35 $WR; prun "$N"
 expect "week-stop: +15 today, below the one-off 50%: the daily budget is suspended, continues" continue "$ON"
 pusage 10 $FR 50 $WR; prun "$((N + 60))"
 expect "week-stop: the week reaches 50%: off, names the user's one-off stop" off "one-off stop at 50%"
-case "$OUT" in *"autopilot-shutdown-ready"*) ok "week-stop: the message names the shutdown hand-off (only if the user asked)" ;; *) bad "week-stop shutdown note" "$OUT" ;; esac
+case "$OUT" in *"autopilot-shutdown-ready"*|*"shut down"*) bad "week-stop shutdown note" "the product ships no shutdown watcher: $OUT" ;; *) ok "week-stop: the message has no PC shutdown hand-off (a personal tool, not shipped)" ;; esac
 pfresh; printf '%s 20 %s
 ' "$D" "$WR" > "$PC/autopilot-daybase"; printf '50 %s
 ' "$(ep "$D 11:00")" > "$PC/autopilot-week-stop"

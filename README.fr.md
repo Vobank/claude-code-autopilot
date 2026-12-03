@@ -31,7 +31,7 @@ Ouvrez n'importe quel projet dans Claude Code et tapez :
 enable autopilot for 1 hour
 ```
 
-(ru: `включи автопилот на 1 час`) Il s'arrête de lui-même au bout d'une heure ; pour l'arrêter plus tôt, appuyez sur Échap et dites `stop`.
+(ru: `включи автопилот на 1 час`) Il s'arrête de lui-même au bout d'une heure ; pour l'arrêter plus tôt, dites `turn off autopilot` (un simple `stop` ne fait que mettre en pause).
 
 Facultatif : `/plugin install autopilot-panel@vobank` ajoute un panneau en direct à côté du chat (voir [panel/README.md](panel/README.md)) ; `/plugin install autopilot-remote@vobank` ajoute un petit serveur local et une application pour suivre l'exécution et la piloter depuis le téléphone (voir [remote/README.md](remote/README.md)).
 
@@ -44,7 +44,7 @@ Facultatif : `/plugin install autopilot-panel@vobank` ajoute un panneau en direc
 | `enable autopilot` · `/autopilot:autopilot` · `включи автопилот` | Démarre. S'il existe un journal, reprend là où il s'était arrêté |
 | `autopilot for 3 hours` · `autopilot until 8 am` | Démarre avec une échéance ; le hook l'arrête à l'heure |
 | Esc → `how much is left?` · `/autopilot:status` | Avancement en %, temps restant sous forme de fourchette, principaux blocs restants, ce qui attend votre intervention, limites. Le travail continue |
-| Esc → `stop` · `/autopilot:stop` | Enregistre, fait un commit et résume : ce qui a été fait, décisions à relire, ce qui attend votre intervention |
+| `turn off autopilot` · `/autopilot:stop` | Un simple `stop` ne fait que mettre en pause (le message suivant reprend). Enregistre, fait un commit et résume : ce qui a été fait, décisions à relire, ce qui attend votre intervention |
 | `roll everything back` | Montre ce qui serait perdu puis, après votre confirmation, revient au tag `autopilot-start-…`. Votre propre branche n'est pas touchée |
 | `remove autopilot completely` | Supprime le hook, rétablit votre barre d'état et efface ses fichiers |
 
@@ -89,6 +89,6 @@ Fichier facultatif `~/.claude/autopilot.conf` (valeurs par défaut indiquées) :
 - **Retour arrière et branche.** Autopilot crée d'abord la branche `autopilot/YYYYMMDD-HHMM`, y commite vos modifications non validées des fichiers *suivis* sous « State before autopilot », puis pose le tag `autopilot-start-…`. Votre branche d'origine n'est pas touchée. Chaque étape est un commit local à part, limité aux fichiers modifiés (jamais `git add -A`).
 - **Pas de vrais identifiants.** N'utilise ni vos vrais comptes, ni clés d'API, ni API payantes, ni systèmes de production, et n'installe rien globalement. Pour les longues exécutions sans surveillance, un conteneur ou une VM est le plus sûr.
 - **Honnêteté.** Affaiblir des tests ou des gates, cocher des cases sans vérifier et gonfler l'avancement sont expressément interdits.
-- **Protection contre le surplace.** Six tentatives d'arrêt de suite sans progrès éteignent autopilot.
+- **Protection contre le surplace.** Trois tentatives d'arrêt de suite sans progrès éteignent autopilot.
 
 Documentation complète : [README.md (anglais)](README.md).

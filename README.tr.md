@@ -31,7 +31,7 @@ Claude Code'da herhangi bir projeyi açın ve şunu yazın:
 enable autopilot for 1 hour
 ```
 
-(ru: `включи автопилот на 1 час`) Bir saat sonra kendiliğinden durur; daha erken bitirmek için Esc'ye basıp `stop` deyin.
+(ru: `включи автопилот на 1 час`) Bir saat sonra kendiliğinden durur; daha erken bitirmek için `turn off autopilot` deyin (tek başına `stop` yalnızca duraklatır).
 
 İsteğe bağlı: `/plugin install autopilot-panel@vobank` sohbetin yanına canlı bir panel ekler (bkz. [panel/README.md](panel/README.md)); `/plugin install autopilot-remote@vobank` çalışmayı telefondan izlemek ve yönetmek için küçük bir yerel sunucu ile uygulama ekler (bkz. [remote/README.md](remote/README.md)).
 
@@ -44,7 +44,7 @@ enable autopilot for 1 hour
 | `enable autopilot` · `/autopilot:autopilot` · `включи автопилот` | Başlatır. Bir günlük (log) varsa kaldığı yerden devam eder |
 | `autopilot for 3 hours` · `autopilot until 8 am` | Bitiş zamanıyla başlatır; hook zamanında kapatır |
 | Esc → `how much is left?` · `/autopilot:status` | Hazırlık yüzdesi, kalan süre aralık olarak, kalan ana bloklar, sizi bekleyenler, limitler. Çalışma sürer |
-| Esc → `stop` · `/autopilot:stop` | Kaydeder, commit atar ve özetler: yapılanlar, gözden geçirilecek kararlar, sizi bekleyenler |
+| `turn off autopilot` · `/autopilot:stop` | Tek başına `stop` yalnızca duraklatır (sonraki mesaj devam ettirir). Kaydeder, commit atar ve özetler: yapılanlar, gözden geçirilecek kararlar, sizi bekleyenler |
 | `roll everything back` | Nelerin kaybolacağını gösterir, onayınızdan sonra `autopilot-start-…` etiketine döner. Kendi dalınıza dokunulmaz |
 | `remove autopilot completely` | Hook'u kaldırır, durum satırınızı geri yükler ve dosyalarını siler |
 
@@ -89,6 +89,6 @@ Her şey `.claude/autopilot/log.md` içinde tutulur; günlük bağlam sıkışt�
 - **Geri alma ve dal.** Autopilot önce `autopilot/YYYYMMDD-HHMM` dalını oluşturur, *izlenen* dosyalardaki commit edilmemiş değişikliklerinizi orada «State before autopilot» olarak commit eder ve `autopilot-start-…` etiketini koyar. Özgün dalınıza dokunulmaz. Her adım yalnızca değişen dosyaların ayrı bir yerel commit'idir (asla `git add -A` değil).
 - **Gerçek kimlik bilgisi yok.** Gerçek hesaplarınızı, API anahtarlarınızı, ücretli API'leri veya üretim sistemlerini kullanmaz ve küresel olarak hiçbir şey kurmaz. Uzun gözetimsiz çalışmalar için en güvenli yer bir konteyner veya VM'dir.
 - **Dürüstlük.** Testleri veya kapıları zayıflatmak, doğrulamadan kutu işaretlemek ve hazırlık yüzdesini şişirmek açıkça yasaktır.
-- **Boşa dönme koruması.** Üst üste altı ilerlemesiz durdurma denemesi autopilot'u kapatır.
+- **Boşa dönme koruması.** Üst üste üç ilerlemesiz durdurma denemesi autopilot'u kapatır.
 
 Tam dokümantasyon: [README.md (İngilizce)](README.md).

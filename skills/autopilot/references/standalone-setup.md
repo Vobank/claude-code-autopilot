@@ -1017,7 +1017,7 @@ if [ -f "$u" ]; then
   if [ -n "$wsp" ] && [ "$wsp" -gt 0 ] && [ -n "$wse" ] && [ "$now" -lt "$wse" ]; then
     wson=1
     if [ -n "$wp" ] && [ "$now" -lt "$wr" ] && [ "$wp" -ge "$wsp" ]; then
-      offblock "The weekly limit reached ${wp}% (the user's one-off stop at ${wsp}%, $wsf) and autopilot is now OFF. Start nothing new: bring the current change to a working state or revert it, commit, note in $logref where you stopped, and give the user the summary from section 9 (Stopping) of the autopilot skill, in their language. If the user asked for the PC to be shut down at this point, create $cfgdir/autopilot-shutdown-ready after that (their shutdown watcher acts on it)."
+      offblock "The weekly limit reached ${wp}% (the user's one-off stop at ${wsp}%, $wsf) and autopilot is now OFF. Start nothing new: bring the current change to a working state or revert it, commit, note in $logref where you stopped, and give the user the summary from section 9 (Stopping) of the autopilot skill, in their language."
     fi
   fi
   [ -n "$wson" ] && dbud=0   # suspended for this stop only (the baseline file is kept)
@@ -1172,7 +1172,7 @@ if [ "$idle" = 0 ] && [ -n "$gitst" ] && [ -n "$rtag" ] && [ ! -L "$d/.churn" ];
   echo "$cn $clast $rtag" > "$d/.churn" 2>/dev/null
 fi
 
-block "AUTOPILOT IS ON: the user has not said stop, so do not end your turn. They wrote stop/стоп/хватит → section 9 of the autopilot skill; a question → answer from the log and go on. Otherwise: the most valuable unfinished item in $logref (empty plan: strict review), build it, verify it for real against the quality gates, log it, commit only your files (rules forgotten after a compaction: reopen the autopilot skill). No questions, no reports, never say 'done' — the one exit is the Convergence rule of section 6 (write 'converged' to the stop file; the hook checks the recorded review). $flagref$convnote$wtnote$wtfix$limnote$dbnote$burnnote$churnnote"
+block "AUTOPILOT IS ON: the user has not switched it off, so do not end your turn. They wrote 'turn off autopilot' / «выключи автопилот» / /autopilot:stop → section 9 of the autopilot skill (a bare stop/стоп only pauses: end the answer); a question → answer from the log and go on. Otherwise: the most valuable unfinished item in $logref (empty plan: strict review), build it, verify it for real against the quality gates, log it, commit only your files (rules forgotten after a compaction: reopen the autopilot skill). No questions, no reports, never say 'done' — the one exit is the Convergence rule of section 6 (write 'converged' to the stop file; the hook checks the recorded review). $flagref$convnote$wtnote$wtfix$limnote$dbnote$burnnote$churnnote"
 ```
 <!-- end: scripts/autopilot-stop.sh -->
 

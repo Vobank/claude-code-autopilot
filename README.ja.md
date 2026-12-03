@@ -31,7 +31,7 @@ Claude Code で任意のプロジェクトを開き、次のように入力し�
 enable autopilot for 1 hour
 ```
 
-(ru: `включи автопилот на 1 час`) 1 時間後に自動で止まります。早く止めるには Esc を押して `stop` と言ってください。
+(ru: `включи автопилот на 1 час`) 1 時間後に自動で止まります。早く止めるには `turn off autopilot` と言ってください(`stop` だけでは一時停止にとどまります)。
 
 任意: `/plugin install autopilot-panel@vobank` はチャットの横にライブパネルを追加します([panel/README.md](panel/README.md) を参照)。`/plugin install autopilot-remote@vobank` は、スマートフォンから実行を確認・操作するための小さなローカルサーバーとアプリを追加します([remote/README.md](remote/README.md) を参照)。
 
@@ -44,7 +44,7 @@ enable autopilot for 1 hour
 | `enable autopilot` · `/autopilot:autopilot` · `включи автопилот` | 開始します。ログがあれば、続きから再開します |
 | `autopilot for 3 hours` · `autopilot until 8 am` | 期限付きで開始します。期限になるとフックが停止します |
 | Esc → `how much is left?` · `/autopilot:status` | 進捗率(%)、残り時間(幅で表示)、残りの主要ブロック、あなたの対応待ち、上限の状況を表示します。作業は続きます |
-| Esc → `stop` · `/autopilot:stop` | 保存してコミットし、要約します(完了したこと、確認すべき判断、あなたの対応待ち) |
+| `turn off autopilot` · `/autopilot:stop` | `stop` だけでは一時停止にとどまります(次のメッセージで再開)。保存してコミットし、要約します(完了したこと、確認すべき判断、あなたの対応待ち) |
 | `roll everything back` | 失われる内容を示し、確認後にタグ `autopilot-start-…` までリセットします。あなた自身のブランチには触れません |
 | `remove autopilot completely` | フックを削除し、ステータスラインを元に戻し、ファイルを削除します |
 

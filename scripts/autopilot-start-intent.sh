@@ -170,9 +170,16 @@ e="${p%"${p##*[![:space:][:punct:]]}"}"
 # Emoji / non-ASCII signs after the word ("стоп🛑", "stop。"): UTF-8 lead bytes C2 E2 E3 F0 never start a Cyrillic letter
 w="${e%%[$'\xc2\xe2\xe3\xf0']*}"; w="${w%"${w##*[![:space:][:punct:]]}"}"
 shopt -s nocasematch
-re='^(stop[[:space:]]+autopilot|autopilot[[:space:]]+(stop|off)|(turn|switch)[[:space:]]+off[[:space:]]+(the[[:space:]]+)?autopilot)$'
+# explicit: the WHOLE message is one short phrase naming the autopilot ("turn off autopilot", "disable the autopilot",
+# "turn autopilot off, thanks", "please stop the autopilot"); a longer text that merely contains it never switches off
+re='^((please|pls)[[:space:],]+)?((stop|disable|deactivate|end|kill|exit|quit)[[:space:]]+(the[[:space:]]+)?autopilot|(the[[:space:]]+)?autopilot[[:space:]]+(stop|off)|(turn|switch|shut)[[:space:]]+off[[:space:]]+(the[[:space:]]+)?autopilot|(turn|switch|shut)[[:space:]]+(the[[:space:]]+)?autopilot[[:space:]]+off)([[:space:],]+(please|pls|thanks|thank[[:space:]]+you|now))?$'
 if [[ $w =~ $re ]]; then shopt -u nocasematch; stopreq; miss; fi
 shopt -u nocasematch
+# a polite word before or after the Russian phrase ("пожалуйста, выключи автопилот", "выключи автопилот, пожалуйста")
+for pw in "пожалуйста" "Пожалуйста" "ПОЖАЛУЙСТА"; do
+  case "$w" in "$pw"[,[:space:]]*) w="${w#"$pw"}"; w="${w#"${w%%[![:space:],]*}"}" ;; esac
+  case "$w" in *[,[:space:]]"$pw") w="${w%"$pw"}"; w="${w%"${w##*[![:space:],]}"}" ;; esac
+done
 case "$w" in   # explicit: the phrase names the autopilot (Cyrillic: lower case, capitalised, all caps)
   "стоп автопилот"|"Стоп автопилот"|"СТОП АВТОПИЛОТ"|"автопилот стоп"|"Автопилот стоп"|"АВТОПИЛОТ СТОП"|\
   "автопилот выкл"|"Автопилот выкл"|"АВТОПИЛОТ ВЫКЛ"|"выключи автопилот"|"Выключи автопилот"|"ВЫКЛЮЧИ АВТОПИЛОТ"|\
