@@ -400,6 +400,7 @@ pathhit() {   # pathhit <path> -> R: why writing this path is sensitive, "" if i
     */.claude/autopilot/log.md) logw=1 ;;   # allowed; the hook records it
     */.claude/autopilot/*|*/.claude/plans/*) ;;   # autopilot's own notes and state, plan files
     */.claude/*|*/.claude) R="Claude Code configuration (.claude/)" ;;
+    */vobank.conf) R="the Vobank family profile (vobank.conf: it can loosen arms and fresh-web, wherever CLAUDE_CONFIG_DIR is)" ;;
     */settings*.json) R="a settings file" ;;
     */claude.md|*/claude.local.md|*/.mcp.json) R="Claude Code instructions or MCP servers" ;;
     */.github/workflows/*|*/.github/actions/*|*/.gitlab-ci.yml|*/.circleci/*|*/azure-pipelines.yml|*/bitbucket-pipelines.yml|*/jenkinsfile)
@@ -423,6 +424,7 @@ fraghit() {   # fraghit <lowercase text, padded with spaces> -> R: a sensitive n
     *autopilot-t*) R="the taint record itself" ;;
     *@unlock@*) R="autopilot's weekly-limit unlock" ;;
     *.claude*) R="Claude Code configuration (.claude/)" ;;
+    *vobank.conf*) R="the Vobank family profile (vobank.conf: it can loosen arms and fresh-web)" ;;
     *settings*) R="a settings file" ;;
     *claude.md*|*claude.local.md*|*.mcp.json*) R="Claude Code instructions or MCP servers" ;;
     *.github*|*.gitlab-ci*|*.circleci*|*azure-pipelines*|*bitbucket-pipelines*|*jenkinsfile*) R="CI configuration" ;;

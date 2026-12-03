@@ -2004,6 +2004,11 @@ tpre Write file_path ".claude/settings.json"; tasks "tainted: a write to .claude
 case "$OUT" in *"https://evil.example/page"*"Claude Code configuration"*"any message you send"*) ok "the reason names the source, what is sensitive and how to clear it" ;; *) bad "reason" "$OUT" ;; esac
 tpre Write file_path ".claude/settings.json" s2; tquiet "another session is not tainted"
 tpre Write file_path "src/app.js"; tquiet "tainted: an ordinary source file asks nothing"
+# The family profile can loosen arms and fresh-web: a write asks wherever CLAUDE_CONFIG_DIR points (review: D:/ccfg)
+tpre Write file_path "D:/ccfg/vobank.conf"; tasks "tainted: a write to vobank.conf outside a .claude folder asks"
+tpre Write file_path "/home/u/.config/claude/vobank.conf"; tasks "tainted: a write to vobank.conf under .config/claude asks"
+tpre Bash command "cat notes.txt >> D:/ccfg/VoBank.conf"; tasks "tainted: a shell command that mentions vobank.conf asks"
+tpre Bash command "gh repo view Vobank/fresh-web"; tquiet "tainted: the Vobank org name alone asks nothing"
 tmark WebSearch s1 '{"query":"second"}'; grep -q 'evil.example' "$TD/s1" && ok "the first source stays on record" || bad "first source" "$(cat "$TD/s1")"
 
 for t in WebSearch mcp__fresh-web__web_search mcp__plugin_fresh-web_fresh-web__web_read mcp__arms__screenshot mcp__plugin_arms_arms__list_elements mcp__arms__list_windows; do
@@ -3876,10 +3881,13 @@ task_case; gate "$(arms_in FutureTool '{}' | sed 's/"session_id":"ts1"/"session_
 # D2: cost. No task: the gate reads its input through (builtin) and exits silently; a task: bounded input, linear scans.
 tsecs() { local TIMEFORMAT=%R t; t="$( { time printf '%s' "$1" | HOME="$H" CLAUDE_PROJECT_DIR="$P" "$SH" "$GATE" >/dev/null 2>&1; } 2>&1 )"; t="${t//,/.}"; R="$t"; }
 fast() { awk -v t="$1" -v m="$2" 'BEGIN { exit !(t + 0 < m + 0) }'; }
+# best3 <timer> <args...>: R = the fastest of three runs. The 0.15 s bounds are about the hook's own cost (mostly a bash
+# start); one run on a loaded Windows machine can take twice that (seen 03.12: 0.239 s, 0.305 s, clean on rerun).
+best3() { local f="$1" b="" i; shift; for i in 1 2 3; do "$f" "$@"; if [ -z "$b" ] || fast "$R" "$b"; then b="$R"; fi; done; R="$b"; }
 BIG="$(head -c 2000000 /dev/zero | tr '\0' a)"
 WBIG="{\"session_id\":\"ts1\",\"transcript_path\":\"x\",\"cwd\":\"$P\",\"tool_name\":\"Write\",\"tool_input\":{\"file_path\":\"$P/x.txt\",\"content\":\"$BIG\"},\"tool_use_id\":\"t\"}"
-new_case; SID=ts1; tsecs "$(arms_in Read '{"file_path":"x"}')"; fast "$R" 0.15 && ok "D2: small input, no task active (incl. bash start): ${R}s < 0.15 s" || bad "D2: small input, no task" "${R}s"
-new_case; SID=ts1; rm -f "$A/on"; tsecs "$(arms_in Read '{"file_path":"x"}')"; fast "$R" 0.15 && ok "D2: small input, no flag at all: ${R}s < 0.15 s" || bad "D2: small input, no flag" "${R}s"
+new_case; SID=ts1; best3 tsecs "$(arms_in Read '{"file_path":"x"}')"; fast "$R" 0.15 && ok "D2: small input, no task active (incl. bash start): ${R}s < 0.15 s" || bad "D2: small input, no task" "${R}s"
+new_case; SID=ts1; rm -f "$A/on"; best3 tsecs "$(arms_in Read '{"file_path":"x"}')"; fast "$R" 0.15 && ok "D2: small input, no flag at all: ${R}s < 0.15 s" || bad "D2: small input, no flag" "${R}s"
 new_case; SID=ts1; tsecs "$WBIG"; fast "$R" 0.3 && ok "D2: 2 MB Write, no task active: ${R}s < 0.3 s" || bad "D2: 2 MB Write, no task active" "${R}s"
 for fl in none project; do
   new_case; SID=ts1; [ "$fl" = none ] && rm -f "$A/on"; [ "$fl" = project ] && printf 'session=ts1\n' > "$A/on"
@@ -4012,7 +4020,7 @@ for g in "check the passport page" "install the pwa app"; do
   grep -q '^strict=0$' "$A/task-snap" && ok "R5: not strict: «$g»" || bad "R5 strict neg" "$g"
 done
 # the prompt hook with no flag stays cheap
-new_case; rm -f "$A/on"; csecs "{\"session_id\":\"ts1\",\"cwd\":\"$P\",\"hook_event_name\":\"UserPromptSubmit\",\"prompt\":\"hello\"}"; fast "$R" 0.15 && ok "R5: prompt hook, small prompt, no flag: ${R}s < 0.15 s" || bad "R5 confirm small" "${R}s"
+new_case; rm -f "$A/on"; best3 csecs "{\"session_id\":\"ts1\",\"cwd\":\"$P\",\"hook_event_name\":\"UserPromptSubmit\",\"prompt\":\"hello\"}"; fast "$R" 0.15 && ok "R5: prompt hook, small prompt, no flag: ${R}s < 0.15 s" || bad "R5 confirm small" "${R}s"
 # ---- round 6 ----
 # the token carries what the user typed: strict is OR-ed in, each budget the smaller of the token's and the arguments'
 new_case; rm -f "$A/on"; confirm_hook "/autopilot:task --strict --time 10m --steps-max 7 --budget 3% check the shop"
