@@ -8,7 +8,7 @@ ones you can type by hand (see [the main README](../README.md#install)).
 
 | Plugin | What it is |
 |---|---|
-| `autopilot` | Autonomous mode: works non-stop until you say stop |
+| `autopilot` | Autonomous mode: works non-stop until you switch it off |
 | `autopilot-panel` | Live panel: step, readiness, limits, stop button (needs Claude Code 2.1.330+) |
 | `autopilot-remote` | Phone app: watch the run, send instructions (PWA + Android APK; Python 3.9+) |
 | `fresh-web` | Keyless web search and page reading (Python 3.9+) |

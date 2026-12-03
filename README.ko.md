@@ -2,7 +2,7 @@
 
 [English](README.md) | [Русский](README.ru.md) | [简体中文](README.zh-CN.md) | [Español](README.es.md) | [Português (Brasil)](README.pt-BR.md) | [Deutsch](README.de.md) | [Français](README.fr.md) | [日本語](README.ja.md) | [**한국어**](README.ko.md) | [Türkçe](README.tr.md) | [Polski](README.pl.md) | [Українська](README.uk.md)
 
-**Claude Code를 "stop"이라고 말할 때까지 일하는 시니어 엔지니어링 팀으로 바꿔 보세요.** Autopilot은 코드를 쓰기 전에 아키텍처를 설계하고, 검증된 수직 슬라이스 단위로 구축하며, 모든 변경마다 품질 게이트를 실행하고, 독립적인 리뷰어를 불러 작업을 철저히 점검하게 하고, 20분 만에 "완료!"라고 하지 않고 몇 시간이고 계속 일합니다.
+**Claude Code를 끌 때까지 일하는 시니어 엔지니어링 팀으로 바꿔 보세요.** Autopilot은 코드를 쓰기 전에 아키텍처를 설계하고, 검증된 수직 슬라이스 단위로 구축하며, 모든 변경마다 품질 게이트를 실행하고, 독립적인 리뷰어를 불러 작업을 철저히 점검하게 하고, 20분 만에 "완료!"라고 하지 않고 몇 시간이고 계속 일합니다.
 
 > 아래에서 쓰는 용어가 둘 있습니다. **Bar** = '완성'의 정의로, 프로젝트에 대해 확인 가능한 기준을 적어 둔 목록입니다. **Stop hook** = Claude가 턴을 끝내려 할 때 실행되는 Claude Code hook으로, autopilot은 이를 이용해 Claude를 다시 작업으로 돌려보냅니다.
 

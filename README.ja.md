@@ -2,7 +2,7 @@
 
 [English](README.md) | [Русский](README.ru.md) | [简体中文](README.zh-CN.md) | [Español](README.es.md) | [Português (Brasil)](README.pt-BR.md) | [Deutsch](README.de.md) | [Français](README.fr.md) | [**日本語**](README.ja.md) | [한국어](README.ko.md) | [Türkçe](README.tr.md) | [Polski](README.pl.md) | [Українська](README.uk.md)
 
-**Claude Code を、あなたが「stop」と言うまで働き続けるシニアエンジニアリングチームに変えます。** Autopilot はコードを書く前にアーキテクチャを設計し、検証済みの縦割りスライスで構築し、変更のたびに品質ゲートを実行し、独立したレビュアーに作業を徹底的に検証させ、20分で「完了!」と言うことなく何時間も作業を続けます。
+**Claude Code を、あなたがオフにするまで働き続けるシニアエンジニアリングチームに変えます。** Autopilot はコードを書く前にアーキテクチャを設計し、検証済みの縦割りスライスで構築し、変更のたびに品質ゲートを実行し、独立したレビュアーに作業を徹底的に検証させ、20分で「完了!」と言うことなく何時間も作業を続けます。
 
 > 以下で使う用語が2つあります。**Bar** = 「完成」の定義で、プロジェクトに対する確認可能な基準を書き出したリストです。**Stop hook** = Claude がターンを終えようとしたときに実行される Claude Code の hook で、autopilot はこれを使って Claude を作業に戻します。
 

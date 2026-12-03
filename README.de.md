@@ -2,7 +2,7 @@
 
 [English](README.md) | [Русский](README.ru.md) | [简体中文](README.zh-CN.md) | [Español](README.es.md) | [Português (Brasil)](README.pt-BR.md) | [**Deutsch**](README.de.md) | [Français](README.fr.md) | [日本語](README.ja.md) | [한국어](README.ko.md) | [Türkçe](README.tr.md) | [Polski](README.pl.md) | [Українська](README.uk.md)
 
-**Mach aus Claude Code ein erfahrenes Engineering-Team, das arbeitet, bis du „stop“ sagst.** Autopilot plant die Architektur, bevor Code entsteht, baut in geprüften vertikalen Slices, lässt bei jeder Änderung deine Qualitäts-Gates laufen, holt einen unabhängigen Reviewer, der die Arbeit zerpflückt, und arbeitet stundenlang weiter, statt nach zwanzig Minuten „Fertig!“ zu melden.
+**Mach aus Claude Code ein erfahrenes Engineering-Team, das arbeitet, bis du es abschaltest.** Autopilot plant die Architektur, bevor Code entsteht, baut in geprüften vertikalen Slices, lässt bei jeder Änderung deine Qualitäts-Gates laufen, holt einen unabhängigen Reviewer, der die Arbeit zerpflückt, und arbeitet stundenlang weiter, statt nach zwanzig Minuten „Fertig!“ zu melden.
 
 > Zwei Begriffe, die unten vorkommen. **Bar** = die Definition von „fertig“: eine schriftliche Liste prüfbarer Kriterien für dein Projekt. **Stop hook** = ein Claude-Code-Hook, der läuft, wenn Claude seinen Zug beenden will; Autopilot schickt Claude damit zurück an die Arbeit.
 

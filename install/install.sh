@@ -57,7 +57,7 @@ m_en() {
     hint_simple) echo "Type numbers to toggle (e.g. 1 3), a = all, r = recommended, Enter = continue, q = quit" ;;
     hint_simple_one) echo "Type a number and press Enter, q = quit" ;;
     legend) echo "* recommended    + already installed" ;;
-    d_autopilot) echo "Autonomous mode: works non-stop until you say stop" ;;
+    d_autopilot) echo "Autonomous mode: works non-stop until you switch it off" ;;
     d_autopilot-panel) echo "Live panel: step, readiness, limits, stop button" ;;
     d_autopilot-remote) echo "Phone app: watch the run, send instructions (PWA + APK)" ;;
     d_fresh-web) echo "Keyless web search and page reading (Python)" ;;
@@ -150,7 +150,7 @@ m_ru() {
     hint_simple) echo "Введите номера для переключения (например 1 3), a - все, r - рекомендуемые, Enter - дальше, q - выход" ;;
     hint_simple_one) echo "Введите номер и нажмите Enter, q - выход" ;;
     legend) echo "* рекомендуется    + уже установлен" ;;
-    d_autopilot) echo "Автономный режим: работает, пока вы не скажете стоп" ;;
+    d_autopilot) echo "Автономный режим: работает, пока вы его не выключите" ;;
     d_autopilot-panel) echo "Живая панель: шаг, готовность, лимиты, кнопка стоп" ;;
     d_autopilot-remote) echo "Приложение для телефона: следить и слать задачи (PWA + APK)" ;;
     d_fresh-web) echo "Поиск в вебе и чтение страниц без ключей (Python)" ;;
@@ -243,7 +243,7 @@ m_de() {
     hint_simple) echo "Nummern zum Umschalten eingeben (z. B. 1 3), a = alle, r = empfohlen, Enter = weiter, q = Ende" ;;
     hint_simple_one) echo "Nummer eingeben und Enter drücken, q = Ende" ;;
     legend) echo "* empfohlen    + bereits installiert" ;;
-    d_autopilot) echo "Autonomer Modus: arbeitet, bis du stop sagst" ;;
+    d_autopilot) echo "Autonomer Modus: arbeitet, bis du ihn abschaltest" ;;
     d_autopilot-panel) echo "Live-Panel: Schritt, Fortschritt, Limits, Stop-Knopf" ;;
     d_autopilot-remote) echo "Handy-App: Lauf beobachten, Anweisungen senden (PWA + APK)" ;;
     d_fresh-web) echo "Websuche und Seiten lesen ohne API-Schlüssel (Python)" ;;
@@ -336,7 +336,7 @@ m_uk() {
     hint_simple) echo "Введіть номери для перемикання (наприклад 1 3), a - усі, r - рекомендовані, Enter - далі, q - вихід" ;;
     hint_simple_one) echo "Введіть номер і натисніть Enter, q - вихід" ;;
     legend) echo "* рекомендований    + уже встановлений" ;;
-    d_autopilot) echo "Автономний режим: працює, доки ви не скажете стоп" ;;
+    d_autopilot) echo "Автономний режим: працює, доки ви його не вимкнете" ;;
     d_autopilot-panel) echo "Жива панель: крок, готовність, ліміти, кнопка стоп" ;;
     d_autopilot-remote) echo "Застосунок для телефона: стежити й надсилати завдання (PWA + APK)" ;;
     d_fresh-web) echo "Пошук у вебі й читання сторінок без ключів (Python)" ;;
