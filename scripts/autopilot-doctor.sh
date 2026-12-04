@@ -790,7 +790,8 @@ if [ "$family" = 1 ]; then
   # 7. the family profile <config>/vobank.conf: which product sections set which keys (each product's own doctor shows
   #    what it took and why it ignored the rest). Read with builtins, bounded (64 KiB, 2000 lines); never a link.
   vb="$cfgdir/vobank.conf"
-  case "$cfgdir" in /*|[A-Za-z]:[/\\]*) vrel=0 ;; *) vrel=1 ;; esac
+  case "$cfgdir" in /*|[A-Za-z]:[/\\]*|\\\\*|"~"|"~/"*) vrel=0 ;; *) vrel=1 ;; esac   # as the products' profile_path: UNC and ~ count
+  case "$cfgdir" in "~"|"~/"*) vb="$HOME${cfgdir#"~"}/vobank.conf" ;; esac
   if [ "$vrel" = 1 ]; then warn "CLAUDE_CONFIG_DIR is a relative path ($cfgdir): fresh-web and arms read no family profile" "fix: set CLAUDE_CONFIG_DIR to an absolute path"
   elif [ -L "$vb" ]; then warn "family profile $vb is a symbolic link: every product ignores it" "fix: make it a regular file"
   elif [ ! -f "$vb" ]; then ok "family profile: none ($vb is optional; environment variables and autopilot.conf work without it)"
@@ -801,8 +802,8 @@ if [ "$family" = 1 ]; then
       n=$((n + 1)); [ "$n" -le 2000 ] || break
       ln="${ln%$'\r'}"; ln="${ln#$'\xef\xbb\xbf'}"; ln="${ln#"${ln%%[![:space:]]*}"}"
       case "$ln" in ""|"#"*|";"*) continue ;;
-        "["*) h="${ln%%[[:space:]][#;]*}"; h="${h%"${h##*[![:space:]]}"}"; case "$h" in *"]") ;; *) continue ;; esac
-          sec="${h#[}"; sec="${sec%]}"; sec="${sec#"${sec%%[![:space:]]*}"}"; sec="${sec%"${sec##*[![:space:]]}"}"   # any case, as the products read it
+        "["*) h="${ln%%[[:space:]][#;]*}"; case "$h" in *"]"*) ;; *) continue ;; esac   # configparser: comment out, then [name] up to the last ]
+          sec="${h#[}"; sec="${sec%]*}"; sec="${sec#"${sec%%[![:space:]]*}"}"; sec="${sec%"${sec##*[![:space:]]}"}"   # any case, as the products read it
           case "$sec" in [Ff][Rr][Ee][Ss][Hh]-[Ww][Ee][Bb]) sec=fresh-web ;; [Aa][Rr][Mm][Ss]) sec=arms ;; [Aa][Uu][Tt][Oo][Pp][Ii][Ll][Oo][Tt]) sec=autopilot ;;
             *) sane "$sec"; pother="$pother${pother:+, }[$R]"; sec="" ;; esac; continue ;;
       esac
