@@ -165,11 +165,8 @@ public class MainActivity extends Activity {
     }
 
     private void forgetWakeRelay() {
-        String origin = savedWakeUrl();
         prefs().edit().remove(KEY_WAKE_URL).remove(KEY_WAKE_TOKEN).apply();
-        if (origin != null) {
-            WebStorage.getInstance().deleteOrigin(origin);   // the relay page's own copy of the secret goes too
-        }
+        clearHistoryAfterLoad = true;   // Back must not return to an app page that still offers the wake link
         loadOffline();
     }
 
