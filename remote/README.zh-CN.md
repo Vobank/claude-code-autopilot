@@ -52,6 +52,10 @@ python3 remote/server/autopilot_remote.py --project . --local --host https://<pc
 
 `--local` 只监听本机（Tailscale serve 会转发到它）。`--host` 会被记住，并把该地址写入配对二维码。**不要**通过端口转发把服务器暴露到公网；如果使用隧道（例如 Cloudflare Tunnel），请同时用隧道自带的访问控制保护它。
 
+## 在电脑关机时将其开机(可选,vobank-wake)
+
+关机的电脑无法回应手机。[vobank-wake](https://github.com/Vobank/vobank-wake)(`/plugin install wake@vobank`)是一个独立程序:家里一台始终开机的小帮手(路由器、Raspberry Pi、旧手机)发送 Wake-on-LAN 数据包。在 Android 应用中打开它的配对链接(`vobank-wake://pair?...`,它会打印二维码),“无法连接到你的电脑”界面就会多出一个 **开启电脑** 按钮,它会打开中继自己的页面,由该页面发出签名请求;**忘记唤醒中继** 可再次移除。PWA 只做提示(PWA 由电脑提供);不使用时一切照旧。
+
 ## 服务器选项
 
 | 选项 | 含义 |

@@ -7,4 +7,6 @@
     <string name="switch_no">Cancel</string>
     <string name="pair_title">Connect to this computer?</string>
     <string name="pair_message">Connect the app to %1$s? Do this only if you just scanned the code on your own computer.</string>
+    <string name="wake_title">Save the wake relay?</string>
+    <string name="wake_message">Save %1$s as the relay that turns your PC on? Do this only if you just scanned its code.</string>
 </resources>

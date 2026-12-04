@@ -52,6 +52,10 @@ python3 remote/server/autopilot_remote.py --project . --local --host https://<pc
 
 `--local` はこのコンピューターのみで待ち受けます（Tailscale serve がそこへ転送します）。`--host` は記憶され、そのアドレスがペアリング QR コードに入ります。ポート転送でサーバーを公開インターネットに**さらさない**でください。トンネル（例：Cloudflare Tunnel）を使う場合も、トンネル側のアクセス制御で保護してください。
 
+## 電源が切れている PC を起動する(任意、vobank-wake)
+
+電源が切れたパソコンはスマホに応答できません。[vobank-wake](https://github.com/Vobank/vobank-wake)(`/plugin install wake@vobank`)は別のプログラムで、自宅で常時稼働する小さな中継機(ルーター、Raspberry Pi、古いスマホ)が Wake-on-LAN パケットを送ります。そのペアリングリンク(`vobank-wake://pair?...`、QR コードが表示されます)を Android アプリで開くと、「パソコンに接続できません」画面に **PC の電源を入れる** ボタンが加わり、署名付きリクエストを行うリレー自身のページが開きます。**ウェイクリレーを削除** で取り消せます。PWA は案内するだけで(PWA は PC が配信するため)、使わない場合は何も変わりません。
+
 ## サーバーオプション
 
 | オプション | 意味 |

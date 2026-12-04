@@ -52,6 +52,10 @@ python3 remote/server/autopilot_remote.py --project . --local --host https://<pc
 
 `--local` yalnızca bu bilgisayarda dinler (Tailscale serve oraya yönlendirir). `--host` hatırlanır ve bu adresi eşleştirme QR kodlarına koyar. Sunucuyu port yönlendirmeyle genel internete **açmayın**; bir tünel kullanıyorsanız (ör. Cloudflare Tunnel) onu ayrıca tünelin erişim denetimiyle koruyun.
 
+## Kapalı PC’yi açma (isteğe bağlı, vobank-wake)
+
+Kapalı bir bilgisayar telefona yanıt veremez. [vobank-wake](https://github.com/Vobank/vobank-wake) (`/plugin install wake@vobank`) ayrı bir programdır: evde sürekli açık duran küçük bir yardımcı (router, Raspberry Pi, eski telefon) Wake-on-LAN paketini gönderir. Eşleştirme bağlantısını (`vobank-wake://pair?...`, bir QR kodu yazdırır) Android uygulamasında aç; “Bilgisayara ulaşılamıyor” ekranında röle sayfasının kendisini açan bir **PC’yi aç** düğmesi belirir, imzalı istek orada yapılır; **Uyandırma rölesini unut** onu kaldırır. PWA yalnızca bundan söz eder (PWA’yı bilgisayar sunar); kullanmazsan hiçbir şey değişmez.
+
 ## Sunucu seçenekleri
 
 | Seçenek | Anlamı |

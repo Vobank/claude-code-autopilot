@@ -52,6 +52,10 @@ python3 remote/server/autopilot_remote.py --project . --local --host https://<pc
 
 `--local` escucha solo en este ordenador (Tailscale serve reenvía hacia él). `--host` se recuerda y pone esa dirección en los códigos QR de emparejamiento. **No** expongas el servidor a internet público con redirección de puertos; si usas un túnel (p. ej. Cloudflare Tunnel), protégelo además con el control de acceso del túnel.
 
+## Encender el PC cuando está apagado (opcional, vobank-wake)
+
+Un ordenador apagado no puede responder al teléfono. [vobank-wake](https://github.com/Vobank/vobank-wake) (`/plugin install wake@vobank`) es un programa aparte: un pequeño ayudante siempre encendido en casa (router, Raspberry Pi, móvil viejo) envía el paquete Wake-on-LAN. Abre su enlace de emparejamiento (`vobank-wake://pair?...`, imprime un código QR) en la app de Android y la pantalla «No se puede acceder al ordenador» muestra un botón **Encender el PC** que abre la página propia del relé, donde se hace la petición firmada; **Olvidar el relé de activación** lo quita. La PWA solo lo menciona (el PC sirve la PWA); si no lo usas, nada cambia.
+
 ## Opciones del servidor
 
 | Opción | Significado |

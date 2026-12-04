@@ -7,4 +7,6 @@
     <string name="switch_no">Отмена</string>
     <string name="pair_title">Подключиться к этому компьютеру?</string>
     <string name="pair_message">Подключить приложение к %1$s? Соглашайся, только если ты сам только что отсканировал код на своём компьютере.</string>
+    <string name="wake_title">Сохранить relay пробуждения?</string>
+    <string name="wake_message">Сохранить %1$s как relay, который включает ваш ПК? Делайте это, только если вы сами только что отсканировали его код.</string>
 </resources>
