@@ -433,6 +433,8 @@ lang=en
 isolation=branch
 # taint guard: on = after web pages or screen text, ask before sensitive actions until you send a message
 taint=off
+# parallel lanes: how many helper agents may run at once on independent work (1-6; advice for the model; the 5-hour window can lower it)
+lanes=3
 # record one line per stop in .claude/autopilot/flight.jsonl (for tools/replay.py); 0 disables
 flight_recorder=1
 # points of the WEEKLY limit autopilot may use per calendar day (local time; unused points carry over within the week); 0 = off (see "Personal limit policy")

@@ -7,6 +7,13 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions follo
 Next release: autopilot 2.1.0 (the Stop hook's behaviour changed), autopilot-panel 0.2.0, autopilot-remote 0.2.0. The manifests already carry
 these versions; this section becomes `[2.1.0]` on release.
 
+### Added (parallel lanes)
+
+- `references/parallel.md`: how autopilot fans out independent work to several helper agents at once (disjoint files,
+  one integrator, a scout map, tight briefs, long runs only in the main session) and how many (`lanes`, default 3, max 6,
+  lowered to 2 above 50% and 1 above 70% of the 5-hour window). New `autopilot.conf` key `lanes` (and in the
+  `[autopilot]` profile section); `/autopilot:doctor` validates it. Advisory: the hook does not enforce it.
+
 ### Added (family profile)
 
 - `/autopilot:doctor --family` lists what the Vobank family profile `~/.claude/vobank.conf` sets: the `[fresh-web]` and
