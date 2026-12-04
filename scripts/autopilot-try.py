@@ -222,8 +222,11 @@ def find_launcher(kind, d):
             extra = {str(k): sub(v) for k, v in (srv.get("env") or {}).items()}
     except (OSError, ValueError, AttributeError):
         pass
-    if command is None:
-        command = os.path.join(d, "bin", {"fresh-web": "fresh-web", "arms": "claude-arms"}[kind])
+    if command is None:   # no .mcp.json: the launcher folder (launcher/ since 04.12; bin/ in older versions)
+        exe = {"fresh-web": "fresh-web", "arms": "claude-arms"}[kind]
+        command = os.path.join(d, "launcher", exe)
+        if not (os.path.isfile(command) or os.path.isfile(command + ".cmd")):
+            command = os.path.join(d, "bin", exe)
     sh = shutil.which("sh")
     if os.path.isfile(command):
         if os.name == "nt" and os.path.isfile(command + ".cmd"):
@@ -359,7 +362,7 @@ def mcp(kind, d, secs, host):
 
 def files(kind, d):
     need = {"panel": ["hooks/hooks.json", "hooks/register.tsx", ".claude-plugin/plugin.json"],
-            "remote": ["server/autopilot_remote.py", "bin/autopilot-remote", ".claude-plugin/plugin.json"]}[kind]
+            "remote": ["server/autopilot_remote.py", "launcher/autopilot-remote", ".claude-plugin/plugin.json"]}[kind]
     missing = [f for f in need if not os.path.isfile(os.path.join(d, *f.split("/")))]
     if missing:
         emit(status="fail", detail="missing %s" % ", ".join(missing),

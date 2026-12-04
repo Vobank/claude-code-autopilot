@@ -22,7 +22,7 @@ mkplug() {
     fresh-web) mkdir -p "$PLUG/bin"; printf '#!/bin/sh\nexec %s "%s" fresh %s\n' "$PY" "$FAKE" "$2" > "$PLUG/bin/fresh-web" ;;
     arms) mkdir -p "$PLUG/bin"; printf '#!/bin/sh\nexec %s "%s" arms %s\n' "$PY" "$FAKE" "$2" > "$PLUG/bin/claude-arms" ;;
     autopilot-panel) mkdir -p "$PLUG/hooks" "$PLUG/.claude-plugin"; echo '{"modules":[]}' > "$PLUG/hooks/hooks.json"; : > "$PLUG/hooks/register.tsx"; echo '{"name":"autopilot-panel","version":"0.2.0"}' > "$PLUG/.claude-plugin/plugin.json" ;;
-    autopilot-remote) mkdir -p "$PLUG/server" "$PLUG/bin" "$PLUG/.claude-plugin"; echo 'x = 1' > "$PLUG/server/autopilot_remote.py"; : > "$PLUG/bin/autopilot-remote"; echo '{"name":"autopilot-remote","version":"0.2.0"}' > "$PLUG/.claude-plugin/plugin.json" ;;
+    autopilot-remote) mkdir -p "$PLUG/server" "$PLUG/launcher" "$PLUG/.claude-plugin"; echo 'x = 1' > "$PLUG/server/autopilot_remote.py"; : > "$PLUG/launcher/autopilot-remote"; echo '{"name":"autopilot-remote","version":"0.2.0"}' > "$PLUG/.claude-plugin/plugin.json" ;;
   esac
   chmod +x "$PLUG"/bin/* 2>/dev/null
 }
