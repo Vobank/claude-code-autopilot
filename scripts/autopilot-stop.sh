@@ -862,7 +862,8 @@ convok() {
   while IFS= read -r ln || [ -n "$ln" ]; do case "$ln" in *'"type": "review"'*) last="$ln" ;; esac; done < <(tail -n 200 "$rl" 2>/dev/null)
   [[ $last =~ \"commit\":\ \"([0-9a-f]{7,64})\" ]] && c="${BASH_REMATCH[1]}" || return 1
   [[ $last =~ \"verdict\":\ \"([^\"]*)\" ]] && v="${BASH_REMATCH[1]}" || return 1
-  case "$v" in [Nn][Ii][Tt][Ss]*|[Nn]o\ issues*|[Nn]one*) ;; *) return 1 ;; esac
+  # exactly "nits only" (any case, a final "." allowed): "nits and one critical hole" or "none of the tests pass" are not
+  case "$v" in [Nn][Ii][Tt][Ss]\ [Oo][Nn][Ll][Yy]|[Nn][Ii][Tt][Ss]\ [Oo][Nn][Ll][Yy].) ;; *) return 1 ;; esac
   t="$(git -C "$w" rev-parse -q --verify "$rtag^{commit}" 2>/dev/null)" && [ -n "$t" ] && [ "$t" != "$c" ] || return 1
   git -C "$w" merge-base --is-ancestor "$t" "$c" 2>/dev/null && git -C "$w" merge-base --is-ancestor "$c" HEAD 2>/dev/null || return 1
   convc="$c"
@@ -884,7 +885,7 @@ if [ "$fmode" = task ]; then
 fi
 
 # Stop requested: the panel's or phone app's `stop` file ("stop=1"; older panels appended stop=1 to the flag), or a
-# stop file written after the user's own stop in this session (/autopilot:stop, "/autopilot stop", «стоп»: the prompt
+# stop file written after the user's own stop in this session (/autopilot:stop, "/autopilot stop", «выключи автопилот»; a bare «стоп» only pauses: the prompt
 # hook's record <config>/autopilot-stopreq/<session id>). A stop file the model wrote on its own is not the user's
 # (Arena 01.12: "the goal was met", so it wrote one): it is removed and the run goes on. Classified above, before the
 # task branch, so a task follows the same rule.
@@ -1115,4 +1116,4 @@ if [ "$idle" = 0 ] && [ -n "$gitst" ] && [ -n "$rtag" ] && [ ! -L "$d/.churn" ];
   echo "$cn $clast $rtag" > "$d/.churn" 2>/dev/null
 fi
 
-block "AUTOPILOT IS ON: the user has not switched it off, so do not end your turn. They wrote 'turn off autopilot' / «выключи автопилот» / /autopilot:stop → section 9 of the autopilot skill (a bare stop/стоп only pauses: end the answer); a question → answer from the log and go on. Otherwise: the most valuable unfinished item in $logref (empty plan: strict review), build it, verify it for real against the quality gates, log it, commit only your files (rules forgotten after a compaction: reopen the autopilot skill). No questions, no reports, never say 'done' — the one exit is the Convergence rule of section 6 (write 'converged' to the stop file; the hook checks the recorded review). $flagref$convnote$wtnote$wtfix$limnote$dbnote$burnnote$churnnote"
+block "AUTOPILOT IS ON: the user has not switched it off, so do not end your turn. They wrote 'turn off autopilot' / «выключи автопилот» / /autopilot:stop as the whole message → section 9 of the autopilot skill (inside a longer message it does not count: ask them to send just the phrase) (a bare stop/стоп only pauses: end the answer); a question → answer from the log and go on. Otherwise: the most valuable unfinished item in $logref (empty plan: strict review), build it, verify it for real against the quality gates, log it, commit only your files (rules forgotten after a compaction: reopen the autopilot skill). No questions, no reports, never say 'done' — the one exit is the Convergence rule of section 6 (write 'converged' to the stop file; the hook checks the recorded review). $flagref$convnote$wtnote$wtfix$limnote$dbnote$burnnote$churnnote"

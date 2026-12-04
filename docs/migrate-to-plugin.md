@@ -16,7 +16,8 @@ scripts it keeps up to date itself. Moving takes about five minutes. `~/.claude`
    /plugin install autopilot@vobank
    ```
 4. **Remove the old hooks** from `~/.claude/settings.json`: every hook entry whose command runs
-   `hooks/autopilot-stop.sh` or `hooks/autopilot-prompt.sh` (leave everything else as it is). Two Stop hooks would hold
+   `hooks/autopilot-stop.sh`, or any other `hooks/autopilot-*.sh` you added yourself (leave everything else as it is;
+   the status line `autopilot-statusline.sh` may stay — the plugin's start replaces it). Two Stop hooks would hold
    every session twice. Keep `~/.claude/hooks/autopilot-*.sh` for now if you want an easy way back.
 5. **Turn the old skill off.** claude.ai: Settings → Capabilities → Skills → `autopilot` off. On this computer: move
    `~/.claude/skills/autopilot` out of `~/.claude/skills`. Otherwise "enable autopilot" may start the old skill, which

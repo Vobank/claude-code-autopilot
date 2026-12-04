@@ -176,7 +176,7 @@ shopt -s nocasematch
 # "turn autopilot off, thanks", "please stop the autopilot"); a longer text that merely contains it never switches off
 re='^((please|pls)[[:space:],]+)?((stop|disable|deactivate|end|kill|exit|quit)[[:space:]]+(the[[:space:]]+)?autopilot|(the[[:space:]]+)?autopilot[[:space:]]+(stop|off)|(turn|switch|shut)[[:space:]]+off[[:space:]]+(the[[:space:]]+)?autopilot|(turn|switch|shut)[[:space:]]+(the[[:space:]]+)?autopilot[[:space:]]+off)([[:space:],]+(please|pls|thanks|thank[[:space:]]+you|now))?$'
 # a question ("turn off autopilot?") asks about switching off; it is not the command
-pq="${p%"${p##*[![:space:]]}"}"; isq=""; case "$pq" in *"?"|*$'ï¼') isq=1 ;; esac
+pq="${p%"${p##*[![:space:]]}"}"; isq=""; case "$pq" in *"?"|*$'\xef\xbc\x9f') isq=1 ;; esac   # "?" or the fullwidth "？"
 if [ -z "$isq" ] && [[ $w =~ $re ]]; then shopt -u nocasematch; stopreq; miss; fi
 shopt -u nocasematch
 # a polite word before or after the Russian phrase ("пожалуйста, выключи автопилот", "выключи автопилот, спасибо")

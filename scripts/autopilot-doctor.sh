@@ -4,7 +4,8 @@
 #
 # Usage:  bash autopilot-doctor.sh [--family] [project dir]   (default: $CLAUDE_PROJECT_DIR, else the current directory)
 #         --family adds a read-only section for the Vobank family: old v1 hooks registered next to the plugin,
-#         Python 3.9+, Chrome/Edge (fresh-web), Windows Sandbox (arms), fresh-web/arms configured.
+#         Python 3.9+, Chrome/Edge (fresh-web), Windows Sandbox (arms), fresh-web/arms configured, and the family
+#         profile vobank.conf (what it sets; a file that does not parse, secret-looking or safety-weakening keys).
 #         Set CLAUDE_PLUGIN_ROOT when the plugin itself runs it (the /autopilot:doctor skill does): the plugin's
 #         Stop hook then counts as registered even without an enabledPlugins entry (e.g. --plugin-dir).
 # Output: one line per check on stdout: "ok", "warn" (worth knowing, nothing broken yet) or "FAIL" (broken, with a
@@ -798,24 +799,36 @@ if [ "$family" = 1 ]; then
   elif [ "$(wc -c < "$vb" 2>/dev/null | tr -d ' ')" -gt 65536 ]; then warn "family profile $vb is larger than 64 KiB: every product ignores it" "fix: keep only the settings you need"
   else
     sec=""; pfw=""; par=""; pap=""; pother=""; n=0; armsafe=" max_side settle_ms draw_cursor auto_screenshot world_start_timeout world_idle_stop_min sandbox_memory_mb "; armweak=""
+    fwweak=""; psecret=""; pbad=""; insec=0
     while IFS= read -r ln || [ -n "$ln" ]; do
       n=$((n + 1)); [ "$n" -le 2000 ] || break
-      ln="${ln%$'\r'}"; ln="${ln#$'\xef\xbb\xbf'}"; ln="${ln#"${ln%%[![:space:]]*}"}"
+      ln="${ln%$'\r'}"; ln="${ln#$'\xef\xbb\xbf'}"
+      case "$ln" in [[:space:]]*) [ "$insec" = 1 ] && continue ;; esac   # a continuation line (the value goes on), not a key
+      ln="${ln#"${ln%%[![:space:]]*}"}"
       case "$ln" in ""|"#"*|";"*) continue ;;
-        "["*) h="${ln%%[[:space:]][#;]*}"; case "$h" in *"]"*) ;; *) continue ;; esac   # configparser: comment out, then [name] up to the last ]
+        "["*) h="${ln%%[[:space:]][#;]*}"; case "$h" in *"]"*) ;; *) pbad="${pbad:-line $n: a section header without ]}"; continue ;; esac   # configparser: comment out, then [name] up to the last ]
+          insec=1
           sec="${h#[}"; sec="${sec%]*}"; sec="${sec#"${sec%%[![:space:]]*}"}"; sec="${sec%"${sec##*[![:space:]]}"}"   # any case, as the products read it
           case "$sec" in [Ff][Rr][Ee][Ss][Hh]-[Ww][Ee][Bb]) sec=fresh-web ;; [Aa][Rr][Mm][Ss]) sec=arms ;; [Aa][Uu][Tt][Oo][Pp][Ii][Ll][Oo][Tt]) sec=autopilot ;;
             *) sane "$sec"; pother="$pother${pother:+, }[$R]"; sec="" ;; esac; continue ;;
       esac
-      k="${ln%%[=:]*}"; k="${k%"${k##*[![:space:]]}"}"; [ "$k" = "$ln" ] && continue
+      k="${ln%%[=:]*}"; k="${k%"${k##*[![:space:]]}"}"
+      if [ "$insec" = 0 ] || [ "$k" = "$ln" ]; then pbad="${pbad:-line $n: not a section header nor a key = value line}"; continue; fi
       case "$k" in *[!A-Za-z0-9_-]*|"") k="(odd key)" ;; *[A-Z]*) k="$(printf '%s' "$k" | tr 'A-Z' 'a-z')" ;; esac
+      case "$k" in *key|*token|*secret|*password|*passwd) [ -n "$sec" ] && psecret="$psecret${psecret:+, }$k" ;; esac
       case "$sec" in
-        fresh-web) pfw="$pfw${pfw:+, }$k" ;;
+        fresh-web) pfw="$pfw${pfw:+, }$k"; case " allow_private robots flag_injection browser searxng_url " in *" $k "*) fwweak="$fwweak${fwweak:+, }$k" ;; esac ;;
         arms) par="$par${par:+, }$k"; case "$armsafe" in *" $k "*) ;; *) armweak="$armweak${armweak:+, }$k" ;; esac ;;
         autopilot) pap="$pap${pap:+, }$k" ;;
       esac
     done < "$vb"
-    ok "family profile $vb: [fresh-web] ${pfw:-nothing}; [arms] ${par:-nothing} (each product's doctor shows what it took)"
+    if [ -n "$pbad" ]; then
+      warn "family profile $vb does not parse ($pbad): fresh-web and arms ignore the whole file" "fix: every line is a [section] header, key = value, a comment (# or ;) or a continuation; check with: fresh-web doctor"
+    else
+      ok "family profile $vb: [fresh-web] ${pfw:-nothing}; [arms] ${par:-nothing} (each product's doctor shows what it took)"
+    fi
+    [ -z "$psecret" ] || warn "family profile has keys that look like secrets ($psecret): the products never take them" "fix: keep API keys and tokens in the environment, and delete them from $vb"
+    [ -z "$fwweak" ] || warn "family profile sets fresh-web keys that can weaken safety: $fwweak" "check you want them: fresh-web takes them only from a file no other user can write (POSIX)"
     [ -z "$armweak" ] || warn "family profile sets arms keys that can weaken host safety: $armweak" "check you want them: arms takes them only from a file no other user can write (POSIX), and host control still needs Allow"
     [ -z "$pap" ] || warn "family profile has an [autopilot] section ($pap): autopilot does not read it yet" "fix: put autopilot settings in $cfgdir/autopilot.conf"
     [ -z "$pother" ] || warn "family profile has sections no product reads: $pother" "fix: use [fresh-web], [arms] (autopilot: autopilot.conf)"

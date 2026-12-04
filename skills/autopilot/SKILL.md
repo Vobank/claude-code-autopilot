@@ -164,13 +164,13 @@ bug `autopilot:saboteur` planted; at most 2 per attempt, then "canary not caught
 skip when `autopilot-canary.sh gate` says no; give the recall in the summary. Never delete the flag yourself: commit,
 record the deciding review as `--verdict "nits only"`, `printf 'converged\n' > '<project root>/.claude/autopilot/stop'`,
 end the turn. The Stop hook accepts it only if the last review of this run is nits-only at a commit of this run, then
-switches autopilot off and sends you to section 9, step 2. Never invent busywork.
+switches autopilot off and sends you to section 9, step 2. No busywork.
 
 ## 7. If the user writes during work
 
 - **A bare "stop", "wait", "pause", "enough", "halt", «стоп», «стой», «хватит», «пауза», «подожди»** = PAUSE: end this answer with a
   one-line status; autopilot stays on (the prompt hook writes `.claude/autopilot/paused-user`) and the next message
-  resumes it. Only a phrase naming autopilot ("turn off autopilot", «выключи автопилот», `/autopilot:stop`) switches it
+  resumes it. Only a whole message naming autopilot ("turn off autopilot", «выключи автопилот», `/autopilot:stop`) switches it
   off — section 9.
 - **"How much is left?"** or **"Roll everything back" / «откати всё»**: `references/user-requests.md` first.
 - **Another request** is not "stop": do it, adjust the plan, continue.

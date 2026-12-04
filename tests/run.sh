@@ -273,6 +273,12 @@ expect "converged + a nits-only review of this run: switched off by the hook" of
 [ ! -e "$A/stop" ] && ok "...and the converged stop file is cleaned up" || bad "converged stop file" "left behind"
 cvcase cv-2 "has issues"; hook
 expect "converged, but the last review has issues: the run goes on, the reason says why" continue "was NOT accepted"
+# only the exact verdict counts (Q4 review: any text starting with nits / no issues / none was accepted)
+for vd in "nits and one critical security hole" "no issues found? no, 3 majors" "none of the tests pass" "nits"; do
+  cvcase "cv-x${#vd}" "$vd"; hook; expect "converged refused for the verdict '$vd'" continue "was NOT accepted"
+done
+cvcase cv-7 "Nits Only."; hook
+expect "converged: 'Nits Only.' is the same verdict (any case, a final full stop)" off "Convergence accepted"
 [ ! -e "$A/stop" ] && ok "...and the refused converged file is removed" || bad "refused converged file" "left behind"
 cvcase cv-3 "nits only"; printf '{"commit": "%s", "round": 2, "type": "review", "verdict": "has issues"}
 ' "$(git -C "$P" rev-parse HEAD)" >> "$A/receipt-log.jsonl"; hook
@@ -966,6 +972,15 @@ cp "$REPO/docs/vobank.conf.example" "$H/.claude/vobank.conf"; fdoc
 case "$OUT" in *"[fresh-web] nothing; [arms] nothing"*) case "$OUT" in *"weaken host safety"*|*"no product reads"*) bad "template sets something" "$OUT" ;; *) ok "docs/vobank.conf.example: as shipped it sets nothing" ;; esac ;; *) bad "template" "$OUT" ;; esac
 rm -f "$H/.claude/vobank.conf"; fdoc
 case "$OUT" in *"commented template: docs/vobank.conf.example"*) ok "doctor: no profile points to the template" ;; *) bad "template pointer" "$OUT" ;; esac
+# Q4 review: a profile the products cannot parse, secret-looking keys, fresh-web weakening keys
+printf 'region = x\n[fresh-web]\nrender = off\n' > "$H/.claude/vobank.conf"; fdoc
+case "$OUT" in *"does not parse (line 1: not a section header nor a key = value line): fresh-web and arms ignore the whole file"*) ok "doctor: a key before any section = the file does not parse" ;; *) bad "profile parse" "$OUT" ;; esac
+printf '[fresh-web\nregion = x\n' > "$H/.claude/vobank.conf"; fdoc
+case "$OUT" in *"does not parse (line 1: a section header without ])"*) ok "doctor: a header without ] = the file does not parse" ;; *) bad "profile header" "$OUT" ;; esac
+printf '[fresh-web]\nregion = a\n  more\nallow_private = 1\nbrave_api_key = zz\n' > "$H/.claude/vobank.conf"; fdoc
+case "$OUT" in *"keys that look like secrets (brave_api_key)"*"fresh-web keys that can weaken safety: allow_private"*) ok "doctor: secret-looking and fresh-web weakening keys are warned; a continuation line is no key" ;; *) bad "profile secret/weak" "$OUT" ;; esac
+case "$OUT" in *"does not parse"*|*"more"*) bad "continuation" "$OUT" ;; *) ok "doctor: a continuation line is neither a parse error nor a key" ;; esac
+rm -f "$H/.claude/vobank.conf"
 doc_case; doc; case "$OUT" in *"family ("*) bad "no --family" "section printed without the flag: $OUT" ;; *) ok "without --family the report is unchanged (no family section)" ;; esac
 # Exit code: the family section only warns.
 fam_case; fdoc; [ "$CODE" = 0 ] && ok "family: warnings never fail the doctor (exit 0)" || bad "family exit" "exit $CODE: $OUT"

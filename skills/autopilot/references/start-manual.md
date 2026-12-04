@@ -250,8 +250,9 @@ set, otherwise `~/.claude`.
    conversation has nothing, infer it from the README, code and commit history: what the project is
    and who it is for.
 
-8. **Tell the user briefly, in their language, and start immediately:** "Autopilot is on. To stop:
-   Esc, then 'stop'. To ask how much is left: Esc and ask." With isolation add the worktree path and
+8. **Tell the user briefly, in their language, and start immediately:** "Autopilot is on. To pause:
+   Esc, then 'stop' (autopilot stays on; your next message resumes it). To switch off: 'turn off autopilot'. To ask
+   how much is left: Esc and ask." With isolation add the worktree path and
    branch: "I work in <worktree> on autopilot/…; your checkout stays yours." If Claude Code asks permission for
    commands, add: "So I don't sit waiting for permissions, allow the routine commands for this project
    or switch the mode with Shift+Tab — for long unattended runs a container or VM is the safest
