@@ -799,21 +799,22 @@ if [ "$family" = 1 ]; then
   elif [ "$(wc -c < "$vb" 2>/dev/null | tr -d ' ')" -gt 65536 ]; then warn "family profile $vb is larger than 64 KiB: every product ignores it" "fix: keep only the settings you need"
   else
     sec=""; pfw=""; par=""; pap=""; pother=""; n=0; armsafe=" max_side settle_ms draw_cursor auto_screenshot world_start_timeout world_idle_stop_min sandbox_memory_mb "; armweak=""
-    fwweak=""; psecret=""; pbad=""; insec=0
+    fwweak=""; psecret=""; pbad=""; insec=0; prevkey=0
     while IFS= read -r ln || [ -n "$ln" ]; do
       n=$((n + 1)); [ "$n" -le 2000 ] || break
       ln="${ln%$'\r'}"; ln="${ln#$'\xef\xbb\xbf'}"
-      case "$ln" in [[:space:]]*) [ "$insec" = 1 ] && continue ;; esac   # a continuation line (the value goes on), not a key
+      case "$ln" in [[:space:]]*) [ "$prevkey" = 1 ] && continue ;; esac   # after a key: a continuation line (its value goes on), not a key
       ln="${ln#"${ln%%[![:space:]]*}"}"
       case "$ln" in ""|"#"*|";"*) continue ;;
         "["*) h="${ln%%[[:space:]][#;]*}"; case "$h" in *"]"*) ;; *) pbad="${pbad:-line $n: a section header without ]}"; continue ;; esac   # configparser: comment out, then [name] up to the last ]
-          insec=1
+          insec=1; prevkey=0
           sec="${h#[}"; sec="${sec%]*}"; sec="${sec#"${sec%%[![:space:]]*}"}"; sec="${sec%"${sec##*[![:space:]]}"}"   # any case, as the products read it
           case "$sec" in [Ff][Rr][Ee][Ss][Hh]-[Ww][Ee][Bb]) sec=fresh-web ;; [Aa][Rr][Mm][Ss]) sec=arms ;; [Aa][Uu][Tt][Oo][Pp][Ii][Ll][Oo][Tt]) sec=autopilot ;;
             *) sane "$sec"; pother="$pother${pother:+, }[$R]"; sec="" ;; esac; continue ;;
       esac
       k="${ln%%[=:]*}"; k="${k%"${k##*[![:space:]]}"}"
       if [ "$insec" = 0 ] || [ "$k" = "$ln" ]; then pbad="${pbad:-line $n: not a section header nor a key = value line}"; continue; fi
+      prevkey=1
       case "$k" in *[!A-Za-z0-9_-]*|"") k="(odd key)" ;; *[A-Z]*) k="$(printf '%s' "$k" | tr 'A-Z' 'a-z')" ;; esac
       case "$k" in *key|*token|*secret|*password|*passwd) [ -n "$sec" ] && psecret="$psecret${psecret:+, }$k" ;; esac
       case "$sec" in
