@@ -197,7 +197,7 @@ bounded and always exits 0.
 `/plugin install autopilot-remote@vobank`, say "start the autopilot phone app", scan the QR code on the pairing
 page that opens on the computer with the Android app (APK from Releases) or the phone browser (installable as a PWA).
 You see the step, readiness, deadline and limits, and can send an instruction (the Stop hook hands it to Claude at the
-next step) or stop the run. To talk to a session that is not on autopilot, connect it to the Claude app with Remote Control
+next step; open Claude Code in the project folder itself, but a session opened in a folder above it still gets them) or stop the run. To talk to a session that is not on autopilot, connect it to the Claude app with Remote Control
 (`/remote-control` in the session, or start it with `claude --remote-control`). The [autopilot-panel](panel/README.md)
 plugin draws its panel there too, and you get a notification when autopilot stops or needs you.
 

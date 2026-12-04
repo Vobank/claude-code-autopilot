@@ -53,6 +53,14 @@ okif "flag: session, nonce; no until; never printed" 'grep -qx "session=$SID" "$
 okif "run file: tag, mode and flag= the last 6 of the nonce" 'grep -qx "tag=$TG" "$A/run" && grep -qx "mode=branch" "$A/run" && grep -qx "flag=${NONCE1: -6}" "$A/run"'
 okif "log: Run-start line appended" 'grep -qx "Run-start: $TG ${NONCE1: -6}" "$A/log.md"'
 
+# 1b. Claude Code opened above the project: a note for the user (the Stop hook watches the opened folder)
+scase; mkdir -p "$C/parent"; SOUT="$(HOME="$H" CLAUDE_CODE_SESSION_ID="$SID" CLAUDE_PROJECT_DIR="$C/parent" CLAUDE_PLUGIN_ROOT="" "$SH" "$START" "$P" --nonce "$NONCE1" 2>/dev/null)"; SCODE=$?
+okif "session cwd differs from the project: tell user to open Claude Code in the project" 'printf "%s
+" "$SOUT" | grep -q "^tell user: Claude Code was opened in .*parent, not in the project folder"'
+scase; SOUT="$(HOME="$H" CLAUDE_CODE_SESSION_ID="$SID" CLAUDE_PROJECT_DIR="$P" CLAUDE_PLUGIN_ROOT="" "$SH" "$START" "$P" --nonce "$NONCE1" 2>/dev/null)"
+okif "session cwd is the project: no such note" '! printf "%s
+" "$SOUT" | grep -q "was opened in"'
+
 # 2. repo with tracked changes: committed on the new branch, the user's branch untouched
 scase; grepo; MAINTIP="$(g rev-parse main)"; printf 'two\n' >> "$P/f.txt"; st
 want "tracked changes: STARTED" 0 STARTED

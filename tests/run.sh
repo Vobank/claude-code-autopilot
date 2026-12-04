@@ -408,6 +408,24 @@ printf 'stop=1\n' > "$A/stop"; SID=lo-2; hook
 n_in="$(printf '%s' "$OUT" | grep -o " m[0-9]* w" | wc -l | tr -d ' ')"
 case "$OUT" in *"($((30 - n_in)) more message(s) from the phone were NOT delivered, because autopilot is now off: tell the user"*)
   ok "switch-off: $n_in delivered, the other $((30 - n_in)) reported as not delivered" ;; *) bad "undeliverable leftovers" "delivered $n_in; $(printf '%s' "$OUT" | grep -o '([0-9]* more message[^)]*)')" ;; esac
+# Claude Code opened in a folder above the project: the cwd has no autopilot state, so the hook never holds the
+# session (the flag is in the project below), but the session's own phone inbox is still delivered, flag untouched.
+new_case; rm -rf "$A"; IB="$H/.claude/autopilot-remote/inbox/up-1"; mkdir -p "$IB" "$H/.claude/autopilot-remote/inbox/up-2"
+printf 'from the parent folder
+' > "$IB/00000000000000000001-aaaa.msg"; printf 'for another session
+' > "$H/.claude/autopilot-remote/inbox/up-2/00000000000000000001-bbbb.msg"
+SID=up-1; hook
+case "$CODE:$OUT" in 0:*'"decision":"block"'*"MESSAGE FROM THE USER via the autopilot phone app"*)
+  if [ -e "$A" ]; then bad "cwd without a flag: phone message" "a state folder was created"; else ok "cwd without a flag: the session's phone message is delivered (no flag needed, none created)"; fi ;;
+  *) bad "cwd without a flag: phone message" "$CODE $OUT" ;; esac
+case "$OUT" in *"from the parent folder"*) ok "cwd without a flag: the message text is in the reason" ;; *) bad "parent-folder delivery" "$OUT" ;; esac
+[ ! -e "$A" ] && [ "$(ls "$IB" | grep -c '\.sent$')" = 1 ] && [ ! -e "$H/.claude/autopilot-remote/inbox/up-2/00000000000000000001-bbbb.sent" ]   && ok "cwd without a flag: .msg -> .sent, no flag or state touched, another session's inbox untouched" || bad "parent-folder protocol" "$(ls -a "$IB" "$A" 2>&1)"
+ACTIVE=true hook; [ -z "$(ls -A "$IB")" ] && ok "cwd without a flag: arrived message deleted at the next stop of that turn" || bad "parent-folder arrival" "$(ls -a "$IB")"
+hook; expect "cwd without a flag, empty inbox: silent as before" release
+new_case; rm -rf "$A"; mkdir -p "$H/.claude/autopilot-remote/inbox/up-3"; printf 'not yours
+' > "$H/.claude/autopilot-remote/inbox/up-3/00000000000000000001-cccc.msg"
+SID=up-4; hook; expect "cwd without a flag: another session's inbox is never read" release
+[ -f "$H/.claude/autopilot-remote/inbox/up-3/00000000000000000001-cccc.msg" ] && ok "another session's message stays where it is" || bad "foreign inbox" "message moved"
 # A linked message file or inbox is never read or deleted (the inbox is the user's, but be strict).
 new_case; printf 'session=ph-3\n' > "$A/on"; IB="$H/.claude/autopilot-remote/inbox/ph-3"; mkdir -p "$IB" "$C/elsewhere"
 printf 'secret target\n' > "$C/elsewhere/t.msg"

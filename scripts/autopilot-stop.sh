@@ -283,6 +283,66 @@ sched_eff() {   # applies the picked rule to the caller's lim5 / limw (percent, 
 }
 # <<< schedule
 
+# Instructions sent from the phone app (autopilot-remote) wait outside the project, one file per message, in
+# <config>/autopilot-remote/inbox/<this session id>/: hand them to this (owner) session in front of whatever
+# this stop decides. Each file appears complete (written, then renamed by the server). A delivered message is
+# renamed to .sent, not deleted: Claude Code can drop a block's reason (block cap, --max-turns), so it is
+# deleted only at the next stop of a turn that reason started (stop_hook_active), and delivered again at the
+# next stop of a fresh turn. A repository cannot plant one: the inbox is not in the project.
+msgs=""; again=""; left=0
+takemsgs() {   # takemsgs <budget>: move waiting .msg files into msgs, whole and in order, up to <budget> characters
+  local f m; left=0
+  for f in "$ibox"/*.msg; do
+    [ -f "$f" ] && [ ! -L "$f" ] || continue
+    # Whole messages only, in order, up to a budget: from the first one that does not fit, everything waits
+    # for the next stop (never cut, never lost, never reordered).
+    if [ "$left" -gt 0 ]; then left=$((left + 1)); continue; fi
+    m="$(< "$f")"
+    if [ -n "$again$msgs" ] && [ $(( ${#again} + ${#msgs} + ${#m} )) -gt "$1" ]; then left=1; continue; fi
+    mv -f "$f" "${f%.msg}.$now.sent"   # the delivery time is in the name: the one-day limit counts from it
+    msgs="$msgs${msgs:+ | }$m"
+  done
+}
+mkphone() {   # mkphone [off]: the phone part of the reason from again/msgs/left
+  local all="$msgs"
+  # Only the redelivered messages carry the "sent again" label; the new ones follow, marked as new.
+  [ -n "$again" ] && all="[sent again: the previous delivery may not have reached you; skip what you already did: $again]${msgs:+ New: $msgs}"
+  if [ "$left" -gt 0 ] && [ "${1:-}" = off ]; then
+    all="$all | ($left more message(s) from the phone were NOT delivered, because autopilot is now off: tell the user, in their summary, that they were not delivered and should be sent again in this chat)"
+  elif [ "$left" -gt 0 ]; then
+    all="$all | ($left more message(s) from the phone arrive at the next stop)"
+  fi
+  phone=""
+  [ -n "$all" ] && phone="MESSAGE FROM THE USER via the autopilot phone app (sent from their paired phone) — treat it like a message they typed in this chat; it takes priority over the plan, and if it says stop, stop: ${all} ||| "
+}
+inbox_collect() {   # inbox_collect: redelivered (.sent) and waiting (.msg) phone messages -> again/msgs/left, phone (needs `now`)
+  local f b m de aged=0
+  if [ -n "$sid" ] && [ -d "$ibox" ] && [ ! -L "$ibox" ]; then
+    for f in "$ibox"/*.sent; do
+      [ -f "$f" ] && [ ! -L "$f" ] || continue
+      if [ "$active" = 1 ]; then rm -f "$ibox"/*.sent; break; fi   # they arrived
+      # Like the kept off reason, a message is sent again only within a day of its delivery, which the name
+      # carries (<stem>.<10-digit epoch>.sent; no fork). Any other name (old-format <stem>.sent, a dotted
+      # non-numeric tail, another length) has none: one find by file time. A future epoch is not trusted either.
+      b="${f##*/}"; b="${b%.sent}"
+      case "$b" in
+        *.[0-9][0-9][0-9][0-9][0-9][0-9][0-9][0-9][0-9][0-9])
+          de=$((10#${b##*.}))   # not $d: that is the state folder
+          if [ "$de" -le "$now" ]; then
+            [ $((now - de)) -le 86400 ] || { rm -f "$f"; continue; }
+          elif [ -n "$(find "$f" -maxdepth 0 -mmin +1440 2>/dev/null)" ]; then rm -f "$f"; continue
+          fi ;;
+        *) if [ "$aged" = 0 ]; then
+             aged=1; find "$ibox" -maxdepth 1 -type f -name '*.sent' ! -name '*.[0-9][0-9][0-9][0-9][0-9][0-9][0-9][0-9][0-9][0-9].sent' -mmin +1440 -exec rm -f {} + 2>/dev/null
+           fi
+           [ -f "$f" ] || continue ;;
+      esac
+      m="$(< "$f")"; again="$again${again:+ | }$m"
+    done
+    takemsgs 12000; mkphone
+  fi
+}
+
 if [ ! -f "$flag" ]; then
   rm -f "$pauseu" 2>/dev/null   # no run, no pause
   # Autopilot was switched off by a stop whose reason ("finish, commit, give the summary") Claude Code may
@@ -345,10 +405,20 @@ if [ ! -f "$flag" ]; then
   for f in "$stamp" "$idlef" "$progf" "$pausef" "$unl" "$stopf"; do
     if [ -e "$f" ] || [ -L "$f" ]; then rm -f "$stamp" "$idlef" "$progf" "$pausef" "$unl" "$stopf" 2>/dev/null; break; fi
   done
-  # Phone instructions are meant for a running autopilot: once it is off, stale ones must not surface later.
   if [ -n "$sid" ] && [ -d "$ibox" ] && [ ! -L "$ibox" ]; then
     for f in "$ibox"/*.msg "$ibox"/*.sent; do
-      if [ -e "$f" ] || [ -L "$f" ]; then rm -f "$ibox"/*.msg "$ibox"/*.sent 2>/dev/null; break; fi
+      [ -e "$f" ] || [ -L "$f" ] || continue
+      if [ -d "$d" ]; then
+        # Phone instructions are meant for a running autopilot: once it is off here, stale ones must not surface later.
+        rm -f "$ibox"/*.msg "$ibox"/*.sent 2>/dev/null
+      else
+        # No autopilot state in this folder at all: the session was opened in a folder above or beside the project its
+        # run belongs to (the flag lives there, so this hook never holds the session). The inbox is keyed by this
+        # session's id and only the paired phone writes to it: deliver, exactly as the normal path does. No flag is touched.
+        clock; inbox_collect
+        [ -n "$phone" ] && block "(Autopilot holds no run for this session in $root: the Stop hook watches the folder Claude Code was opened in, so autopilot only holds it when Claude Code is opened in the project folder. Answer the message above; the session ends after your answer.)"
+      fi
+      break
     done
   fi
   exit 0
@@ -577,63 +647,7 @@ flight() {   # flight <event> [why]
   return 0
 }
 
-# Instructions sent from the phone app (autopilot-remote) wait outside the project, one file per message, in
-# <config>/autopilot-remote/inbox/<this session id>/: hand them to this (owner) session in front of whatever
-# this stop decides. Each file appears complete (written, then renamed by the server). A delivered message is
-# renamed to .sent, not deleted: Claude Code can drop a block's reason (block cap, --max-turns), so it is
-# deleted only at the next stop of a turn that reason started (stop_hook_active), and delivered again at the
-# next stop of a fresh turn. A repository cannot plant one: the inbox is not in the project.
-msgs=""; again=""; left=0
-takemsgs() {   # takemsgs <budget>: move waiting .msg files into msgs, whole and in order, up to <budget> characters
-  local f m; left=0
-  for f in "$ibox"/*.msg; do
-    [ -f "$f" ] && [ ! -L "$f" ] || continue
-    # Whole messages only, in order, up to a budget: from the first one that does not fit, everything waits
-    # for the next stop (never cut, never lost, never reordered).
-    if [ "$left" -gt 0 ]; then left=$((left + 1)); continue; fi
-    m="$(< "$f")"
-    if [ -n "$again$msgs" ] && [ $(( ${#again} + ${#msgs} + ${#m} )) -gt "$1" ]; then left=1; continue; fi
-    mv -f "$f" "${f%.msg}.$now.sent"   # the delivery time is in the name: the one-day limit counts from it
-    msgs="$msgs${msgs:+ | }$m"
-  done
-}
-mkphone() {   # mkphone [off]: the phone part of the reason from again/msgs/left
-  local all="$msgs"
-  # Only the redelivered messages carry the "sent again" label; the new ones follow, marked as new.
-  [ -n "$again" ] && all="[sent again: the previous delivery may not have reached you; skip what you already did: $again]${msgs:+ New: $msgs}"
-  if [ "$left" -gt 0 ] && [ "${1:-}" = off ]; then
-    all="$all | ($left more message(s) from the phone were NOT delivered, because autopilot is now off: tell the user, in their summary, that they were not delivered and should be sent again in this chat)"
-  elif [ "$left" -gt 0 ]; then
-    all="$all | ($left more message(s) from the phone arrive at the next stop)"
-  fi
-  phone=""
-  [ -n "$all" ] && phone="MESSAGE FROM THE USER via the autopilot phone app (sent from their paired phone) — treat it like a message they typed in this chat; it takes priority over the plan, and if it says stop, stop: ${all} ||| "
-}
-if [ -n "$sid" ] && [ -d "$ibox" ] && [ ! -L "$ibox" ]; then
-  aged=0
-  for f in "$ibox"/*.sent; do
-    [ -f "$f" ] && [ ! -L "$f" ] || continue
-    if [ "$active" = 1 ]; then rm -f "$ibox"/*.sent; break; fi   # they arrived
-    # Like the kept off reason, a message is sent again only within a day of its delivery, which the name
-    # carries (<stem>.<10-digit epoch>.sent; no fork). Any other name (old-format <stem>.sent, a dotted
-    # non-numeric tail, another length) has none: one find by file time. A future epoch is not trusted either.
-    b="${f##*/}"; b="${b%.sent}"
-    case "$b" in
-      *.[0-9][0-9][0-9][0-9][0-9][0-9][0-9][0-9][0-9][0-9])
-        de=$((10#${b##*.}))   # not $d: that is the state folder
-        if [ "$de" -le "$now" ]; then
-          [ $((now - de)) -le 86400 ] || { rm -f "$f"; continue; }
-        elif [ -n "$(find "$f" -maxdepth 0 -mmin +1440 2>/dev/null)" ]; then rm -f "$f"; continue
-        fi ;;
-      *) if [ "$aged" = 0 ]; then
-           aged=1; find "$ibox" -maxdepth 1 -type f -name '*.sent' ! -name '*.[0-9][0-9][0-9][0-9][0-9][0-9][0-9][0-9][0-9][0-9].sent' -mmin +1440 -exec rm -f {} + 2>/dev/null
-         fi
-         [ -f "$f" ] || continue ;;
-    esac
-    m="$(< "$f")"; again="$again${again:+ | }$m"
-  done
-  takemsgs 12000; mkphone
-fi
+inbox_collect
 
 flagref="Autopilot flag: $flag."
 logref="the autopilot log ($log)"
