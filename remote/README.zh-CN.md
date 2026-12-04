@@ -54,7 +54,7 @@ python3 remote/server/autopilot_remote.py --project . --local --host https://<pc
 
 ## 在电脑关机时将其开机(可选,vobank-wake)
 
-关机的电脑无法回应手机。[vobank-wake](https://github.com/Vobank/vobank-wake)(`/plugin install wake@vobank`)是一个独立程序:家里一台始终开机的小帮手(路由器、Raspberry Pi、旧手机)发送 Wake-on-LAN 数据包。在 Android 应用中打开它的配对链接(`vobank-wake://pair?...`,它会打印二维码),“无法连接到你的电脑”界面就会多出一个 **开启电脑** 按钮,它会打开中继自己的页面,由该页面发出签名请求;**忘记唤醒中继** 可再次移除。PWA 只做提示(PWA 由电脑提供);不使用时一切照旧。
+关机的电脑无法回应手机。[vobank-wake](https://github.com/Vobank/vobank-wake)(`/plugin install wake@vobank`)是一个独立程序:家里一台始终开机的小帮手(Raspberry Pi、旧 Android 手机、NAS)发送 Wake-on-LAN 数据包。在 Android 应用中打开它的配对链接(`vobank-wake://pair?...`,它会打印二维码),“无法连接到你的电脑”界面就会多出一个 **开启电脑** 按钮,它会打开中继自己的页面,由该页面发出签名请求;**忘记唤醒中继** 可再次移除。PWA 只做提示(PWA 由电脑提供);不使用时一切照旧。保存了中继后,电脑无响应时主页上出现的横幅还会显示 **电脑已关机?开机**,点它打开该界面。家里没有常开设备?vobank-wake 的签到模式(电脑睡眠而不是关机)不需要它;它自己的手机按钮由 `checkin enable` 给出。
 
 ## 服务器选项
 

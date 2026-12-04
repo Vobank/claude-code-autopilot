@@ -158,7 +158,7 @@ confcat() {   # confcat [config folder, default $cfgdir] [autopilot.conf path, d
 d="$root/.claude/autopilot"; flag="$d/on"; log="$d/log.md"; runf="$d/run"
 
 # ---- settings: <config>/autopilot.conf, first occurrence of a key wins (same parsing as the Stop hook) ----
-stale=30; isolation=branch; free_days="7"; seen=" "
+stale=30; isolation=branch; free_days="7"; lanes=3; seen=" "
 conf="$cfg/autopilot.conf"; lim5=70; limw=70
 if [ -f "$conf" ] || [ -f "$cfg/vobank.conf" ]; then
   while IFS= read -r ln || [ -n "$ln" ]; do
@@ -174,6 +174,8 @@ if [ -f "$conf" ] || [ -f "$cfg/vobank.conf" ]; then
       weekly_free_days) case "$v" in *[!0-9\ ]*) continue ;; *) free_days="$v" ;; esac ;;
       five_hour_limit)  [ -n "$n" ] && lim5="$n" ;;
       weekly_limit)     [ -n "$n" ] && limw="$n" ;;
+      lanes)            lv="${raw//[[:space:]]/}"   # 1-6; anything else keeps 3 (as the doctor says)
+                        if [[ $lv =~ ^[0-9]{1,3}$ ]] && [ "$((10#$lv))" -ge 1 ] && [ "$((10#$lv))" -le 6 ]; then lanes="$((10#$lv))"; fi ;;
       *) continue ;;
     esac
     seen="$seen$k "
@@ -968,6 +970,7 @@ printf 'mode: %s\n' "$mode"
 [ -n "$tag" ] && printf 'tag: %s\n' "$tag"
 [ -n "$branch" ] && printf 'branch: %s\n' "$branch"
 printf 'work in: %s\n' "$workin"
+printf 'lanes: %s\n' "$lanes"   # the effective lanes= (autopilot.conf, else the family profile): references/parallel.md
 if [ "$logexisted" = 1 ]; then printf 'log: continue\n'; else printf 'log: new\n'; fi
 for t in ${out_tells[@]+"${out_tells[@]}"}; do printf '%s\n' "$t"; done
 exit 0

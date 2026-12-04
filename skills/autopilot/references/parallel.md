@@ -5,7 +5,8 @@ brief. You, the main session, are the only integrator: you brief, verify and mer
 
 ## How many
 
-lanes = min(`lanes` from `autopilot.conf` (default 3, 1–6; the hook does not enforce it), what the 5-hour window allows).
+lanes = min(the `lanes:` line `autopilot-start.sh` printed (`lanes=` from `autopilot.conf`, else from the `[autopilot]`
+section of the family profile `vobank.conf`; default 3, 1–6; the hook does not enforce it), what the 5-hour window allows).
 Window above 50% used: at most 2; above 70%: 1. Read the numbers as in `references/limits.md`. `lanes=1` = sequential.
 
 ## What may fan out
