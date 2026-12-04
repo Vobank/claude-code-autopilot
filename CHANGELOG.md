@@ -7,6 +7,12 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions follo
 Next release: autopilot 2.1.0 (the Stop hook's behaviour changed), autopilot-panel 0.2.0, autopilot-remote 0.2.0. The manifests already carry
 these versions; this section becomes `[2.1.0]` on release.
 
+### Added (doctor: wake)
+
+- `/autopilot:doctor --family` also reports the new family member `wake` (turn the PC on from anywhere): installed or not
+  (with the install command when not), and whether check-in mode is set up (`%LOCALAPPDATA%vobank-wake\checkin.json`
+  exists; its content is never read). Read-only.
+
 ### Added (family profile)
 
 - `/autopilot:doctor --family` lists what the Vobank family profile `~/.claude/vobank.conf` sets: the `[fresh-web]` and

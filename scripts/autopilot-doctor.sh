@@ -997,6 +997,12 @@ ${rk//\\/\\\\}"
     || warn "fresh-web is not configured (no plugin, no MCP server): current web search and page reading are not available" "fix: claude plugin install fresh-web@vobank (optional)"
   famhas arms && ok "arms: configured (not verified connected)" \
     || warn "arms is not configured (no plugin, no MCP server): no screenshots, mouse or keyboard control" "fix: claude plugin install arms@vobank (optional)"
+  # wake: a separate program (turn the PC on from anywhere); a plugin only. Check-in mode is set up when its file exists;
+  # the file's content (topic, word) is never read or printed.
+  if famhas wake; then
+    if [ -f "${LOCALAPPDATA:-/nonexistent}/vobank-wake/checkin.json" ]; then ok "wake: check-in mode set up"
+    else ok "wake: installed, not set up - /wake:setup"; fi
+  else ok "wake (optional): turn this PC on from anywhere - claude plugin install wake@vobank"; fi
 fi
 
 echo

@@ -1058,6 +1058,14 @@ instp '"fresh-web@vobank": [{"scope": "user"}], "arms@vobank": [{"scope": "user"
 case "$OUT" in *"$CONF"*"$CONA"*) ok "family: plugins enabled and installed: configured (not verified connected)" ;; *) bad "family plugins" "$OUT" ;; esac
 fam_case; printf '{"enabledPlugins": {"autopilot@vobank": true, "fresh-web@vobank": false}}\n' > "$CFG/settings.json"; instp '"fresh-web@vobank": [{"scope": "user"}]'; fdoc
 case "$OUT" in *"warn  fresh-web is not configured"*) ok "family: an installed but disabled plugin does not count" ;; *) bad "family disabled plugin" "$OUT" ;; esac
+fam_case; fdoc
+case "$OUT" in *"ok    wake (optional): turn this PC on from anywhere - claude plugin install wake@vobank"*) ok "family: wake not installed: info line with the install command" ;; *) bad "family wake none" "$OUT" ;; esac
+printf '{"enabledPlugins": {"wake@vobank": true}}
+' > "$CFG/settings.json"; instp '"wake@vobank": [{"scope": "user"}]'; fdoc
+case "$OUT" in *"ok    wake: installed, not set up - /wake:setup"*) ok "family: wake installed without check-in: /wake:setup" ;; *) bad "family wake installed" "$OUT" ;; esac
+mkdir -p "$C/la/vobank-wake"; printf '{"topic": "SECRETTOPIC123"}
+' > "$C/la/vobank-wake/checkin.json"; fdoc LOCALAPPDATA="$C/la"
+case "$OUT" in *"SECRETTOPIC123"*) bad "family wake secret" "the topic was printed: $OUT" ;; *"ok    wake: check-in mode set up"*) ok "family: wake check-in set up; the topic is never printed" ;; *) bad "family wake checkin" "$OUT" ;; esac
 fam_case; printf '{"mcpServers": {"fresh-web": {"command": "x"}, "claude-arms": {"command": "y"}}}\n' > "$H/.claude.json"; fdoc
 case "$OUT" in *"$CONF"*"warn  arms is not configured"*) ok "family: user-scope MCP server fresh-web counts; claude-arms (not exact) does not" ;; *) bad "family user mcp" "$OUT" ;; esac
 fam_case; printf '{"projects": {"%s": {"mcpServers": {"arms": {"command": "y"}}}}}\n' "$P" > "$H/.claude.json"; fdoc
