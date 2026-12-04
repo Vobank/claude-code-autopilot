@@ -1678,6 +1678,37 @@ def user(text, ts="2026-01-01T10:00:00Z"):
     return tline(type="user", timestamp=ts, message={"role": "user", "content": text})
 
 
+class Redaction(unittest.TestCase):
+    def test_redaction_after_equals_and_dot(self):
+        tok = "Xk9fQ2mLp7RtZ4vB8nW1sYc6Hd3Jg0Ae5uKq"
+        for src in ("https://h/x?a=1&sig=" + tok, "https://h/cb?code=" + tok, "v.1." + tok, "x=" + tok):
+            self.assertNotIn(tok, ar.redact(src), src)
+        self.assertIn("https://h/cb?code=", ar.redact("https://h/cb?code=" + tok))
+        self.assertEqual(ar.redact("see my-long-kebab-case-name.and.more-words-here-1.2.3"),
+                         "see my-long-kebab-case-name.and.more-words-here-1.2.3")
+
+    def test_redaction_is_fast_on_adversarial_input(self):
+        import time
+        hexs = "-".join(["deadbeef"] * 2600)                 # ~23 KB hyphenated hex
+        parts = [hexs] * 4 + ["a." * 20000] * 2 + ["mysql " + "-p" * 20000] * 2 + ["x://u:p@" * 10000] * 2 \
+            + ["curl -u " + "a" * 30000, "KEY" * 20000, "a-" * 20000 + "KEY=", "Bearer " + "A" * 30000]             + ["=a" * 2000 + ".b", "/a" * 2000 + ".b", "a-" * 2000 + "a"] * 20
+        self.assertGreater(sum(map(len, parts)), 300_000)
+        t = time.perf_counter()
+        for part in parts:
+            ar.redact(part)
+        raw = b"\n".join(user(part).encode("utf-8") for part in parts)
+        ar.session_entries(raw)
+        self.assertLess(time.perf_counter() - t, 1.0)
+
+    def test_a_secret_cut_by_the_length_limit_does_not_show_partly(self):
+        secret = "wJalrXUtnFEMI/K7MDENG/bPxRfiCYEXAMPLEKEY"      # 40 chars
+        for pad in (4231, 4240, 4250, 4255):
+            out = ar._feed_text("word " * (pad // 5) + "x" * (pad % 5) + " " + secret)
+            self.assertNotIn("wJalr", out, pad)
+            self.assertNotIn("EXAMPLE", out, pad)
+            self.assertTrue(out.endswith("…"), pad)
+
+
 class SessionFeed(ServerCase):
     def setUp(self):
         super().setUp()
@@ -1912,27 +1943,6 @@ class SessionFeed(ServerCase):
         self.turn_on()
         self.assertNotIn("TOKENVALUE", json.dumps(self.feed()[1]))
 
-    def test_redaction_after_equals_and_dot(self):
-        tok = "Xk9fQ2mLp7RtZ4vB8nW1sYc6Hd3Jg0Ae5uKq"
-        for src in ("https://h/x?a=1&sig=" + tok, "https://h/cb?code=" + tok, "v.1." + tok, "x=" + tok):
-            self.assertNotIn(tok, ar.redact(src), src)
-        self.assertIn("https://h/cb?code=", ar.redact("https://h/cb?code=" + tok))
-        self.assertEqual(ar.redact("see my-long-kebab-case-name.and.more-words-here-1.2.3"),
-                         "see my-long-kebab-case-name.and.more-words-here-1.2.3")
-
-    def test_redaction_is_fast_on_adversarial_input(self):
-        import time
-        hexs = "-".join(["deadbeef"] * 2600)                 # ~23 KB hyphenated hex
-        parts = [hexs] * 4 + ["a." * 20000] * 2 + ["mysql " + "-p" * 20000] * 2 + ["x://u:p@" * 10000] * 2 \
-            + ["curl -u " + "a" * 30000, "KEY" * 20000, "a-" * 20000 + "KEY=", "Bearer " + "A" * 30000]             + ["=a" * 2000 + ".b", "/a" * 2000 + ".b", "a-" * 2000 + "a"] * 20
-        self.assertGreater(sum(map(len, parts)), 300_000)
-        t = time.perf_counter()
-        for part in parts:
-            ar.redact(part)
-        raw = b"\n".join(user(part).encode("utf-8") for part in parts)
-        ar.session_entries(raw)
-        self.assertLess(time.perf_counter() - t, 1.0)
-
     def test_read_session_fast_on_adversarial_replies(self):
         import time
         evil = "=a" * 2100 + ".b"
@@ -1953,6 +1963,24 @@ class SessionFeed(ServerCase):
         self.assertEqual([e["text"] for e in a["entries"] + b["entries"]], ["m%d" % i for i in range(400)])
         self.assertEqual(len(a["entries"]), ar.SESSION_ENTRIES)
         self.assertEqual(c["entries"], [])
+
+    def test_more_is_set_while_entries_remain_and_skipped_after_a_huge_backlog(self):
+        old = user("old")
+        self.file.write_text(old, encoding="utf-8")
+        first = ar.read_session(self.file, None, SID)
+        self.assertNotIn("more", first)
+        self.file.write_text(old + "".join(user("m%d" % i) for i in range(450)), encoding="utf-8")
+        a = ar.read_session(self.file, first["cursor"], SID)
+        b = ar.read_session(self.file, a["cursor"], SID)
+        c = ar.read_session(self.file, b["cursor"], SID)
+        self.assertTrue(a.get("more") and b.get("more"))
+        self.assertFalse(c.get("more"))
+        self.assertNotIn("skipped", a)
+        self.file.write_text(old + user("y" * 1000) * 3000, encoding="utf-8")
+        big = ar.read_session(self.file, first["cursor"], SID)
+        self.assertTrue(big.get("reset") and big.get("skipped"))
+        self.assertNotIn("skipped", ar.read_session(self.file, None, SID))
+        self.assertNotIn("skipped", ar.read_session(self.file, "other:1:5", SID))
 
     def test_discovery_is_exact_and_contained(self):
         self.assertEqual(ar.find_transcript(SID), None)
@@ -1987,7 +2015,7 @@ class SessionDocsAndStrings(unittest.TestCase):
             "const I=eval('('+s.slice(s.indexOf('const I18N = {')+13, s.indexOf('\\n};', s.indexOf('const I18N = {'))+2)+')');"
             "process.stdout.write(JSON.stringify(I))", app))
         for lang, strings in got.items():
-            for key in ("session", "sessionEmpty", "sessionNote", "sessionYou", "sessionClaude"):
+            for key in ("session", "sessionEmpty", "sessionSkipped", "sessionNote", "sessionYou", "sessionClaude"):
                 self.assertTrue(strings.get(key), f"{lang}: {key}")
             if lang != "en":
                 self.assertNotEqual(strings["sessionNote"], got["en"]["sessionNote"], lang)

@@ -50,6 +50,7 @@ const I18N = {
     err_throttled: 'Too many failed attempts: try again later.', err_network: 'The computer cannot be reached.',
     decisions: 'Decisions to review ({n} open)',
     session: 'Session (live)', sessionEmpty: 'Nothing to show yet: autopilot is off or its session transcript was not found.',
+    sessionSkipped: '(earlier entries skipped)',
     sessionNote: 'Read-only: your messages, Claude’s replies and one line per command. Command outputs, file contents and tool results are left out and obvious secrets are masked — best effort: Claude’s own replies can quote file contents.', sessionYou: 'You', sessionClaude: 'Claude',
     approve: 'Approve',
     veto: 'Veto',
@@ -103,6 +104,7 @@ const I18N = {
     err_throttled: 'Слишком много неудачных попыток: попробуйте позже.', err_network: 'Компьютер недоступен.',
     decisions: 'Решения на проверку (открыто: {n})',
     session: 'Сессия (вживую)', sessionEmpty: 'Пока нечего показать: автопилот выключен или запись сессии не найдена.',
+    sessionSkipped: '(более ранние записи пропущены)',
     sessionNote: 'Только чтение: ваши сообщения, ответы Claude и по одной строке на команду. Вывод команд, содержимое файлов и результаты инструментов не показываются, очевидные секреты маскируются — по возможности: ответы самого Claude могут цитировать содержимое файлов.', sessionYou: 'Вы', sessionClaude: 'Claude',
     approve: 'Одобрить',
     veto: 'Вето',
@@ -193,6 +195,7 @@ const I18N = {
     err_network: '无法连接到电脑。',
     decisions: '待审查的决定(未处理 {n} 个)',
     session: '会话(实时)', sessionEmpty: '暂无内容:autopilot 未运行,或找不到其会话记录。',
+    sessionSkipped: '(较早的条目已跳过)',
     sessionNote: '只读:你的消息、Claude 的回复,以及每条命令一行。命令输出、文件内容和工具结果不会显示,明显的机密会被遮盖——尽力而为:Claude 自己的回复可能引用文件内容。', sessionYou: '你', sessionClaude: 'Claude',
     approve: '批准',
     veto: '否决',
@@ -283,6 +286,7 @@ const I18N = {
     err_network: 'No se puede acceder al ordenador.',
     decisions: 'Decisiones por revisar ({n} abiertas)',
     session: 'Sesión (en vivo)', sessionEmpty: 'Aún no hay nada: autopilot está apagado o no se encontró la transcripción de su sesión.',
+    sessionSkipped: '(entradas anteriores omitidas)',
     sessionNote: 'Solo lectura: tus mensajes, las respuestas de Claude y una línea por comando. Se omiten las salidas de comandos, el contenido de archivos y los resultados de herramientas, y se enmascaran los secretos evidentes; es un esfuerzo razonable: las propias respuestas de Claude pueden citar contenido de archivos.', sessionYou: 'Tú', sessionClaude: 'Claude',
     approve: 'Aprobar',
     veto: 'Vetar',
@@ -373,6 +377,7 @@ const I18N = {
     err_network: 'Não foi possível alcançar o computador.',
     decisions: 'Decisões para revisar ({n} em aberto)',
     session: 'Sessão (ao vivo)', sessionEmpty: 'Nada para mostrar ainda: o autopilot está desligado ou a transcrição da sessão não foi encontrada.',
+    sessionSkipped: '(entradas anteriores ignoradas)',
     sessionNote: 'Somente leitura: suas mensagens, as respostas do Claude e uma linha por comando. Saídas de comandos, conteúdo de arquivos e resultados de ferramentas ficam de fora e segredos óbvios são mascarados; é o melhor esforço: as próprias respostas do Claude podem citar conteúdo de arquivos.', sessionYou: 'Você', sessionClaude: 'Claude',
     approve: 'Aprovar',
     veto: 'Vetar',
@@ -463,6 +468,7 @@ const I18N = {
     err_network: 'Der Computer ist nicht erreichbar.',
     decisions: 'Entscheidungen zur Prüfung ({n} offen)',
     session: 'Sitzung (live)', sessionEmpty: 'Noch nichts zu zeigen: Autopilot ist aus oder das Protokoll seiner Sitzung wurde nicht gefunden.',
+    sessionSkipped: '(frühere Einträge übersprungen)',
     sessionNote: 'Nur lesend: deine Nachrichten, Claudes Antworten und eine Zeile pro Befehl. Befehlsausgaben, Dateiinhalte und Werkzeugergebnisse bleiben draußen, offensichtliche Geheimnisse werden maskiert – nach bestem Bemühen: Claudes eigene Antworten können Dateiinhalte zitieren.', sessionYou: 'Du', sessionClaude: 'Claude',
     approve: 'Annehmen',
     veto: 'Veto',
@@ -553,6 +559,7 @@ const I18N = {
     err_network: 'L’ordinateur est injoignable.',
     decisions: 'Décisions à revoir ({n} ouvertes)',
     session: 'Session (en direct)', sessionEmpty: 'Rien à afficher pour l’instant : autopilot est arrêté ou la transcription de sa session est introuvable.',
+    sessionSkipped: '(entrées antérieures ignorées)',
     sessionNote: 'Lecture seule : vos messages, les réponses de Claude et une ligne par commande. Les sorties de commandes, le contenu des fichiers et les résultats des outils sont omis, et les secrets évidents sont masqués ; au mieux : les réponses de Claude peuvent citer le contenu de fichiers.', sessionYou: 'Vous', sessionClaude: 'Claude',
     approve: 'Approuver',
     veto: 'Veto',
@@ -643,6 +650,7 @@ const I18N = {
     err_network: 'パソコンに接続できません。',
     decisions: '確認待ちの判断(未対応 {n} 件)',
     session: 'セッション(ライブ)', sessionEmpty: 'まだ表示できるものがありません。autopilot がオフか、セッションの記録が見つかりません。',
+    sessionSkipped: '(以前のエントリは省略されました)',
     sessionNote: '読み取り専用:あなたのメッセージ、Claude の返答、コマンドごとに 1 行を表示します。コマンドの出力、ファイルの内容、ツールの結果は表示せず、明らかな秘密情報はマスクします。ただし努力目標です:Claude 自身の返答がファイルの内容を引用することがあります。', sessionYou: 'あなた', sessionClaude: 'Claude',
     approve: '承認',
     veto: '却下',
@@ -733,6 +741,7 @@ const I18N = {
     err_network: '컴퓨터에 연결할 수 없습니다.',
     decisions: '검토할 결정 (미처리 {n}개)',
     session: '세션 (실시간)', sessionEmpty: '아직 표시할 내용이 없습니다. autopilot이 꺼져 있거나 세션 기록을 찾을 수 없습니다.',
+    sessionSkipped: '(이전 항목 건너뜀)',
     sessionNote: '읽기 전용: 내 메시지, Claude의 답변, 명령당 한 줄을 보여 줍니다. 명령 출력, 파일 내용, 도구 결과는 제외하고 명백한 비밀은 가립니다. 최선의 노력일 뿐입니다. Claude 자신의 답변이 파일 내용을 인용할 수 있습니다.', sessionYou: '나', sessionClaude: 'Claude',
     approve: '승인',
     veto: '거부',
@@ -823,6 +832,7 @@ const I18N = {
     err_network: 'Bilgisayara ulaşılamıyor.',
     decisions: 'İncelenecek kararlar ({n} açık)',
     session: 'Oturum (canlı)', sessionEmpty: 'Henüz gösterilecek bir şey yok: autopilot kapalı veya oturum kaydı bulunamadı.',
+    sessionSkipped: '(önceki girdiler atlandı)',
     sessionNote: 'Salt okunur: mesajların, Claude’un yanıtları ve her komut için bir satır. Komut çıktıları, dosya içerikleri ve araç sonuçları gösterilmez, belirgin sırlar maskelenir; elden geleni yapılır: Claude’un kendi yanıtları dosya içeriklerinden alıntı yapabilir.', sessionYou: 'Sen', sessionClaude: 'Claude',
     approve: 'Onayla',
     veto: 'Veto et',
@@ -913,6 +923,7 @@ const I18N = {
     err_network: 'Nie można połączyć się z komputerem.',
     decisions: 'Decyzje do przejrzenia (otwarte: {n})',
     session: 'Sesja (na żywo)', sessionEmpty: 'Na razie nic do pokazania: autopilot jest wyłączony lub nie znaleziono zapisu sesji.',
+    sessionSkipped: '(wcześniejsze wpisy pominięto)',
     sessionNote: 'Tylko do odczytu: twoje wiadomości, odpowiedzi Claude i jedna linia na polecenie. Wyniki poleceń, zawartość plików i wyniki narzędzi są pomijane, a oczywiste sekrety maskowane – w miarę możliwości: własne odpowiedzi Claude mogą cytować zawartość plików.', sessionYou: 'Ty', sessionClaude: 'Claude',
     approve: 'Zatwierdź',
     veto: 'Weto',
@@ -1003,6 +1014,7 @@ const I18N = {
     err_network: 'Комп’ютер недоступний.',
     decisions: 'Рішення на перевірку (відкрито: {n})',
     session: 'Сесія (наживо)', sessionEmpty: 'Поки нічого показувати: автопілот вимкнено або запис сесії не знайдено.',
+    sessionSkipped: '(попередні записи пропущено)',
     sessionNote: 'Лише читання: твої повідомлення, відповіді Claude і по одному рядку на команду. Вивід команд, вміст файлів і результати інструментів не показуються, очевидні секрети маскуються — наскільки можливо: власні відповіді Claude можуть цитувати вміст файлів.', sessionYou: 'Ти', sessionClaude: 'Claude',
     approve: 'Схвалити',
     veto: 'Вето',
@@ -1275,11 +1287,14 @@ async function pollSession(ses, id) {
   clearTimeout(ses._timer);
   if (!ses.open || ses._busy) return;
   ses._busy = true;
+  let more = false;
   try {
     const feed = $('.feed', ses);
     const q = ses._cursor ? '&after=' + encodeURIComponent(ses._cursor) : '';
     const data = await api('/api/session?id=' + encodeURIComponent(id) + q);
     if (data.reset) { feed.replaceChildren(); ses._n = 0; }
+    if (data.skipped) feed.append(el('div', 'fe skipped', t('sessionSkipped')));
+    more = data.more === true;
     if (typeof data.cursor === 'string') ses._cursor = data.cursor;
     const stick = feed.scrollHeight - feed.scrollTop - feed.clientHeight < 40;   // the reader is at the bottom
     const items = (data.entries || []).map(e => {
@@ -1299,7 +1314,7 @@ async function pollSession(ses, id) {
     handleError(err, false);
   } finally {
     ses._busy = false;
-    if (ses.open && !document.hidden) ses._timer = setTimeout(() => pollSession(ses, id), 3000);
+    if (ses.open && !document.hidden) ses._timer = setTimeout(() => pollSession(ses, id), more ? 0 : 3000);
   }
 }
 document.addEventListener('visibilitychange', () => {
