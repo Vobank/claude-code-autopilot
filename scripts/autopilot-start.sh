@@ -56,6 +56,13 @@ root="${root%/}"; [ -n "$root" ] || root="/"
 # Git Bash: git is a native program and sees paths with [ ] ' ; * ? unconverted; hand it Windows-style (C:/...) paths, once
 winpath() { case "$(uname -s 2>/dev/null)" in MINGW*|MSYS*) [ "$1" != / ] && command -v cygpath >/dev/null 2>&1 && R="$(cygpath -m "$1" 2>/dev/null)" && [ -n "$R" ] && return 0 ;; esac; R="$1"; }
 winpath "$root"; root="$R"
+# The folder Claude Code was opened in (CLAUDE_PROJECT_DIR): the Stop hook watches that one, so a run for another
+# folder is never held. Compared like root; a note for the user comes at the end (see tell below).
+sesscwd="${CLAUDE_PROJECT_DIR:-}"
+if [ -n "$sesscwd" ] && [ -d "$sesscwd" ] && sesscwd="$(CDPATH= cd -- "$sesscwd" && pwd)"; then
+  sesscwd="${sesscwd%/}"; [ -n "$sesscwd" ] || sesscwd="/"; winpath "$sesscwd"; sesscwd="$R"
+  [ "$sesscwd" = "$root" ] || tell "Claude Code was opened in $sesscwd, not in the project folder: the Stop hook watches $sesscwd, so open Claude Code in $root for autopilot to hold the session"
+fi
 now="$(date +%s)"
 case "$nonce" in
   *[!A-Za-z0-9]*|'') refuse "--nonce must be 12 or more letters and digits" "autopilot did not start; say \"enable autopilot\" again" ;;
