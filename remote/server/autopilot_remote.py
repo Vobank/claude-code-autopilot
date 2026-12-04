@@ -543,9 +543,12 @@ _SECRETS = [re.compile(p) for p in (
 _WEBHOOKS = re.compile(r"(https://(?:hooks\.slack\.com/(?:services|workflows|triggers)|discord(?:app)?\.com/api(?:/v\d+)?/webhooks)/)[\w/.+=-]{1,512}")
 # long mixed letter+digit tokens; never a piece of a path (neighbours / or \\) and never plain kebab/snake-case words
 _TOK = SESSION_TEXT + 256   # longest run the masks look at: texts are cut to this before masking
-_LONG_TOKEN = re.compile(r"(?<![A-Za-z0-9+/\_-])(?=[A-Za-z+_-]{0,%d}\d)(?=[0-9+_-]{0,%d}[A-Za-z])[A-Za-z0-9+_-]{32,%d}={0,2}(?![A-Za-z0-9+/\=_-])" % (_TOK, _TOK, _TOK))
-# long tokens that contain / or + (bare AWS secrets, base64 keys); a path, URL path or kebab-case name is not one
-_SLASH_TOKEN = re.compile(r"(?<![A-Za-z0-9+/_.~-])[A-Za-z0-9+/_=-]{32,%d}(?![A-Za-z0-9+/\=_-]|\.[A-Za-z0-9])" % _TOK)
+_TOK = SESSION_TEXT + 256   # longest run the masks look at: texts are cut to this before masking
+# Candidate runs are found by simple linear scans; the boundary and randomness rules are applied per run in Python
+# (look-behind regexes with nested ranges were quadratic on inputs like =a=a=a...).
+_LONG_RUN = re.compile(r"[A-Za-z0-9+_-]+")      # long tokens: letters+digits, no /; up to two = of padding
+_SLASH_RUN = re.compile(r"[A-Za-z0-9+/_=-]+")   # tokens that contain / or + (bare AWS secrets, base64 keys)
+_ALNUM = frozenset("ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789")
 _PLAIN_WORD = re.compile(r"[A-Z]?[a-z]{3,}(?:[-_][a-z]+)*")
 _DATEISH = re.compile(r"[a-z]+(?:-[a-z0-9]+)*-?\d{4}-\d\d(?:-\d\d)?|\d{4}-\d\d-\d\d")
 _WORDISH = re.compile(r"[a-z]+[0-9]{0,4}|[0-9]{1,4}")
@@ -574,17 +577,65 @@ def redact(text: str) -> str:
     for rx in _SECRETS:
         text = rx.sub("[hidden]", text)
     text = _WEBHOOKS.sub(r"\1[hidden]", text)
-    text = _SLASH_TOKEN.sub(_mask_slash, text)
-    return _LONG_TOKEN.sub(_mask_long, text)
+    return _mask_long_runs(_mask_slash_runs(text))
 
 
-def _mask_slash(m: "re.Match[str]") -> str:
-    tok = m.group(0)
+def _mask_slash_runs(text: str) -> str:
+    """A run of [A-Za-z0-9+/_=-] of 32.._TOK chars, started at the run start (unless after . or ~) or after an =,
+    and not followed by .<alnum>."""
+    out: List[str] = []
+    last = 0
+    for m in _SLASH_RUN.finditer(text):
+        s, e = m.span()
+        if e - s < 32:
+            continue
+        lo = e - _TOK
+        p = -1
+        if s >= lo and not (s > 0 and text[s - 1] in ".~"):
+            p = s
+        else:
+            q = text.find("=", max(s, lo - 1), e)
+            if q >= 0:
+                p = q + 1
+        if p < 0 or e - p < 32 or (text[e:e + 1] == "." and text[e + 1:e + 2] in _ALNUM and e + 1 < len(text)):
+            continue
+        out.append(text[last:p])
+        out.append(_mask_slash(text[p:e], p, text))
+        last = e
+    out.append(text[last:])
+    return "".join(out)
+
+
+def _mask_long_runs(text: str) -> str:
+    """A run of [A-Za-z0-9+_-] of 32.._TOK chars with a letter and a digit, not after /, then up to two = and
+    nothing from [A-Za-z0-9+/=_-]."""
+    out: List[str] = []
+    last = 0
+    n = len(text)
+    for m in _LONG_RUN.finditer(text):
+        s, e = m.span()
+        if not 32 <= e - s <= _TOK or (s > 0 and text[s - 1] == "/"):
+            continue
+        k = e
+        while k < n and text[k] == "=":
+            k += 1
+        if k - e > 2 or (k < n and (text[k] in _ALNUM or text[k] in "+/_-")):
+            continue
+        tok = text[s:e]
+        if not (any(c.isdigit() for c in tok) and any(c.isalpha() for c in tok)):
+            continue
+        out.append(text[last:s])
+        out.append(_mask_long(text[s:k]))
+        last = k
+    out.append(text[last:])
+    return "".join(out)
+
+
+def _mask_slash(tok: str, i: int, string: str) -> str:
     if not ("/" in tok or "+" in tok) or not (
             any(c.isupper() for c in tok) and any(c.islower() for c in tok) and any(c.isdigit() for c in tok)):
         return tok   # no path signs: _mask_long decides; or not mixed enough to look random
-    i = m.start()
-    if tok[0] == "/" and i >= 2 and m.string[i - 1] == ":" and m.string[i - 2].isalpha():
+    if tok[0] == "/" and i >= 2 and string[i - 1] == ":" and string[i - 2].isalpha():
         return tok   # X:/ drive path
     if sum(c.islower() or c in "/-" for c in tok) > 0.75 * len(tok):
         return tok   # mostly lowercase words and hyphens: a relative path or an identifier
@@ -593,8 +644,7 @@ def _mask_slash(m: "re.Match[str]") -> str:
     return tok if plain >= 2 else "[hidden]"   # >= 2 ordinary-word pieces: a path or URL path, not random
 
 
-def _mask_long(m: "re.Match[str]") -> str:
-    tok = m.group(0)
+def _mask_long(tok: str) -> str:
     if ("-" in tok or "_" in tok) and all(_WORDISH.fullmatch(p) for p in re.split(r"[-_]+", tok.strip("-_")) if p):
         return tok   # an ordinary identifier (kebab/snake-case words and short numbers), not a secret
     return "[hidden]"
@@ -722,6 +772,17 @@ def read_session(path: Path, cursor: Optional[str], session: str = "") -> Dict[s
                 if start > 0 and not exact:
                     nl = raw.find(b"\n")               # we landed mid-line: drop the partial first line
                     raw = raw[nl + 1:] if nl >= 0 else b""
+                if exact:
+                    # at most SESSION_ENTRIES new entries per poll: the cursor stops after the line that fills it,
+                    # the rest comes with the next poll (nothing is dropped)
+                    entries, pos = [], 0
+                    for ln in raw.split(b"\n")[:-1]:
+                        entries += session_entries(ln)
+                        pos += len(ln) + 1
+                        if len(entries) >= SESSION_ENTRIES:
+                            break
+                    end = start + pos
+                    break
                 entries = session_entries(raw)
                 if exact or len(entries) >= SESSION_ENTRIES or start == 0 or size - start >= SESSION_TAIL:
                     break
@@ -729,7 +790,7 @@ def read_session(path: Path, cursor: Optional[str], session: str = "") -> Dict[s
                 start = max(0, size - window)
     except OSError:
         return {"entries": [], "cursor": cursor or f"{session}:0:0", "reason": "transcript unreadable"}
-    out = {"entries": entries[-SESSION_ENTRIES:], "cursor": f"{session}:{ident}:{end}"}
+    out = {"entries": entries if exact else entries[-SESSION_ENTRIES:], "cursor": f"{session}:{ident}:{end}"}
     if reset:
         out["reset"] = True
     return out
