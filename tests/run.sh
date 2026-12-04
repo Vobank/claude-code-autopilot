@@ -2615,6 +2615,9 @@ grep -q '^taint=off$' README.md && grep -q '^taint=off$' README.ru.md && ok "REA
 grep -q 'autopilot-taint.sh' SECURITY.md && grep -q 'autopilot-taint.sh' docs/architecture.md && ok "SECURITY.md and architecture.md describe the taint guard" || bad "taint docs" "missing"
 if [ -n "${NONCE:-}" ]; then
   doc_case; printf 'taint=maybe\n' >> "$CFG/autopilot.conf"; doc; dexpect "doctor: taint=maybe is a warning" 0 "taint=maybe is neither on nor off"
+  doc_case; printf 'lanes=4\n' >> "$CFG/autopilot.conf"; doc; case "$OUT" in *"autopilot.conf parses cleanly"*) ok "doctor: lanes=4 is accepted" ;; *) bad "doctor lanes=4" "$OUT" ;; esac
+  doc_case; printf 'lanes=9\n' >> "$CFG/autopilot.conf"; doc; dexpect "doctor: lanes=9 is a warning" 0 "lanes=9 is not a number from 1 to 6"
+  doc_case; printf 'lanes=x\n' >> "$CFG/autopilot.conf"; doc; dexpect "doctor: lanes=x is a warning" 0 "lanes=x is not a number from 1 to 6"
   doc_case; printf 'taint=on\n' >> "$CFG/autopilot.conf"; doc; case "$OUT" in *"autopilot.conf parses cleanly"*) ok "doctor: taint=on is a known key" ;; *) bad "doctor taint=on" "$OUT" ;; esac
 fi
 
@@ -4602,6 +4605,9 @@ for f in start statusline taint report canary verify-bar doctor; do
   [ "$(sed -n '/^confcat() {/,/^}/p' "$REPO/scripts/autopilot-$f.sh")" = "$ccref" ] || ccbad="$ccbad $f"
 done
 [ "$(sed -n '/^  confcat() {/,/^  }/p' "$REPO/scripts/autopilot-schedule.sh" | sed 's/^  //')" = "$ccref" ] || ccbad="$ccbad schedule"
+CCX "lanes is a known key" '[autopilot]\nlanes = 4\n' "lanes=4"
+[ "$(wc -c < "$SKILL" | tr -d ' ')" -le 16879 ] && ok "skill: SKILL.md stays within 16879 bytes" || bad "SKILL size" "$(wc -c < "$SKILL") bytes"
+grep -q 'references/parallel.md' "$SKILL" && [ -f "$REPO/skills/autopilot/references/parallel.md" ] && ok "skill: SKILL.md points to references/parallel.md" || bad "parallel.md" "not referenced or missing"
 [ -n "$ccref" ] && [ -z "$ccbad" ] && ok "every autopilot.conf reader carries the same confcat" || bad "confcat copies differ" "$ccbad"
 pfresh; printf 'schedule=five<=60\n' > "$PC/autopilot.conf"; pusage 10 $FR 60 $WR; prun "$N"
 pnofile "no daily_budget: no baseline file is written" "$PC/autopilot-daybase"
