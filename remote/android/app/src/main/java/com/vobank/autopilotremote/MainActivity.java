@@ -254,7 +254,9 @@ public class MainActivity extends Activity {
                 return true;
             }
             if (uri.toString().startsWith(ASSETS)) {
-                return false;   // the bundled pages
+                // the bundled pages, but only from a bundled page: the relay's page (plain http) must not open the app
+                // page with an ?api= of its choice, which would send signed requests (and the stored token's work) there
+                return !bundled;
             }
             String relay = savedWakeUrl();
             if (relay != null && relay.equals(Pairing.origin(uri.toString()))) {
