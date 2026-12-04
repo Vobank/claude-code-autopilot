@@ -150,3 +150,7 @@ Without secrets the APK is signed with a throwaway debug key: it installs, but a
 ```bash
 python3 -m unittest discover -s remote/tests -v     # server, security rules, phone → hook end to end
 ```
+
+### Session view
+
+Each project card has a read-only **Session (live)** section (`GET /api/session`, signed like the other reads; refreshed every 3 s while open). It shows what Claude does in the terminal: your prompts, Claude's replies, and one line per tool call (tool name and its description, e.g. `Bash: Run the tests`). It deliberately does **not** show command outputs, file contents, or tool inputs such as the commands themselves: those are where secrets live, and a phone view of what is going on does not need them. `<system-reminder>` blocks are stripped, texts are cut at 4000 characters, and obvious secrets (`sk-…`, `ghp_…`, `AKIA…`, `#pair=…`, long hex / base64 tokens) are masked. The server reads only the transcript of the session that owns the run (`<config>/projects/*/<session id>.jsonl`, no links followed), never anything else.

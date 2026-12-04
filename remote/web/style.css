@@ -172,6 +172,16 @@ dialog[open] { animation: pop .2s var(--ease); }
 .qrs h2 { text-align: center; margin-bottom: 4px; font-size: 17px; }
 code.link { display: block; overflow-wrap: anywhere; font-size: 12px; background: var(--raised); padding: 10px 12px; border-radius: var(--r-s); border: 1px solid var(--line); }
 
+/* session feed */
+.session { margin: 0 var(--s2) var(--s1); border: 1px solid var(--line); border-radius: var(--r-m); padding: 0 14px; background: var(--raised); }
+.session summary { cursor: pointer; font-weight: 600; color: var(--accent); }
+.feed { max-height: 50vh; overflow-y: auto; display: grid; gap: 6px; padding: 8px 0 12px; font-size: 13px; }
+.fe { display: flex; gap: 8px; align-items: baseline; border-radius: var(--r-s); padding: 6px 8px; overflow-wrap: anywhere; white-space: pre-wrap; }
+.fe .ft { flex: none; color: var(--muted); font-size: 11px; font-variant-numeric: tabular-nums; }
+.fe.user { background: var(--accent-soft); }
+.fe.assistant { background: var(--card); border: 1px solid var(--line); }
+.fe.tool { font-family: ui-monospace, Menlo, Consolas, monospace; font-size: 12px; color: var(--muted); padding: 2px 8px; }
+
 /* decisions */
 .decision { border: 1px solid var(--line); border-radius: var(--r-m); padding: 12px; background: var(--card); }
 .decision.approved, .decision.vetoed { opacity: .75; }

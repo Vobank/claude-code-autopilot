@@ -83,3 +83,5 @@ Un ordinateur éteint ne peut pas répondre au téléphone. [vobank-wake](https:
 - **Les instructions sont une entrée de confiance par conception :** quiconque détient le jeton peut dire à Claude quoi faire, exactement comme en tapant dans le chat. Traitez la page d'appairage et `~/.claude/autopilot-remote.json` comme un mot de passe ; `--new-token` révoque tous les téléphones.
 
 Documentation complète : [README.md (anglais)](README.md)
+
+**Vue de la session** : la section en lecture seule « Session (en direct) » de chaque projet (`GET /api/session`, actualisée toutes les 3 s) montre ce que Claude fait dans le terminal : vos messages, ses réponses et une ligne par appel d’outil (nom et description). Les sorties de commandes, le contenu des fichiers et les entrées des outils ne sont volontairement jamais affichés, car c’est là que se trouvent les secrets ; les clés évidentes sont masquées.

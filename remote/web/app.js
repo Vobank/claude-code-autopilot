@@ -49,6 +49,8 @@ const I18N = {
     err_unknown_project: 'The computer no longer watches this project.', err_write_failed: 'The computer could not save it (disk or permissions).',
     err_throttled: 'Too many failed attempts: try again later.', err_network: 'The computer cannot be reached.',
     decisions: 'Decisions to review ({n} open)',
+    session: 'Session (live)', sessionEmpty: 'Nothing to show yet: autopilot is off or its session transcript was not found.',
+    sessionNote: 'Read-only. Command outputs and file contents are deliberately never shown.', sessionYou: 'You', sessionClaude: 'Claude',
     approve: 'Approve',
     veto: 'Veto',
     explain: 'Explain',
@@ -100,6 +102,8 @@ const I18N = {
     err_unknown_project: 'Компьютер больше не следит за этим проектом.', err_write_failed: 'Компьютер не смог сохранить (диск или права).',
     err_throttled: 'Слишком много неудачных попыток: попробуй позже.', err_network: 'Компьютер недоступен.',
     decisions: 'Решения на проверку (открыто: {n})',
+    session: 'Сессия (вживую)', sessionEmpty: 'Пока нечего показать: автопилот выключен или запись сессии не найдена.',
+    sessionNote: 'Только чтение. Вывод команд и содержимое файлов намеренно не показываются.', sessionYou: 'Ты', sessionClaude: 'Claude',
     approve: 'Одобрить',
     veto: 'Вето',
     explain: 'Объяснить',
@@ -188,6 +192,8 @@ const I18N = {
     err_throttled: '失败次数过多:请稍后再试。',
     err_network: '无法连接到电脑。',
     decisions: '待审查的决定(未处理 {n} 个)',
+    session: '会话(实时)', sessionEmpty: '暂无内容:autopilot 未运行,或找不到其会话记录。',
+    sessionNote: '只读。命令输出和文件内容刻意不显示。', sessionYou: '你', sessionClaude: 'Claude',
     approve: '批准',
     veto: '否决',
     explain: '解释',
@@ -276,6 +282,8 @@ const I18N = {
     err_throttled: 'Demasiados intentos fallidos: inténtalo más tarde.',
     err_network: 'No se puede acceder al ordenador.',
     decisions: 'Decisiones por revisar ({n} abiertas)',
+    session: 'Sesión (en vivo)', sessionEmpty: 'Aún no hay nada: autopilot está apagado o no se encontró la transcripción de su sesión.',
+    sessionNote: 'Solo lectura. Las salidas de comandos y el contenido de archivos no se muestran a propósito.', sessionYou: 'Tú', sessionClaude: 'Claude',
     approve: 'Aprobar',
     veto: 'Vetar',
     explain: 'Explicar',
@@ -364,6 +372,8 @@ const I18N = {
     err_throttled: 'Muitas tentativas malsucedidas: tente novamente mais tarde.',
     err_network: 'Não foi possível alcançar o computador.',
     decisions: 'Decisões para revisar ({n} em aberto)',
+    session: 'Sessão (ao vivo)', sessionEmpty: 'Nada para mostrar ainda: o autopilot está desligado ou a transcrição da sessão não foi encontrada.',
+    sessionNote: 'Somente leitura. Saídas de comandos e conteúdo de arquivos nunca são exibidos, de propósito.', sessionYou: 'Você', sessionClaude: 'Claude',
     approve: 'Aprovar',
     veto: 'Vetar',
     explain: 'Explicar',
@@ -452,6 +462,8 @@ const I18N = {
     err_throttled: 'Zu viele fehlgeschlagene Versuche: Versuche es später erneut.',
     err_network: 'Der Computer ist nicht erreichbar.',
     decisions: 'Entscheidungen zur Prüfung ({n} offen)',
+    session: 'Sitzung (live)', sessionEmpty: 'Noch nichts zu zeigen: Autopilot ist aus oder das Protokoll seiner Sitzung wurde nicht gefunden.',
+    sessionNote: 'Nur lesend. Befehlsausgaben und Dateiinhalte werden absichtlich nie angezeigt.', sessionYou: 'Du', sessionClaude: 'Claude',
     approve: 'Annehmen',
     veto: 'Veto',
     explain: 'Erklären',
@@ -540,6 +552,8 @@ const I18N = {
     err_throttled: 'Trop de tentatives échouées : réessayez plus tard.',
     err_network: 'L’ordinateur est injoignable.',
     decisions: 'Décisions à revoir ({n} ouvertes)',
+    session: 'Session (en direct)', sessionEmpty: 'Rien à afficher pour l’instant : autopilot est arrêté ou la transcription de sa session est introuvable.',
+    sessionNote: 'Lecture seule. Les sorties de commandes et le contenu des fichiers ne sont volontairement jamais affichés.', sessionYou: 'Vous', sessionClaude: 'Claude',
     approve: 'Approuver',
     veto: 'Veto',
     explain: 'Expliquer',
@@ -628,6 +642,8 @@ const I18N = {
     err_throttled: '失敗が多すぎます。しばらくしてからお試しください。',
     err_network: 'パソコンに接続できません。',
     decisions: '確認待ちの判断(未対応 {n} 件)',
+    session: 'セッション(ライブ)', sessionEmpty: 'まだ表示できるものがありません。autopilot がオフか、セッションの記録が見つかりません。',
+    sessionNote: '読み取り専用です。コマンドの出力やファイルの内容は意図的に表示しません。', sessionYou: 'あなた', sessionClaude: 'Claude',
     approve: '承認',
     veto: '却下',
     explain: '説明を求める',
@@ -716,6 +732,8 @@ const I18N = {
     err_throttled: '실패한 시도가 너무 많습니다. 나중에 다시 시도하세요.',
     err_network: '컴퓨터에 연결할 수 없습니다.',
     decisions: '검토할 결정 (미처리 {n}개)',
+    session: '세션 (실시간)', sessionEmpty: '아직 표시할 내용이 없습니다. autopilot이 꺼져 있거나 세션 기록을 찾을 수 없습니다.',
+    sessionNote: '읽기 전용입니다. 명령 출력과 파일 내용은 의도적으로 표시하지 않습니다.', sessionYou: '나', sessionClaude: 'Claude',
     approve: '승인',
     veto: '거부',
     explain: '설명 요청',
@@ -804,6 +822,8 @@ const I18N = {
     err_throttled: 'Çok fazla başarısız deneme: daha sonra tekrar dene.',
     err_network: 'Bilgisayara ulaşılamıyor.',
     decisions: 'İncelenecek kararlar ({n} açık)',
+    session: 'Oturum (canlı)', sessionEmpty: 'Henüz gösterilecek bir şey yok: autopilot kapalı veya oturum kaydı bulunamadı.',
+    sessionNote: 'Salt okunur. Komut çıktıları ve dosya içerikleri bilerek hiçbir zaman gösterilmez.', sessionYou: 'Sen', sessionClaude: 'Claude',
     approve: 'Onayla',
     veto: 'Veto et',
     explain: 'Açıkla',
@@ -892,6 +912,8 @@ const I18N = {
     err_throttled: 'Zbyt wiele nieudanych prób: spróbuj później.',
     err_network: 'Nie można połączyć się z komputerem.',
     decisions: 'Decyzje do przejrzenia (otwarte: {n})',
+    session: 'Sesja (na żywo)', sessionEmpty: 'Na razie nic do pokazania: autopilot jest wyłączony lub nie znaleziono zapisu sesji.',
+    sessionNote: 'Tylko odczyt. Wyniki poleceń i zawartość plików celowo nigdy nie są pokazywane.', sessionYou: 'Ty', sessionClaude: 'Claude',
     approve: 'Zatwierdź',
     veto: 'Weto',
     explain: 'Wyjaśnij',
@@ -980,6 +1002,8 @@ const I18N = {
     err_throttled: 'Забагато невдалих спроб: спробуй пізніше.',
     err_network: 'Комп’ютер недоступний.',
     decisions: 'Рішення на перевірку (відкрито: {n})',
+    session: 'Сесія (наживо)', sessionEmpty: 'Поки нічого показувати: автопілот вимкнено або запис сесії не знайдено.',
+    sessionNote: 'Лише читання. Вивід команд і вміст файлів навмисно ніколи не показуються.', sessionYou: 'Ти', sessionClaude: 'Claude',
     approve: 'Схвалити',
     veto: 'Вето',
     explain: 'Пояснити',
@@ -1239,8 +1263,49 @@ function createCard(id) {
   $('.logBtn', card).addEventListener('click', () => { const p = projects.get(id); if (p) openLog(p); });
   const dec = $('.decisions', card);
   dec.addEventListener('toggle', () => { if (dec.open) loadDecisions(card, id); });
+  const ses = $('.session', card);
+  ses.addEventListener('toggle', () => { if (ses.open) pollSession(ses, id); else clearTimeout(ses._timer); });
   return card;
 }
+
+// ---------------------------------------------------------------- session feed
+// Read-only: what Claude says and which tools it calls (name + description), never command output or file contents.
+// Polled every 3 s while the section is open and the page is visible; texts are only ever set as text.
+async function pollSession(ses, id) {
+  clearTimeout(ses._timer);
+  if (!ses.open || ses._busy) return;
+  ses._busy = true;
+  try {
+    const feed = $('.feed', ses);
+    const q = ses._cursor != null ? '&after=' + ses._cursor : '';
+    const data = await api('/api/session?id=' + encodeURIComponent(id) + q);
+    if (data.reset) { feed.replaceChildren(); ses._n = 0; }
+    if (typeof data.cursor === 'number') ses._cursor = data.cursor;
+    const stick = feed.scrollHeight - feed.scrollTop - feed.clientHeight < 40;   // the reader is at the bottom
+    const items = (data.entries || []).map(e => {
+      const row = el('div', 'fe ' + e.role);
+      const who = e.role === 'user' ? t('sessionYou') + ' ' : e.role === 'assistant' ? t('sessionClaude') + ' ' : '';
+      const time = e.t ? new Date(e.t).toLocaleTimeString(lang, { hour: '2-digit', minute: '2-digit', second: '2-digit' }) : '';
+      row.append(el('span', 'ft', time), el('span', 'fx', (who ? who + ': ' : '') + e.text));
+      return row;
+    });
+    feed.append(...items);
+    ses._n = (ses._n || 0) + items.length;
+    while (feed.children.length > 400) feed.firstChild.remove();
+    if (!feed.children.length) feed.append(el('p', 'muted small fempty', t('sessionEmpty')));
+    else if (items.length) feed.querySelectorAll('.fempty').forEach(x => x.remove());
+    if (items.length && stick) feed.scrollTop = feed.scrollHeight;
+  } catch (err) {
+    handleError(err, false);
+  } finally {
+    ses._busy = false;
+    if (ses.open && !document.hidden) ses._timer = setTimeout(() => pollSession(ses, id), 3000);
+  }
+}
+document.addEventListener('visibilitychange', () => {
+  if (document.hidden) return;
+  for (const [id, card] of cards) { const s = $('.session', card); if (s && s.open) pollSession(s, id); }
+});
 
 // ---------------------------------------------------------------- decisions
 // The log's "Decisions to review" (D-1, D-2...) as cards. Approve / veto / explain go to the run's inbox like a

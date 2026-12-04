@@ -83,3 +83,5 @@ Um computador desligado não consegue responder ao celular. O [vobank-wake](http
 - **As instruções são entrada confiável por design:** quem tem o token pode dizer ao Claude o que fazer, exatamente como digitando no chat. Trate a página de pareamento e `~/.claude/autopilot-remote.json` como uma senha; `--new-token` revoga todos os celulares.
 
 Documentação completa: [README.md (inglês)](README.md)
+
+**Visão da sessão**: a seção somente leitura «Sessão (ao vivo)» de cada projeto (`GET /api/session`, atualizada a cada 3 s) mostra o que o Claude faz no terminal: suas mensagens, as respostas e uma linha por chamada de ferramenta (nome e descrição). De propósito não mostra saídas de comandos, conteúdo de arquivos nem entradas de ferramentas, pois é onde ficam os segredos; chaves óbvias são mascaradas.

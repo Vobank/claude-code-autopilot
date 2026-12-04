@@ -1656,3 +1656,140 @@ class WakeExtra(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+SID = "abcdef123456"
+
+
+def tline(**kw):
+    return json.dumps(kw) + "\n"
+
+
+def user(text, ts="2026-01-01T10:00:00Z"):
+    return tline(type="user", timestamp=ts, message={"role": "user", "content": text})
+
+
+class SessionFeed(ServerCase):
+    def setUp(self):
+        super().setUp()
+        self.dir = self.cfg / "projects" / "C--some-cwd"
+        self.dir.mkdir(parents=True)
+        self.file = self.dir / f"{SID}.jsonl"
+
+    def feed(self, after=None):
+        q = f"/api/session?id={self.project.id}" + ("" if after is None else f"&after={after}")
+        return self.req("GET", q)
+
+    def test_needs_a_signature_and_a_run(self):
+        path = f"/api/session?id={self.project.id}"
+        self.assertEqual(self.req("GET", path, sign=False)[0], 401)
+        self.assertEqual(self.req("GET", path, token="x" * 43)[0], 401)
+        status, data, _ = self.feed()
+        self.assertEqual((status, data["entries"]), (200, []))
+        self.assertIn("not running", data["reason"])
+        self.turn_on()
+        self.assertIn("not found", self.feed()[1]["reason"])   # on, but no transcript yet
+        self.assertEqual(self.req("GET", "/api/session?id=nope")[0], 404)
+
+    def test_filters_and_never_leaks_inputs_or_results(self):
+        self.file.write_text(
+            user("fix the bug <system-reminder>SECRET-REMINDER</system-reminder>")
+            + user("<system-reminder>only this</system-reminder>")
+            + tline(type="assistant", timestamp="2026-01-01T10:00:01Z", message={"content": [
+                {"type": "thinking", "thinking": "PRIVATE-THOUGHT"},
+                {"type": "text", "text": "Looking at it"},
+                {"type": "tool_use", "name": "Bash", "input": {"command": "cat /etc/SECRET-CMD", "description": "Show the file"}},
+                {"type": "tool_use", "name": "Write", "input": {"file_path": "/x/SECRET-PATH", "content": "SECRET-BODY"}}]})
+            + tline(type="user", message={"content": [{"type": "tool_result", "content": "SECRET-OUTPUT"}]})
+            + "{not json\n"
+            + tline(type="user", isMeta=True, message={"content": "META"}), encoding="utf-8")
+        self.turn_on()
+        data = self.feed()[1]
+        body = json.dumps(data)
+        for leak in ("SECRET", "PRIVATE", "META", "only this"):
+            self.assertNotIn(leak, body)
+        self.assertEqual([(e["role"], e["text"]) for e in data["entries"]],
+                         [("user", "fix the bug"), ("assistant", "Looking at it"), ("tool", "Bash: Show the file"), ("tool", "Write")])
+        self.assertEqual(data["entries"][0]["t"], "2026-01-01T10:00:00Z")
+
+    def test_truncation_last_200_and_cursor(self):
+        self.file.write_text(user("word " * 1000) + "".join(user(f"m{i}") for i in range(250)), encoding="utf-8")
+        self.turn_on()
+        data = self.feed()[1]
+        self.assertEqual(len(data["entries"]), 200)
+        self.assertEqual(data["entries"][-1]["text"], "m249")
+        self.file.write_text(user("word " * 1000), encoding="utf-8")
+        self.assertEqual(len(self.feed()[1]["entries"][0]["text"]), 4000)
+        first = self.feed()[1]
+        self.assertEqual(self.feed(first["cursor"])[1]["entries"], [])
+        with open(self.file, "a", encoding="utf-8") as fh:
+            fh.write(user("next") + '{"type": "user", "mess')   # the unfinished last line waits
+        more = self.feed(first["cursor"])[1]
+        self.assertEqual([e["text"] for e in more["entries"]], ["next"])
+        self.assertEqual(self.feed(more["cursor"])[1]["entries"], [])
+        self.assertEqual(self.feed("abc")[0], 400)
+        self.assertEqual(self.feed(-1)[0], 400)
+        self.assertTrue(self.feed(10 ** 9)[1].get("reset"))   # a file replaced by a shorter one
+
+    def test_tail_only_when_file_is_huge(self):
+        big = user("old") + user("x" * 1000) * 3000 + user("last")
+        self.file.write_text(big, encoding="utf-8")
+        self.assertGreater(self.file.stat().st_size, ar.SESSION_TAIL)
+        self.turn_on()
+        data = self.feed()[1]
+        self.assertEqual(data["entries"][-1]["text"], "last")
+        self.assertNotIn("old", [e["text"] for e in data["entries"]])
+
+    def test_redaction(self):
+        text = ("key sk-abcdefghijklmnopqrstuvwx ghp_abcdefghijklmnopqrstuv AKIAABCDEFGHIJKLMNOP "
+                "http://h/#pair=TOKENVALUE hex deadbeefdeadbeefdeadbeefdeadbeef "
+                "b64 Qm9vS2V5MTIzNDU2Nzg5MGFiY2RlZmdoaWprbG1ub3A= plain words stay")
+        out = ar.redact(text)
+        for gone in ("sk-abc", "ghp_", "AKIA", "TOKENVALUE", "deadbeef", "Qm9v"):
+            self.assertNotIn(gone, out)
+        self.assertIn("plain words stay", out)
+        self.file.write_text(user(text), encoding="utf-8")
+        self.turn_on()
+        self.assertNotIn("TOKENVALUE", json.dumps(self.feed()[1]))
+
+    def test_discovery_is_exact_and_contained(self):
+        self.assertEqual(ar.find_transcript(SID), None)
+        self.file.write_text(user("x"), encoding="utf-8")
+        self.assertEqual(ar.find_transcript(SID), self.file)
+        for bad in ("", "../x", "a/b", "abc", "..", "abcdef123456.jsonl", "a" * 129, "abcdef12 34", "abcdef12\n"):
+            self.assertIsNone(ar.find_transcript(bad), bad)
+        deep = self.dir / "deeper"
+        deep.mkdir()
+        (deep / "feedface1234.jsonl").write_text("{}", encoding="utf-8")
+        self.assertIsNone(ar.find_transcript("feedface1234"))   # one level only
+
+    def test_links_are_refused(self):
+        outside = self.tmp / "outside"
+        outside.mkdir()
+        (outside / "feedface1234.jsonl").write_text(user("LEAK"), encoding="utf-8")
+        try:
+            os.symlink(outside, self.cfg / "projects" / "linkdir", target_is_directory=True)
+            os.symlink(outside / "feedface1234.jsonl", self.dir / "feedface1234.jsonl")
+        except (OSError, NotImplementedError):
+            self.skipTest("symlinks not available")
+        self.assertIsNone(ar.find_transcript("feedface1234"))
+        self.file.write_text(user("x"), encoding="utf-8")
+        self.assertEqual(ar.find_transcript(SID), self.file)
+
+
+class SessionDocsAndStrings(unittest.TestCase):
+    def test_every_language_has_the_session_strings(self):
+        app = HERE.parent / "web" / "app.js"
+        got = json.loads(run_node(
+            "const s=require('fs').readFileSync(process.argv[1],'utf8');"
+            "const I=eval('('+s.slice(s.indexOf('const I18N = {')+13, s.indexOf('\\n};', s.indexOf('const I18N = {'))+2)+')');"
+            "process.stdout.write(JSON.stringify(I))", app))
+        for lang, strings in got.items():
+            for key in ("session", "sessionEmpty", "sessionNote", "sessionYou", "sessionClaude"):
+                self.assertTrue(strings.get(key), f"{lang}: {key}")
+            if lang != "en":
+                self.assertNotEqual(strings["sessionNote"], got["en"]["sessionNote"], lang)
+
+    def test_every_readme_mentions_the_session_view(self):
+        for f in sorted(HERE.parent.glob("README*.md")):
+            self.assertIn("/api/session", f.read_text(encoding="utf-8"), f.name)

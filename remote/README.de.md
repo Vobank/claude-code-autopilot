@@ -83,3 +83,5 @@ Ein ausgeschalteter Computer kann dem Handy nicht antworten. [vobank-wake](https
 - **Anweisungen sind bewusst vertrauenswürdige Eingaben:** Wer das Token besitzt, kann Claude sagen, was zu tun ist, genau wie beim Tippen im Chat. Behandle die Kopplungsseite und `~/.claude/autopilot-remote.json` wie ein Passwort; `--new-token` widerruft alle Handys.
 
 Vollständige Dokumentation: [README.md (Englisch)](README.md)
+
+**Sitzungsansicht**: Der schreibgeschützte Abschnitt „Sitzung (live)“ jeder Projektkarte (`GET /api/session`, alle 3 s aktualisiert) zeigt, was Claude im Terminal tut: deine Eingaben, Claudes Antworten und eine Zeile pro Werkzeugaufruf (Name und Beschreibung). Befehlsausgaben, Dateiinhalte und Werkzeug-Eingaben werden absichtlich nicht gezeigt, denn dort liegen Geheimnisse; offensichtliche Schlüssel werden maskiert.

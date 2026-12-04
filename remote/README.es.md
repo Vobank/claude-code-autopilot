@@ -83,3 +83,5 @@ Un ordenador apagado no puede responder al teléfono. [vobank-wake](https://gith
 - **Las instrucciones son entrada de confianza por diseño:** quien tenga el token puede decirle a Claude qué hacer, igual que escribiendo en el chat. Trata la página de emparejamiento y `~/.claude/autopilot-remote.json` como una contraseña; `--new-token` revoca todos los móviles.
 
 Documentación completa: [README.md (inglés)](README.md)
+
+**Vista de sesión**: la sección de solo lectura «Sesión (en vivo)» de cada proyecto (`GET /api/session`, se actualiza cada 3 s) muestra lo que Claude hace en la terminal: tus mensajes, sus respuestas y una línea por llamada a herramienta (nombre y descripción). A propósito no muestra salidas de comandos, contenido de archivos ni entradas de herramientas, porque ahí viven los secretos; las claves evidentes se enmascaran.

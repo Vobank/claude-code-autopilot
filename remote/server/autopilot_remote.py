@@ -517,6 +517,130 @@ def pending_messages(session: str) -> List[Path]:
     return sorted(p for p in d.glob("*.msg") if _regular(p))
 
 
+# ------------------------------------------------------------------------------------------ session feed
+SESSION_TAIL = 2 * 1024 * 1024   # bytes of the transcript read per request (from the end, or from the cursor)
+SESSION_ENTRIES = 200            # entries returned per request
+SESSION_TEXT = 4000              # characters of one text
+_SYSREM = re.compile(r"<system-reminder>.*?(?:</system-reminder>|\Z)", re.S)
+# User-role entries Claude Code writes itself (background-task notices, helper hand-backs, slash-command echoes)
+_HARNESS_PREFIXES = ("<task-notification>", "Another Claude session sent a message", "<command-name>", "<local-command",
+                     "<command-message>", "Caveat: The messages below were generated")
+_SECRETS = [re.compile(p) for p in (
+    r"#pair=[^\s&\"'<>]+",
+    r"\bsk-[A-Za-z0-9_-]{16,}", r"\bgh[pousr]_[A-Za-z0-9]{20,}", r"\bgithub_pat_[A-Za-z0-9_]{20,}",
+    r"\b(?:AKIA|ASIA)[A-Z0-9]{16}\b",
+    r"\b[0-9A-Fa-f]{32,}\b",
+    r"(?<![A-Za-z0-9+/=_-])(?=[A-Za-z+/_-]*\d)(?=[0-9+/_-]*[A-Za-z])[A-Za-z0-9+/_-]{32,}={0,2}(?![A-Za-z0-9+/=_-])",
+)]
+
+
+def redact(text: str) -> str:
+    """Mask obvious secrets: pairing fragments, sk-/ghp_/AKIA keys, long hex and base64-like tokens."""
+    for rx in _SECRETS:
+        text = rx.sub("[hidden]", text)
+    return text
+
+
+def _feed_text(text: str) -> str:
+    text = redact(text.strip())
+    return text if len(text) <= SESSION_TEXT else text[: SESSION_TEXT - 1] + "…"
+
+
+def session_entries(raw: bytes) -> List[Dict[str, Any]]:
+    """Feed entries from transcript lines. Only user text, assistant text and one line per tool call
+    (name + description): never tool inputs and never tool results."""
+    out: List[Dict[str, Any]] = []
+    for line in raw.split(b"\n"):
+        if not line.strip():
+            continue
+        try:
+            rec = json.loads(line.decode("utf-8", "replace"))
+        except ValueError:
+            continue
+        if not isinstance(rec, dict) or rec.get("isSidechain") or rec.get("isMeta"):
+            continue
+        kind = rec.get("type")
+        msg = rec.get("message")
+        if kind not in ("user", "assistant") or not isinstance(msg, dict):
+            continue
+        ts = rec.get("timestamp")
+        ts = ts[:40] if isinstance(ts, str) else None
+        content = msg.get("content")
+        blocks = [{"type": "text", "text": content}] if isinstance(content, str) else content
+        if not isinstance(blocks, list):
+            continue
+        for b in blocks:
+            if not isinstance(b, dict):
+                continue
+            bt = b.get("type")
+            if bt == "text" and isinstance(b.get("text"), str):
+                text = _SYSREM.sub("", b["text"]).strip()
+                if kind == "user" and text.startswith(_HARNESS_PREFIXES):
+                    continue   # background-task notices and helper reports: Claude Code's, not the user's words
+                if text:
+                    out.append({"t": ts, "role": kind, "text": _feed_text(text)})
+            elif bt == "tool_use" and kind == "assistant":
+                name = b.get("name")
+                inp = b.get("input")
+                desc = inp.get("description") if isinstance(inp, dict) else None
+                line_ = " ".join(str(name or "tool")[:64].split())
+                if isinstance(desc, str) and desc.strip():
+                    line_ += ": " + " ".join(desc.split())
+                out.append({"t": ts, "role": "tool", "text": _feed_text(line_)})
+    return out
+
+
+def find_transcript(session: str) -> Optional[Path]:
+    """<config>/projects/<any folder>/<session>.jsonl: exact file name, one directory level, no links, inside projects."""
+    if not session or not SESSION_RE.fullmatch(session):
+        return None
+    root = config_dir() / "projects"
+    try:
+        if not root.is_dir() or _linked(root):
+            return None
+        real_root = os.path.normcase(os.path.realpath(str(root)))
+        for d in sorted(root.iterdir()):
+            if _linked(d) or not d.is_dir():
+                continue
+            cand = d / (session + ".jsonl")
+            if not _regular(cand):
+                continue
+            real = os.path.normcase(os.path.realpath(str(cand)))
+            if os.path.dirname(os.path.dirname(real)) == real_root:
+                return cand
+    except OSError:
+        return None
+    return None
+
+
+def read_session(path: Path, cursor: Optional[int]) -> Dict[str, Any]:
+    """The newest entries of a transcript, or those after `cursor` (a byte offset; the reply's `cursor` is the end of
+    the last complete line read). A cursor past the end means the file was replaced: start over."""
+    try:
+        with open(path, "rb") as fh:
+            size = os.fstat(fh.fileno()).st_size
+            reset = cursor is not None and cursor > size
+            start = 0 if cursor is None or reset else cursor
+            if cursor is None or reset:
+                start = max(0, size - SESSION_TAIL)
+            elif size - start > SESSION_TAIL:
+                start = size - SESSION_TAIL
+                reset = True
+            fh.seek(start)
+            raw = fh.read(size - start)
+    except OSError:
+        return {"entries": [], "cursor": cursor or 0, "reason": "transcript unreadable"}
+    cut = raw.rfind(b"\n") + 1            # an unfinished last line waits for the next poll
+    raw, end = raw[:cut], start + cut
+    if start > 0 and (cursor is None or reset):
+        nl = raw.find(b"\n")               # we landed mid-line: drop the partial first line
+        raw = raw[nl + 1:] if nl >= 0 else b""
+    out = {"entries": session_entries(raw)[-SESSION_ENTRIES:], "cursor": end}
+    if reset:
+        out["reset"] = True
+    return out
+
+
 class Project:
     def __init__(self, root: Path) -> None:
         self.root = root.resolve()
@@ -585,6 +709,18 @@ class Project:
             d["request"] = r["action"] if r else None
             d["request_state"] = r["state"] if r else None
         return items
+
+    def session(self, cursor: Optional[int]) -> Dict[str, Any]:
+        """Read-only feed of the owning session's transcript (see read_session)."""
+        f = self.flag()
+        if f is None:
+            return {"entries": [], "reason": "autopilot is not running in this project"}
+        if not f["owner"]:
+            return {"entries": [], "reason": "autopilot is just starting"}
+        path = find_transcript(f["owner"])
+        if path is None:
+            return {"entries": [], "reason": "transcript of the session not found"}
+        return read_session(path, cursor)
 
     def log(self) -> str:
         return (_read_tail(self.state / "log.md", MAX_LOG) or "") if self.state_ok else ""
@@ -1082,7 +1218,7 @@ def make_handler(remote: Remote):
             try:
                 if url.path in STATIC:
                     return self._static(url.path)
-                if url.path not in ("/api/status", "/api/log", "/api/decisions"):
+                if url.path not in ("/api/status", "/api/log", "/api/decisions", "/api/session"):
                     return self._error(HTTPStatus.NOT_FOUND, "not found")
                 if not self._authorized(EMPTY_SHA):
                     return
@@ -1094,6 +1230,12 @@ def make_handler(remote: Remote):
                     f = project.flag()
                     return self._json(HTTPStatus.OK, {"id": pid, "on": f is not None,
                                                       "decisions": project.decisions(f["owner"] if f else "")})
+                if url.path == "/api/session":
+                    raw = parse_qs(url.query).get("after", [""])[0]
+                    if raw and not (raw.isascii() and raw.isdigit() and len(raw) <= 15):
+                        raise ApiError(HTTPStatus.BAD_REQUEST, "bad cursor", "bad_cursor")
+                    out = remote.project(pid).session(int(raw) if raw else None)
+                    return self._json(HTTPStatus.OK, dict(out, id=pid))
                 self._json(HTTPStatus.OK, {"id": pid, "log": remote.project(pid).log()})
             except ApiError as e:
                 self._error(e.status, e.message, e.code)
