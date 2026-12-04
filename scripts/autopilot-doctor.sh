@@ -274,16 +274,19 @@ fi
 # --- autopilot.conf -------------------------------------------------------------------------------------------------
 stale=30; isov=branch   # isov: the isolation the hook applies
 conf="$cfgdir/autopilot.conf"
-if [ -f "$conf" ]; then
+# confcheck <label>: checks settings lines on stdin (autopilot.conf, or the keys autopilot takes from the family
+# profile) and reports each problem with that label; sets stale and isov as the hook will read them.
+confcheck() {
+  local lbl="$1" lw="${2:-line}"
   sched=""; i=0; seen=" "; bad0=$fails; warn0=$warns; redigits='^[0-9]+$'; refrac='^[0-9]*$'
   while [ "$i" -lt 500 ] && { IFS= read -r ln || [ -n "$ln" ]; }; do
     i=$((i + 1)); ln="${ln%"$cr"}"; [ "$i" = 1 ] && ln="${ln#"$bom"}"
     ln="${ln%%#*}"; t="${ln#"${ln%%[![:space:]]*}"}"; t="${t%"${t##*[![:space:]]}"}"; [ -z "$t" ] && continue
-    case "$ln" in *=*) ;; *) fail "autopilot.conf line $i is not key=value: \"${t:0:60}\"" "write it as key=value (# starts a comment) or delete it"; continue ;; esac
+    case "$ln" in *=*) ;; *) fail "$lbl $lw $i is not key=value: \"${t:0:60}\"" "write it as key=value (# starts a comment) or delete it"; continue ;; esac
     k="${ln%%=*}"; k="${k//[[:space:]]/}"; v="${ln#*=}"
     v="${v#"${v%%[![:space:]]*}"}"; v="${v%"${v##*[![:space:]]}"}"
     if [ "$k" = schedule ]; then [ -z "$v" ] || sched="$sched$v$nl"; continue; fi   # many lines are allowed; checked below by the schedule library
-    case "$seen" in *" $k "*) warn "autopilot.conf line $i sets $k again: the first value wins, this one is ignored" "delete one of them"; continue ;; esac
+    case "$seen" in *" $k "*) warn "$lbl $lw $i sets $k again: the first value wins, this one is ignored" "delete one of them"; continue ;; esac
     seen="$seen$k "
     case "$k" in
       five_hour_limit|weekly_limit|idle_limit|stale_minutes)
@@ -291,66 +294,151 @@ if [ -f "$conf" ]; then
           ''|*[!0-9]*)
             n="${v%%[.,]*}"; rest="${v#"$n"}"; frac="${rest#?}"
             if [[ $n =~ $redigits ]] && [ -n "$rest" ] && [[ $frac =~ $refrac ]]; then   # "85.5" / "85,5"
-              warn "autopilot.conf line $i: $k=$v is read as $((10#$n))" "write a whole number"
+              warn "$lbl $lw $i: $k=$v is read as $((10#$n))" "write a whole number"
               [ "$k" = stale_minutes ] && stale=$((10#$n))
             else
               def=70; [ "$k" = idle_limit ] && def=3; [ "$k" = stale_minutes ] && def=30
-              fail "autopilot.conf line $i: $k=\"$v\" is not a number, so the default ($def) is used" "write a whole number, e.g. $k=$def (0 disables the rule)"
+              fail "$lbl $lw $i: $k=\"$v\" is not a number, so the default ($def) is used" "write a whole number, e.g. $k=$def (0 disables the rule)"
             fi ;;
           *) [ "$k" = stale_minutes ] && stale=$((10#${v:0:9})) ;;
         esac ;;
       weekly_free_days)
         w="${v//,/ }"
         case "$w" in
-          *[!0-9\ ]*) fail "autopilot.conf line $i: weekly_free_days=\"$v\" is not a list of weekday numbers, so the default (7 = Sunday) is used" "use numbers 1 = Mon … 7 = Sun separated by spaces, e.g. weekly_free_days=6 7 (empty = no free days)" ;;
-          *) for x in $w; do case "$x" in [1-7]) ;; *) warn "autopilot.conf line $i: weekly_free_days has \"$x\", which is no weekday (1 = Mon … 7 = Sun)" "remove it"; break ;; esac; done ;;
+          *[!0-9\ ]*) fail "$lbl $lw $i: weekly_free_days=\"$v\" is not a list of weekday numbers, so the default (7 = Sunday) is used" "use numbers 1 = Mon … 7 = Sun separated by spaces, e.g. weekly_free_days=6 7 (empty = no free days)" ;;
+          *) for x in $w; do case "$x" in [1-7]) ;; *) warn "$lbl $lw $i: weekly_free_days has \"$x\", which is no weekday (1 = Mon … 7 = Sun)" "remove it"; break ;; esac; done ;;
         esac ;;
       lang)
         lc="$(printf '%s' "$v" | tr 'A-Z' 'a-z')"
         case "$lc" in en|ru|zh-cn|zh|es|pt-br|pt|de|fr|ja|ko|tr|pl|uk|'') ;;
-          *) warn "autopilot.conf line $i: lang=$v is not a known label language, so English is used" "one of: en ru zh-CN es pt-BR de fr ja ko tr pl uk" ;;
+          *) warn "$lbl $lw $i: lang=$v is not a known label language, so English is used" "one of: en ru zh-CN es pt-BR de fr ja ko tr pl uk" ;;
         esac ;;
       isolation)
         lc="$(printf '%s' "$v" | tr 'A-Z' 'a-z')"
         case "$lc" in worktree) isov=worktree ;; branch|'') ;;
-          *) warn "autopilot.conf line $i: isolation=$v is neither worktree nor branch, so branch is used" "isolation=worktree runs autopilot in its own git worktree next to the project; isolation=branch (the default) works in the project folder" ;;
+          *) warn "$lbl $lw $i: isolation=$v is neither worktree nor branch, so branch is used" "isolation=worktree runs autopilot in its own git worktree next to the project; isolation=branch (the default) works in the project folder" ;;
         esac ;;
       five_hour_action)
         lc="$(printf '%s' "$v" | tr 'A-Z' 'a-z')"
         case "$lc" in pause|off) ;;
-          *) warn "autopilot.conf line $i: five_hour_action=$v is neither pause nor off, so off is used" "five_hour_action=off (the default) switches autopilot off at the 5-hour threshold; pause keeps it on and waits for the window reset" ;;
+          *) warn "$lbl $lw $i: five_hour_action=$v is neither pause nor off, so off is used" "five_hour_action=off (the default) switches autopilot off at the 5-hour threshold; pause keeps it on and waits for the window reset" ;;
         esac ;;
       taint)
         lc="$(printf '%s' "$v" | tr 'A-Z' 'a-z')"
         case "$lc" in on|off|1|0|yes|no|true|false|'') ;;
-          *) warn "autopilot.conf line $i: taint=$v is neither on nor off, so off is used" "taint=on asks you to confirm sensitive actions (settings, hooks, CI files, git push, uploads, ssh) after the session read web pages or screen text; taint=off (the default) never asks" ;;
+          *) warn "$lbl $lw $i: taint=$v is neither on nor off, so off is used" "taint=on asks you to confirm sensitive actions (settings, hooks, CI files, git push, uploads, ssh) after the session read web pages or screen text; taint=off (the default) never asks" ;;
         esac ;;
       flight_recorder)
         case "$v" in 0|1) ;;
-          *) warn "autopilot.conf line $i: flight_recorder=$v is neither 0 nor 1" "flight_recorder=1 (the default) records one line per stop in .claude/autopilot/flight.jsonl for tools/replay.py; 0 switches it off" ;;
+          *) warn "$lbl $lw $i: flight_recorder=$v is neither 0 nor 1" "flight_recorder=1 (the default) records one line per stop in .claude/autopilot/flight.jsonl for tools/replay.py; 0 switches it off" ;;
         esac ;;
       daily_budget)
         n="${v%%[.,]*}"
         if [[ $v =~ $redigits ]]; then :
-        elif [[ $n =~ $redigits ]] && [[ ${v#"$n"} =~ ^[.,][0-9]*$ ]]; then warn "autopilot.conf line $i: daily_budget=$v is read as $((10#$n))" "write a whole number"
-        else fail "autopilot.conf line $i: daily_budget=\"$v\" is not a number, so the budget is off" "write the points of the weekly limit per day, e.g. daily_budget=7 (0 = off)"; fi ;;
+        elif [[ $n =~ $redigits ]] && [[ ${v#"$n"} =~ ^[.,][0-9]*$ ]]; then warn "$lbl $lw $i: daily_budget=$v is read as $((10#$n))" "write a whole number"
+        else fail "$lbl $lw $i: daily_budget=\"$v\" is not a number, so the budget is off" "write the points of the weekly limit per day, e.g. daily_budget=7 (0 = off)"; fi ;;
       block_cap_set_by_autopilot) ;;
-      *) warn "autopilot.conf line $i: unknown key \"$k\" is ignored (a typo?)" "known keys: five_hour_limit weekly_limit weekly_free_days idle_limit stale_minutes lang isolation flight_recorder daily_budget five_hour_action schedule taint" ;;
+      *) warn "$lbl $lw $i: unknown key \"$k\" is ignored (a typo?)" "known keys: five_hour_limit weekly_limit weekly_free_days idle_limit stale_minutes lang isolation flight_recorder daily_budget five_hour_action schedule taint" ;;
     esac
-  done < "$conf"
+  done
   if [ -n "$sched" ]; then
     slib="${BASH_SOURCE[0]%/*}/autopilot-schedule.sh"
     if [ -f "$slib" ]; then
       # shellcheck source=autopilot-schedule.sh
       . "$slib"; snow="${EPOCHSECONDS:-}"; [ -n "$snow" ] || snow="$(date +%s)"
       sched_pick "$snow" 0
-      [ -z "$SCH_BAD" ] || fail "autopilot.conf: $SCH_BAD, so the Stop hook switches autopilot OFF at its next stop (a schedule line is never skipped or guessed: that could loosen your limits)" "fix or delete that schedule= line (grammar: the schedule section of the README); check with: bash $slib --show $conf"
-    else warn "autopilot.conf has schedule= lines but autopilot-schedule.sh is not next to the doctor, so they are not checked here" "reinstall the plugin"; fi
+      [ -z "$SCH_BAD" ] || fail "$lbl: $SCH_BAD, so the Stop hook switches autopilot OFF at its next stop (a schedule line is never skipped or guessed: that could loosen your limits)" "fix or delete that schedule= line (grammar: the schedule section of the README); check with: bash $slib --show $conf"
+    else warn "$lbl has schedule= lines but autopilot-schedule.sh is not next to the doctor, so they are not checked here" "reinstall the plugin"; fi
   fi
+}
+# confcat: the effective autopilot.conf, one setting per line: autopilot.conf itself (a link is followed, as before),
+# then the [autopilot] section of the family profile <config>/vobank.conf as key=value lines for the known keys
+# autopilot.conf does not set. autopilot.conf wins in meaning too: the profile's schedule counts only when autopilot.conf
+# sets none of five_hour_limit, weekly_limit and schedule. The profile is read as fresh-web and arms read theirs
+# (vobank_conf.py, configparser): a file that does not parse (a line before any section, a header without "]" or empty,
+# a line without = or :, an empty key) or is a link, over 64 KiB or in a relative CLAUDE_CONFIG_DIR is ignored as a
+# whole; section names in any case; keys lower-cased, "-" as "_"; # and ; comments, also indented; a line indented deeper
+# than its key continues the value, which drops the key (a line break in a value is refused); quotes stripped; the last
+# value of a key wins. Every autopilot key can loosen a limit or a guard, so on POSIX the section counts only when the
+# file and its folder are the user's own and not group- or world-writable (Windows has no cheap check).
+confcat() {   # confcat [config folder, default $cfgdir] [autopilot.conf path, default <folder>/autopilot.conf] [only: the profile's lines]
+  local cd="${1:-$cfgdir}" ln k val h t sec=0 last="" ki=-1 ind=0 have=" " size=0 out="" cr=$'\r' bom=$'\xef\xbb\xbf' nl=$'\n'
+  local f="${2:-$cd/autopilot.conf}" v="$cd/vobank.conf" limits=0 LC_ALL=C
+  local up=ABCDEFGHIJKLMNOPQRSTUVWXYZ lo=abcdefghijklmnopqrstuvwxyz
+  local known=" five_hour_limit weekly_limit weekly_free_days idle_limit stale_minutes lang isolation flight_recorder daily_budget five_hour_action schedule taint "
+  if [ -f "$f" ]; then
+    while IFS= read -r ln || [ -n "$ln" ]; do
+      [ "${3:-}" = only ] || printf '%s\n' "$ln"
+      ln="${ln#"$bom"}"; ln="${ln%%#*}"; k="${ln%%=*}"; k="${k//[[:space:]]/}"
+      case "$ln" in *=*) [ -n "$k" ] && have="$have$k " ;; esac
+    done < "$f"
+  fi
+  case "$cd" in /*|[A-Za-z]:[/\\]*) ;; *) return 0 ;; esac   # a relative config folder: no profile (it may be a repository)
+  [ -f "$v" ] && [ ! -L "$v" ] || return 0
+  case "${OSTYPE:-}" in msys*|cygwin*|win*) ;; *)
+    t="$(find -H "$v" "$cd/." -maxdepth 0 \( ! -uid "${EUID:-x}" -o -perm -020 -o -perm -002 \) 2>/dev/null)" || return 0
+    [ -z "$t" ] || return 0 ;;
+  esac
+  case " $have " in *" five_hour_limit "*|*" weekly_limit "*|*" schedule "*) limits=1 ;; esac
+  while IFS= read -r -n 65537 ln || [ -n "$ln" ]; do   # -n: a huge one-line file is not read whole before it is refused
+    size=$((size + ${#ln} + 1)); [ "$size" -le 65537 ] || return 0   # bytes (LC_ALL=C): over 64 KiB, ignored as a whole
+    ln="${ln%"$cr"}"; ln="${ln#"$bom"}"
+    t="${ln#"${ln%%[![:space:]]*}"}"; ind=$(( ${#ln} - ${#t} ))
+    case "$t" in ""|"#"*|";"*) continue ;; esac   # blank and comment lines, indented or not
+    if [ -n "$last" ] && [ "$ind" -gt "$ki" ]; then out="$out-$last$nl"; continue; fi   # a continuation: drops its key
+    if [ "${t:0:1}" = "[" ]; then
+      h="${t%%[[:space:]][#;]*}"
+      case "$h" in "["?*"]"*) ;; *) return 0 ;; esac   # "[name" or "[]": does not parse
+      h="${h#[}"; h="${h%]*}"; h="${h#"${h%%[![:space:]]*}"}"; h="${h%"${h##*[![:space:]]}"}"
+      case "$h" in [Aa][Uu][Tt][Oo][Pp][Ii][Ll][Oo][Tt]) sec=1 ;; *) sec=2 ;; esac
+      last=""; continue
+    fi
+    [ "$sec" = 0 ] && return 0   # before any section: the products ignore the whole file
+    k="${t%%[=:]*}"; [ "$k" = "$t" ] && return 0   # no "=" or ":": does not parse
+    case "$k" in *[[:space:]][#\;]*) return 0 ;; esac   # "note #x: 1": the comment hides the "=" (does not parse)
+    val="${t#"$k"}"; val="${val#?}"; k="${k%"${k##*[![:space:]]}"}"
+    [ -n "$k" ] || return 0
+    last=""; ki="$ind"
+    [ "$sec" = 1 ] || { last="(other)"; continue; }
+    [ "${#k}" -le 40 ] || { last="(long)"; continue; }   # no known key is that long (its continuations still count as such)
+    case "$k" in *[A-Z]*)   # lower-case with builtins: a fork per key would cost a second on Windows for a dozen keys
+      t="$k"; k=""; while [ -n "$t" ]; do h="${t:0:1}"; t="${t:1}"
+        case "$h" in [A-Z]) h="${up%%"$h"*}"; h="${lo:${#h}:1}" ;; esac; k="$k$h"; done ;;
+    esac
+    k="${k//-/_}"
+    val="${val%%[[:space:]][#;]*}"; val="${val#"${val%%[![:space:]]*}"}"; val="${val%"${val##*[![:space:]]}"}"
+    while [ "${val:0:1}" = '"' ]; do val="${val#\"}"; done
+    while [ -n "$val" ] && [ "${val:${#val}-1}" = '"' ]; do val="${val%\"}"; done
+    last="$k"
+    case "$val" in *[[:cntrl:]]*) out="$out-$k$nl"; continue ;; esac   # a control character: the products drop the key
+    case "$known" in *" $k "*) out="$out+$k=$val$nl" ;; esac   # only keys autopilot reads: the list stays short
+  done < "$v"
+  # Newest first: the last value of a key wins (as configparser), and a key whose last value went on to a continuation
+  # line ("-key") is dropped; autopilot.conf's keys win; the order of the remaining lines is kept.
+  local rev="" seen=" " emit=""
+  while IFS= read -r ln; do [ -n "$ln" ] && rev="$ln$nl$rev"; done <<< "$out"
+  while IFS= read -r ln; do
+    [ -n "$ln" ] || continue
+    k="${ln#?}"; k="${k%%=*}"
+    case "$seen" in *" $k "*) continue ;; esac
+    seen="$seen$k "
+    case "$ln" in -*) continue ;; esac
+    case "$have" in *" $k "*) continue ;; esac
+    [ "$k" = schedule ] && [ "$limits" = 1 ] && continue
+    emit="${ln#+}$nl$emit"
+  done <<< "$rev"
+  printf '%s' "$emit"
+}
+if [ -f "$conf" ]; then
+  bad0=$fails; warn0=$warns
+  confcheck autopilot.conf < "$conf"
   [ "$fails" = "$bad0" ] && [ "$warns" = "$warn0" ] && ok "autopilot.conf parses cleanly"
 else
   ok "no autopilot.conf (defaults: 70% limits, Sunday free, idle_limit 3, stale_minutes 30)"
 fi
+# the keys autopilot takes from the family profile ([autopilot] in vobank.conf, where autopilot.conf has none): the same checks
+pkeys="$(confcat "$cfgdir" "$conf" only)"
+[ -z "$pkeys" ] || confcheck "vobank.conf [autopilot]" "taken key" <<< "$pkeys"
 
 # --- the run: orphaned flag -----------------------------------------------------------------------------------------
 run=0; { [ -f "$log" ] || [ -f "$flag" ]; } && [ "$foreign" = 0 ] && run=1
@@ -822,7 +910,7 @@ if [ "$family" = 1 ]; then
       case "$sec" in
         fresh-web) pfw="$pfw${pfw:+, }$k"; case " allow_private robots flag_injection browser searxng_url " in *" $k "*) fwweak="$fwweak${fwweak:+, }$k" ;; esac ;;
         arms) par="$par${par:+, }$k"; case "$armsafe" in *" $k "*) ;; *) armweak="$armweak${armweak:+, }$k" ;; esac ;;
-        autopilot) pap="$pap${pap:+, }$k" ;;
+        autopilot) ;;   # listed below from what autopilot actually takes
       esac
     done < "$vb"
     if [ -n "$pbad" ]; then
@@ -833,6 +921,7 @@ if [ "$family" = 1 ]; then
     [ -z "$psecret" ] || warn "family profile has keys that look like secrets ($psecret): the products never take them" "fix: keep API keys and tokens in the environment, and delete them from $vb"
     [ -z "$fwweak" ] || warn "family profile sets fresh-web keys that can weaken safety: $fwweak" "check you want them: fresh-web takes them only from a file no other user can write (POSIX)"
     [ -z "$armweak" ] || warn "family profile sets arms keys that can weaken host safety: $armweak" "check you want them: arms takes them only from a file no other user can write (POSIX), and host control still needs Allow"
+    pap=""; while IFS= read -r ln; do [ -n "$ln" ] && pap="$pap${pap:+, }${ln%%=*}"; done <<< "$pkeys"
     [ -z "$pap" ] || warn "family profile sets autopilot keys: $pap (autopilot.conf wins for every key it sets; on Linux/macOS only from a file no other user can write)" "check you want them: they can change limits and guards (see $cfgdir/autopilot.conf for what wins)"
     [ -z "$pother" ] || warn "family profile has sections no product reads: $pother" "fix: use [autopilot], [fresh-web], [arms]"
   fi
