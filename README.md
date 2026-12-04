@@ -173,7 +173,7 @@ agents, log): [docs/how-it-works.md](docs/how-it-works.md).
 | `enable autopilot` · `/autopilot:autopilot` · `включи автопилот` | Starts. If a log exists, continues where it left off |
 | `autopilot for 3 hours` · `autopilot until 8 am` | Starts with a deadline; the hook switches it off on time |
 | Esc → `how much is left?` · `/autopilot:status` | Readiness %, hours left as a range, main remaining blocks, what waits for you, limits. Work continues |
-| `turn off autopilot` (the whole message) · `/autopilot:stop` (a bare `stop`, `wait`, `pause`, `enough` or `halt` only pauses: autopilot stays on, the next message resumes) | Saves, commits, and summarises: what was done, decisions to review, what waits for you. Also writes a review packet, `.claude/autopilot/report.md`: goal, readiness, commits since the start tag with diff totals, tests, decisions, limits, wall time and a ready-to-paste PR description. Only you can stop a run: if the model decides on its own that it is done and writes the stop file, that does not count and the work goes on, with one checked exception: `converged`, accepted only after a recorded nits-only strict review of this run (Convergence). |
+| `turn off autopilot` (the whole message) · `/autopilot:stop` (a bare `stop`, `wait`, `pause`, `enough` or `halt` only pauses: autopilot stays on, the next message resumes; only the session running autopilot pauses or resumes it) | Saves, commits, and summarises: what was done, decisions to review, what waits for you. Also writes a review packet, `.claude/autopilot/report.md`: goal, readiness, commits since the start tag with diff totals, tests, decisions, limits, wall time and a ready-to-paste PR description. Only you can stop a run: if the model decides on its own that it is done and writes the stop file, that does not count and the work goes on, with one checked exception: `converged`, accepted only after a recorded nits-only strict review of this run (Convergence). |
 | `/autopilot:lessons` | Lists the lessons waiting for your approval and prints the command you run yourself to approve or reject them. Changes nothing |
 | `/autopilot:try` | The first-run proof card: runs the hook and status line in a temporary home, and a real read-only check of fresh-web (one search), arms (its doctor), the panel and the phone server, if installed: ✓ works / ✗ broken with the exact fix / – not installed, with the total time. `--json` for machines. Changes nothing |
 | `/autopilot:doctor` | Checks the installation (hook registered once, status line and limit data, block cap, git and rollback tag, foreign state, `autopilot.conf` errors, a flag left by a dead session) and shows a fix for each problem. Changes nothing. `/autopilot:doctor --family` adds a read-only look at the rest of the Vobank family: old v1 hooks registered next to the plugin (double hooks), Python 3.9+, Chrome/Edge for fresh-web, the Windows Sandbox feature for arms, whether fresh-web and arms are configured, not verified connected, and what the family profile `~/.claude/vobank.conf` sets for them (`[fresh-web]`, `[arms]`; autopilot keeps `autopilot.conf`; a commented template: [docs/vobank.conf.example](docs/vobank.conf.example)) (warnings only, each with a one-line fix) |
@@ -431,7 +431,7 @@ isolation=branch
 taint=off
 # record one line per stop in .claude/autopilot/flight.jsonl (for tools/replay.py); 0 disables
 flight_recorder=1
-# points of the WEEKLY limit autopilot may use per calendar day (local time); 0 = off (see "Personal limit policy")
+# points of the WEEKLY limit autopilot may use per calendar day (local time; unused points carry over within the week); 0 = off (see "Personal limit policy")
 daily_budget=0
 # at the 5-hour threshold: off = switch autopilot off; pause = stay ON, pause until the window resets
 five_hour_action=off
@@ -484,7 +484,7 @@ Conditions usable in `schedule=` lines (after the window, any order, each at mos
 
 One-day override, highest precedence over the schedule and `five_hour_limit`: the file `autopilot-five-cap` in the config folder with one line `A T B E` (epoch seconds for T and E): cap A% while the 5-hour window resets at or before T, B% after that, and the file is ignored once now is E or later. A malformed file, or a cap over 100, is ignored. It is meant for a single day, so write E.
 
-An example, a complete policy: at most 7 points of the week per day; at night (02:00-06:30) up to 90% of the 5-hour window while nobody else uses the subscription, also until 07:10 when the window resets by then; up to 90% in the last 30 minutes of a window, up to 75% in the last hour if alone; otherwise 70% with you nearby and 60% without you:
+An example, a complete policy: 7 points of the week per day (unused points carry over within the week); at night (02:00-06:30) up to 90% of the 5-hour window while nobody else uses the subscription, also until 07:10 when the window resets by then; up to 90% in the last 30 minutes of a window, up to 75% in the last hour if alone; otherwise 70% with you nearby and 60% without you:
 
 ```ini
 daily_budget=7
