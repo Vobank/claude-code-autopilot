@@ -1293,7 +1293,7 @@ async function pollSession(ses, id) {
     const feed = $('.feed', ses);
     const q = ses._cursor ? '&after=' + encodeURIComponent(ses._cursor) : '';
     const data = await api('/api/session?id=' + encodeURIComponent(id) + q);
-    if (data.reset) { feed.replaceChildren(); ses._n = 0; }
+    if (data.reset) feed.replaceChildren();
     const stick = feed.scrollHeight - feed.scrollTop - feed.clientHeight < 40;   // the reader is at the bottom
     const top0 = feed.scrollTop;
     more = data.more === true;
@@ -1306,7 +1306,6 @@ async function pollSession(ses, id) {
       return row;
     });
     feed.append(...items);
-    ses._n = (ses._n || 0) + items.length;
     let cut = 0;
     const gap = parseFloat(getComputedStyle(feed).rowGap) || 0;   // the grid gap moves the anchor too
     while (feed.children.length > SESSION_KEEP) { cut += feed.firstChild.offsetHeight + gap; feed.firstChild.remove(); }
