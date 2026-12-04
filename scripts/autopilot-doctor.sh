@@ -794,7 +794,7 @@ if [ "$family" = 1 ]; then
   case "$cfgdir" in "~"|"~/"*) vb="$HOME${cfgdir#"~"}/vobank.conf" ;; esac
   if [ "$vrel" = 1 ]; then warn "CLAUDE_CONFIG_DIR is a relative path ($cfgdir): fresh-web and arms read no family profile" "fix: set CLAUDE_CONFIG_DIR to an absolute path"
   elif [ -L "$vb" ]; then warn "family profile $vb is a symbolic link: every product ignores it" "fix: make it a regular file"
-  elif [ ! -f "$vb" ]; then ok "family profile: none ($vb is optional; environment variables and autopilot.conf work without it)"
+  elif [ ! -f "$vb" ]; then ok "family profile: none ($vb is optional; environment variables and autopilot.conf work without it; a commented template: docs/vobank.conf.example in the autopilot repository)"
   elif [ "$(wc -c < "$vb" 2>/dev/null | tr -d ' ')" -gt 65536 ]; then warn "family profile $vb is larger than 64 KiB: every product ignores it" "fix: keep only the settings you need"
   else
     sec=""; pfw=""; par=""; pap=""; pother=""; n=0; armsafe=" max_side settle_ms draw_cursor auto_screenshot world_start_timeout world_idle_stop_min sandbox_memory_mb "; armweak=""
