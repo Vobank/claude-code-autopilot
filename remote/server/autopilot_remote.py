@@ -520,7 +520,8 @@ def pending_messages(session: str) -> List[Path]:
 # ------------------------------------------------------------------------------------------ session feed
 SESSION_TAIL = 2 * 1024 * 1024   # bytes of the transcript read per request (from the end, or from the cursor)
 SESSION_ENTRIES = 200            # entries returned per request
-SESSION_TEXT = 4000              # characters of one text
+SESSION_KEEP = 400               # entries the PWA keeps; a bigger backlog is cut to the newest of them (skipped)
+SESSION_TEXT = 4000             # characters of one text
 _SYSREM = re.compile(r"<system-reminder>.*?(?:</system-reminder>|\Z)", re.S)
 # User-role entries Claude Code writes itself (background-task notices, helper hand-backs, slash-command echoes)
 _HARNESS_PREFIXES = ("<task-notification>", "Another Claude session sent a message", "<command-name>", "<local-command",
@@ -754,7 +755,7 @@ def read_session(path: Path, cursor: Optional[str], session: str = "") -> Dict[s
     inode), or past the end: start over. A first load reads back from the end until it has SESSION_ENTRIES entries
     or SESSION_TAIL bytes, so a user line is usually in it."""
     who = fid = None
-    skipped = False
+    skipped = keep_all = False
     offset: Optional[int] = None
     if cursor is not None:
         parts = cursor.split(":")
@@ -789,9 +790,16 @@ def read_session(path: Path, cursor: Optional[str], session: str = "") -> Dict[s
                 if exact:
                     # the cursor stops after the line that fills SESSION_ENTRIES (one transcript line can carry
                     # several entries, so a page may hold more); the rest comes with the next poll (`more`)
+                    lines = raw.split(b"\n")[:-1]
+                    per = [session_entries(ln) for ln in lines]
+                    if sum(len(x) for x in per) > SESSION_KEEP:
+                        # more than the PWA keeps: only the newest SESSION_KEEP, the rest skipped (no pages to discard)
+                        entries = [e for x in per for e in x][-SESSION_KEEP:]
+                        skipped = keep_all = True
+                        break
                     entries, pos = [], 0
-                    for ln in raw.split(b"\n")[:-1]:
-                        entries += session_entries(ln)
+                    for ln, x in zip(lines, per):
+                        entries += x
                         pos += len(ln) + 1
                         if len(entries) >= SESSION_ENTRIES:
                             break
@@ -804,12 +812,12 @@ def read_session(path: Path, cursor: Optional[str], session: str = "") -> Dict[s
                 start = max(0, size - window)
     except OSError:
         return {"entries": [], "cursor": cursor or f"{session}:0:0", "reason": "transcript unreadable"}
-    out = {"entries": entries if exact else entries[-SESSION_ENTRIES:], "cursor": f"{session}:{ident}:{end}"}
+    out = {"entries": entries if exact or keep_all else entries[-SESSION_ENTRIES:], "cursor": f"{session}:{ident}:{end}"}
     if reset:
         out["reset"] = True
     if skipped:
         out["skipped"] = True      # more than SESSION_TAIL bytes were new: the feed jumped ahead
-    if exact and end < avail:
+    if exact and not keep_all and end < avail:
         out["more"] = True         # entries remain after this page: poll again at once
     return out
 
