@@ -52,7 +52,7 @@ case "$ended" in
   '') endtxt="not ended by the hook yet" ;; done) endtxt="done (all checklist items resolved)" ;; stopped) endtxt="stopped by the user" ;;
   stop) endtxt="stopped by the user (Stop)" ;; time) endtxt="time budget spent" ;; actions) endtxt="action budget spent" ;;
   limit|limit5|limitw) endtxt="limit budget spent" ;; paused) endtxt="paused by limits (the 5-hour limit; a task does not wait for the window reset: start it again after it)" ;;
-  daily) endtxt="daily budget of the weekly limit used up" ;; schedule) endtxt="autopilot off: a schedule= line in autopilot.conf does not parse" ;; deadline) endtxt="deadline passed" ;; idle) endtxt="no progress" ;; abandoned) endtxt="abandoned (waited for you more than 12 hours)" ;; *) endtxt="$ended" ;;
+  daily) endtxt="daily budget of the weekly limit used up" ;; schedule) endtxt="autopilot off: a schedule= line (autopilot.conf or the [autopilot] section of vobank.conf) does not parse" ;; deadline) endtxt="deadline passed" ;; idle) endtxt="no progress" ;; abandoned) endtxt="abandoned (waited for you more than 12 hours)" ;; *) endtxt="$ended" ;;
 esac
 # Action log: epoch<TAB>tool<TAB>decision<TAB>short input
 total=0; allowed=0; paused=0; refused=0; tools=""; last=""

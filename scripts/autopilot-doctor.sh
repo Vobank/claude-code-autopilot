@@ -886,7 +886,7 @@ if [ "$family" = 1 ]; then
   elif [ ! -f "$vb" ]; then ok "family profile: none ($vb is optional; environment variables and autopilot.conf work without it; a commented template: docs/vobank.conf.example in the autopilot repository)"
   elif [ "$(wc -c < "$vb" 2>/dev/null | tr -d ' ')" -gt 65536 ]; then warn "family profile $vb is larger than 64 KiB: every product ignores it" "fix: keep only the settings you need"
   else
-    sec=""; pfw=""; par=""; pap=""; pother=""; n=0; armsafe=" max_side settle_ms draw_cursor auto_screenshot world_start_timeout world_idle_stop_min sandbox_memory_mb "; armweak=""
+    sec=""; pfw=""; par=""; pap=""; punk=""; pother=""; n=0; armsafe=" max_side settle_ms draw_cursor auto_screenshot world_start_timeout world_idle_stop_min sandbox_memory_mb "; armweak=""
     fwweak=""; psecret=""; pbad=""; insec=0; prevkey=0; ki=0
     while IFS= read -r ln || [ -n "$ln" ]; do
       n=$((n + 1)); [ "$n" -le 2000 ] || break
@@ -910,7 +910,8 @@ if [ "$family" = 1 ]; then
       case "$sec" in
         fresh-web) pfw="$pfw${pfw:+, }$k"; case " allow_private robots flag_injection browser searxng_url " in *" $k "*) fwweak="$fwweak${fwweak:+, }$k" ;; esac ;;
         arms) par="$par${par:+, }$k"; case "$armsafe" in *" $k "*) ;; *) armweak="$armweak${armweak:+, }$k" ;; esac ;;
-        autopilot) ;;   # listed below from what autopilot actually takes
+        autopilot) case " five_hour_limit weekly_limit weekly_free_days idle_limit stale_minutes lang isolation flight_recorder daily_budget five_hour_action schedule taint " in
+            *" ${k//-/_} "*) ;; *) punk="$punk${punk:+, }$k" ;; esac ;;   # listed below from what autopilot actually takes
       esac
     done < "$vb"
     if [ -n "$pbad" ]; then
@@ -921,6 +922,7 @@ if [ "$family" = 1 ]; then
     [ -z "$psecret" ] || warn "family profile has keys that look like secrets ($psecret): the products never take them" "fix: keep API keys and tokens in the environment, and delete them from $vb"
     [ -z "$fwweak" ] || warn "family profile sets fresh-web keys that can weaken safety: $fwweak" "check you want them: fresh-web takes them only from a file no other user can write (POSIX)"
     [ -z "$armweak" ] || warn "family profile sets arms keys that can weaken host safety: $armweak" "check you want them: arms takes them only from a file no other user can write (POSIX), and host control still needs Allow"
+    [ -z "$punk" ] || warn "family profile [autopilot] has unknown keys: $punk (a typo? autopilot ignores them)" "known keys: five_hour_limit weekly_limit weekly_free_days idle_limit stale_minutes lang isolation flight_recorder daily_budget five_hour_action schedule taint"
     pap=""; while IFS= read -r ln; do [ -n "$ln" ] && pap="$pap${pap:+, }${ln%%=*}"; done <<< "$pkeys"
     [ -z "$pap" ] || warn "family profile sets autopilot keys: $pap (autopilot.conf wins for every key it sets; on Linux/macOS only from a file no other user can write)" "check you want them: they can change limits and guards (see $cfgdir/autopilot.conf for what wins)"
     [ -z "$pother" ] || warn "family profile has sections no product reads: $pother" "fix: use [autopilot], [fresh-web], [arms]"

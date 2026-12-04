@@ -834,13 +834,20 @@ hm() { date -d "@$1" +%H:%M 2>/dev/null || date -r "$1" +%H:%M 2>/dev/null; }
 # says so in its reason, because a threshold may already be crossed unnoticed.
 u="$cfgdir/autopilot-usage"; limnote=""; dbnote=""; burnnote=""; stalemax=900
 # schedule= rules (see sched_pick): the first matching rule replaces the thresholds; no rule = the thresholds above.
+schedsrc() {   # the file a schedule that does not parse came from, as the hooks read it: the profile's [autopilot]
+  # section when its schedule is the one in effect (autopilot.conf sets none, nor a limit), else autopilot.conf
+  local nl=$'\n'
+  if [ -f "${conf%/*}/vobank.conf" ]; then
+    case "$nl$(confcat "${conf%/*}" "$conf" only)" in *"${nl}schedule="*) printf '%s' "the [autopilot] section of ${conf%/*}/vobank.conf"; return ;; esac
+  fi
+  printf '%s' "$conf"
+}
 sched_apply() {   # sched_apply <weekly reset epoch or 0>
   [ -n "$sched" ] || return 0
   sched_ctx "$cfgdir" "$now" "${fr:-0}"   # presence, other consumer and the 5-hour reset, for the present/alone/five-* conditions
   sched_pick "$now" "$1"
   # One bad schedule= line anywhere: fail closed, loudly (a skipped line could leave a looser limit than written).
-  local sfile="$conf"   # the bad line is in autopilot.conf, or else in the profile (its schedule counts only then)
-  [ -z "$SCH_BAD" ] || grep -qiE '^[[:space:]]*schedule[[:space:]]*=' "$conf" 2>/dev/null || sfile="the [autopilot] section of ${conf%/*}/vobank.conf"
+  local sfile="$conf"; [ -z "$SCH_BAD" ] || sfile="$(schedsrc)"
   [ -z "$SCH_BAD" ] || offblock "Autopilot is now OFF: $SCH_BAD; fix $sfile (see the schedule section of the README) and say 'enable autopilot' again. Start nothing new: bring the current change to a working state or revert it, commit, note in $logref where you stopped, and give the user the summary from section 9 (Stopping) of the autopilot skill, in their language."
   [ -n "$SCH_RULE" ] || return 0
   [ "$1" -gt "$now" ] || set -- ""
