@@ -26,6 +26,13 @@ these versions; this section becomes `[2.1.0]` on release.
   current folder is the home folder). Each server start re-points an existing entry at the current file, so a
   plugin update leaves no dead path. Tests use a fake registry and fake launchctl/systemctl.
 
+### Changed (launcher folder, 04.12)
+
+- `autopilot-remote`'s launchers moved from `remote/bin/` to `remote/launcher/`: claude.ai refuses a plugin with files in
+  `bin/` (`claude plugin validate --strict` now says so). The start skill runs them by path, so nothing changes for
+  the user. `/autopilot:try` finds fresh-web's and arms' launchers in `launcher/` (they moved too) or, for older
+  versions, `bin/`.
+
 ### Changed (daily budget carries over, 04.12)
 
 - `daily_budget` is cumulative within a week (the owner's rule): unused points of earlier days carry over, days

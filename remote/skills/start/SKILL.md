@@ -11,7 +11,7 @@ The phone app talks to a small server on this computer. Start it, then let the u
    Bash tool with `run_in_background: true`:
 
    ```bash
-   "${CLAUDE_PLUGIN_ROOT}/bin/autopilot-remote" --add-project "$PWD"
+   "${CLAUDE_PLUGIN_ROOT}/launcher/autopilot-remote" --add-project "$PWD"
    ```
 
    - It opens the pairing page in the browser by itself: a private file,
@@ -20,7 +20,7 @@ The phone app talks to a small server on this computer. Start it, then let the u
    - `--add-project` adds this folder to the remembered list (other projects stay watched); `--project <folder>`
      (repeatable) replaces the list.
    - Already running ("cannot listen on port 8787"): stop it with
-     `"${CLAUDE_PLUGIN_ROOT}/bin/autopilot-remote" --stop` (foreground, it waits a few seconds at most), then run
+     `"${CLAUDE_PLUGIN_ROOT}/launcher/autopilot-remote" --stop` (foreground, it waits a few seconds at most), then run
      the start command above again — that is also how a second project gets added to a running server. A
      different port: `--port 8790` (remembered).
    - `--local` (and `--host`) are remembered: a later start keeps listening on this computer only. `--lan`
@@ -36,7 +36,7 @@ The phone app talks to a small server on this computer. Start it, then let the u
      the current step and stops cleanly;
    - to unpair every phone: restart the server with `--new-token`;
    - so that the phone page works whenever this PC is on, the server can start at login: only if the user asks
-     for it, run `"${CLAUDE_PLUGIN_ROOT}/bin/autopilot-remote" --autostart on` (foreground; `off` removes it,
+     for it, run `"${CLAUDE_PLUGIN_ROOT}/launcher/autopilot-remote" --autostart on` (foreground; `off` removes it,
      `status` shows it; no admin rights).
 
 3. If the server failed to start, show its error and the fix (Python 3.9+ missing → python.org; port busy →
