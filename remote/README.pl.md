@@ -83,3 +83,5 @@ Wyłączony komputer nie odpowie telefonowi. [vobank-wake](https://github.com/Vo
 - **Instrukcje są z założenia zaufanym wejściem:** kto ma token, może mówić Claude, co ma robić, dokładnie tak, jakby pisał na czacie. Traktuj stronę parowania i `~/.claude/autopilot-remote.json` jak hasło; `--new-token` unieważnia wszystkie telefony.
 
 Pełna dokumentacja: [README.md (angielski)](README.md)
+
+**Widok sesji**: tylko do odczytu sekcja „Sesja (na żywo)” na karcie projektu (`GET /api/session`, odświeżana co 3 s) pokazuje, co Claude robi w terminalu: twoje polecenia, jego odpowiedzi i jedną linię na wywołanie narzędzia (nazwa i opis). Wyniki poleceń, zawartość plików i dane wejściowe narzędzi celowo nie są pokazywane, bo tam bywają sekrety; oczywiste klucze są maskowane.

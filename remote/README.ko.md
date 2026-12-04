@@ -83,3 +83,5 @@ python3 remote/server/autopilot_remote.py --project . --local --host https://<pc
 - **지시는 설계상 신뢰되는 입력입니다:** 토큰을 가진 사람은 채팅에 입력하는 것과 똑같이 Claude에게 무엇을 할지 말할 수 있습니다. 페어링 페이지와 `~/.claude/autopilot-remote.json`을 비밀번호처럼 다루세요. `--new-token`은 모든 폰을 폐기합니다.
 
 전체 문서: [README.md(영어)](README.md)
+
+**세션 보기**: 각 프로젝트 카드의 읽기 전용 «세션 (실시간)» 영역(`GET /api/session`, 열려 있는 동안 3초마다 갱신)은 터미널에서 Claude가 하는 일(내 입력, Claude의 답변, 도구 호출당 한 줄: 이름과 설명)을 보여 줍니다. 비밀이 들어 있기 쉬운 명령 출력, 파일 내용, 도구 입력은 의도적으로 표시하지 않으며, 명백한 키는 가려집니다.

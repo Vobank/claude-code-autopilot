@@ -83,3 +83,5 @@ python3 remote/server/autopilot_remote.py --project . --local --host https://<pc
 - **指令是被设计为受信任的输入：** 持有令牌的人可以像在聊天中键入一样指挥 Claude。请像对待密码一样对待配对页面和 `~/.claude/autopilot-remote.json`；`--new-token` 会撤销所有手机。
 
 完整文档：[README.md（英文）](README.md)
+
+**会话视图**:项目卡片中的只读“会话(实时)”区(`GET /api/session`,每 3 秒刷新)显示终端里 Claude 在做什么:你的提示、Claude 的回复,以及每次工具调用一行(名称和描述)。刻意不显示命令输出、文件内容和工具输入,因为机密常在其中;明显的密钥会被遮盖。

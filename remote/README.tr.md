@@ -83,3 +83,5 @@ Kapalı bir bilgisayar telefona yanıt veremez. [vobank-wake](https://github.com
 - **Talimatlar tasarım gereği güvenilen girdidir:** token'a sahip olan, tıpkı sohbete yazar gibi Claude'a ne yapacağını söyleyebilir. Eşleştirme sayfasına ve `~/.claude/autopilot-remote.json` dosyasına parola gibi davranın; `--new-token` tüm telefonları iptal eder.
 
 Tam belgeler: [README.md (İngilizce)](README.md)
+
+**Oturum görünümü**: her proje kartındaki salt okunur «Oturum (canlı)» bölümü (`GET /api/session`, açıkken 3 sn'de bir yenilenir) Claude'un terminalde ne yaptığını gösterir: istemlerin, Claude'un yanıtları ve her araç çağrısı için bir satır (ad ve açıklama). Sırların bulunduğu komut çıktıları, dosya içerikleri ve araç girdileri bilerek gösterilmez; belirgin anahtarlar maskelenir.
