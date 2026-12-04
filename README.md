@@ -408,7 +408,9 @@ With `schedule=` lines in `autopilot.conf` the thresholds can differ by time of 
 
 ## Configuration
 
-Optional `~/.claude/autopilot.conf` (defaults shown):
+Optional `~/.claude/autopilot.conf` (defaults shown). The same keys can also sit in the `[autopilot]` section of the family
+profile `~/.claude/vobank.conf` (`key = value`; template: [docs/vobank.conf.example](docs/vobank.conf.example)): `autopilot.conf`
+wins for every key it sets, and on Linux/macOS the section counts only when no other user can write the file or its folder.
 
 ```ini
 # 5-hour limit threshold, %; 0 disables the rule

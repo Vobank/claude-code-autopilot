@@ -10,7 +10,7 @@
 #   `python -m claude_arms doctor`, and `/autopilot:doctor --family` for the whole family.
 # - "#" or ";" starts a comment, also after a value ("region = de-DE  # German").
 # - A file that does not parse, is a link or is larger than 64 KiB is ignored as a whole.
-# Autopilot's own settings stay in ~/.claude/autopilot.conf (it does not read an [autopilot] section).
+# Autopilot reads the [autopilot] section for the keys ~/.claude/autopilot.conf does not set (autopilot.conf wins).
 
 [fresh-web]
 # region = de-DE              # search region; "auto" (default) follows the language of each query
@@ -41,3 +41,13 @@
 # world_project = C:\Users\me\source\repos\myapp    # folder shown to the sandbox world
 # world_project_mode = snapshot                     # snapshot (default) or live
 # rate_limit = 120                                  # actions per minute
+
+[autopilot]
+# The keys of ~/.claude/autopilot.conf (README "Configuration"); a key set there wins over this section.
+# daily_budget = 7            # points of the weekly limit per day; unused points carry over within the week
+# weekly_limit = 70
+# five_hour_action = pause    # at the 5-hour limit: pause until the window resets instead of switching off
+# schedule = 01:00-06:40 alone five<=90
+# schedule = five<=60
+# isolation = worktree        # work in a separate git worktree
+# taint = on                  # ask before sensitive actions after reading web or screen content

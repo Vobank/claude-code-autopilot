@@ -48,11 +48,56 @@
 mode="${1:-}"
 cr=$'\r'; nl=$'\n'; tab=$'\t'; bom=$'\xef\xbb\xbf'; bs=$'\x5c'; q='"'; soh=$'\001'   # bs: one backslash; soh: a placeholder
 cfgdir="${CLAUDE_CONFIG_DIR:-$HOME/.claude}"
+# confcat: the effective autopilot.conf, one setting per line: autopilot.conf itself, then the [autopilot] section of the
+# family profile <config>/vobank.conf as key=value lines for the keys autopilot.conf does not set (schedule= counts as
+# one key) — autopilot.conf always wins, whatever order a reader resolves. The profile is read the way fresh-web and arms
+# read theirs: not a link, at most 64 KiB, the section name in any case, "key = value" or "key: value", # and ; comments,
+# continuation lines skipped. Every autopilot key can loosen a limit or a guard, so on POSIX the section counts only when
+# the file and its folder are the user's own and not group- or world-writable (Windows has no cheap check).
+confcat() {   # confcat [config folder, default $cfgdir]
+  local cd="${1:-$cfgdir}" ln k val sec=0 prev=0 have=" " n=0 h
+  local f="$cd/autopilot.conf" v="$cd/vobank.conf"
+  if [ -f "$f" ] && [ ! -L "$f" ]; then
+    while IFS= read -r ln || [ -n "$ln" ]; do
+      printf '%s\n' "$ln"
+      ln="${ln#$'\xef\xbb\xbf'}"; ln="${ln%%#*}"; k="${ln%%=*}"; k="${k//[[:space:]]/}"
+      case "$ln" in *=*) [ -n "$k" ] && have="$have$k " ;; esac
+    done < "$f"
+  fi
+  [ -f "$v" ] && [ ! -L "$v" ] || return 0
+  n="$(wc -c < "$v" 2>/dev/null)"; n="${n//[!0-9]/}"; [ -n "$n" ] && [ "$n" -le 65536 ] || return 0
+  case "$(uname -s 2>/dev/null)" in MINGW*|MSYS*|CYGWIN*) ;; *)
+    [ -z "$(find "$v" "$cd" -maxdepth 0 \( ! -uid "$(id -u 2>/dev/null)" -o -perm -020 -o -perm -002 \) 2>/dev/null)" ] || return 0 ;;
+  esac
+  n=0
+  while IFS= read -r ln || [ -n "$ln" ]; do
+    n=$((n + 1)); [ "$n" -le 2000 ] || break
+    ln="${ln%$'\r'}"; ln="${ln#$'\xef\xbb\xbf'}"
+    case "$ln" in [[:space:]]*) [ "$prev" = 1 ] && continue ;; esac   # a continuation of the previous value
+    ln="${ln#"${ln%%[![:space:]]*}"}"
+    case "$ln" in ""|"#"*|";"*) continue ;; esac
+    if [ "${ln:0:1}" = "[" ]; then
+      h="${ln%%[[:space:]][#;]*}"; h="${h#[}"; h="${h%]*}"; h="${h#"${h%%[![:space:]]*}"}"; h="${h%"${h##*[![:space:]]}"}"
+      case "$h" in [Aa][Uu][Tt][Oo][Pp][Ii][Ll][Oo][Tt]) sec=1 ;; *) sec=0 ;; esac
+      prev=0; continue
+    fi
+    prev=1
+    [ "$sec" = 1 ] || continue
+    k="${ln%%[=:]*}"; [ "$k" = "$ln" ] && continue
+    val="${ln#"$k"}"; val="${val#?}"; k="${k%"${k##*[![:space:]]}"}"
+    case "$k" in *[!a-z0-9_]*|"") continue ;; esac   # lower-case ASCII keys only, as in autopilot.conf
+    val="${val%%[[:space:]][#;]*}"; val="${val#"${val%%[![:space:]]*}"}"; val="${val%"${val##*[![:space:]]}"}"
+    case "$have" in *" $k "*) continue ;; esac
+    printf '%s=%s\n' "$k" "$val"
+  done < "$v"
+}
 tdir="$cfgdir/autopilot-taint"
 
 enabled() {   # taint=on|1|yes|true in autopilot.conf ('#' comments, first occurrence wins); anything else is off
   local conf="$cfgdir/autopilot.conf" ln k v i=0
-  [ -f "$conf" ] || return 1
+  local src="$conf"
+  [ -f "$conf" ] || [ -f "$cfgdir/vobank.conf" ] || return 1
+  [ -f "$cfgdir/vobank.conf" ] && src=<(confcat)   # the profile only when it exists: this guard runs on every tool call
   while [ "$i" -lt 500 ] && { IFS= read -r ln || [ -n "$ln" ]; }; do
     i=$((i + 1)); ln="${ln#"$bom"}"; ln="${ln%%#*}"; ln="${ln%"$cr"}"
     case "$ln" in *=*) ;; *) continue ;; esac
@@ -60,7 +105,7 @@ enabled() {   # taint=on|1|yes|true in autopilot.conf ('#' comments, first occur
     [ "$k" = taint ] || continue
     v="${ln#*=}"; v="${v//[[:space:]]/}"
     case "$v" in [Oo][Nn]|1|[Yy][Ee][Ss]|[Tt][Rr][Uu][Ee]) return 0 ;; *) return 1 ;; esac
-  done < "$conf"
+  done < "$src"
   return 1
 }
 anyrecord() {   # any taint record at all (builtin glob: no fork)

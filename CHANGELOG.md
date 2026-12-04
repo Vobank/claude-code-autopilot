@@ -17,6 +17,17 @@ these versions; this section becomes `[2.1.0]` on release.
 - The taint guard treats `vobank.conf` as sensitive wherever `CLAUDE_CONFIG_DIR` points (a write to it, or a command
   that mentions it, asks while the session is tainted): it can loosen arms and fresh-web for every project.
 
+### Added (autopilot reads the family profile, 04.12)
+
+- Autopilot reads the `[autopilot]` section of `~/.claude/vobank.conf` for the keys `~/.claude/autopilot.conf` does
+  not set (`autopilot.conf` always wins; several `schedule` lines count as one key). One shared reader, `confcat`, in
+  every script that reads the settings (hook, start, status line, schedule --show, taint guard, report, canary,
+  verify-bar; a test keeps the copies identical); the taint guard reads the profile only when it exists (it runs on
+  every tool call). The profile is read as fresh-web and arms read theirs (no link, at most 64 KiB, the section name
+  in any case, comments, continuation lines skipped); since every autopilot key can loosen a limit or a guard, on
+  Linux/macOS the section counts only when no other user can write the file or its folder. `doctor --family` lists
+  the keys it sets; the template has an `[autopilot]` section.
+
 ### Added (phone app works whenever the PC is on, 04.12)
 
 - `autopilot-remote --autostart on|off|status`: the server starts when the user logs in, so the phone page works

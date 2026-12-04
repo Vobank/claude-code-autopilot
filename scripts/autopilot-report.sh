@@ -28,6 +28,49 @@
 
 nl=$'\n'; tab=$'\t'; cr=$'\r'; bom=$'\xef\xbb\xbf'
 cfgdir="${CLAUDE_CONFIG_DIR:-$HOME/.claude}"
+# confcat: the effective autopilot.conf, one setting per line: autopilot.conf itself, then the [autopilot] section of the
+# family profile <config>/vobank.conf as key=value lines for the keys autopilot.conf does not set (schedule= counts as
+# one key) — autopilot.conf always wins, whatever order a reader resolves. The profile is read the way fresh-web and arms
+# read theirs: not a link, at most 64 KiB, the section name in any case, "key = value" or "key: value", # and ; comments,
+# continuation lines skipped. Every autopilot key can loosen a limit or a guard, so on POSIX the section counts only when
+# the file and its folder are the user's own and not group- or world-writable (Windows has no cheap check).
+confcat() {   # confcat [config folder, default $cfgdir]
+  local cd="${1:-$cfgdir}" ln k val sec=0 prev=0 have=" " n=0 h
+  local f="$cd/autopilot.conf" v="$cd/vobank.conf"
+  if [ -f "$f" ] && [ ! -L "$f" ]; then
+    while IFS= read -r ln || [ -n "$ln" ]; do
+      printf '%s\n' "$ln"
+      ln="${ln#$'\xef\xbb\xbf'}"; ln="${ln%%#*}"; k="${ln%%=*}"; k="${k//[[:space:]]/}"
+      case "$ln" in *=*) [ -n "$k" ] && have="$have$k " ;; esac
+    done < "$f"
+  fi
+  [ -f "$v" ] && [ ! -L "$v" ] || return 0
+  n="$(wc -c < "$v" 2>/dev/null)"; n="${n//[!0-9]/}"; [ -n "$n" ] && [ "$n" -le 65536 ] || return 0
+  case "$(uname -s 2>/dev/null)" in MINGW*|MSYS*|CYGWIN*) ;; *)
+    [ -z "$(find "$v" "$cd" -maxdepth 0 \( ! -uid "$(id -u 2>/dev/null)" -o -perm -020 -o -perm -002 \) 2>/dev/null)" ] || return 0 ;;
+  esac
+  n=0
+  while IFS= read -r ln || [ -n "$ln" ]; do
+    n=$((n + 1)); [ "$n" -le 2000 ] || break
+    ln="${ln%$'\r'}"; ln="${ln#$'\xef\xbb\xbf'}"
+    case "$ln" in [[:space:]]*) [ "$prev" = 1 ] && continue ;; esac   # a continuation of the previous value
+    ln="${ln#"${ln%%[![:space:]]*}"}"
+    case "$ln" in ""|"#"*|";"*) continue ;; esac
+    if [ "${ln:0:1}" = "[" ]; then
+      h="${ln%%[[:space:]][#;]*}"; h="${h#[}"; h="${h%]*}"; h="${h#"${h%%[![:space:]]*}"}"; h="${h%"${h##*[![:space:]]}"}"
+      case "$h" in [Aa][Uu][Tt][Oo][Pp][Ii][Ll][Oo][Tt]) sec=1 ;; *) sec=0 ;; esac
+      prev=0; continue
+    fi
+    prev=1
+    [ "$sec" = 1 ] || continue
+    k="${ln%%[=:]*}"; [ "$k" = "$ln" ] && continue
+    val="${ln#"$k"}"; val="${val#?}"; k="${k%"${k##*[![:space:]]}"}"
+    case "$k" in *[!a-z0-9_]*|"") continue ;; esac   # lower-case ASCII keys only, as in autopilot.conf
+    val="${val%%[[:space:]][#;]*}"; val="${val#"${val%%[![:space:]]*}"}"; val="${val%"${val##*[![:space:]]}"}"
+    case "$have" in *" $k "*) continue ;; esac
+    printf '%s=%s\n' "$k" "$val"
+  done < "$v"
+}
 root="${1:-${CLAUDE_PROJECT_DIR:-$PWD}}"; root="${root%/}"; [ -n "$root" ] || root="/"
 d="$root/.claude/autopilot"; log="$d/log.md"; arch="$d/archive.md"; out="$d/report.md"
 die() { printf 'autopilot-report: %s\n' "$1" >&2; exit 1; }
@@ -62,14 +105,14 @@ case "${AUTOPILOT_TEST_NOW:-}" in ''|*[!0-9]*) ;; *) if [ "${AUTOPILOT_TEST:-}" 
 # isolated: its work is never read from, and no reset is ever suggested for, the user's own checkout — also when the
 # record is stale (branch merged or deleted, worktree removed).
 isolation=branch
-if [ -f "$cfgdir/autopilot.conf" ]; then
+if [ -f "$cfgdir/autopilot.conf" ] || [ -f "$cfgdir/vobank.conf" ]; then
   while IFS= read -r ln || [ -n "$ln" ]; do
     ln="${ln#"$bom"}"; ln="${ln%%#*}"
     case "$ln" in *=*) ;; *) continue ;; esac
     k="${ln%%=*}"; k="${k//[[:space:]]/}"; [ "$k" = isolation ] || continue
     raw="${ln#*=}"; case "${raw//[[:space:]]/}" in [Ww][Oo][Rr][Kk][Tt][Rr][Ee][Ee]) isolation=worktree ;; esac
     break
-  done < "$cfgdir/autopilot.conf"
+  done < <(confcat)
 fi
 # --- begin wtvalid (identical in autopilot-stop.sh, autopilot-report.sh, autopilot-doctor.sh, autopilot-worktree.sh; tests/run.sh compares them) ---
 gitdirof() {   # gitdirof <checkout> -> R: the git directory its .git names ("" when there is none we trust)
@@ -260,10 +303,10 @@ getval() { R=""; local s l; while IFS="$tab" read -r s l; do [ "$s" = "$1" ] && 
 
 # Labels: Russian when the conf says lang=ru or the log's headings are Russian, English otherwise.
 lang=""
-if [ -f "$cfgdir/autopilot.conf" ]; then
+if [ -f "$cfgdir/autopilot.conf" ] || [ -f "$cfgdir/vobank.conf" ]; then
   while IFS= read -r ln || [ -n "$ln" ]; do
     ln="${ln#"$bom"}"; ln="${ln%%#*}"; ln="${ln//[[:space:]]/}"; case "$ln" in lang=*) lang="${ln#lang=}"; break ;; esac
-  done < "$cfgdir/autopilot.conf"
+  done < <(confcat)
 fi
 case "$lang" in [Rr][Uu]) lang=ru ;; *) getval lang && lang=ru || lang=en ;; esac
 if [ "$lang" = ru ]; then
@@ -448,13 +491,13 @@ fi
 
 # Active schedule= rule (autopilot-schedule.sh next to this script; without it no rule is shown).
 lib="${BASH_SOURCE[0]%/*}/autopilot-schedule.sh"
-if [ -f "$cfgdir/autopilot.conf" ] && [ -f "$lib" ]; then
+if { [ -f "$cfgdir/autopilot.conf" ] || [ -f "$cfgdir/vobank.conf" ]; } && [ -f "$lib" ]; then
   sched=""
   while IFS= read -r ln || [ -n "$ln" ]; do
     ln="${ln#"$bom"}"; ln="${ln%%#*}"; ln="${ln%"$cr"}"
     case "$ln" in *=*) k="${ln%%=*}"; k="${k//[[:space:]]/}"; v="${ln#*=}"; v="${v#"${v%%[![:space:]]*}"}"
       [ "$k" = schedule ] && [ -n "$v" ] && sched="$sched$v$nl" ;; esac
-  done < "$cfgdir/autopilot.conf"
+  done < <(confcat)
   if [ -n "$sched" ]; then
     # shellcheck source=autopilot-schedule.sh
     . "$lib"
