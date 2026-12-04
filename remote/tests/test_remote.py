@@ -1912,6 +1912,27 @@ class SessionFeed(ServerCase):
         self.turn_on()
         self.assertNotIn("TOKENVALUE", json.dumps(self.feed()[1]))
 
+    def test_redaction_after_equals_and_dot(self):
+        tok = "Xk9fQ2mLp7RtZ4vB8nW1sYc6Hd3Jg0Ae5uKq"
+        for src in ("https://h/x?a=1&sig=" + tok, "https://h/cb?code=" + tok, "v.1." + tok, "x=" + tok):
+            self.assertNotIn(tok, ar.redact(src), src)
+        self.assertIn("https://h/cb?code=", ar.redact("https://h/cb?code=" + tok))
+        self.assertEqual(ar.redact("see my-long-kebab-case-name.and.more-words-here-1.2.3"),
+                         "see my-long-kebab-case-name.and.more-words-here-1.2.3")
+
+    def test_redaction_is_fast_on_adversarial_input(self):
+        import time
+        hexs = "-".join(["deadbeef"] * 2600)                 # ~23 KB hyphenated hex
+        parts = [hexs] * 4 + ["a." * 20000] * 2 + ["mysql " + "-p" * 20000] * 2 + ["x://u:p@" * 10000] * 2 \
+            + ["curl -u " + "a" * 30000, "KEY" * 20000, "a-" * 20000 + "KEY=", "Bearer " + "A" * 30000]
+        self.assertGreater(sum(map(len, parts)), 300_000)
+        t = time.perf_counter()
+        for part in parts:
+            ar.redact(part)
+        raw = b"\n".join(user(part).encode("utf-8") for part in parts)
+        ar.session_entries(raw)
+        self.assertLess(time.perf_counter() - t, 1.0)
+
     def test_discovery_is_exact_and_contained(self):
         self.assertEqual(ar.find_transcript(SID), None)
         self.file.write_text(user("x"), encoding="utf-8")

@@ -530,34 +530,35 @@ _HARNESS_PREFIXES = ("<task-notification>", "Another Claude session sent a messa
 _HARNESS_BLOCKS = re.compile(r"<(bash-input|bash-stdout|bash-stderr|user-prompt-submit-hook)>.*?(?:</\1>|\Z)", re.S)
 _SECRETS = [re.compile(p) for p in (
     r"#pair=[^\s&\"'<>]+",
-    r"\bsk-[A-Za-z0-9_-]{16,}", r"\bgh[pousr]_[A-Za-z0-9]{20,}", r"\bgithub_pat_[A-Za-z0-9_]{20,}",
+    r"\bsk-[A-Za-z0-9_-]{16,512}", r"\bgh[pousr]_[A-Za-z0-9]{20,512}", r"\bgithub_pat_[A-Za-z0-9_]{20,512}",
     r"\b(?:AKIA|ASIA)[A-Z0-9]{16}\b",
-    r"\bglpat-[A-Za-z0-9_-]{16,}", r"\bxox[abp]-[A-Za-z0-9-]{10,}", r"\b[sr]k_(?:live|test)_[A-Za-z0-9]{8,}",
-    r"\bAIza[A-Za-z0-9_-]{30,}", r"\bya29\.[A-Za-z0-9_-]{20,}", r"\bSG\.[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}",
+    r"\bglpat-[A-Za-z0-9_-]{16,512}", r"\bxox[abp]-[A-Za-z0-9-]{10,512}", r"\b[sr]k_(?:live|test)_[A-Za-z0-9]{8,512}",
+    r"\bAIza[A-Za-z0-9_-]{30,512}", r"\bya29\.[A-Za-z0-9_-]{20,512}", r"\bSG\.[A-Za-z0-9_-]{10,512}\.[A-Za-z0-9_-]{10,512}",
     r"(?s)-----BEGIN [A-Z ]*PRIVATE KEY-----.*?(?:-----END [A-Z ]*PRIVATE KEY-----|\Z)",
-    r"\b[0-9A-Fa-f]{32,}\b",
-    r"\beyJ[\w-]+\.[\w-]+\.[\w-]+",              # JWT: all three parts
-    r"\b\d{6,}:[A-Za-z0-9_-]{30,}\b",            # Telegram bot token
+    r"\b[0-9A-Fa-f]{32,4256}\b",
+    r"\beyJ[\w-]{1,1024}\.[\w-]{1,1024}\.[\w-]{1,1024}",              # JWT: all three parts
+    r"\b\d{6,20}:[A-Za-z0-9_-]{30,512}\b",            # Telegram bot token
 )]
 # webhook URLs: the path after the host is the secret
-_WEBHOOKS = re.compile(r"(https://(?:hooks\.slack\.com/(?:services|workflows|triggers)|discord(?:app)?\.com/api(?:/v\d+)?/webhooks)/)[\w/.+=-]+")
+_WEBHOOKS = re.compile(r"(https://(?:hooks\.slack\.com/(?:services|workflows|triggers)|discord(?:app)?\.com/api(?:/v\d+)?/webhooks)/)[\w/.+=-]{1,512}")
 # long mixed letter+digit tokens; never a piece of a path (neighbours / or \\) and never plain kebab/snake-case words
-_LONG_TOKEN = re.compile(r"(?<![A-Za-z0-9+/\\=_.-])(?=[A-Za-z+_-]*\d)(?=[0-9+_-]*[A-Za-z])[A-Za-z0-9+_-]{32,}={0,2}(?![A-Za-z0-9+/\\=_-])")
+_TOK = SESSION_TEXT + 256   # longest run the masks look at: texts are cut to this before masking
+_LONG_TOKEN = re.compile(r"(?<![A-Za-z0-9+/\_-])(?=[A-Za-z+_-]{0,%d}\d)(?=[0-9+_-]{0,%d}[A-Za-z])[A-Za-z0-9+_-]{32,%d}={0,2}(?![A-Za-z0-9+/\=_-])" % (_TOK, _TOK, _TOK))
 # long tokens that contain / or + (bare AWS secrets, base64 keys); a path, URL path or kebab-case name is not one
-_SLASH_TOKEN = re.compile(r"(?<![A-Za-z0-9+/\=_.~-])[A-Za-z0-9+/_=-]{32,}(?![A-Za-z0-9+/\=_-]|\.[A-Za-z0-9])")
+_SLASH_TOKEN = re.compile(r"(?<![A-Za-z0-9+/_.~-])[A-Za-z0-9+/_=-]{32,%d}(?![A-Za-z0-9+/\=_-]|\.[A-Za-z0-9])" % _TOK)
 _PLAIN_WORD = re.compile(r"[A-Z]?[a-z]{3,}(?:[-_][a-z]+)*")
 _DATEISH = re.compile(r"[a-z]+(?:-[a-z0-9]+)*-?\d{4}-\d\d(?:-\d\d)?|\d{4}-\d\d-\d\d")
 _WORDISH = re.compile(r"[a-z]+[0-9]{0,4}|[0-9]{1,4}")
 # values after NAME=value / NAME: value (NAME mentions a secret word), scheme://user:pass@, Bearer tokens
-_ASSIGNED = re.compile(r"""(?i)\b([A-Za-z0-9_.-]*(?:KEY|SECRET|TOKEN|PASSWORD|PASSWD|PWD|CREDENTIAL|(?<![A-Za-z])PASS(?![A-Za-z])"""
-                       r"""|(?<![A-Za-z])AUTH(?:ORIZATION)?(?![A-Za-z]))[A-Za-z0-9_.-]*"""
-                       r"""["']?\s*[=:]\s*)(?:(?:Bearer|Basic|Token|Digest|Negotiate)\s+)?("[^"\n]*"|'[^'\n]*'|[^\s"',;&<>]+)""")
-_RU_SECRET = re.compile(r"""(?i)\b((?:парол|токен|секрет)\w*["']?\s*[=:]\s*)("[^"\n]*"|'[^'\n]*'|[^\s"',;&<>]+)""")
-_FLAG_SECRET = re.compile(r"""(?i)(--(?:[a-z0-9]+-)*(?:password|passwd|pass|token|secret|api-?key)\s+)(?!-)("[^"\n]*"|'[^'\n]*'|\S+)""")
-_CURL_USER = re.compile(r"""(?i)(\bcurl\b[^\n]*?\s(?:-u|--user)[\s=]+["']?[^\s:"']+:)[^\s"']+""")
-_URL_PASS = re.compile(r"(\b[A-Za-z][A-Za-z0-9+.-]*://[^\s/:@]*:)[^\s/]+@")   # up to the LAST @: the password may hold one
-_MYSQL_P = re.compile(r"""(\bmysql(?:dump)?\b[^\n|;&]*?\s-p)("[^"\n]*"|'[^'\n]*'|[^\s"'-]\S*)""")
-_BEARER = re.compile(r"(?i)\b(Bearer\s+)[A-Za-z0-9._~+/=-]{6,}")
+_ASSIGNED = re.compile(r"""(?i)((?:KEY|SECRET|TOKEN|PASSWORD|PASSWD|PWD|CREDENTIAL|(?<![A-Za-z])PASS(?![A-Za-z])"""
+                       r"""|(?<![A-Za-z])AUTH(?:ORIZATION)?(?![A-Za-z]))[A-Za-z0-9_.-]{0,64}"""
+                       r"""["']?\s{0,8}[=:]\s{0,8})(?:(?:Bearer|Basic|Token|Digest|Negotiate)\s{1,8})?("[^"\n]{0,512}"|'[^'\n]{0,512}'|[^\s"',;&<>]{1,512})""")
+_RU_SECRET = re.compile(r"""(?i)\b((?:парол|токен|секрет)\w{0,64}["']?\s{0,8}[=:]\s{0,8})("[^"\n]{0,512}"|'[^'\n]{0,512}'|[^\s"',;&<>]{1,512})""")
+_FLAG_SECRET = re.compile(r"""(?i)(--(?:[a-z0-9]{1,32}-){0,4}(?:password|passwd|pass|token|secret|api-?key)\s{1,8})(?!-)("[^"\n]{0,512}"|'[^'\n]{0,512}'|\S{1,512})""")
+_CURL_USER = re.compile(r"""(?i)(\bcurl\b[^\n]{0,300}?\s(?:-u|--user)[\s=]{1,8}["']?[^\s:"']{1,128}:)[^\s"']{1,512}""")
+_URL_PASS = re.compile(r"(\b[A-Za-z][A-Za-z0-9+.-]{0,31}://[^\s/:@]{0,128}:)[^\s/]{1,512}@")   # up to the LAST @: the password may hold one
+_MYSQL_P = re.compile(r"""(\bmysql(?:dump)?\b[^\n|;&]{0,200}?\s-p)("[^"\n]{0,512}"|'[^'\n]{0,512}'|[^\s"'-]\S{0,511})""")
+_BEARER = re.compile(r"(?i)\b(Bearer\s{1,8})[A-Za-z0-9._~+/=-]{6,512}")
 
 
 def redact(text: str) -> str:
@@ -600,7 +601,7 @@ def _mask_long(m: "re.Match[str]") -> str:
 
 
 def _feed_text(text: str) -> str:
-    text = redact(text.strip())
+    text = redact(text.strip()[: SESSION_TEXT + 256])   # cut first, then mask: bounded work per text
     return text if len(text) <= SESSION_TEXT else text[: SESSION_TEXT - 1] + "…"
 
 
