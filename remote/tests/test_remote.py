@@ -1924,7 +1924,7 @@ class SessionFeed(ServerCase):
         import time
         hexs = "-".join(["deadbeef"] * 2600)                 # ~23 KB hyphenated hex
         parts = [hexs] * 4 + ["a." * 20000] * 2 + ["mysql " + "-p" * 20000] * 2 + ["x://u:p@" * 10000] * 2 \
-            + ["curl -u " + "a" * 30000, "KEY" * 20000, "a-" * 20000 + "KEY=", "Bearer " + "A" * 30000]
+            + ["curl -u " + "a" * 30000, "KEY" * 20000, "a-" * 20000 + "KEY=", "Bearer " + "A" * 30000]             + ["=a" * 2000 + ".b", "/a" * 2000 + ".b", "a-" * 2000 + "a"] * 20
         self.assertGreater(sum(map(len, parts)), 300_000)
         t = time.perf_counter()
         for part in parts:
@@ -1932,6 +1932,27 @@ class SessionFeed(ServerCase):
         raw = b"\n".join(user(part).encode("utf-8") for part in parts)
         ar.session_entries(raw)
         self.assertLess(time.perf_counter() - t, 1.0)
+
+    def test_read_session_fast_on_adversarial_replies(self):
+        import time
+        evil = "=a" * 2100 + ".b"
+        self.file.write_text("".join(user(evil) for _ in range(600)), encoding="utf-8")
+        t = time.perf_counter()
+        ar.read_session(self.file, None, SID)
+        self.assertLess(time.perf_counter() - t, 3.0)
+
+    def test_read_session_pages_through_many_new_entries(self):
+        old = user("old")
+        self.file.write_text(old, encoding="utf-8")
+        first = ar.read_session(self.file, None, SID)
+        self.file.write_text(old + "".join(user("m%d" % i) for i in range(400)), encoding="utf-8")
+        a = ar.read_session(self.file, first["cursor"], SID)
+        b = ar.read_session(self.file, a["cursor"], SID)
+        c = ar.read_session(self.file, b["cursor"], SID)
+        self.assertFalse(a.get("reset"))
+        self.assertEqual([e["text"] for e in a["entries"] + b["entries"]], ["m%d" % i for i in range(400)])
+        self.assertEqual(len(a["entries"]), ar.SESSION_ENTRIES)
+        self.assertEqual(c["entries"], [])
 
     def test_discovery_is_exact_and_contained(self):
         self.assertEqual(ar.find_transcript(SID), None)
