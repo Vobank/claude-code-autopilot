@@ -1738,7 +1738,47 @@ class SessionFeed(ServerCase):
         self.assertEqual(self.feed(more["cursor"])[1]["entries"], [])
         self.assertEqual(self.feed("abc")[0], 400)
         self.assertEqual(self.feed(-1)[0], 400)
-        self.assertTrue(self.feed(10 ** 9)[1].get("reset"))   # a file replaced by a shorter one
+        self.assertTrue(self.feed(f"{SID}:{10 ** 9}")[1].get("reset"))   # a file replaced by a shorter one
+        self.assertTrue(self.feed(10 ** 9)[1].get("reset"))
+        self.assertTrue(self.feed(f"otherses1:{first['cursor'].split(':')[1]}")[1].get("reset"))   # another session
+        self.assertTrue(first["cursor"].startswith(SID + ":"))
+
+    def test_bash_mode_hooks_and_compact_summaries_are_left_out(self):
+        self.file.write_text(
+            user("<bash-input>cat .env</bash-input>")
+            + user("<bash-stdout>DB_PASSWORD=hunter2</bash-stdout><bash-stderr></bash-stderr>")
+            + user("<user-prompt-submit-hook>HOOKLEAK</user-prompt-submit-hook>")
+            + user("look <bash-stdout>DB_PASSWORD=hunter2</bash-stdout> here")
+            + tline(type="user", isCompactSummary=True, message={"content": "COMPACTLEAK"})
+            + tline(type="user", isVisibleInTranscriptOnly=True, message={"content": "VISLEAK"})
+            + user("visible"), encoding="utf-8")
+        self.turn_on()
+        data = self.feed()[1]
+        body = json.dumps(data)
+        for leak in ("hunter2", "cat .env", "HOOKLEAK", "COMPACTLEAK", "VISLEAK"):
+            self.assertNotIn(leak, body)
+        self.assertEqual([e["text"] for e in data["entries"]], ["look  here", "visible"])
+
+    def test_redaction_named_values_and_vendor_keys(self):
+        cases = {
+            "AWS_SECRET_ACCESS_KEY=wJalrXUtnFEMI/K7MDENG/bPxRfiCYEXAMPLEKEY": "wJalr",
+            "STRIPE=sk_live_51HabcdefGHIJKLMNOP": "51Habc",
+            "password=hunter2": "hunter2",
+            "api_key: abc123": "abc123",
+            "postgres://u:p4ssw0rd@h/db": "p4ssw0rd",
+            "Authorization: Bearer abc.def.ghi": "abc.def",
+            "curl -H 'Bearer abc.def.ghi'": "abc.def",
+            "glpat-abcdefghijklmnopqrst": "abcdefghij",
+            "xoxb-1234567890-abcdefgh": "1234567890",
+            "rk_test_abcdefghijkl": "abcdefghij",
+            "AIzaSyA1234567890abcdefghijklmnopqrstuvw": "SyA1234",
+            "-----BEGIN RSA PRIVATE KEY-----\nMIIEabc\n-----END RSA PRIVATE KEY-----": "MIIEabc",
+            "token=" + "A1b2" * 10: "A1b2A1b2",
+        }
+        for src, secret in cases.items():
+            self.assertNotIn(secret, ar.redact(src), src)
+        self.assertIn("postgres://u:***@h/db", ar.redact("postgres://u:p@h/db"))
+        self.assertEqual(ar.redact("a keyboard and plain words"), "a keyboard and plain words")
 
     def test_tail_only_when_file_is_huge(self):
         big = user("old") + user("x" * 1000) * 3000 + user("last")

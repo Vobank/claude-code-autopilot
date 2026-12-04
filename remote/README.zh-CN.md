@@ -84,4 +84,4 @@ python3 remote/server/autopilot_remote.py --project . --local --host https://<pc
 
 完整文档：[README.md（英文）](README.md)
 
-**会话视图**:项目卡片中的只读“会话(实时)”区(`GET /api/session`,每 3 秒刷新)显示终端里 Claude 在做什么:你的提示、Claude 的回复,以及每次工具调用一行(名称和描述)。刻意不显示命令输出、文件内容和工具输入,因为机密常在其中;明显的密钥会被遮盖。
+**会话视图**:项目卡片中的只读“会话(实时)”区(`GET /api/session`,每 3 秒刷新)显示终端里 Claude 在做什么:你的提示、Claude 的回复,以及每次工具调用一行(名称和描述)。刻意不显示命令输出、文件内容和工具输入,因为机密常在其中;明显的密钥会被遮盖。尽力而为:Claude 自己的回复可能引用文件内容。

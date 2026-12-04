@@ -84,4 +84,4 @@ Un ordenador apagado no puede responder al teléfono. [vobank-wake](https://gith
 
 Documentación completa: [README.md (inglés)](README.md)
 
-**Vista de sesión**: la sección de solo lectura «Sesión (en vivo)» de cada proyecto (`GET /api/session`, se actualiza cada 3 s) muestra lo que Claude hace en la terminal: tus mensajes, sus respuestas y una línea por llamada a herramienta (nombre y descripción). A propósito no muestra salidas de comandos, contenido de archivos ni entradas de herramientas, porque ahí viven los secretos; las claves evidentes se enmascaran.
+**Vista de sesión**: la sección de solo lectura «Sesión (en vivo)» de cada proyecto (`GET /api/session`, se actualiza cada 3 s) muestra lo que Claude hace en la terminal: tus mensajes, sus respuestas y una línea por llamada a herramienta (nombre y descripción). A propósito no muestra salidas de comandos, contenido de archivos ni entradas de herramientas, porque ahí viven los secretos; las claves evidentes se enmascaran. Es un esfuerzo razonable: las propias respuestas de Claude pueden citar contenido de archivos.

@@ -84,4 +84,4 @@ Un ordinateur éteint ne peut pas répondre au téléphone. [vobank-wake](https:
 
 Documentation complète : [README.md (anglais)](README.md)
 
-**Vue de la session** : la section en lecture seule « Session (en direct) » de chaque projet (`GET /api/session`, actualisée toutes les 3 s) montre ce que Claude fait dans le terminal : vos messages, ses réponses et une ligne par appel d’outil (nom et description). Les sorties de commandes, le contenu des fichiers et les entrées des outils ne sont volontairement jamais affichés, car c’est là que se trouvent les secrets ; les clés évidentes sont masquées.
+**Vue de la session** : la section en lecture seule « Session (en direct) » de chaque projet (`GET /api/session`, actualisée toutes les 3 s) montre ce que Claude fait dans le terminal : vos messages, ses réponses et une ligne par appel d’outil (nom et description). Les sorties de commandes, le contenu des fichiers et les entrées des outils ne sont volontairement jamais affichés, car c’est là que se trouvent les secrets ; les clés évidentes sont masquées. Au mieux : les réponses de Claude peuvent citer le contenu de fichiers.

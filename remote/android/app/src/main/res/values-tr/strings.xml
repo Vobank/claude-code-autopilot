@@ -9,4 +9,5 @@
     <string name="pair_message">Uygulama %1$s cihazına bağlansın mı? Bunu yalnızca kodu az önce kendi bilgisayarında taradıysan yap.</string>
     <string name="wake_title">Uyandırma rölesi kaydedilsin mi?</string>
     <string name="wake_message">%1$s, PC’nizi açan röle olarak kaydedilsin mi? Bunu yalnızca kodunu az önce taradıysanız yapın.</string>
+    <string name="wake_replace_message">Kayıtlı röle %1$s, %2$s ile değiştirilsin mi?</string>
 </resources>

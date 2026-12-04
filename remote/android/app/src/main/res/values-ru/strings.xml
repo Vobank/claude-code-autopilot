@@ -9,4 +9,5 @@
     <string name="pair_message">Подключить приложение к %1$s? Соглашайся, только если ты сам только что отсканировал код на своём компьютере.</string>
     <string name="wake_title">Сохранить relay пробуждения?</string>
     <string name="wake_message">Сохранить %1$s как relay, который включает ваш ПК? Делайте это, только если вы сами только что отсканировали его код.</string>
+    <string name="wake_replace_message">Заменить сохранённый relay %1$s на %2$s?</string>
 </resources>
