@@ -824,7 +824,7 @@ if [ "$family" = 1 ]; then
       esac
     done < "$vb"
     if [ -n "$pbad" ]; then
-      warn "family profile $vb does not parse ($pbad): fresh-web and arms ignore the whole file" "fix: every line is a [section] header, key = value, a comment (# or ;) or a continuation; check with: fresh-web doctor"
+      warn "family profile $vb does not parse ($pbad): autopilot, fresh-web and arms ignore the whole file" "fix: every line is a [section] header, key = value, a comment (# or ;) or a continuation; check with: fresh-web doctor"
     else
       ok "family profile $vb: [fresh-web] ${pfw:-nothing}; [arms] ${par:-nothing} (each product's doctor shows what it took)"
     fi
@@ -832,7 +832,7 @@ if [ "$family" = 1 ]; then
     [ -z "$fwweak" ] || warn "family profile sets fresh-web keys that can weaken safety: $fwweak" "check you want them: fresh-web takes them only from a file no other user can write (POSIX)"
     [ -z "$armweak" ] || warn "family profile sets arms keys that can weaken host safety: $armweak" "check you want them: arms takes them only from a file no other user can write (POSIX), and host control still needs Allow"
     [ -z "$pap" ] || warn "family profile sets autopilot keys: $pap (autopilot.conf wins for every key it sets; on Linux/macOS only from a file no other user can write)" "check you want them: they can change limits and guards (see $cfgdir/autopilot.conf for what wins)"
-    [ -z "$pother" ] || warn "family profile has sections no product reads: $pother" "fix: use [fresh-web], [arms] (autopilot: autopilot.conf)"
+    [ -z "$pother" ] || warn "family profile has sections no product reads: $pother" "fix: use [autopilot], [fresh-web], [arms]"
   fi
 
   # 6. fresh-web and arms: configured where the user, not a repository, decides. MCP server names come from the user

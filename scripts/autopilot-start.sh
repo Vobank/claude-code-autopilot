@@ -70,48 +70,72 @@ sid="${CLAUDE_CODE_SESSION_ID:-${CLAUDE_SESSION_ID:-}}"
 case "$sid" in *[!A-Za-z0-9_-]*) sid="" ;; esac
 
 cfg="${CLAUDE_CONFIG_DIR:-$HOME/.claude}"; cfg="${cfg%/}"; winpath "$cfg"; cfg="$R"
-# confcat: the effective autopilot.conf, one setting per line: autopilot.conf itself, then the [autopilot] section of the
-# family profile <config>/vobank.conf as key=value lines for the keys autopilot.conf does not set (schedule= counts as
-# one key) — autopilot.conf always wins, whatever order a reader resolves. The profile is read the way fresh-web and arms
-# read theirs: not a link, at most 64 KiB, the section name in any case, "key = value" or "key: value", # and ; comments,
-# continuation lines skipped. Every autopilot key can loosen a limit or a guard, so on POSIX the section counts only when
-# the file and its folder are the user's own and not group- or world-writable (Windows has no cheap check).
-confcat() {   # confcat [config folder, default $cfgdir]
-  local cd="${1:-$cfgdir}" ln k val sec=0 prev=0 have=" " n=0 h
-  local f="$cd/autopilot.conf" v="$cd/vobank.conf"
-  if [ -f "$f" ] && [ ! -L "$f" ]; then
+# confcat: the effective autopilot.conf, one setting per line: autopilot.conf itself (a link is followed, as before),
+# then the [autopilot] section of the family profile <config>/vobank.conf as key=value lines for the keys autopilot.conf
+# does not set. autopilot.conf wins in meaning too: the profile's schedule counts only when autopilot.conf sets none of
+# five_hour_limit, weekly_limit and schedule. The profile is read exactly as fresh-web and arms read theirs
+# (vobank_conf.py): a file that does not parse (a line before any section, a header without "]") or is a link, over
+# 64 KiB or in a relative CLAUDE_CONFIG_DIR is ignored as a whole; section names in any case; "key = value" or
+# "key: value"; # and ; comments; keys lower-cased; quotes stripped; the last value of a key wins; a key whose value
+# goes on to a continuation line is dropped. Every autopilot key can loosen a limit or a guard, so on POSIX the section
+# counts only when the file and its folder are the user's own and not group- or world-writable (no check on Windows).
+confcat() {   # confcat [config folder, default $cfgdir] [autopilot.conf path, default <folder>/autopilot.conf]
+  local cd="${1:-$cfgdir}" ln k val h sec=0 last="" have=" " n=0 out="" cr=$'\r' bom=$'\xef\xbb\xbf' nl=$'\n'
+  local f="${2:-$cd/autopilot.conf}" v="$cd/vobank.conf" bad=0 limits=0
+  if [ -f "$f" ]; then
     while IFS= read -r ln || [ -n "$ln" ]; do
       printf '%s\n' "$ln"
-      ln="${ln#$'\xef\xbb\xbf'}"; ln="${ln%%#*}"; k="${ln%%=*}"; k="${k//[[:space:]]/}"
+      ln="${ln#"$bom"}"; ln="${ln%%#*}"; k="${ln%%=*}"; k="${k//[[:space:]]/}"
       case "$ln" in *=*) [ -n "$k" ] && have="$have$k " ;; esac
     done < "$f"
   fi
+  case "$cd" in /*|[A-Za-z]:[/\\]*) ;; *) return 0 ;; esac   # a relative config folder: no profile (it may be a repository)
   [ -f "$v" ] && [ ! -L "$v" ] || return 0
-  n="$(wc -c < "$v" 2>/dev/null)"; n="${n//[!0-9]/}"; [ -n "$n" ] && [ "$n" -le 65536 ] || return 0
-  case "$(uname -s 2>/dev/null)" in MINGW*|MSYS*|CYGWIN*) ;; *)
-    [ -z "$(find "$v" "$cd" -maxdepth 0 \( ! -uid "$(id -u 2>/dev/null)" -o -perm -020 -o -perm -002 \) 2>/dev/null)" ] || return 0 ;;
+  case "${OSTYPE:-}" in msys*|cygwin*|win*)
+      [ -z "$(find "$v" -maxdepth 0 -size +64k 2>/dev/null)" ] || return 0 ;;
+    *)  out="$(find -H "$v" "$cd/." -maxdepth 0 \( -size +64k -o ! -uid "${EUID:-x}" -o -perm -020 -o -perm -002 \) 2>/dev/null)" || return 0
+        [ -z "$out" ] || return 0 ;;
   esac
-  n=0
+  case " $have " in *" five_hour_limit "*|*" weekly_limit "*|*" schedule "*) limits=1 ;; esac
+  out=""
   while IFS= read -r ln || [ -n "$ln" ]; do
     n=$((n + 1)); [ "$n" -le 2000 ] || break
-    ln="${ln%$'\r'}"; ln="${ln#$'\xef\xbb\xbf'}"
-    case "$ln" in [[:space:]]*) [ "$prev" = 1 ] && continue ;; esac   # a continuation of the previous value
-    ln="${ln#"${ln%%[![:space:]]*}"}"
+    ln="${ln%"$cr"}"; ln="${ln#"$bom"}"
+    case "$ln" in [[:space:]]*)   # a continuation line: its key's value would hold a line break, which drops the key
+        if [ -n "${ln//[[:space:]]/}" ] && [ -n "$last" ]; then out="$out-$last$nl"; fi; continue ;; esac
     case "$ln" in ""|"#"*|";"*) continue ;; esac
     if [ "${ln:0:1}" = "[" ]; then
-      h="${ln%%[[:space:]][#;]*}"; h="${h#[}"; h="${h%]*}"; h="${h#"${h%%[![:space:]]*}"}"; h="${h%"${h##*[![:space:]]}"}"
-      case "$h" in [Aa][Uu][Tt][Oo][Pp][Ii][Ll][Oo][Tt]) sec=1 ;; *) sec=0 ;; esac
-      prev=0; continue
+      h="${ln%%[[:space:]][#;]*}"
+      case "$h" in *"]"*) ;; *) bad=1; break ;; esac
+      h="${h#[}"; h="${h%]*}"; h="${h#"${h%%[![:space:]]*}"}"; h="${h%"${h##*[![:space:]]}"}"
+      case "$h" in [Aa][Uu][Tt][Oo][Pp][Ii][Ll][Oo][Tt]) sec=1 ;; *) sec=2 ;; esac
+      last=""; continue
     fi
-    prev=1
+    [ "$sec" = 0 ] && { bad=1; break; }   # before any section: the products ignore the whole file
+    k="${ln%%[=:]*}"; [ "$k" = "$ln" ] && { bad=1; break; }
+    val="${ln#"$k"}"; val="${val#?}"; k="${k%"${k##*[![:space:]]}"}"; last=""
     [ "$sec" = 1 ] || continue
-    k="${ln%%[=:]*}"; [ "$k" = "$ln" ] && continue
-    val="${ln#"$k"}"; val="${val#?}"; k="${k%"${k##*[![:space:]]}"}"
-    case "$k" in *[!a-z0-9_]*|"") continue ;; esac   # lower-case ASCII keys only, as in autopilot.conf
+    case "$k" in *[!A-Za-z0-9_]*|"") continue ;; *[A-Z]*) k="$(printf '%s' "$k" | tr 'A-Z' 'a-z')" ;; esac
     val="${val%%[[:space:]][#;]*}"; val="${val#"${val%%[![:space:]]*}"}"; val="${val%"${val##*[![:space:]]}"}"
-    case "$have" in *" $k "*) continue ;; esac
-    printf '%s=%s\n' "$k" "$val"
+    val="${val#\"}"; val="${val%\"}"
+    out="$out+$k=$val$nl"; last="$k"
   done < "$v"
+  [ "$bad" = 1 ] && return 0
+  # Newest first: the last value of a key wins (as configparser), and a key whose last value went on to a continuation
+  # line ("-key") is dropped; autopilot.conf's keys win; the order of the remaining lines is kept.
+  local rev="" seen=" " emit=""
+  while IFS= read -r ln; do [ -n "$ln" ] && rev="$ln$nl$rev"; done <<< "$out"
+  while IFS= read -r ln; do
+    [ -n "$ln" ] || continue
+    k="${ln#?}"; k="${k%%=*}"
+    case "$seen" in *" $k "*) continue ;; esac
+    seen="$seen$k "
+    case "$ln" in -*) continue ;; esac
+    case "$have" in *" $k "*) continue ;; esac
+    [ "$k" = schedule ] && [ "$limits" = 1 ] && continue
+    emit="${ln#+}$nl$emit"
+  done <<< "$rev"
+  printf '%s' "$emit"
 }
 d="$root/.claude/autopilot"; flag="$d/on"; log="$d/log.md"; runf="$d/run"
 

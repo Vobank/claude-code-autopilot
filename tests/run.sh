@@ -980,7 +980,7 @@ rm -f "$H/.claude/vobank.conf"; fdoc
 case "$OUT" in *"commented template: docs/vobank.conf.example"*) ok "doctor: no profile points to the template" ;; *) bad "template pointer" "$OUT" ;; esac
 # Q4 review: a profile the products cannot parse, secret-looking keys, fresh-web weakening keys
 printf 'region = x\n[fresh-web]\nrender = off\n' > "$H/.claude/vobank.conf"; fdoc
-case "$OUT" in *"does not parse (line 1: not a section header nor a key = value line): fresh-web and arms ignore the whole file"*) ok "doctor: a key before any section = the file does not parse" ;; *) bad "profile parse" "$OUT" ;; esac
+case "$OUT" in *"does not parse (line 1: not a section header nor a key = value line): autopilot, fresh-web and arms ignore the whole file"*) ok "doctor: a key before any section = the file does not parse" ;; *) bad "profile parse" "$OUT" ;; esac
 printf '[fresh-web\nregion = x\n' > "$H/.claude/vobank.conf"; fdoc
 case "$OUT" in *"does not parse (line 1: a section header without ])"*) ok "doctor: a header without ] = the file does not parse" ;; *) bad "profile header" "$OUT" ;; esac
 printf '[fresh-web]\nregion = a\n  more\nallow_private = 1\nbrave_api_key = zz\n' > "$H/.claude/vobank.conf"; fdoc
@@ -2051,6 +2051,14 @@ tpre Write file_path "D:/ccfg/vobank.conf"; tasks "tainted: a write to vobank.co
 tpre Write file_path "/home/u/.config/claude/vobank.conf"; tasks "tainted: a write to vobank.conf under .config/claude asks"
 tpre Bash command "cat notes.txt >> D:/ccfg/VoBank.conf"; tasks "tainted: a shell command that mentions vobank.conf asks"
 tpre Bash command "gh repo view Vobank/fresh-web"; tquiet "tainted: the Vobank org name alone asks nothing"
+# With a family profile present the guard still works (review of the profile section: any vobank.conf switched it off)
+tcase; printf '[fresh-web]\nregion = de-DE\n' > "$H/.claude/vobank.conf"; tmark WebFetch
+tpre Write file_path ".bashrc"; tasks "taint=on in autopilot.conf + an unrelated profile: still asks"
+[ ! -s "$ERR" ] && ok "...and nothing on stderr" || bad "taint profile stderr" "$(cat "$ERR")"
+tcase; printf '# nothing here\n' > "$H/.claude/autopilot.conf"; printf '[autopilot]\ntaint = on\n' > "$H/.claude/vobank.conf"; tmark WebFetch
+tpre Write file_path ".bashrc"; tasks "taint = on in the profile's [autopilot] section turns the guard on"
+tcase; printf '[autopilot]\ntaint = off\n' > "$H/.claude/vobank.conf"; tmark WebFetch
+tpre Write file_path ".bashrc"; tasks "autopilot.conf's taint=on wins over the profile's taint = off"
 # 8.3 short names with an extension: VOBANK~1.CON is vobank.conf on Windows (verification of the profile fixes)
 tpre Write file_path "C:/Users/u/ccfg/VOBANK~1.CON"; tasks "tainted: a write through an 8.3 name with an extension asks"
 tpre Bash command "type vobank~1.con"; tasks "tainted: a command naming vobank.conf by its 8.3 name asks"
@@ -4524,8 +4532,27 @@ rm -f "$PC/vobank.conf"
 # schedule --show reads it too; every reader carries the same confcat (as the other shared functions)
 pfresh; printf 'weekly_limit=60\n' > "$PC/autopilot.conf"; printf '[autopilot]\nschedule = five<=90\nweekly_limit = 80\n' > "$PC/vobank.conf"
 OUT="$(bash "$REPO/scripts/autopilot-schedule.sh" --show "$PC/autopilot.conf" 2>&1)"
-case "$OUT" in *"five_limit=90"*"week_limit=60"*) ok "profile: schedule --show takes the profile's schedule, autopilot.conf's weekly_limit" ;; *) bad "profile schedule show" "$OUT" ;; esac
+case "$OUT" in *"five_limit=70"*"week_limit=60"*) ok "profile: with weekly_limit in autopilot.conf the profile's schedule does not count" ;; *) bad "profile schedule show" "$OUT" ;; esac
+printf 'daily_budget=7\n' > "$PC/autopilot.conf"
+OUT="$(bash "$REPO/scripts/autopilot-schedule.sh" --show "$PC/autopilot.conf" 2>&1)"
+case "$OUT" in *"five_limit=90"*"week_limit=80"*) ok "profile: without limits in autopilot.conf the profile's schedule and weekly_limit count" ;; *) bad "profile schedule applies" "$OUT" ;; esac
 rm -f "$PC/vobank.conf"
+# review of the profile section: autopilot.conf wins in meaning, the profile means the same as in fresh-web and arms
+SHOWP() { bash "$REPO/scripts/autopilot-schedule.sh" --show "${1:-$PC/autopilot.conf}" 2>&1; }
+pfresh; printf 'weekly_limit=50\nfive_hour_limit=40\n' > "$PC/autopilot.conf"; printf '[autopilot]\nschedule = always five<=100 burn\n' > "$PC/vobank.conf"
+OUT="$(SHOWP)"; case "$OUT" in *"five_limit=40"*"week_limit=50"*"burn=0"*) ok "profile: its schedule cannot override limits autopilot.conf sets" ;; *) bad "profile schedule vs limits" "$OUT" ;; esac
+printf 'five_hour_limit=20\n' > "$C/real.conf"; rm -f "$PC/autopilot.conf"; rm -f "$PC/vobank.conf"
+if mklink "$C/real.conf" "$PC/autopilot.conf"; then OUT="$(SHOWP)"; case "$OUT" in *"five_limit=20"*) ok "a symlinked autopilot.conf (dotfiles) is still read" ;; *) bad "linked autopilot.conf" "$OUT" ;; esac
+else ok "linked autopilot.conf (skipped: no symlinks here)"; fi
+rm -f "$PC/autopilot.conf"; printf 'five_hour_limit=20\n' > "$PC/trial.conf"; printf '[autopilot]\nfive_hour_limit = 30\n' > "$PC/vobank.conf"
+OUT="$(SHOWP "$PC/trial.conf")"; case "$OUT" in *"five_limit=20"*) ok "schedule --show <file> reads that file, then the profile" ;; *) bad "--show file" "$OUT" ;; esac
+printf 'five_hour_limit=45\n[autopilot]\nfive_hour_limit = 30\n' > "$PC/vobank.conf"
+OUT="$(SHOWP "$PC/none.conf")"; case "$OUT" in *"five_limit=70"*) ok "profile: a file that does not parse (a key before any section) is ignored as a whole" ;; *) bad "profile parse" "$OUT" ;; esac
+printf '[Autopilot]\nFive_Hour_Limit = "35"\nfive_hour_limit = 33\n[autopilot]\nfive_hour_limit: 31   # last wins\n' > "$PC/vobank.conf"
+OUT="$(SHOWP "$PC/none.conf")"; case "$OUT" in *"five_limit=31"*) ok "profile: keys any case, quotes stripped, the last value wins (as configparser)" ;; *) bad "profile last wins" "$OUT" ;; esac
+printf '[autopilot]\nfive_hour_limit = 35\n  continued\n' > "$PC/vobank.conf"
+OUT="$(SHOWP "$PC/none.conf")"; case "$OUT" in *"five_limit=70"*) ok "profile: a value that goes on to a continuation line is dropped (as the products do)" ;; *) bad "profile continuation" "$OUT" ;; esac
+rm -f "$PC/vobank.conf" "$PC/trial.conf"
 ccref="$(sed -n '/^confcat() {/,/^}/p' "$REPO/scripts/autopilot-stop.sh")"; ccbad=""
 for f in start statusline taint report canary verify-bar; do
   [ "$(sed -n '/^confcat() {/,/^}/p' "$REPO/scripts/autopilot-$f.sh")" = "$ccref" ] || ccbad="$ccbad $f"

@@ -20,11 +20,13 @@ these versions; this section becomes `[2.1.0]` on release.
 ### Added (autopilot reads the family profile, 04.12)
 
 - Autopilot reads the `[autopilot]` section of `~/.claude/vobank.conf` for the keys `~/.claude/autopilot.conf` does
-  not set (`autopilot.conf` always wins; several `schedule` lines count as one key). One shared reader, `confcat`, in
+  not set (`autopilot.conf` always wins, in meaning too: the profile's `schedule` counts only when `autopilot.conf` sets no
+  `five_hour_limit`, `weekly_limit` or `schedule`). One shared reader, `confcat`, in
   every script that reads the settings (hook, start, status line, schedule --show, taint guard, report, canary,
   verify-bar; a test keeps the copies identical); the taint guard reads the profile only when it exists (it runs on
   every tool call). The profile is read as fresh-web and arms read theirs (no link, at most 64 KiB, the section name
-  in any case, comments, continuation lines skipped); since every autopilot key can loosen a limit or a guard, on
+  in any case, keys lower-cased, quotes stripped, the last value wins, a file that does not parse ignored as a whole, a
+  relative CLAUDE_CONFIG_DIR read as no profile); a symlinked `autopilot.conf` is still followed; since every autopilot key can loosen a limit or a guard, on
   Linux/macOS the section counts only when no other user can write the file or its folder. `doctor --family` lists
   the keys it sets; the template has an `[autopilot]` section.
 
