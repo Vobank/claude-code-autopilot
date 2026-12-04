@@ -793,28 +793,30 @@ if [ "$family" = 1 ]; then
   vb="$cfgdir/vobank.conf"
   case "$cfgdir" in /*|[A-Za-z]:[/\\]*|\\\\*|"~"|"~/"*) vrel=0 ;; *) vrel=1 ;; esac   # as the products' profile_path: UNC and ~ count
   case "$cfgdir" in "~"|"~/"*) vb="$HOME${cfgdir#"~"}/vobank.conf" ;; esac
-  if [ "$vrel" = 1 ]; then warn "CLAUDE_CONFIG_DIR is a relative path ($cfgdir): fresh-web and arms read no family profile" "fix: set CLAUDE_CONFIG_DIR to an absolute path"
+  if [ "$vrel" = 1 ]; then warn "CLAUDE_CONFIG_DIR is a relative path ($cfgdir): autopilot, fresh-web and arms read no family profile" "fix: set CLAUDE_CONFIG_DIR to an absolute path"
   elif [ -L "$vb" ]; then warn "family profile $vb is a symbolic link: every product ignores it" "fix: make it a regular file"
   elif [ ! -f "$vb" ]; then ok "family profile: none ($vb is optional; environment variables and autopilot.conf work without it; a commented template: docs/vobank.conf.example in the autopilot repository)"
   elif [ "$(wc -c < "$vb" 2>/dev/null | tr -d ' ')" -gt 65536 ]; then warn "family profile $vb is larger than 64 KiB: every product ignores it" "fix: keep only the settings you need"
   else
     sec=""; pfw=""; par=""; pap=""; pother=""; n=0; armsafe=" max_side settle_ms draw_cursor auto_screenshot world_start_timeout world_idle_stop_min sandbox_memory_mb "; armweak=""
-    fwweak=""; psecret=""; pbad=""; insec=0; prevkey=0
+    fwweak=""; psecret=""; pbad=""; insec=0; prevkey=0; ki=0
     while IFS= read -r ln || [ -n "$ln" ]; do
       n=$((n + 1)); [ "$n" -le 2000 ] || break
       ln="${ln%$'\r'}"; ln="${ln#$'\xef\xbb\xbf'}"
-      case "$ln" in [[:space:]]*) [ "$prevkey" = 1 ] && continue ;; esac   # after a key: a continuation line (its value goes on), not a key
-      ln="${ln#"${ln%%[![:space:]]*}"}"
-      case "$ln" in ""|"#"*|";"*) continue ;;
-        "["*) h="${ln%%[[:space:]][#;]*}"; case "$h" in *"]"*) ;; *) pbad="${pbad:-line $n: a section header without ]}"; continue ;; esac   # configparser: comment out, then [name] up to the last ]
-          insec=1; prevkey=0
+      pt="${ln#"${ln%%[![:space:]]*}"}"; pind=$(( ${#ln} - ${#pt} )); ln="$pt"
+      case "$ln" in ""|"#"*|";"*) continue ;; esac   # blank and comment lines, indented or not
+      [ "$prevkey" = 1 ] && [ "$pind" -gt "$ki" ] && continue   # indented deeper than its key: the value goes on, not a key
+      case "$ln" in
+        "["*) h="${ln%%[[:space:]][#;]*}"; case "$h" in "["?*"]"*) ;; *) pbad="${pbad:-line $n: a section header without ] or without a name}"; continue ;; esac   # configparser: comment out, then [name] up to the last ]
+          insec=1; prevkey=0; ki=0
           sec="${h#[}"; sec="${sec%]*}"; sec="${sec#"${sec%%[![:space:]]*}"}"; sec="${sec%"${sec##*[![:space:]]}"}"   # any case, as the products read it
           case "$sec" in [Ff][Rr][Ee][Ss][Hh]-[Ww][Ee][Bb]) sec=fresh-web ;; [Aa][Rr][Mm][Ss]) sec=arms ;; [Aa][Uu][Tt][Oo][Pp][Ii][Ll][Oo][Tt]) sec=autopilot ;;
             *) sane "$sec"; pother="$pother${pother:+, }[$R]"; sec="" ;; esac; continue ;;
       esac
       k="${ln%%[=:]*}"; k="${k%"${k##*[![:space:]]}"}"
       if [ "$insec" = 0 ] || [ "$k" = "$ln" ]; then pbad="${pbad:-line $n: not a section header nor a key = value line}"; continue; fi
-      prevkey=1
+      [ -n "$k" ] || { pbad="${pbad:-line $n: a value without a key}"; continue; }
+      prevkey=1; ki="$pind"
       case "$k" in *[!A-Za-z0-9_-]*|"") k="(odd key)" ;; *[A-Z]*) k="$(printf '%s' "$k" | tr 'A-Z' 'a-z')" ;; esac
       case "$k" in *key|*token|*secret|*password|*passwd) [ -n "$sec" ] && psecret="$psecret${psecret:+, }$k" ;; esac
       case "$sec" in
