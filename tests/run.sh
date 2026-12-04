@@ -962,7 +962,7 @@ fake() { printf '#!/bin/sh\n%s\n' "$2" > "$FB/$1"; chmod +x "$FB/$1"; }
 fam_case() { doc_case; FB="$C/bin"; mkdir -p "$FB" "$C/win/System32"; fake python3 'echo 3.12'; FOS=Linux; }
 # The probe runs the interpreter: a fake that prints a version for -c is accepted, one that fails is not.
 fam_case; before="$(snap)"; fdoc
-case "$OUT" in *"family (fresh-web, arms, remote; read-only)"*) ok "--family: the family section is printed" ;; *) bad "family section" "$OUT" ;; esac
+case "$OUT" in *"family (fresh-web, arms, remote, wake; read-only)"*) ok "--family: the family section is printed" ;; *) bad "family section" "$OUT" ;; esac
 [ "$(snap)" = "$before" ] && ok "--family is read-only: no file changed" || bad "family wrote" "$(diff <(echo "$before") <(snap) | head -5)"
 case "$OUT" in *"python 3.12 (python3)"*) ok "family: Python 3.9+ found" ;; *) bad "family python" "$OUT" ;; esac
 # The family profile (vobank.conf): optional; its sections and keys listed (BOM and CRLF read), weakening arms keys, an

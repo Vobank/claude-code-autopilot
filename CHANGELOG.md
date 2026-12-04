@@ -7,6 +7,12 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions follo
 Next release: autopilot 2.1.0 (the Stop hook's behaviour changed), autopilot-panel 0.2.0, autopilot-remote 0.2.0. The manifests already carry
 these versions; this section becomes `[2.1.0]` on release.
 
+### Changed (docs: wake)
+
+- Phone app README (all 12 languages): the relay runs on a Raspberry Pi, an old Android phone or a NAS (not a router:
+  home routers cannot run it); the **Computer off? Turn it on** link on the app's no-connection banner is described;
+  homes without an always-on device are pointed to vobank-wake's check-in mode.
+
 ### Added (doctor: wake)
 
 - `/autopilot:doctor --family` also reports the new family member `wake` (turn the PC on from anywhere): installed or not
@@ -18,7 +24,8 @@ these versions; this section becomes `[2.1.0]` on release.
 - `references/parallel.md`: how autopilot fans out independent work to several helper agents at once (disjoint files,
   one integrator, a scout map, tight briefs, long runs only in the main session) and how many (`lanes`, default 3, max 6,
   lowered to 2 above 50% and 1 above 70% of the 5-hour window). New `autopilot.conf` key `lanes` (and in the
-  `[autopilot]` profile section); `/autopilot:doctor` validates it. Advisory: the hook does not enforce it.
+  `[autopilot]` profile section); `/autopilot:doctor` validates it, and `autopilot-start.sh` prints the value in effect
+  as a `lanes: N` line (so a profile value reaches the model too). Advisory: the hook does not enforce it.
 
 ### Added (remote: Session view, pairing page)
 

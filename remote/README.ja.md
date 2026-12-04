@@ -54,7 +54,7 @@ python3 remote/server/autopilot_remote.py --project . --local --host https://<pc
 
 ## 電源が切れている PC を起動する(任意、vobank-wake)
 
-電源が切れたパソコンはスマホに応答できません。[vobank-wake](https://github.com/Vobank/vobank-wake)(`/plugin install wake@vobank`)は別のプログラムで、自宅で常時稼働する小さな中継機(ルーター、Raspberry Pi、古いスマホ)が Wake-on-LAN パケットを送ります。そのペアリングリンク(`vobank-wake://pair?...`、QR コードが表示されます)を Android アプリで開くと、「パソコンに接続できません」画面に **PC の電源を入れる** ボタンが加わり、署名付きリクエストを行うリレー自身のページが開きます。**ウェイクリレーを削除** で取り消せます。PWA は案内するだけで(PWA は PC が配信するため)、使わない場合は何も変わりません。
+電源が切れたパソコンはスマホに応答できません。[vobank-wake](https://github.com/Vobank/vobank-wake)(`/plugin install wake@vobank`)は別のプログラムで、自宅で常時稼働する小さな中継機(Raspberry Pi、古い Android スマホ、NAS)が Wake-on-LAN パケットを送ります。そのペアリングリンク(`vobank-wake://pair?...`、QR コードが表示されます)を Android アプリで開くと、「パソコンに接続できません」画面に **PC の電源を入れる** ボタンが加わり、署名付きリクエストを行うリレー自身のページが開きます。**ウェイクリレーを削除** で取り消せます。PWA は案内するだけで(PWA は PC が配信するため)、使わない場合は何も変わりません。リレーが保存されている間は、パソコンが応答しないときにメインページに出るバナーにも **PC の電源が切れていますか?電源を入れる** が表示され、その画面を開きます。常時オンの機器が家にない場合は、vobank-wake のチェックインモード(PC はシャットダウンせずスリープ)なら不要で、スマホ用のボタンは `checkin enable` が出します。
 
 ## サーバーオプション
 

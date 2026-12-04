@@ -54,7 +54,7 @@ python3 remote/server/autopilot_remote.py --project . --local --host https://<pc
 
 ## Kapalı PC’yi açma (isteğe bağlı, vobank-wake)
 
-Kapalı bir bilgisayar telefona yanıt veremez. [vobank-wake](https://github.com/Vobank/vobank-wake) (`/plugin install wake@vobank`) ayrı bir programdır: evde sürekli açık duran küçük bir yardımcı (router, Raspberry Pi, eski telefon) Wake-on-LAN paketini gönderir. Eşleştirme bağlantısını (`vobank-wake://pair?...`, bir QR kodu yazdırır) Android uygulamasında aç; “Bilgisayara ulaşılamıyor” ekranında röle sayfasının kendisini açan bir **PC’yi aç** düğmesi belirir, imzalı istek orada yapılır; **Uyandırma rölesini unut** onu kaldırır. PWA yalnızca bundan söz eder (PWA’yı bilgisayar sunar); kullanmazsan hiçbir şey değişmez.
+Kapalı bir bilgisayar telefona yanıt veremez. [vobank-wake](https://github.com/Vobank/vobank-wake) (`/plugin install wake@vobank`) ayrı bir programdır: evde sürekli açık duran küçük bir yardımcı (Raspberry Pi, eski Android telefon, NAS) Wake-on-LAN paketini gönderir. Eşleştirme bağlantısını (`vobank-wake://pair?...`, bir QR kodu yazdırır) Android uygulamasında aç; “Bilgisayara ulaşılamıyor” ekranında röle sayfasının kendisini açan bir **PC’yi aç** düğmesi belirir, imzalı istek orada yapılır; **Uyandırma rölesini unut** onu kaldırır. PWA yalnızca bundan söz eder (PWA’yı bilgisayar sunar); kullanmazsan hiçbir şey değişmez. Bir aktarıcı kayıtlıyken bilgisayar yanıt vermediğinde ana sayfada çıkan bant da **Bilgisayar kapalı mı? Aç** bağlantısını gösterir; bu, o ekranı açar. Evde sürekli açık bir cihaz yok mu? vobank-wake'in check-in modu (PC kapanmak yerine uykuya geçer) buna gerek duymaz; kendi telefon düğmesini `checkin enable` verir.
 
 ## Sunucu seçenekleri
 

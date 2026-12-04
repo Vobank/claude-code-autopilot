@@ -804,7 +804,7 @@ fi
 
 # --- family (--family): the rest of the Vobank family around the plugin ----------------------------------------------
 if [ "$family" = 1 ]; then
-  printf '\nfamily (fresh-web, arms, remote; read-only)\n'
+  printf '\nfamily (fresh-web, arms, remote, wake; read-only)\n'
   # AUTOPILOT_DOCTOR_OS is a test hook (tests/run.sh sets it to fake the OS name instead of uname -s); not a user setting.
   fos="${AUTOPILOT_DOCTOR_OS:-$(uname -s 2>/dev/null)}"
   case "$fos" in MINGW*|MSYS*|CYGWIN*|Windows*) fwin=1 ;; *) fwin=0 ;; esac

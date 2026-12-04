@@ -54,7 +54,7 @@ python3 remote/server/autopilot_remote.py --project . --local --host https://<pc
 
 ## 꺼진 PC 켜기(선택, vobank-wake)
 
-꺼진 컴퓨터는 휴대폰에 응답할 수 없습니다. [vobank-wake](https://github.com/Vobank/vobank-wake)(`/plugin install wake@vobank`)는 별도의 프로그램으로, 집에서 항상 켜져 있는 작은 도우미(공유기, Raspberry Pi, 오래된 휴대폰)가 Wake-on-LAN 패킷을 보냅니다. 그 페어링 링크(`vobank-wake://pair?...`, QR 코드가 출력됩니다)를 Android 앱에서 열면 “컴퓨터에 연결할 수 없습니다” 화면에 **PC 켜기** 버튼이 생기고, 서명된 요청을 보내는 릴레이 자체 페이지가 열립니다. **웨이크 릴레이 삭제** 로 다시 지울 수 있습니다. PWA는 안내만 하며(PWA는 PC가 제공하기 때문), 사용하지 않으면 아무것도 바뀌지 않습니다.
+꺼진 컴퓨터는 휴대폰에 응답할 수 없습니다. [vobank-wake](https://github.com/Vobank/vobank-wake)(`/plugin install wake@vobank`)는 별도의 프로그램으로, 집에서 항상 켜져 있는 작은 도우미(Raspberry Pi, 오래된 Android 휴대폰, NAS)가 Wake-on-LAN 패킷을 보냅니다. 그 페어링 링크(`vobank-wake://pair?...`, QR 코드가 출력됩니다)를 Android 앱에서 열면 “컴퓨터에 연결할 수 없습니다” 화면에 **PC 켜기** 버튼이 생기고, 서명된 요청을 보내는 릴레이 자체 페이지가 열립니다. **웨이크 릴레이 삭제** 로 다시 지울 수 있습니다. PWA는 안내만 하며(PWA는 PC가 제공하기 때문), 사용하지 않으면 아무것도 바뀌지 않습니다. 릴레이가 저장되어 있으면 컴퓨터가 응답하지 않을 때 메인 페이지에 나오는 배너에도 **컴퓨터가 꺼져 있나요? 켜기** 가 표시되며, 그 화면을 엽니다. 집에 항상 켜진 기기가 없나요? vobank-wake의 체크인 모드(PC가 종료 대신 절전)는 기기가 필요 없으며, 휴대폰용 버튼은 `checkin enable` 이 만들어 줍니다.
 
 ## 서버 옵션
 

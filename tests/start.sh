@@ -48,6 +48,7 @@ okif "fresh folder: a.py is in the snapshot" 'g ls-files | grep -qx a.py'
 okif "fresh folder: .claude/autopilot is excluded from git" 'grep -qxF ".claude/autopilot/" "$P/.git/info/exclude"'
 BR="$(g symbolic-ref --short HEAD)"; TG="$(printf '%s\n' "$SOUT" | sed -n 's/^tag: //p')"
 okif "fresh folder: on branch autopilot/<ts> with tag autopilot-start-<ts>" '[[ $BR =~ ^autopilot/[0-9]{8}-[0-9]{4}$ ]] && [ "$TG" = "autopilot-start-${BR#autopilot/}" ] && g rev-parse -q --verify "refs/tags/$TG" >/dev/null'
+okif "output: lanes 3 by default" 'printf "%s\n" "$SOUT" | grep -qx "lanes: 3"'
 okif "output: mode, branch, work in, log lines" 'printf "%s\n" "$SOUT" | grep -qx "mode: branch" && printf "%s\n" "$SOUT" | grep -qx "branch: $BR" && printf "%s\n" "$SOUT" | grep -q "^work in: " && printf "%s\n" "$SOUT" | grep -qx "log: new"'
 okif "flag: session, nonce; no until; never printed" 'grep -qx "session=$SID" "$A/on" && grep -qx "nonce=$NONCE1" "$A/on" && ! grep -q "^until=" "$A/on" && ! printf "%s" "$SOUT" | grep -q "$NONCE1"'
 okif "run file: tag, mode and flag= the last 6 of the nonce" 'grep -qx "tag=$TG" "$A/run" && grep -qx "mode=branch" "$A/run" && grep -qx "flag=${NONCE1: -6}" "$A/run"'
@@ -182,6 +183,10 @@ else ok "name clash (skipped: the minute changed)"; fi
 scase; grepo; printf 'five_pct=90\nfive_reset=%s\nweek_pct=10\nweek_reset=%s\nupdated=%s\n' $((NOW + 3600)) $((NOW + 400000)) "$NOW" > "$CF/autopilot-usage"; st
 want "5-hour limit at the threshold: REFUSED" 2 REFUSED
 okif "...nothing started" '[ ! -e "$A/on" ] && [ "$(g symbolic-ref --short HEAD)" = main ]'
+scase; grepo; printf '[autopilot]\nlanes = 5\n' > "$CF/vobank.conf"; st
+okif "lanes from the family profile reaches the output" '[ "$SCODE" = 0 ] && printf "%s\n" "$SOUT" | grep -qx "lanes: 5"'
+scase; grepo; printf 'lanes=9\n' > "$CF/autopilot.conf"; printf '[autopilot]\nlanes = 5\n' > "$CF/vobank.conf"; st
+okif "lanes out of range in autopilot.conf keeps 3 (the profile does not override it)" '[ "$SCODE" = 0 ] && printf "%s\n" "$SOUT" | grep -qx "lanes: 3"'
 scase; grepo; printf 'five_pct=10\nfive_reset=%s\nweek_pct=90\nweek_reset=%s\nupdated=%s\n' $((NOW + 3600)) $((NOW + 400000)) "$NOW" > "$CF/autopilot-usage"; printf 'weekly_free_days=\n' > "$CF/autopilot.conf"; st
 want "weekly limit at the threshold, no unlock: REFUSED" 2 REFUSED
 okif "...asks for yes-yes-yes" 'printf "%s" "$SOUT" | grep -q "yes-yes-yes"'
