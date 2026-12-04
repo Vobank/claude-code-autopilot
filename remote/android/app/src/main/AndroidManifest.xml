@@ -30,6 +30,13 @@
                 <category android:name="android.intent.category.BROWSABLE" />
                 <data android:scheme="autopilotremote" android:host="pair" />
             </intent-filter>
+            <!-- Optional wake relay (vobank-wake): its QR code encodes vobank-wake://pair?url=...&token=... -->
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="vobank-wake" android:host="pair" />
+            </intent-filter>
         </activity>
     </application>
 </manifest>

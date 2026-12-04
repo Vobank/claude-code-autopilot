@@ -24,7 +24,7 @@ Sans plugins Claude Code : `python3 remote/server/autopilot_remote.py --project 
 ## Appairer le téléphone
 
 1. Le serveur ouvre de lui-même une **page d'appairage** dans le navigateur de l'ordinateur. C'est un fichier local privé, `<config>/autopilot-remote/pair.html`, pas une adresse web : le serveur n'a pas d'URL d'appairage. Utilisez `--no-browser` pour ne pas l'ouvrir. Avec `--local` et sans `--host`, les QR codes pointent vers 127.0.0.1 ; définissez donc `--host` si le téléphone doit les scanner.
-2. Scannez un QR code avec l'appareil photo du téléphone : pour l'**application Android**, installez d'abord l'APK (page Releases → `autopilot-remote-<version>.apk`) ; pour le **navigateur**, l'application s'ouvre dans le navigateur et *Ajouter à l'écran d'accueil* donne une icône.
+2. Scannez le QR code du **navigateur** (le premier) avec l'appareil photo du téléphone et ouvrez le lien dans le navigateur (ne le recherchez pas) ; *Ajouter à l'écran d'accueil* donne une icône. Le code de l'**application Android** est replié sous « J'ai installé l'appli Android » : installez d'abord l'APK (page Releases → `autopilot-remote-<version>.apk`), sinon il ouvre une recherche web.
 3. Le téléphone et l'ordinateur doivent être sur le même réseau. Sous Windows, autorisez Python dans le pare-feu pour les **réseaux privés** quand on vous le demande.
 
 Pour désappairer tous les téléphones, arrêtez le serveur et relancez-le avec `--new-token`.
@@ -51,6 +51,10 @@ python3 remote/server/autopilot_remote.py --project . --local --host https://<pc
 ```
 
 `--local` n'écoute que sur cet ordinateur (Tailscale serve y redirige). `--host` est mémorisé et place cette adresse dans les QR codes d'appairage. N'exposez **pas** le serveur à l'Internet public par redirection de ports ; si vous utilisez un tunnel (p. ex. Cloudflare Tunnel), protégez-le aussi par le contrôle d'accès du tunnel.
+
+## Allumer le PC quand il est éteint (optionnel, vobank-wake)
+
+Un ordinateur éteint ne peut pas répondre au téléphone. [vobank-wake](https://github.com/Vobank/vobank-wake) (`/plugin install wake@vobank`) est un programme à part : un petit assistant toujours allumé à la maison (box, Raspberry Pi, vieux téléphone) envoie le paquet Wake-on-LAN. Ouvrez son lien d’appairage (`vobank-wake://pair?...`, il affiche un QR code) dans l’appli Android et l’écran « Ordinateur injoignable » reçoit un bouton **Allumer le PC** qui ouvre la page propre du relais, où la requête signée est faite ; **Oublier le relais de réveil** le retire. La PWA ne fait que le mentionner (c’est le PC qui sert la PWA) ; si vous ne l’utilisez pas, rien ne change.
 
 ## Options du serveur
 
@@ -79,3 +83,5 @@ python3 remote/server/autopilot_remote.py --project . --local --host https://<pc
 - **Les instructions sont une entrée de confiance par conception :** quiconque détient le jeton peut dire à Claude quoi faire, exactement comme en tapant dans le chat. Traitez la page d'appairage et `~/.claude/autopilot-remote.json` comme un mot de passe ; `--new-token` révoque tous les téléphones.
 
 Documentation complète : [README.md (anglais)](README.md)
+
+**Vue de la session** : la section en lecture seule « Session (en direct) » de chaque projet (`GET /api/session`, actualisée toutes les 3 s) montre ce que Claude fait dans le terminal : vos messages, ses réponses et une ligne par appel d’outil (nom et description). Les sorties de commandes, le contenu des fichiers et les entrées des outils ne sont volontairement jamais affichés, car c’est là que se trouvent les secrets ; les clés évidentes sont masquées. Au mieux : les réponses de Claude peuvent citer le contenu de fichiers. En cas de gros retard (plus de 400 nouvelles entrées), le serveur ne renvoie que les 400 plus récentes, sans autres pages, et la page affiche la ligne « (entrées précédentes ignorées) ».

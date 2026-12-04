@@ -24,7 +24,7 @@ Sin plugins de Claude Code: `python3 remote/server/autopilot_remote.py --project
 ## Emparejar el móvil
 
 1. El servidor abre solo una **página de emparejamiento** en el navegador del ordenador. Es un archivo local privado, `<config>/autopilot-remote/pair.html`, no una dirección web: el servidor no tiene URL de emparejamiento. Usa `--no-browser` para no abrirla. Con `--local` y sin `--host`, los códigos QR apuntan a 127.0.0.1, así que define `--host` si el móvil debe escanearlos.
-2. Escanea un código QR con la cámara del móvil: en la **app Android**, instala antes el APK (página de Releases → `autopilot-remote-<version>.apk`); en el **navegador**, se abre la app en el navegador y puedes usar *Añadir a la pantalla de inicio* para tener un icono.
+2. Escanea el código QR del **navegador** (el primero) con la cámara del móvil y abre el enlace en el navegador (no lo busques); usa *Añadir a la pantalla de inicio* para tener un icono. El código de la **app Android** está plegado bajo «Tengo la app de Android instalada»: instala antes el APK (página de Releases → `autopilot-remote-<version>.apk`); sin él abre una búsqueda web.
 3. El móvil y el ordenador deben estar en la misma red. En Windows, permite Python en el cortafuegos para **redes privadas** cuando se te pida.
 
 Para desemparejar todos los móviles, detén el servidor e inícialo de nuevo con `--new-token`.
@@ -51,6 +51,10 @@ python3 remote/server/autopilot_remote.py --project . --local --host https://<pc
 ```
 
 `--local` escucha solo en este ordenador (Tailscale serve reenvía hacia él). `--host` se recuerda y pone esa dirección en los códigos QR de emparejamiento. **No** expongas el servidor a internet público con redirección de puertos; si usas un túnel (p. ej. Cloudflare Tunnel), protégelo además con el control de acceso del túnel.
+
+## Encender el PC cuando está apagado (opcional, vobank-wake)
+
+Un ordenador apagado no puede responder al teléfono. [vobank-wake](https://github.com/Vobank/vobank-wake) (`/plugin install wake@vobank`) es un programa aparte: un pequeño ayudante siempre encendido en casa (router, Raspberry Pi, móvil viejo) envía el paquete Wake-on-LAN. Abre su enlace de emparejamiento (`vobank-wake://pair?...`, imprime un código QR) en la app de Android y la pantalla «No se puede acceder al ordenador» muestra un botón **Encender el PC** que abre la página propia del relé, donde se hace la petición firmada; **Olvidar el relé de activación** lo quita. La PWA solo lo menciona (el PC sirve la PWA); si no lo usas, nada cambia.
 
 ## Opciones del servidor
 
@@ -79,3 +83,5 @@ python3 remote/server/autopilot_remote.py --project . --local --host https://<pc
 - **Las instrucciones son entrada de confianza por diseño:** quien tenga el token puede decirle a Claude qué hacer, igual que escribiendo en el chat. Trata la página de emparejamiento y `~/.claude/autopilot-remote.json` como una contraseña; `--new-token` revoca todos los móviles.
 
 Documentación completa: [README.md (inglés)](README.md)
+
+**Vista de sesión**: la sección de solo lectura «Sesión (en vivo)» de cada proyecto (`GET /api/session`, se actualiza cada 3 s) muestra lo que Claude hace en la terminal: tus mensajes, sus respuestas y una línea por llamada a herramienta (nombre y descripción). A propósito no muestra salidas de comandos, contenido de archivos ni entradas de herramientas, porque ahí viven los secretos; las claves evidentes se enmascaran. Es un esfuerzo razonable: las propias respuestas de Claude pueden citar contenido de archivos. Con un atraso grande (más de 400 entradas nuevas) el servidor devuelve solo las 400 más recientes, sin más páginas, y la página muestra la línea «(entradas anteriores omitidas)».

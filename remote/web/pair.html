@@ -12,9 +12,10 @@
   <main>
     <section class="card">
       <p id="intro">Scan one of the codes with your phone. Your phone and this computer must be on the same network (or connected through Tailscale). This page is a private file on this computer: do not share it.</p>
+      <p class="scantip" id="scanTip">Scan with the phone's camera or QR scanner and open the link in the browser — don't search it.</p>
       <div class="qrs">
-        <div><h2 id="hApp">Android app</h2><div class="qr" id="qrApp" aria-label="QR code for the Android app"></div><p class="muted small center" id="appNote">Install the APK from GitHub Releases first, then scan with the phone camera.</p></div>
-        <div><h2 id="hWeb">Browser / home screen</h2><div class="qr" id="qrWeb" aria-label="QR code for the browser"></div><p class="muted small center" id="webNote">Opens in the browser; then use “Add to Home screen”.</p></div>
+        <div class="qrmain"><h2 id="hWeb">Browser / home screen</h2><div class="qr" id="qrWeb" aria-label="QR code for the browser"></div><p class="muted small center" id="webNote">Opens in the browser; then use “Add to Home screen”.</p></div>
+        <details class="qrapp"><summary id="appToggle">I have the Android app installed</summary><div><h2 id="hApp">Android app</h2><div class="qr" id="qrApp" aria-label="QR code for the Android app"></div><p class="muted small center" id="appNote">Install the APK from GitHub Releases first — without it this code opens a web search.</p></div></details>
       </div>
       <p class="muted small" id="linkLabel">Pairing link (keep it private — it grants control of autopilot):</p>
       <code class="link" id="link">…</code>

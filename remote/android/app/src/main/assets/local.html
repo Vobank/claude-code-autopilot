@@ -39,6 +39,13 @@
     <p data-t="o1">Check that the computer is on, the autopilot-remote server is running, and this phone is on the same network (or Tailscale is connected).</p>
     <a class="btn" href="autopilotremote://retry" data-t="retry">Try again</a>
     <a class="btn ghost" href="autopilotremote://forget" data-t="forget">Pair with another computer</a>
+    <div id="wake" hidden>
+      <h1 data-t="wkTitle">Turn on the PC</h1>
+      <p data-t="wkHint">Opens your wake relay, which can switch the computer on while it is off.</p>
+      <p><span id="wakeHost"></span></p>
+      <a class="btn" href="autopilotremote://wake" data-t="wkOpen">Turn on PC</a>
+      <a class="btn ghost" href="autopilotremote://wakeforget" data-t="wkForget">Forget the wake relay</a>
+    </div>
   </section>
   <section id="bad" hidden>
     <h1 data-t="bTitle">This pairing code is not valid</h1>
@@ -62,19 +69,23 @@
   var TT = {
     'ru': {
       wTitle: 'Подключение к компьютеру',
-      w1: 'На компьютере попроси Claude: «запусти приложение автопилота для телефона» (или запусти сервер autopilot-remote).',
+      w1: 'На компьютере попросите Claude: «запустите приложение автопилота для телефона» (или запустите сервер autopilot-remote).',
       w2: 'Страница сопряжения откроется на том компьютере сама.',
-      w3: 'Отсканируй камерой телефона QR-код «Android-приложение».',
-      wOr: 'Или вставь ссылку сопряжения (она заканчивается на #pair=…):',
+      w3: 'Отсканируйте камерой телефона QR-код «Android-приложение».',
+      wOr: 'Или вставьте ссылку сопряжения (она заканчивается на #pair=…):',
       wGo: 'Подключить',
       oTitle: 'Компьютер недоступен',
-      o1: 'Проверь, что компьютер включён, сервер autopilot-remote запущен, а телефон в той же сети (или подключён Tailscale).',
+      o1: 'Проверьте, что компьютер включён, сервер autopilot-remote запущен, а телефон в той же сети (или подключён Tailscale).',
       retry: 'Повторить',
       forget: 'Подключить другой компьютер',
       bTitle: 'Код сопряжения неверный',
-      b1: 'Открой страницу сопряжения на компьютере ещё раз и отсканируй код «Android-приложение».',
+      b1: 'Откройте страницу сопряжения на компьютере ещё раз и отсканируйте код «Android-приложение».',
       back: 'Назад',
-      bad: 'Это не ссылка сопряжения.'
+      bad: 'Это не ссылка сопряжения.',
+      wkTitle: 'Включить ПК',
+      wkHint: 'Открывает ваш ретранслятор пробуждения, который может включить выключенный компьютер.',
+      wkOpen: 'Включить ПК',
+      wkForget: 'Забыть ретранслятор пробуждения'
     },
     'zh-CN': {
       wTitle: '连接到你的电脑',
@@ -90,7 +101,11 @@
       bTitle: '此配对码无效',
       b1: '请在电脑上重新打开配对页面,并扫描“Android 应用”二维码。',
       back: '返回',
-      bad: '这不是配对链接。'
+      bad: '这不是配对链接。',
+      wkTitle: '开启电脑',
+      wkHint: '打开你的唤醒中继,它可以在电脑关机时将其开机。',
+      wkOpen: '开启电脑',
+      wkForget: '忘记唤醒中继'
     },
     'es': {
       wTitle: 'Conecta con tu ordenador',
@@ -106,7 +121,11 @@
       bTitle: 'Este código de emparejamiento no es válido',
       b1: 'Vuelve a abrir la página de emparejamiento en el ordenador y escanea el código de «App de Android».',
       back: 'Volver',
-      bad: 'Esto no es un enlace de emparejamiento.'
+      bad: 'Esto no es un enlace de emparejamiento.',
+      wkTitle: 'Encender el PC',
+      wkHint: 'Abre tu relé de activación, que puede encender el ordenador cuando está apagado.',
+      wkOpen: 'Encender el PC',
+      wkForget: 'Olvidar el relé de activación'
     },
     'pt-BR': {
       wTitle: 'Conectar ao seu computador',
@@ -122,7 +141,11 @@
       bTitle: 'Este código de pareamento não é válido',
       b1: 'Abra a página de pareamento no computador novamente e escaneie o código “App Android”.',
       back: 'Voltar',
-      bad: 'Este não é um link de pareamento.'
+      bad: 'Este não é um link de pareamento.',
+      wkTitle: 'Ligar o PC',
+      wkHint: 'Abre o seu relay de ativação, que pode ligar o computador quando ele está desligado.',
+      wkOpen: 'Ligar o PC',
+      wkForget: 'Esquecer o relay de ativação'
     },
     'de': {
       wTitle: 'Mit dem Computer verbinden',
@@ -138,7 +161,11 @@
       bTitle: 'Dieser Kopplungscode ist ungültig',
       b1: 'Öffne die Kopplungsseite auf dem Computer erneut und scanne den Code „Android-App“.',
       back: 'Zurück',
-      bad: 'Das ist kein Kopplungslink.'
+      bad: 'Das ist kein Kopplungslink.',
+      wkTitle: 'PC einschalten',
+      wkHint: 'Öffnet dein Wake-Relay, das den Computer einschalten kann, solange er aus ist.',
+      wkOpen: 'PC einschalten',
+      wkForget: 'Wake-Relay vergessen'
     },
     'fr': {
       wTitle: 'Connexion à votre ordinateur',
@@ -154,7 +181,11 @@
       bTitle: 'Ce code d’appairage n’est pas valide',
       b1: 'Rouvrez la page d’appairage sur l’ordinateur et scannez le code « Appli Android ».',
       back: 'Retour',
-      bad: 'Ce n’est pas un lien d’appairage.'
+      bad: 'Ce n’est pas un lien d’appairage.',
+      wkTitle: 'Allumer le PC',
+      wkHint: 'Ouvre votre relais de réveil, qui peut allumer l’ordinateur quand il est éteint.',
+      wkOpen: 'Allumer le PC',
+      wkForget: 'Oublier le relais de réveil'
     },
     'ja': {
       wTitle: 'パソコンに接続',
@@ -170,7 +201,11 @@
       bTitle: 'このペアリングコードは無効です',
       b1: 'パソコンでペアリングページをもう一度開き、「Android アプリ」のコードをスキャンしてください。',
       back: '戻る',
-      bad: 'ペアリングリンクではありません。'
+      bad: 'ペアリングリンクではありません。',
+      wkTitle: 'PC の電源を入れる',
+      wkHint: 'PC の電源が切れているときに入れられるウェイクリレーを開きます。',
+      wkOpen: 'PC の電源を入れる',
+      wkForget: 'ウェイクリレーを削除'
     },
     'ko': {
       wTitle: '컴퓨터에 연결',
@@ -186,7 +221,11 @@
       bTitle: '이 페어링 코드는 유효하지 않습니다',
       b1: '컴퓨터에서 페어링 페이지를 다시 열고 “Android 앱” 코드를 스캔하세요.',
       back: '뒤로',
-      bad: '페어링 링크가 아닙니다.'
+      bad: '페어링 링크가 아닙니다.',
+      wkTitle: 'PC 켜기',
+      wkHint: 'PC가 꺼져 있을 때 켤 수 있는 웨이크 릴레이를 엽니다.',
+      wkOpen: 'PC 켜기',
+      wkForget: '웨이크 릴레이 삭제'
     },
     'tr': {
       wTitle: 'Bilgisayarına bağlan',
@@ -202,7 +241,11 @@
       bTitle: 'Bu eşleştirme kodu geçerli değil',
       b1: 'Bilgisayarda eşleştirme sayfasını yeniden aç ve “Android uygulaması” kodunu tara.',
       back: 'Geri',
-      bad: 'Bu bir eşleştirme bağlantısı değil.'
+      bad: 'Bu bir eşleştirme bağlantısı değil.',
+      wkTitle: 'PC’yi aç',
+      wkHint: 'Bilgisayar kapalıyken onu açabilen uyandırma rölenizi açar.',
+      wkOpen: 'PC’yi aç',
+      wkForget: 'Uyandırma rölesini unut'
     },
     'pl': {
       wTitle: 'Połącz z komputerem',
@@ -218,7 +261,11 @@
       bTitle: 'Ten kod parowania jest nieprawidłowy',
       b1: 'Otwórz stronę parowania na komputerze jeszcze raz i zeskanuj kod „Aplikacja na Androida”.',
       back: 'Wstecz',
-      bad: 'To nie jest link parowania.'
+      bad: 'To nie jest link parowania.',
+      wkTitle: 'Włącz komputer',
+      wkHint: 'Otwiera Twój przekaźnik wybudzania, który może włączyć wyłączony komputer.',
+      wkOpen: 'Włącz komputer',
+      wkForget: 'Zapomnij przekaźnik wybudzania'
     },
     'uk': {
       wTitle: 'Підключення до комп’ютера',
@@ -234,7 +281,11 @@
       bTitle: 'Код сполучення недійсний',
       b1: 'Відкрий сторінку сполучення на комп’ютері ще раз і скануй код «Android-застосунок».',
       back: 'Назад',
-      bad: 'Це не посилання сполучення.'
+      bad: 'Це не посилання сполучення.',
+      wkTitle: 'Увімкнути ПК',
+      wkHint: 'Відкриває ваш relay пробудження, який може ввімкнути вимкнений комп’ютер.',
+      wkOpen: 'Увімкнути ПК',
+      wkForget: 'Забути relay пробудження'
     }
   };
   var T = TT[lang];
@@ -243,8 +294,16 @@
     Array.prototype.forEach.call(document.querySelectorAll('[data-t]'), function (el) { if (T[el.dataset.t]) el.textContent = T[el.dataset.t]; });
   }
   var mode = (location.hash || '#welcome').slice(1);
-  var section = document.getElementById(mode) || document.getElementById('welcome');
-  section.hidden = false;
+  function select() {
+    mode = (location.hash || '#welcome').slice(1);
+    var all = document.querySelectorAll('section');
+    for (var i = 0; i < all.length; i++) all[i].hidden = true;
+    if (mode === 'wake') mode = 'offline';   // the wake block lives inside the offline page
+    var sec = document.getElementById(mode);
+    (sec && sec.tagName === 'SECTION' ? sec : document.getElementById('welcome')).hidden = false;
+  }
+  select();
+  window.addEventListener('hashchange', select);
   document.getElementById('go').addEventListener('click', function () {
     var raw = document.getElementById('link').value.trim();
     var m = /^(https?:\/\/[^\/#?]+)\/?[^#]*#pair=([A-Za-z0-9_-]{32,128})$/.exec(raw);

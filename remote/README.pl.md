@@ -24,7 +24,7 @@ Bez wtyczek Claude Code: `python3 remote/server/autopilot_remote.py --project /p
 ## Parowanie telefonu
 
 1. Serwer sam otwiera **stronę parowania** w przeglądarce na komputerze. To prywatny plik lokalny, `<config>/autopilot-remote/pair.html`, a nie adres internetowy: serwer nie ma adresu URL parowania. Użyj `--no-browser`, aby jej nie otwierać. Z `--local` i bez `--host` kody QR wskazują na 127.0.0.1, więc ustaw `--host`, jeśli telefon ma je skanować.
-2. Zeskanuj kod QR aparatem telefonu: w **aplikacji na Androida** najpierw zainstaluj APK (strona Releases → `autopilot-remote-<version>.apk`); w **przeglądarce** aplikacja otwiera się w przeglądarce, a *Dodaj do ekranu głównego* daje ikonę.
+2. Zeskanuj aparatem telefonu kod QR **przeglądarki** (pierwszy) i otwórz link w przeglądarce (nie wyszukuj go); *Dodaj do ekranu głównego* daje ikonę. Kod **aplikacji na Androida** jest zwinięty pod „Mam zainstalowaną aplikację na Androida”: najpierw zainstaluj APK (strona Releases → `autopilot-remote-<version>.apk`), inaczej otworzy wyszukiwanie w sieci.
 3. Telefon i komputer muszą być w tej samej sieci. W Windows zezwól Pythonowi w zaporze dla **sieci prywatnych**, gdy zostaniesz zapytany.
 
 Aby odparować wszystkie telefony, zatrzymaj serwer i uruchom go ponownie z `--new-token`.
@@ -51,6 +51,10 @@ python3 remote/server/autopilot_remote.py --project . --local --host https://<pc
 ```
 
 `--local` nasłuchuje tylko na tym komputerze (Tailscale serve przekazuje do niego ruch). `--host` jest zapamiętywany i wstawia ten adres do kodów QR parowania. **Nie** wystawiaj serwera do publicznego internetu przez przekierowanie portów; jeśli używasz tunelu (np. Cloudflare Tunnel), zabezpiecz go dodatkowo kontrolą dostępu tunelu.
+
+## Włączanie wyłączonego komputera (opcjonalnie, vobank-wake)
+
+Wyłączony komputer nie odpowie telefonowi. [vobank-wake](https://github.com/Vobank/vobank-wake) (`/plugin install wake@vobank`) to osobny program: mały, zawsze włączony pomocnik w domu (router, Raspberry Pi, stary telefon) wysyła pakiet Wake-on-LAN. Otwórz jego link parowania (`vobank-wake://pair?...`, wypisuje kod QR) w aplikacji na Androida, a ekran „Nie można połączyć się z komputerem” dostanie przycisk **Włącz komputer**, który otwiera własną stronę przekaźnika, gdzie wysyłane jest podpisane żądanie; **Zapomnij przekaźnik wybudzania** usuwa go. PWA tylko o tym wspomina (PWA serwuje komputer); jeśli z tego nie korzystasz, nic się nie zmienia.
 
 ## Opcje serwera
 
@@ -79,3 +83,5 @@ python3 remote/server/autopilot_remote.py --project . --local --host https://<pc
 - **Instrukcje są z założenia zaufanym wejściem:** kto ma token, może mówić Claude, co ma robić, dokładnie tak, jakby pisał na czacie. Traktuj stronę parowania i `~/.claude/autopilot-remote.json` jak hasło; `--new-token` unieważnia wszystkie telefony.
 
 Pełna dokumentacja: [README.md (angielski)](README.md)
+
+**Widok sesji**: tylko do odczytu sekcja „Sesja (na żywo)” na karcie projektu (`GET /api/session`, odświeżana co 3 s) pokazuje, co Claude robi w terminalu: twoje polecenia, jego odpowiedzi i jedną linię na wywołanie narzędzia (nazwa i opis). Wyniki poleceń, zawartość plików i dane wejściowe narzędzi celowo nie są pokazywane, bo tam bywają sekrety; oczywiste klucze są maskowane. W miarę możliwości: własne odpowiedzi Claude mogą cytować zawartość plików. Przy dużej zaległości (ponad 400 nowych wpisów) serwer zwraca tylko 400 najnowszych, bez kolejnych stron, a strona pokazuje wiersz „(pominięto wcześniejsze wpisy)”.

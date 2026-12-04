@@ -7,4 +7,7 @@
     <string name="switch_no">Cancelar</string>
     <string name="pair_title">Conectar a este computador?</string>
     <string name="pair_message">Conectar o app a %1$s? Faça isso apenas se você acabou de escanear o código no seu próprio computador.</string>
+    <string name="wake_title">Salvar o relay de ativação?</string>
+    <string name="wake_message">Salvar %1$s como o relay que liga o seu PC? Faça isso apenas se você acabou de escanear o código dele.</string>
+    <string name="wake_replace_message">Substituir o relay salvo %1$s por %2$s? Substitua apenas se você acabou de escanear o código dele você mesmo.</string>
 </resources>

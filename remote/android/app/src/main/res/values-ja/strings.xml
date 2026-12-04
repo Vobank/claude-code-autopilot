@@ -7,4 +7,7 @@
     <string name="switch_no">キャンセル</string>
     <string name="pair_title">このパソコンに接続しますか?</string>
     <string name="pair_message">アプリを %1$s に接続しますか?ご自身のパソコンでコードをスキャンした直後の場合のみ接続してください。</string>
+    <string name="wake_title">ウェイクリレーを保存しますか?</string>
+    <string name="wake_message">%1$s を PC の電源を入れるリレーとして保存しますか?そのコードを今スキャンした場合のみ実行してください。</string>
+    <string name="wake_replace_message">保存済みのリレー %1$s を %2$s に置き換えますか?そのコードをご自身でスキャンした直後の場合のみ置き換えてください。</string>
 </resources>

@@ -20,6 +20,31 @@ these versions; this section becomes `[2.1.0]` on release.
   lowered to 2 above 50% and 1 above 70% of the 5-hour window). New `autopilot.conf` key `lanes` (and in the
   `[autopilot]` profile section); `/autopilot:doctor` validates it. Advisory: the hook does not enforce it.
 
+### Added (remote: Session view, pairing page)
+
+- autopilot-remote: read-only **Session (live)** section on each project card (`GET /api/session`, signed, refreshed
+  every 3 s while open): your prompts (also those typed while Claude works), Claude's replies and one line per tool
+  call; never tool inputs or results. `<system-reminder>` blocks, `!` bash mode, hooks and compaction summaries are left
+  out; texts are cut at 4000 characters and obvious secrets are masked (key/secret/token/password names, `Authorization:`
+  schemes, `--password x`, `curl -u user:pass`, Russian `пароль:`, vendor keys, long tokens; paths and ordinary words stay).
+  The first load reads back until it has 200 entries or 2 MB; the cursor carries the session id and the file identity
+  and restarts the feed when the file was replaced.
+  Paging: a reply carries `more` while entries remain (the page polls again at once); more new entries than the page
+  keeps (400) return the newest 400 with `skipped`, over 2 MB new the newest 200 with `skipped` and `reset` (the page
+  shows "(earlier entries skipped)"). A secret cut by the 4000-character limit is dropped with its
+  token before masking. Strings in all 12 languages.
+- The pairing page is reordered: the browser (PWA) QR code comes first, and the Android app and its QR code are under a toggle. In the
+  Android app, `autopilotremote://` actions are accepted only from the bundled pages, never from the relay's page.
+
+### Added (optional: turn the PC on, vobank-wake)
+
+- New marketplace entry `wake` (the separate program [vobank-wake](https://github.com/Vobank/vobank-wake): Wake-on-LAN
+  through the router or a tiny always-on relay; RDP only through Tailscale). Optional for the phone app: the Android
+  app can be paired with the relay's link `vobank-wake://pair?url=&token=` (confirmed by the user, stored like the
+  pairing); the "Can't reach your computer" page then shows **Turn on PC** (opens the relay's own page in the browser, which signs
+  the request itself; the app's WebView keeps only its bundled pages) and **Forget the wake relay**. The PWA only mentions it in one line. All 12 languages; short
+  "Turn the PC on when it is off" section in every `remote/README.*.md`.
+
 ### Added (family profile)
 
 - `/autopilot:doctor --family` lists what the Vobank family profile `~/.claude/vobank.conf` sets: the `[fresh-web]` and

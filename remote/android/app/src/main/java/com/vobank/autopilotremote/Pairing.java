@@ -40,6 +40,12 @@ final class Pairing {
         return i < 0 ? origin : origin.substring(i + 3);
     }
 
+    /** The relay's own page with the pairing fragment: "<origin>/#pair=<token>", or null if either part is invalid. */
+    static String wakePageUrl(String origin, String token) {
+        String o = origin(origin);
+        return o == null || !validToken(token) ? null : o + "/#pair=" + token;
+    }
+
     static boolean validToken(String token) {
         return token != null && TOKEN.matcher(token).matches();
     }

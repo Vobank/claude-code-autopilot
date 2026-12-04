@@ -39,7 +39,7 @@ const I18N = {
     connected: 'connected', offline: 'no connection', unauthorized: 'pairing expired',
     updated: 'updated {t}', repairHint: 'This computer no longer accepts the app: scan its pairing code again.',
     restarting: 'The computer just restarted the server: try again in a few seconds.',
-    pairOther: 'Pair with another computer', none: '—', noProjects: 'No projects. Start the server with --project <folder>.',
+    pairOther: 'Pair with another computer', wakeInfo: 'Turn on PC from anywhere: vobank-wake', wakeOpen: 'Computer off? Turn it on', none: '—', noProjects: 'No projects. Start the server with --project <folder>.',
     offHint: 'Autopilot is off here. Use Remote Control in the Claude app to talk to an idle session.',
     ago: '{n} ago', in: 'in {n}', passed: 'passed', min: 'min', h: 'h', d: 'd', s: 's', repair: 'Pair again',
     notPaired: 'not connected',
@@ -49,6 +49,9 @@ const I18N = {
     err_unknown_project: 'The computer no longer watches this project.', err_write_failed: 'The computer could not save it (disk or permissions).',
     err_throttled: 'Too many failed attempts: try again later.', err_network: 'The computer cannot be reached.',
     decisions: 'Decisions to review ({n} open)',
+    session: 'Session (live)', sessionEmpty: 'Nothing to show yet: autopilot is off or its session transcript was not found.',
+    sessionSkipped: '(earlier entries skipped)',
+    sessionNote: 'Read-only: your messages, Claude’s replies and one line per command. Command outputs, file contents and tool results are left out and obvious secrets are masked — best effort: Claude’s own replies can quote file contents.', sessionYou: 'You', sessionClaude: 'Claude',
     approve: 'Approve',
     veto: 'Veto',
     explain: 'Explain',
@@ -67,17 +70,17 @@ const I18N = {
   },
   ru: {
     unauthentic: 'ответ не подлинный',
-    err_unauthentic: 'Ответ не подлинный: твой компьютер его не подписал, поэтому он не показан. Возможно, кто-то в этой сети подменяет данные.',
+    err_unauthentic: 'Ответ не подлинный: ваш компьютер его не подписал, поэтому он не показан. Возможно, кто-то в этой сети подменяет данные.',
     outdated: 'сервер устарел',
-    err_outdated: 'Сервер на компьютере устарел: обнови autopilot-remote на компьютере. Его ответ не показан.',
+    err_outdated: 'Сервер на компьютере устарел: обновите autopilot-remote на компьютере. Его ответ не показан.',
     retry: 'Повторить',
     lastOk: 'Обновлено {t}',
     retryIn: 'Повтор через {n}',
     delivered: '✓ Доставлено Claude',
     title: 'Автопилот', pairTitle: 'Подключение к компьютеру',
-    pairStep1: 'На компьютере запусти сервер autopilot remote.',
-    pairStep2: 'Открой страницу сопряжения, которую он покажет, и отсканируй QR-код этим телефоном.',
-    pairOr: 'Или вставь ссылку сопряжения:', pairBtn: 'Подключить', pairBad: 'Это не ссылка сопряжения (она заканчивается на #pair=…).',
+    pairStep1: 'На компьютере запустите сервер autopilot remote.',
+    pairStep2: 'Откройте страницу сопряжения, которую он покажет, и отсканируйте QR-код этим телефоном.',
+    pairOr: 'Или вставьте ссылку сопряжения:', pairBtn: 'Подключить', pairBad: 'Это не ссылка сопряжения (она заканчивается на #pair=…).',
     five: 'Лимит 5 часов', week: 'Недельный лимит', resets: 'сброс {t}', readiness: 'Готовность', next: 'Сейчас делает',
     lastDone: 'Последнее сделанное', deadline: 'Срок', activity: 'Журнал обновлён', instruction: 'Указание для Claude',
     instructionPh: 'Указание для Claude…', send: 'Отправить', openLog: 'Журнал', stop: 'Остановить автопилот', close: 'Закрыть',
@@ -86,20 +89,23 @@ const I18N = {
     sent: 'Отправлено. Claude получит на следующем шаге.', stopSent: 'Остановка запрошена. Автопилот доделает текущий шаг.',
     stopQueued: 'остановка запрошена', stopWait: 'Остановка запрошена {n} назад: сработает, когда сессия Claude в следующий раз остановится. Если сессия простаивает — когда она снова заработает.',
     pause: 'Пауза', resume: 'Продолжить', pausedBadge: 'на паузе', pausedHint: 'На паузе. Продолжить можно здесь или любым сообщением на компьютере.', pauseSent: 'Пауза запрошена. Автопилот доделает текущий шаг и будет ждать.', resumeSent: 'Пауза снята. Если Claude простаивает, напишите любое сообщение на компьютере.',
-    pending: 'Ждут следующего шага: {n}', waiting: 'Ждёт тебя ({n})',
+    pending: 'Ждут следующего шага: {n}', waiting: 'Ждёт вас ({n})',
     connected: 'на связи', offline: 'нет связи', unauthorized: 'нужно заново подключить',
-    updated: 'обновлено {t}', repairHint: 'Компьютер больше не принимает приложение: отсканируй его код сопряжения заново.',
-    restarting: 'На компьютере только что перезапустился сервер: попробуй через несколько секунд.',
-    pairOther: 'Подключить другой компьютер', none: '—', noProjects: 'Нет проектов. Запусти сервер с --project <папка>.',
-    offHint: 'Здесь автопилот выключен. Чтобы поговорить с сессией, используй Remote Control в приложении Claude.',
+    updated: 'обновлено {t}', repairHint: 'Компьютер больше не принимает приложение: отсканируйте его код сопряжения заново.',
+    restarting: 'На компьютере только что перезапустился сервер: попробуйте через несколько секунд.',
+    pairOther: 'Подключить другой компьютер', wakeInfo: 'Включить ПК откуда угодно: vobank-wake', wakeOpen: 'Компьютер выключен? Включить', none: '—', noProjects: 'Нет проектов. Запустите сервер с --project <папка>.',
+    offHint: 'Здесь автопилот выключен. Чтобы поговорить с сессией, используйте Remote Control в приложении Claude.',
     ago: '{n} назад', in: 'через {n}', passed: 'истёк', min: 'мин', h: 'ч', d: 'д', s: 'с', repair: 'Подключить заново',
     notPaired: 'не подключено',
-    err_not_running: 'В этом проекте автопилот не запущен.', err_starting: 'Автопилот только запускается: попробуй через минуту.',
+    err_not_running: 'В этом проекте автопилот не запущен.', err_starting: 'Автопилот только запускается: попробуйте через минуту.',
     err_empty: 'Сообщение пустое.', err_too_long: 'Сообщение слишком длинное (не больше 2000 символов).',
-    err_too_many: 'Слишком много сообщений ждут доставки: дождись следующего шага.', err_link: 'Компьютер отказался писать через ссылку.',
+    err_too_many: 'Слишком много сообщений ждут доставки: дождитесь следующего шага.', err_link: 'Компьютер отказался писать через ссылку.',
     err_unknown_project: 'Компьютер больше не следит за этим проектом.', err_write_failed: 'Компьютер не смог сохранить (диск или права).',
-    err_throttled: 'Слишком много неудачных попыток: попробуй позже.', err_network: 'Компьютер недоступен.',
+    err_throttled: 'Слишком много неудачных попыток: попробуйте позже.', err_network: 'Компьютер недоступен.',
     decisions: 'Решения на проверку (открыто: {n})',
+    session: 'Сессия (вживую)', sessionEmpty: 'Пока нечего показать: автопилот выключен или запись сессии не найдена.',
+    sessionSkipped: '(более ранние записи пропущены)',
+    sessionNote: 'Только чтение: ваши сообщения, ответы Claude и по одной строке на команду. Вывод команд, содержимое файлов и результаты инструментов не показываются, очевидные секреты маскируются — по возможности: ответы самого Claude могут цитировать содержимое файлов.', sessionYou: 'Вы', sessionClaude: 'Claude',
     approve: 'Одобрить',
     veto: 'Вето',
     explain: 'Объяснить',
@@ -112,7 +118,7 @@ const I18N = {
     vetoAsk: 'Наложить вето на {d}? Claude отменит это решение: откатит или переделает часть работы, которую оно определило.',
     vetoPh: 'Как сделать вместо этого (необязательно)…',
     explainAsk: 'Спросить Claude, почему он выбрал {d}. Ответ появится под решением.',
-    explainPh: 'Твой вопрос (необязательно)…',
+    explainPh: 'Ваш вопрос (необязательно)…',
     err_decision_unknown: 'Этого решения больше нет в журнале.',
     err_decision_changed: 'Это решение изменилось в журнале после того, как вы его открыли. Ничего не отправлено; проверьте и нажмите снова.',
   },
@@ -164,7 +170,7 @@ const I18N = {
     updated: '更新于 {t}',
     repairHint: '这台电脑不再接受此应用:请重新扫描它的配对码。',
     restarting: '电脑刚刚重启了服务器:请几秒后重试。',
-    pairOther: '配对另一台电脑',
+    pairOther: '配对另一台电脑', wakeInfo: '随时随地开启电脑:vobank-wake', wakeOpen: '电脑已关机?开机',
     none: '—',
     noProjects: '没有项目。请使用 --project <文件夹> 启动服务器。',
     offHint: '此处 Autopilot 已关闭。要与空闲会话对话,请使用 Claude 应用中的“远程控制”。',
@@ -188,6 +194,9 @@ const I18N = {
     err_throttled: '失败次数过多:请稍后再试。',
     err_network: '无法连接到电脑。',
     decisions: '待审查的决定(未处理 {n} 个)',
+    session: '会话(实时)', sessionEmpty: '暂无内容:autopilot 未运行,或找不到其会话记录。',
+    sessionSkipped: '(较早的条目已跳过)',
+    sessionNote: '只读:你的消息、Claude 的回复,以及每条命令一行。命令输出、文件内容和工具结果不会显示,明显的机密会被遮盖——尽力而为:Claude 自己的回复可能引用文件内容。', sessionYou: '你', sessionClaude: 'Claude',
     approve: '批准',
     veto: '否决',
     explain: '解释',
@@ -252,7 +261,7 @@ const I18N = {
     updated: 'actualizado {t}',
     repairHint: 'Este ordenador ya no acepta la app: escanea de nuevo su código de emparejamiento.',
     restarting: 'El ordenador acaba de reiniciar el servidor: inténtalo de nuevo en unos segundos.',
-    pairOther: 'Emparejar con otro ordenador',
+    pairOther: 'Emparejar con otro ordenador', wakeInfo: 'Enciende el PC desde cualquier lugar: vobank-wake', wakeOpen: '¿Ordenador apagado? Enciéndelo',
     none: '—',
     noProjects: 'No hay proyectos. Inicia el servidor con --project <carpeta>.',
     offHint: 'Autopilot está apagado aquí. Usa Control remoto en la app de Claude para hablar con una sesión inactiva.',
@@ -276,6 +285,9 @@ const I18N = {
     err_throttled: 'Demasiados intentos fallidos: inténtalo más tarde.',
     err_network: 'No se puede acceder al ordenador.',
     decisions: 'Decisiones por revisar ({n} abiertas)',
+    session: 'Sesión (en vivo)', sessionEmpty: 'Aún no hay nada: autopilot está apagado o no se encontró la transcripción de su sesión.',
+    sessionSkipped: '(entradas anteriores omitidas)',
+    sessionNote: 'Solo lectura: tus mensajes, las respuestas de Claude y una línea por comando. Se omiten las salidas de comandos, el contenido de archivos y los resultados de herramientas, y se enmascaran los secretos evidentes; es un esfuerzo razonable: las propias respuestas de Claude pueden citar contenido de archivos.', sessionYou: 'Tú', sessionClaude: 'Claude',
     approve: 'Aprobar',
     veto: 'Vetar',
     explain: 'Explicar',
@@ -340,7 +352,7 @@ const I18N = {
     updated: 'atualizado {t}',
     repairHint: 'Este computador não aceita mais o app: escaneie o código de pareamento dele novamente.',
     restarting: 'O computador acabou de reiniciar o servidor: tente novamente em alguns segundos.',
-    pairOther: 'Parear com outro computador',
+    pairOther: 'Parear com outro computador', wakeInfo: 'Ligue o PC de qualquer lugar: vobank-wake', wakeOpen: 'Computador desligado? Ligue-o',
     none: '—',
     noProjects: 'Nenhum projeto. Inicie o servidor com --project <pasta>.',
     offHint: 'O autopilot está desligado aqui. Use o Controle remoto no app do Claude para falar com uma sessão ociosa.',
@@ -364,6 +376,9 @@ const I18N = {
     err_throttled: 'Muitas tentativas malsucedidas: tente novamente mais tarde.',
     err_network: 'Não foi possível alcançar o computador.',
     decisions: 'Decisões para revisar ({n} em aberto)',
+    session: 'Sessão (ao vivo)', sessionEmpty: 'Nada para mostrar ainda: o autopilot está desligado ou a transcrição da sessão não foi encontrada.',
+    sessionSkipped: '(entradas anteriores ignoradas)',
+    sessionNote: 'Somente leitura: suas mensagens, as respostas do Claude e uma linha por comando. Saídas de comandos, conteúdo de arquivos e resultados de ferramentas ficam de fora e segredos óbvios são mascarados; é o melhor esforço: as próprias respostas do Claude podem citar conteúdo de arquivos.', sessionYou: 'Você', sessionClaude: 'Claude',
     approve: 'Aprovar',
     veto: 'Vetar',
     explain: 'Explicar',
@@ -428,7 +443,7 @@ const I18N = {
     updated: 'aktualisiert {t}',
     repairHint: 'Dieser Computer akzeptiert die App nicht mehr: Scanne seinen Kopplungscode erneut.',
     restarting: 'Der Computer hat den Server gerade neu gestartet: Versuche es in ein paar Sekunden erneut.',
-    pairOther: 'Mit anderem Computer koppeln',
+    pairOther: 'Mit anderem Computer koppeln', wakeInfo: 'PC von überall einschalten: vobank-wake', wakeOpen: 'Computer aus? Einschalten',
     none: '—',
     noProjects: 'Keine Projekte. Starte den Server mit --project <Ordner>.',
     offHint: 'Autopilot ist hier aus. Nutze Remote Control in der Claude-App, um mit einer inaktiven Sitzung zu sprechen.',
@@ -452,6 +467,9 @@ const I18N = {
     err_throttled: 'Zu viele fehlgeschlagene Versuche: Versuche es später erneut.',
     err_network: 'Der Computer ist nicht erreichbar.',
     decisions: 'Entscheidungen zur Prüfung ({n} offen)',
+    session: 'Sitzung (live)', sessionEmpty: 'Noch nichts zu zeigen: Autopilot ist aus oder das Protokoll seiner Sitzung wurde nicht gefunden.',
+    sessionSkipped: '(frühere Einträge übersprungen)',
+    sessionNote: 'Nur lesend: deine Nachrichten, Claudes Antworten und eine Zeile pro Befehl. Befehlsausgaben, Dateiinhalte und Werkzeugergebnisse bleiben draußen, offensichtliche Geheimnisse werden maskiert – nach bestem Bemühen: Claudes eigene Antworten können Dateiinhalte zitieren.', sessionYou: 'Du', sessionClaude: 'Claude',
     approve: 'Annehmen',
     veto: 'Veto',
     explain: 'Erklären',
@@ -516,7 +534,7 @@ const I18N = {
     updated: 'mis à jour {t}',
     repairHint: 'Cet ordinateur n’accepte plus l’appli : scannez à nouveau son code d’appairage.',
     restarting: 'L’ordinateur vient de redémarrer le serveur : réessayez dans quelques secondes.',
-    pairOther: 'Appairer un autre ordinateur',
+    pairOther: 'Appairer un autre ordinateur', wakeInfo: 'Allumez le PC de n’importe où : vobank-wake', wakeOpen: 'Ordinateur éteint ? Allumez-le',
     none: '—',
     noProjects: 'Aucun projet. Lancez le serveur avec --project <dossier>.',
     offHint: 'L’autopilot est désactivé ici. Utilisez Remote Control dans l’appli Claude pour parler à une session inactive.',
@@ -540,6 +558,9 @@ const I18N = {
     err_throttled: 'Trop de tentatives échouées : réessayez plus tard.',
     err_network: 'L’ordinateur est injoignable.',
     decisions: 'Décisions à revoir ({n} ouvertes)',
+    session: 'Session (en direct)', sessionEmpty: 'Rien à afficher pour l’instant : autopilot est arrêté ou la transcription de sa session est introuvable.',
+    sessionSkipped: '(entrées antérieures ignorées)',
+    sessionNote: 'Lecture seule : vos messages, les réponses de Claude et une ligne par commande. Les sorties de commandes, le contenu des fichiers et les résultats des outils sont omis, et les secrets évidents sont masqués ; au mieux : les réponses de Claude peuvent citer le contenu de fichiers.', sessionYou: 'Vous', sessionClaude: 'Claude',
     approve: 'Approuver',
     veto: 'Veto',
     explain: 'Expliquer',
@@ -604,7 +625,7 @@ const I18N = {
     updated: '{t} に更新',
     repairHint: 'このパソコンはアプリを受け付けなくなりました。ペアリングコードをもう一度スキャンしてください。',
     restarting: 'パソコンがサーバーを再起動したところです。数秒後にもう一度お試しください。',
-    pairOther: '別のパソコンとペアリング',
+    pairOther: '別のパソコンとペアリング', wakeInfo: 'どこからでも PC の電源を入れる: vobank-wake', wakeOpen: 'PC の電源が切れていますか?電源を入れる',
     none: '—',
     noProjects: 'プロジェクトがありません。--project <フォルダ> を付けてサーバーを起動してください。',
     offHint: 'ここでは Autopilot がオフです。待機中のセッションと話すには、Claude アプリのリモートコントロールを使ってください。',
@@ -628,6 +649,9 @@ const I18N = {
     err_throttled: '失敗が多すぎます。しばらくしてからお試しください。',
     err_network: 'パソコンに接続できません。',
     decisions: '確認待ちの判断(未対応 {n} 件)',
+    session: 'セッション(ライブ)', sessionEmpty: 'まだ表示できるものがありません。autopilot がオフか、セッションの記録が見つかりません。',
+    sessionSkipped: '(以前のエントリは省略されました)',
+    sessionNote: '読み取り専用:あなたのメッセージ、Claude の返答、コマンドごとに 1 行を表示します。コマンドの出力、ファイルの内容、ツールの結果は表示せず、明らかな秘密情報はマスクします。ただし努力目標です:Claude 自身の返答がファイルの内容を引用することがあります。', sessionYou: 'あなた', sessionClaude: 'Claude',
     approve: '承認',
     veto: '却下',
     explain: '説明を求める',
@@ -692,7 +716,7 @@ const I18N = {
     updated: '{t} 업데이트',
     repairHint: '이 컴퓨터가 더 이상 앱을 받아들이지 않습니다. 페어링 코드를 다시 스캔하세요.',
     restarting: '컴퓨터가 방금 서버를 다시 시작했습니다. 몇 초 후 다시 시도하세요.',
-    pairOther: '다른 컴퓨터와 페어링',
+    pairOther: '다른 컴퓨터와 페어링', wakeInfo: '어디서나 PC 켜기: vobank-wake', wakeOpen: '컴퓨터가 꺼져 있나요? 켜기',
     none: '—',
     noProjects: '프로젝트가 없습니다. --project <폴더> 옵션으로 서버를 시작하세요.',
     offHint: '여기서는 Autopilot이 꺼져 있습니다. 대기 중인 세션과 대화하려면 Claude 앱의 원격 제어를 사용하세요.',
@@ -716,6 +740,9 @@ const I18N = {
     err_throttled: '실패한 시도가 너무 많습니다. 나중에 다시 시도하세요.',
     err_network: '컴퓨터에 연결할 수 없습니다.',
     decisions: '검토할 결정 (미처리 {n}개)',
+    session: '세션 (실시간)', sessionEmpty: '아직 표시할 내용이 없습니다. autopilot이 꺼져 있거나 세션 기록을 찾을 수 없습니다.',
+    sessionSkipped: '(이전 항목 건너뜀)',
+    sessionNote: '읽기 전용: 내 메시지, Claude의 답변, 명령당 한 줄을 보여 줍니다. 명령 출력, 파일 내용, 도구 결과는 제외하고 명백한 비밀은 가립니다. 최선의 노력일 뿐입니다. Claude 자신의 답변이 파일 내용을 인용할 수 있습니다.', sessionYou: '나', sessionClaude: 'Claude',
     approve: '승인',
     veto: '거부',
     explain: '설명 요청',
@@ -780,7 +807,7 @@ const I18N = {
     updated: 'güncellendi {t}',
     repairHint: 'Bu bilgisayar artık uygulamayı kabul etmiyor: eşleştirme kodunu yeniden tara.',
     restarting: 'Bilgisayar sunucuyu az önce yeniden başlattı: birkaç saniye sonra tekrar dene.',
-    pairOther: 'Başka bir bilgisayarla eşleştir',
+    pairOther: 'Başka bir bilgisayarla eşleştir', wakeInfo: 'PC’yi her yerden aç: vobank-wake', wakeOpen: 'Bilgisayar kapalı mı? Aç',
     none: '—',
     noProjects: 'Proje yok. Sunucuyu --project <klasör> ile başlat.',
     offHint: 'Autopilot burada kapalı. Boştaki bir oturumla konuşmak için Claude uygulamasındaki Uzaktan Kontrol’ü kullan.',
@@ -804,6 +831,9 @@ const I18N = {
     err_throttled: 'Çok fazla başarısız deneme: daha sonra tekrar dene.',
     err_network: 'Bilgisayara ulaşılamıyor.',
     decisions: 'İncelenecek kararlar ({n} açık)',
+    session: 'Oturum (canlı)', sessionEmpty: 'Henüz gösterilecek bir şey yok: autopilot kapalı veya oturum kaydı bulunamadı.',
+    sessionSkipped: '(önceki girdiler atlandı)',
+    sessionNote: 'Salt okunur: mesajların, Claude’un yanıtları ve her komut için bir satır. Komut çıktıları, dosya içerikleri ve araç sonuçları gösterilmez, belirgin sırlar maskelenir; elden geleni yapılır: Claude’un kendi yanıtları dosya içeriklerinden alıntı yapabilir.', sessionYou: 'Sen', sessionClaude: 'Claude',
     approve: 'Onayla',
     veto: 'Veto et',
     explain: 'Açıkla',
@@ -868,7 +898,7 @@ const I18N = {
     updated: 'zaktualizowano {t}',
     repairHint: 'Ten komputer już nie akceptuje aplikacji: zeskanuj jego kod parowania ponownie.',
     restarting: 'Komputer właśnie zrestartował serwer: spróbuj ponownie za kilka sekund.',
-    pairOther: 'Sparuj z innym komputerem',
+    pairOther: 'Sparuj z innym komputerem', wakeInfo: 'Włącz komputer z dowolnego miejsca: vobank-wake', wakeOpen: 'Komputer wyłączony? Włącz go',
     none: '—',
     noProjects: 'Brak projektów. Uruchom serwer z --project <folder>.',
     offHint: 'Autopilot jest tu wyłączony. Użyj Remote Control w aplikacji Claude, aby porozmawiać z bezczynną sesją.',
@@ -892,6 +922,9 @@ const I18N = {
     err_throttled: 'Zbyt wiele nieudanych prób: spróbuj później.',
     err_network: 'Nie można połączyć się z komputerem.',
     decisions: 'Decyzje do przejrzenia (otwarte: {n})',
+    session: 'Sesja (na żywo)', sessionEmpty: 'Na razie nic do pokazania: autopilot jest wyłączony lub nie znaleziono zapisu sesji.',
+    sessionSkipped: '(wcześniejsze wpisy pominięto)',
+    sessionNote: 'Tylko do odczytu: twoje wiadomości, odpowiedzi Claude i jedna linia na polecenie. Wyniki poleceń, zawartość plików i wyniki narzędzi są pomijane, a oczywiste sekrety maskowane – w miarę możliwości: własne odpowiedzi Claude mogą cytować zawartość plików.', sessionYou: 'Ty', sessionClaude: 'Claude',
     approve: 'Zatwierdź',
     veto: 'Weto',
     explain: 'Wyjaśnij',
@@ -956,7 +989,7 @@ const I18N = {
     updated: 'оновлено {t}',
     repairHint: 'Комп’ютер більше не приймає застосунок: скануй його код сполучення ще раз.',
     restarting: 'На комп’ютері щойно перезапустився сервер: спробуй за кілька секунд.',
-    pairOther: 'Підключити інший комп’ютер',
+    pairOther: 'Підключити інший комп’ютер', wakeInfo: 'Увімкнути ПК звідки завгодно: vobank-wake', wakeOpen: 'Комп’ютер вимкнено? Увімкнути',
     none: '—',
     noProjects: 'Немає проєктів. Запусти сервер із --project <тека>.',
     offHint: 'Тут автопілот вимкнено. Щоб поговорити з неактивною сесією, використай Remote Control у застосунку Claude.',
@@ -980,6 +1013,9 @@ const I18N = {
     err_throttled: 'Забагато невдалих спроб: спробуй пізніше.',
     err_network: 'Комп’ютер недоступний.',
     decisions: 'Рішення на перевірку (відкрито: {n})',
+    session: 'Сесія (наживо)', sessionEmpty: 'Поки нічого показувати: автопілот вимкнено або запис сесії не знайдено.',
+    sessionSkipped: '(попередні записи пропущено)',
+    sessionNote: 'Лише читання: твої повідомлення, відповіді Claude і по одному рядку на команду. Вивід команд, вміст файлів і результати інструментів не показуються, очевидні секрети маскуються — наскільки можливо: власні відповіді Claude можуть цитувати вміст файлів.', sessionYou: 'Ти', sessionClaude: 'Claude',
     approve: 'Схвалити',
     veto: 'Вето',
     explain: 'Пояснити',
@@ -1239,8 +1275,59 @@ function createCard(id) {
   $('.logBtn', card).addEventListener('click', () => { const p = projects.get(id); if (p) openLog(p); });
   const dec = $('.decisions', card);
   dec.addEventListener('toggle', () => { if (dec.open) loadDecisions(card, id); });
+  const ses = $('.session', card);
+  ses.addEventListener('toggle', () => { if (ses.open) pollSession(ses, id); else clearTimeout(ses._timer); });
   return card;
 }
+
+// ---------------------------------------------------------------- session feed
+// Read-only: what Claude says and which tools it calls (name + description), never command output or file contents.
+// Polled every 3 s while the section is open and the page is visible; texts are only ever set as text.
+const SESSION_KEEP = 400;   // rows the page keeps; the server sends at most this many after a skip (SESSION_KEEP)
+async function pollSession(ses, id) {
+  clearTimeout(ses._timer);
+  if (!ses.open || ses._busy) return;
+  ses._busy = true;
+  let more = false;
+  try {
+    const feed = $('.feed', ses);
+    const q = ses._cursor ? '&after=' + encodeURIComponent(ses._cursor) : '';
+    const data = await api('/api/session?id=' + encodeURIComponent(id) + q);
+    if (data.reset) feed.replaceChildren();
+    const stick = feed.scrollHeight - feed.scrollTop - feed.clientHeight < 40;   // the reader is at the bottom
+    const top0 = feed.scrollTop;
+    more = data.more === true;
+    if (typeof data.cursor === 'string') ses._cursor = data.cursor;
+    const items = (data.entries || []).map(e => {
+      const row = el('div', 'fe ' + e.role);
+      const who = e.role === 'user' ? t('sessionYou') : e.role === 'assistant' ? t('sessionClaude') : '';
+      const time = e.t ? new Date(e.t).toLocaleTimeString(lang, { hour: '2-digit', minute: '2-digit', second: '2-digit' }) : '';
+      row.append(el('span', 'ft', time), el('span', 'fx', (who ? who + ': ' : '') + e.text));
+      return row;
+    });
+    feed.append(...items);
+    let cut = 0;
+    const gap = parseFloat(getComputedStyle(feed).rowGap) || 0;   // the grid gap moves the anchor too
+    while (feed.children.length > SESSION_KEEP) { cut += feed.firstChild.offsetHeight + gap; feed.firstChild.remove(); }
+    if (data.skipped) {   // after trimming, so the marker is never the row that gets removed
+      feed.querySelectorAll('.fe.skipped').forEach(x => x.remove());
+      feed.prepend(el('div', 'fe skipped', t('sessionSkipped')));
+    }
+    if (!stick && !data.reset && cut) feed.scrollTop = Math.max(0, top0 - cut);   // keep the scroll anchor of a reader who scrolled up
+    if (!feed.children.length) feed.append(el('p', 'muted small fempty', t('sessionEmpty')));
+    else if (items.length) feed.querySelectorAll('.fempty').forEach(x => x.remove());
+    if (items.length && stick) feed.scrollTop = feed.scrollHeight;
+  } catch (err) {
+    handleError(err, false);
+  } finally {
+    ses._busy = false;
+    if (ses.open && !document.hidden) ses._timer = setTimeout(() => pollSession(ses, id), more ? 0 : 3000);
+  }
+}
+document.addEventListener('visibilitychange', () => {
+  if (document.hidden) return;
+  for (const [id, card] of cards) { const s = $('.session', card); if (s && s.open) pollSession(s, id); }
+});
 
 // ---------------------------------------------------------------- decisions
 // The log's "Decisions to review" (D-1, D-2...) as cards. Approve / veto / explain go to the run's inbox like a
@@ -1430,7 +1517,11 @@ function render(state) {
     updateCard(cards.get(p.id), p, state.now);
   }
   for (const id of [...cards.keys()]) {
-    if (!ids.includes(id)) { cards.get(id).remove(); cards.delete(id); projects.delete(id); }
+    if (!ids.includes(id)) {
+      const ses = $('.session', cards.get(id));   // a removed card must not keep polling its feed
+      if (ses) { clearTimeout(ses._timer); ses.open = false; }
+      cards.get(id).remove(); cards.delete(id); projects.delete(id);
+    }
   }
   const shown = [...list.children].map(el => el.dataset.id || '');
   if (shown.join('|') !== ids.join('|')) {   // re-order only when needed: moving a node would drop the focus
@@ -1548,6 +1639,7 @@ if (API_BASE) {   // Android app: a way to re-pair from inside, even when the co
   const a = $('#pairOther');
   a.hidden = false;
   a.textContent = t('pairOther');
+  if (new URLSearchParams(location.search).get('wake') === '1') $('#wakeLink').hidden = false;   // a wake relay is saved in the app
 }
 takePairingFromUrl();
 window.addEventListener('hashchange', () => { if (takePairingFromUrl()) { $('#pairView').hidden = true; startPolling(0); } });

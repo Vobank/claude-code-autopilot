@@ -24,7 +24,7 @@
 ## 配对手机
 
 1. 服务器会自动在电脑的浏览器中打开**配对页面**。它是一个私有的本地文件 `<config>/autopilot-remote/pair.html`，不是网址：服务器没有配对 URL。使用 `--no-browser` 可跳过打开。只用 `--local` 而不带 `--host` 时，二维码指向 127.0.0.1，所以若要手机扫描，请设置 `--host`。
-2. 用手机相机扫描二维码：**Android 应用**需先安装 APK（Releases 页面 → `autopilot-remote-<version>.apk`）；**浏览器**则直接在浏览器中打开应用，可用 *添加到主屏幕* 获得图标。
+2. 用手机相机扫描第一个**浏览器**二维码，并在浏览器中打开链接（不要搜索）；可用 *添加到主屏幕* 获得图标。**Android 应用**二维码折叠在“我已安装 Android 应用”下：需先安装 APK（Releases 页面 → `autopilot-remote-<version>.apk`），否则会打开网页搜索。
 3. 手机和电脑必须在同一网络。在 Windows 上，系统询问时请允许 Python 通过**专用网络**的防火墙。
 
 要解除所有手机的配对，请停止服务器，再用 `--new-token` 重新启动。
@@ -51,6 +51,10 @@ python3 remote/server/autopilot_remote.py --project . --local --host https://<pc
 ```
 
 `--local` 只监听本机（Tailscale serve 会转发到它）。`--host` 会被记住，并把该地址写入配对二维码。**不要**通过端口转发把服务器暴露到公网；如果使用隧道（例如 Cloudflare Tunnel），请同时用隧道自带的访问控制保护它。
+
+## 在电脑关机时将其开机(可选,vobank-wake)
+
+关机的电脑无法回应手机。[vobank-wake](https://github.com/Vobank/vobank-wake)(`/plugin install wake@vobank`)是一个独立程序:家里一台始终开机的小帮手(路由器、Raspberry Pi、旧手机)发送 Wake-on-LAN 数据包。在 Android 应用中打开它的配对链接(`vobank-wake://pair?...`,它会打印二维码),“无法连接到你的电脑”界面就会多出一个 **开启电脑** 按钮,它会打开中继自己的页面,由该页面发出签名请求;**忘记唤醒中继** 可再次移除。PWA 只做提示(PWA 由电脑提供);不使用时一切照旧。
 
 ## 服务器选项
 
@@ -79,3 +83,5 @@ python3 remote/server/autopilot_remote.py --project . --local --host https://<pc
 - **指令是被设计为受信任的输入：** 持有令牌的人可以像在聊天中键入一样指挥 Claude。请像对待密码一样对待配对页面和 `~/.claude/autopilot-remote.json`；`--new-token` 会撤销所有手机。
 
 完整文档：[README.md（英文）](README.md)
+
+**会话视图**:项目卡片中的只读“会话(实时)”区(`GET /api/session`,每 3 秒刷新)显示终端里 Claude 在做什么:你的提示、Claude 的回复,以及每次工具调用一行(名称和描述)。刻意不显示命令输出、文件内容和工具输入,因为机密常在其中;明显的密钥会被遮盖。尽力而为:Claude 自己的回复可能引用文件内容。 积压很多时(新条目超过 400 条),服务器只返回最新的 400 条,不再分页,页面会显示一行“(更早的条目已跳过)”。

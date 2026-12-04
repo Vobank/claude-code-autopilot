@@ -7,4 +7,7 @@
     <string name="switch_no">Abbrechen</string>
     <string name="pair_title">Mit diesem Computer verbinden?</string>
     <string name="pair_message">App mit %1$s verbinden? Tu das nur, wenn du den Code gerade auf deinem eigenen Computer gescannt hast.</string>
+    <string name="wake_title">Wake-Relay speichern?</string>
+    <string name="wake_message">%1$s als Relay speichern, das deinen PC einschaltet? Tu das nur, wenn du dessen Code gerade gescannt hast.</string>
+    <string name="wake_replace_message">Das gespeicherte Relay %1$s durch %2$s ersetzen? Ersetze nur, wenn du den Code gerade selbst gescannt hast.</string>
 </resources>

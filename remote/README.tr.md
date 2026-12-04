@@ -24,7 +24,7 @@ Claude Code eklentileri olmadan: `python3 remote/server/autopilot_remote.py --pr
 ## Telefonu eşleştirme
 
 1. Sunucu, bilgisayardaki tarayıcıda bir **eşleştirme sayfasını** kendiliğinden açar. Bu bir web adresi değil, özel bir yerel dosyadır: `<config>/autopilot-remote/pair.html`; sunucunun eşleştirme URL'si yoktur. Açmamak için `--no-browser` kullanın. `--local` ile ve `--host` olmadan QR kodları 127.0.0.1'i gösterir; telefonun taramasını istiyorsanız `--host` ayarlayın.
-2. Telefon kamerasıyla bir QR kodu tarayın: **Android uygulaması** için önce APK'yı kurun (Releases sayfası → `autopilot-remote-<version>.apk`); **tarayıcıda** uygulama tarayıcıda açılır, simge için *Ana ekrana ekle* kullanabilirsiniz.
+2. Telefon kamerasıyla **tarayıcı** QR kodunu (ilk olan) tarayın ve bağlantıyı tarayıcıda açın (aratmayın); simge için *Ana ekrana ekle* kullanabilirsiniz. **Android uygulaması** kodu “Android uygulaması kurulu” altında kapalıdır: önce APK'yı kurun (Releases sayfası → `autopilot-remote-<version>.apk`), yoksa web araması açılır.
 3. Telefon ve bilgisayar aynı ağda olmalıdır. Windows'ta sorulduğunda Python'a **özel ağlar** için güvenlik duvarında izin verin.
 
 Tüm telefonların eşleşmesini kaldırmak için sunucuyu durdurun ve `--new-token` ile yeniden başlatın.
@@ -51,6 +51,10 @@ python3 remote/server/autopilot_remote.py --project . --local --host https://<pc
 ```
 
 `--local` yalnızca bu bilgisayarda dinler (Tailscale serve oraya yönlendirir). `--host` hatırlanır ve bu adresi eşleştirme QR kodlarına koyar. Sunucuyu port yönlendirmeyle genel internete **açmayın**; bir tünel kullanıyorsanız (ör. Cloudflare Tunnel) onu ayrıca tünelin erişim denetimiyle koruyun.
+
+## Kapalı PC’yi açma (isteğe bağlı, vobank-wake)
+
+Kapalı bir bilgisayar telefona yanıt veremez. [vobank-wake](https://github.com/Vobank/vobank-wake) (`/plugin install wake@vobank`) ayrı bir programdır: evde sürekli açık duran küçük bir yardımcı (router, Raspberry Pi, eski telefon) Wake-on-LAN paketini gönderir. Eşleştirme bağlantısını (`vobank-wake://pair?...`, bir QR kodu yazdırır) Android uygulamasında aç; “Bilgisayara ulaşılamıyor” ekranında röle sayfasının kendisini açan bir **PC’yi aç** düğmesi belirir, imzalı istek orada yapılır; **Uyandırma rölesini unut** onu kaldırır. PWA yalnızca bundan söz eder (PWA’yı bilgisayar sunar); kullanmazsan hiçbir şey değişmez.
 
 ## Sunucu seçenekleri
 
@@ -79,3 +83,5 @@ python3 remote/server/autopilot_remote.py --project . --local --host https://<pc
 - **Talimatlar tasarım gereği güvenilen girdidir:** token'a sahip olan, tıpkı sohbete yazar gibi Claude'a ne yapacağını söyleyebilir. Eşleştirme sayfasına ve `~/.claude/autopilot-remote.json` dosyasına parola gibi davranın; `--new-token` tüm telefonları iptal eder.
 
 Tam belgeler: [README.md (İngilizce)](README.md)
+
+**Oturum görünümü**: her proje kartındaki salt okunur «Oturum (canlı)» bölümü (`GET /api/session`, açıkken 3 sn'de bir yenilenir) Claude'un terminalde ne yaptığını gösterir: istemlerin, Claude'un yanıtları ve her araç çağrısı için bir satır (ad ve açıklama). Sırların bulunduğu komut çıktıları, dosya içerikleri ve araç girdileri bilerek gösterilmez; belirgin anahtarlar maskelenir. Elden geleni yapılır: Claude’un kendi yanıtları dosya içeriklerinden alıntı yapabilir. Büyük bir birikimde (400'den fazla yeni girdi) sunucu ek sayfa olmadan yalnızca en yeni 400 girdiyi döndürür ve sayfa «(önceki girdiler atlandı)» satırını gösterir.
