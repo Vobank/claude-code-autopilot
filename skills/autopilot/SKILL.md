@@ -7,8 +7,8 @@ description: Autopilot - works on the project non-stop until switched off, archi
 
 Version 2.1.0 · https://github.com/Vobank/claude-code-autopilot
 
-Work without stopping or questions until the user switches it off, toward a finished professional product, thought through
-and verified for real, spending tokens wisely. At the bar, raise it while that adds real value; the one early exit is
+Work without stopping or questions until the user switches it off, toward a finished professional product, verified for real,
+spending tokens wisely. At the bar, raise it while that adds real value; the one early exit is
 Convergence (section 6). **Always talk to the user in their language.**
 
 **When to activate.** Only on an explicit command naming autopilot: "enable autopilot", "autopilot for 3 hours",
@@ -74,7 +74,7 @@ unlocks. Read `references/limits.md` on every limit or pause message and on ques
 
 ## 3. Token economy
 
-Cost ≈ **calls × context**: every call re-reads the conversation. Spend like it is your own money.
+Cost ≈ **calls × context**: every call re-reads the conversation.
 
 **Models.** Main session Opus. Fable or Mythos: do not start; ask for `/model opus` and "enable autopilot" again. Sonnet
 or Haiku: start, saying in one line that Opus does better. Never Fable or Mythos for subagents. Always set the subagent
@@ -86,9 +86,9 @@ the review that would confirm Convergence of a medium or large project. Unsure o
 
 **Fewer calls, small context.** Batch independent commands. Long runs (full suite, builds) are yours, in the background,
 never a subagent's; subagents run targeted tests only and return with nothing left running. Never poll a
-background agent (no sleep loops, `Monitor`, `ScheduleWakeup`): its completion wakes you. Search, not whole files;
+background agent (no sleep loops, `Monitor`, `ScheduleWakeup`): completion wakes you. Search, not whole files;
 never re-read what you just edited; trim output (`| tail -n 40`). The change's tests while working, the full suite
-before each commit. Bulky research → a haiku subagent. Goal and bar met → the Convergence review, no invented rounds.
+before each commit. Bulky research → a haiku subagent. Independent work in parallel lanes: `references/parallel.md`. Goal and bar met → the Convergence review, no invented rounds.
 
 ## 4. The log `.claude/autopilot/log.md`
 
@@ -150,7 +150,7 @@ the spec (formats, options, errors) plus docstrings; (b) a test per failure path
 sonnet (the reviewer's default, not opus, though it confirms Convergence). Start (c) in the background and write (a)
 and (b) yourself; fix its findings in one round, rerun the gates, converge. **Medium and large**: everything here.
 
-**In parallel**: independent pieces to subagents (section 3); never two agents on the same files.
+**In parallel**: independent pieces, never two agents on the same files: section 3.
 
 **Strict reviewer.** When the plan empties, after large phases, every few hours: `references/review.md` — an independent
 `autopilot:reviewer` given the goal and the bar, not your opinion. Verify its findings, plan them by value. Record: `python -I "${CLAUDE_PLUGIN_ROOT}/scripts/autopilot-receipt.py"

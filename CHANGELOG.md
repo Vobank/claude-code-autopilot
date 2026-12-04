@@ -10,8 +10,15 @@ these versions; this section becomes `[2.1.0]` on release.
 ### Added (doctor: wake)
 
 - `/autopilot:doctor --family` also reports the new family member `wake` (turn the PC on from anywhere): installed or not
-  (with the install command when not), and whether check-in mode is set up (`%LOCALAPPDATA%vobank-wake\checkin.json`
+  (with the install command when not), and whether check-in mode is set up (`%LOCALAPPDATA%\vobank-wake\checkin.json`
   exists; its content is never read). Read-only.
+
+### Added (parallel lanes)
+
+- `references/parallel.md`: how autopilot fans out independent work to several helper agents at once (disjoint files,
+  one integrator, a scout map, tight briefs, long runs only in the main session) and how many (`lanes`, default 3, max 6,
+  lowered to 2 above 50% and 1 above 70% of the 5-hour window). New `autopilot.conf` key `lanes` (and in the
+  `[autopilot]` profile section); `/autopilot:doctor` validates it. Advisory: the hook does not enforce it.
 
 ### Added (family profile)
 

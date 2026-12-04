@@ -50,4 +50,5 @@
 # schedule = five<=60          # one line only here (the last one wins); several schedule lines: autopilot.conf.
 #                             # Not used when autopilot.conf sets five_hour_limit, weekly_limit or a schedule.
 # isolation = worktree        # work in a separate git worktree
+# lanes = 3                  # helper agents at once on independent work (1-6)
 # taint = on                  # ask before sensitive actions after reading web or screen content
