@@ -28,8 +28,8 @@ these versions; this section becomes `[2.1.0]` on release.
 - New marketplace entry `wake` (the separate program [vobank-wake](https://github.com/Vobank/vobank-wake): Wake-on-LAN
   through the router or a tiny always-on relay; RDP only through Tailscale). Optional for the phone app: the Android
   app can be paired with the relay's link `vobank-wake://pair?url=&token=` (confirmed by the user, stored like the
-  pairing); the "Can't reach your computer" page then shows **Turn on PC** (opens the relay's own page, which signs
-  the request itself) and **Forget the wake relay**. The PWA only mentions it in one line. All 12 languages; short
+  pairing); the "Can't reach your computer" page then shows **Turn on PC** (opens the relay's own page in the browser, which signs
+  the request itself; the app's WebView keeps only its bundled pages) and **Forget the wake relay**. The PWA only mentions it in one line. All 12 languages; short
   "Turn the PC on when it is off" section in every `remote/README.*.md`.
 
 ### Added (family profile)

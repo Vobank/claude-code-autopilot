@@ -134,14 +134,18 @@ public class MainActivity extends Activity {
         }
         String current = savedWakeUrl();
         String message = current == null || current.equals(origin)
-                ? getString(R.string.wake_message, Pairing.hostOf(origin))
-                : getString(R.string.wake_replace_message, Pairing.hostOf(current), Pairing.hostOf(origin));
+                ? getString(R.string.wake_message, origin)   // the full origin: the user sees http or https
+                : getString(R.string.wake_replace_message, current, origin);
         new AlertDialog.Builder(this)
                 .setTitle(R.string.wake_title)
                 .setMessage(message)
                 .setPositiveButton(R.string.switch_yes, (d, w) -> {
                     prefs().edit().putString(KEY_WAKE_URL, origin).putString(KEY_WAKE_TOKEN, token).apply();
-                    loadOffline();
+                    if (prefs().getString(KEY_ORIGIN, null) != null) {
+                        loadHome();   // keep the app page (and any draft) when a computer is paired
+                    } else {
+                        loadOffline();
+                    }
                 })
                 .setNegativeButton(R.string.switch_no, (d, w) -> d.dismiss())
                 .setCancelable(false)
@@ -156,7 +160,9 @@ public class MainActivity extends Activity {
     private void openWakeRelay() {
         String url = Pairing.wakePageUrl(savedWakeUrl(), prefs().getString(KEY_WAKE_TOKEN, null));
         if (url != null) {
-            web.loadUrl(url);   // a programmatic load: only this button opens the relay page in the app
+            // the relay page opens in the browser, never inside the app: an http page in this WebView could reach
+            // the bundled pages, post forms Android does not report, or imitate the pairing screen
+            openOutside(Uri.parse(url));
         }
     }
 
@@ -217,10 +223,14 @@ public class MainActivity extends Activity {
     }
 
     private void openOutside(Uri uri) {
+        String scheme = uri.getScheme();
+        if ("autopilotremote".equals(scheme) || "vobank-wake".equals(scheme)) {
+            return;   // the app's own links are never bounced back to it from a page
+        }
         try {
             startActivity(new Intent(Intent.ACTION_VIEW, uri));
-        } catch (ActivityNotFoundException ignored) {
-            // nothing can open it: stay where we are
+        } catch (RuntimeException ignored) {
+            // nothing can open it, or the system refused (ActivityNotFoundException, SecurityException): stay here
         }
     }
 
@@ -258,12 +268,20 @@ public class MainActivity extends Activity {
                 // page with an ?api= of its choice, which would send signed requests (and the stored token's work) there
                 return !bundled;
             }
-            String relay = savedWakeUrl();
-            if (relay != null && relay.equals(Pairing.origin(uri.toString()))) {
-                return false;   // the saved relay's own pages and redirects stay in the app
-            }
-            openOutside(uri);   // anything else, the paired computer included, never replaces the app's own code
+            if (bundled && request.hasGesture()) {
+                openOutside(uri);   // a link the user tapped on a bundled page: the browser opens it
+            }   // anything else, the paired computer included, never replaces the app's own code
             return true;
+        }
+
+        @Override
+        public void onPageStarted(WebView view, String url, android.graphics.Bitmap favicon) {
+            // only bundled pages live in this WebView; a navigation Android did not report to
+            // shouldOverrideUrlLoading (a form POST, for one) is stopped here
+            if (url != null && !url.startsWith(ASSETS) && !url.startsWith("about:")) {
+                view.stopLoading();
+                loadOffline();
+            }
         }
 
         @Override
