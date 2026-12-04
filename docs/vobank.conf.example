@@ -47,7 +47,7 @@
 # daily_budget = 7            # points of the weekly limit per day; unused points carry over within the week
 # weekly_limit = 70
 # five_hour_action = pause    # at the 5-hour limit: pause until the window resets instead of switching off
-# schedule = 01:00-06:40 alone five<=90
-# schedule = five<=60
+# schedule = five<=60          # one line only here (the last one wins); several schedule lines: autopilot.conf.
+#                             # Not used when autopilot.conf sets five_hour_limit, weekly_limit or a schedule.
 # isolation = worktree        # work in a separate git worktree
 # taint = on                  # ask before sensitive actions after reading web or screen content
