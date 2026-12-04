@@ -59,6 +59,16 @@ these versions; this section becomes `[2.1.0]` on release.
   baseline line's optional 4th field (tenths of a point, written only when above 0); a new week starts without it; an
   overspent day (a one-off weekly stop) carries nothing. The switch-off message names the carried points.
 
+### Fixed (phone messages for a session opened above the project, 04.12)
+
+- When Claude Code was opened in a parent folder and autopilot was started for a project below it, the Stop hook only
+  looked at the opened folder, found no flag and passed silently, so phone messages never arrived. A stop whose folder has
+  no autopilot state at all now still delivers the session's own phone inbox (`<config>/autopilot-remote/inbox/<session id>/`,
+  same message block, `.msg` -> `.sent` -> delete protocol and limits); no flag is touched, another session's inbox is never
+  read, and the no-inbox path stays fork-free. A folder that does have autopilot state and no flag (autopilot switched
+  off) still drops stale messages as before. `autopilot-start.sh` now tells the user when Claude Code was opened in
+  another folder than the project, so the session is not held by the hook.
+
 ### Fixed (review Q4, 04.12)
 
 - Strict review 8: a bare stop word pauses only the run of the session that owns it (another session in the same folder
