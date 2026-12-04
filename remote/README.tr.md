@@ -65,6 +65,7 @@ python3 remote/server/autopilot_remote.py --project . --local --host https://<pc
 | `--host NAME` | Eşleştirme bağlantıları için adres: bir ad/IP veya `https://pc.tailnet.ts.net` gibi tam bir origin (hatırlanır) |
 | `--new-token` | Yeni bir token verir; eşleştirilmiş her telefonun yeniden eşleşmesi gerekir |
 | `--no-browser` | Eşleştirme sayfasını otomatik açmaz (dosya yine de yazılır) |
+| `--autostart on\|off\|status` | Sunucuyu oturum açılırken başlatır; bilgisayar açıkken telefon sayfası her zaman çalışır (`on`, yönetici yetkisi gerekmez); `off` kaldırır, `status` gösterir. Bir projenin en az bir kez başlatılmış olması gerekir (`/autopilot-remote:start`) |
 
 ## Güvenlik
 

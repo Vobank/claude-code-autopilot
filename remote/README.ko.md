@@ -65,6 +65,7 @@ python3 remote/server/autopilot_remote.py --project . --local --host https://<pc
 | `--host NAME` | 페어링 링크 주소: 이름/IP 또는 `https://pc.tailnet.ts.net` 같은 전체 오리진(기억됨) |
 | `--new-token` | 새 토큰 발급. 페어링된 모든 폰이 다시 페어링해야 함 |
 | `--no-browser` | 페어링 페이지를 자동으로 열지 않음(파일은 계속 기록됨) |
+| `--autostart on\|off\|status` | 로그인할 때 서버를 시작해 PC가 켜져 있으면 휴대폰 페이지가 항상 동작하게 합니다(`on`, 관리자 권한 불필요). `off`로 해제, `status`로 확인. 프로젝트에서 한 번 시작해 두어야 합니다(`/autopilot-remote:start`) |
 
 ## 보안
 

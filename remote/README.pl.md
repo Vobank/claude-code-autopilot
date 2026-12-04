@@ -65,6 +65,7 @@ python3 remote/server/autopilot_remote.py --project . --local --host https://<pc
 | `--host NAME` | Adres w linkach parowania: nazwa/IP albo pełny origin, np. `https://pc.tailnet.ts.net` (zapamiętywany) |
 | `--new-token` | Wydaje nowy token; każdy sparowany telefon musi sparować się ponownie |
 | `--no-browser` | Nie otwiera strony parowania automatycznie (plik nadal jest zapisywany) |
+| `--autostart on\|off\|status` | Uruchamiaj serwer przy logowaniu, aby strona na telefonie działała zawsze, gdy komputer jest włączony (`on`, bez uprawnień administratora); `off` usuwa, `status` pokazuje. Wymaga projektu uruchomionego choć raz (`/autopilot-remote:start`) |
 
 ## Bezpieczeństwo
 

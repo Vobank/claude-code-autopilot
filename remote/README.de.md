@@ -65,6 +65,7 @@ python3 remote/server/autopilot_remote.py --project . --local --host https://<pc
 | `--host NAME` | Adresse für Kopplungslinks: Name/IP oder ein vollständiger Origin wie `https://pc.tailnet.ts.net` (wird gemerkt) |
 | `--new-token` | Stellt ein neues Token aus; jedes gekoppelte Handy muss erneut koppeln |
 | `--no-browser` | Öffnet die Kopplungsseite nicht automatisch (die Datei wird trotzdem geschrieben) |
+| `--autostart on\|off\|status` | Den Server beim Anmelden starten, damit die Seite auf dem Handy immer funktioniert, wenn der PC an ist (`on`, ohne Adminrechte); `off` entfernt das, `status` zeigt es. Ein Projekt muss einmal gestartet worden sein (`/autopilot-remote:start`) |
 
 ## Sicherheit
 

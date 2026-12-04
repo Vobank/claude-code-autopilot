@@ -114,6 +114,7 @@ tunnel's access control as well.
 | `--host NAME` | Address for pairing links: a name or IPv4 address (the server listens on IPv4 only), or a full origin such as `https://pc.tailnet.ts.net` (remembered) |
 | `--new-token` | Issue a new token; every paired phone must pair again |
 | `--no-browser` | Do not open the pairing page automatically (the file is still written) |
+| `--autostart on\|off\|status` | Start the server when you log in to this computer, so the phone page works whenever the PC is on (`on`; Windows login startup, macOS LaunchAgent, Linux systemd user unit, no admin rights); `off` removes it, `status` shows it. Needs a project started once (`/autopilot-remote:start`) |
 
 ## Security (summary)
 

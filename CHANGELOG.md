@@ -17,6 +17,22 @@ these versions; this section becomes `[2.1.0]` on release.
 - The taint guard treats `vobank.conf` as sensitive wherever `CLAUDE_CONFIG_DIR` points (a write to it, or a command
   that mentions it, asks while the session is tainted): it can loosen arms and fresh-web for every project.
 
+### Added (phone app works whenever the PC is on, 04.12)
+
+- `autopilot-remote --autostart on|off|status`: the server starts when the user logs in, so the phone page works
+  whenever the PC is on (the owner's request). No admin rights: the Windows HKCU Run key (pythonw, no console
+  window), a macOS LaunchAgent, a Linux systemd user unit or else an XDG autostart entry, all with `--no-browser`.
+  Only on the user's command; `off` removes every trace; refused until a project was started once (at login the
+  current folder is the home folder). Each server start re-points an existing entry at the current file, so a
+  plugin update leaves no dead path. Tests use a fake registry and fake launchctl/systemctl.
+
+### Changed (daily budget carries over, 04.12)
+
+- `daily_budget` is cumulative within a week (the owner's rule): unused points of earlier days carry over, days
+  autopilot did not run included, so "6 of 7 yesterday, today from 30%" stops at 38%, not 37%. The carry is the
+  baseline line's optional 4th field (tenths of a point, written only when above 0); a new week starts without it; an
+  overspent day (a one-off weekly stop) carries nothing. The switch-off message names the carried points.
+
 ### Fixed (review Q4, 04.12)
 
 - Strict review 8: a bare stop word pauses only the run of the session that owns it (another session in the same folder

@@ -65,6 +65,7 @@ python3 remote/server/autopilot_remote.py --project . --local --host https://<pc
 | `--host NAME` | Dirección para los enlaces de emparejamiento: un nombre/IP o un origen completo como `https://pc.tailnet.ts.net` (se recuerda) |
 | `--new-token` | Emite un token nuevo; todos los móviles emparejados deben emparejarse otra vez |
 | `--no-browser` | No abre la página de emparejamiento automáticamente (el archivo se escribe igualmente) |
+| `--autostart on\|off\|status` | Iniciar el servidor al iniciar sesión, para que la página del teléfono funcione siempre que el PC esté encendido (`on`, sin permisos de administrador); `off` lo quita, `status` lo muestra. Requiere haber iniciado un proyecto una vez (`/autopilot-remote:start`) |
 
 ## Seguridad
 

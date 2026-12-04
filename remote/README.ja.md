@@ -65,6 +65,7 @@ python3 remote/server/autopilot_remote.py --project . --local --host https://<pc
 | `--host NAME` | ペアリングリンクのアドレス：名前/IP、または `https://pc.tailnet.ts.net` のような完全なオリジン（記憶される） |
 | `--new-token` | 新しいトークンを発行。ペアリング済みのスマホはすべて再ペアリングが必要 |
 | `--no-browser` | ペアリングページを自動で開かない（ファイルは書き込まれる） |
+| `--autostart on\|off\|status` | ログイン時にサーバーを起動し、PC が起動していれば電話のページがいつでも使えるようにします（`on`、管理者権限不要）。`off` で解除、`status` で確認。一度プロジェクトで起動しておく必要があります（`/autopilot-remote:start`） |
 
 ## セキュリティ
 

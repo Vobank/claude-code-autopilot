@@ -65,6 +65,7 @@ python3 remote/server/autopilot_remote.py --project . --local --host https://<pc
 | `--host NAME` | 配对链接使用的地址：名称/IP，或完整 origin，例如 `https://pc.tailnet.ts.net`（会被记住） |
 | `--new-token` | 签发新令牌；所有已配对手机都必须重新配对 |
 | `--no-browser` | 不自动打开配对页面（文件仍会写入） |
+| `--autostart on\|off\|status` | 登录时启动服务器，只要电脑开着，手机页面就能使用（`on`，无需管理员权限）；`off` 取消，`status` 查看。需要先在项目中启动过一次（`/autopilot-remote:start`） |
 
 ## 安全
 
