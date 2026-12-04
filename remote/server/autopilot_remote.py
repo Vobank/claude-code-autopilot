@@ -1365,7 +1365,7 @@ def main(argv: Optional[List[str]] = None) -> int:
             ap.error(str(e))
 
     if args.autostart:
-        if args.autostart == "on" and not (load_settings().get("projects") or args.project or args.add_project):
+        if args.autostart == "on" and not load_settings().get("projects"):   # remembered ones only: --autostart saves nothing
             # at login the current folder is the home folder: never watch that by accident
             print("autopilot-remote autostart: no project is remembered yet — start the server once in your project "
                   "(/autopilot-remote:start), then turn autostart on.", file=sys.stderr)
