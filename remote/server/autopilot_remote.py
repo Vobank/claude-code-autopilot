@@ -536,9 +536,16 @@ _SECRETS = [re.compile(p) for p in (
     r"\bAIza[A-Za-z0-9_-]{30,}",
     r"(?s)-----BEGIN [A-Z ]*PRIVATE KEY-----.*?(?:-----END [A-Z ]*PRIVATE KEY-----|\Z)",
     r"\b[0-9A-Fa-f]{32,}\b",
+    r"\beyJ[\w-]+\.[\w-]+\.[\w-]+",              # JWT: all three parts
+    r"\b\d{6,}:[A-Za-z0-9_-]{30,}\b",            # Telegram bot token
 )]
+# webhook URLs: the path after the host is the secret
+_WEBHOOKS = re.compile(r"(https://(?:hooks\.slack\.com/(?:services|workflows|triggers)|discord(?:app)?\.com/api(?:/v\d+)?/webhooks)/)[\w/.+=-]+")
 # long mixed letter+digit tokens; never a piece of a path (neighbours / or \\) and never plain kebab/snake-case words
 _LONG_TOKEN = re.compile(r"(?<![A-Za-z0-9+/\\=_.-])(?=[A-Za-z+_-]*\d)(?=[0-9+_-]*[A-Za-z])[A-Za-z0-9+_-]{32,}={0,2}(?![A-Za-z0-9+/\\=_-])")
+# long tokens that contain / or + (bare AWS secrets, base64 keys); a path, URL path or kebab-case name is not one
+_SLASH_TOKEN = re.compile(r"(?<![A-Za-z0-9+/\=_.~-])[A-Za-z0-9+/_=-]{32,}(?![A-Za-z0-9+/\=_-]|\.[A-Za-z0-9])")
+_PLAIN_WORD = re.compile(r"[A-Z]?[a-z]{3,}(?:[-_][a-z]+)*")
 _WORDISH = re.compile(r"[a-z]+[0-9]{0,4}|[0-9]{1,4}")
 # values after NAME=value / NAME: value (NAME mentions a secret word), scheme://user:pass@, Bearer tokens
 _ASSIGNED = re.compile(r"""(?i)\b([A-Za-z0-9_.-]*(?:KEY|SECRET|TOKEN|PASSWORD|PASSWD|PWD|CREDENTIAL|(?<![A-Za-z])PASS(?![A-Za-z])"""
@@ -553,7 +560,7 @@ _BEARER = re.compile(r"(?i)\b(Bearer\s+)[A-Za-z0-9._~+/=-]{6,}")
 
 def redact(text: str) -> str:
     """Mask obvious secrets (best effort): NAME=value pairs, URL passwords, Bearer tokens, pairing fragments, vendor
-    keys, private keys, long hex and base64-like tokens."""
+    keys, private keys, long hex, JWT, Telegram and webhook secrets, and long random-looking tokens."""
     text = _URL_PASS.sub(r"\1***@", text)
     text = _BEARER.sub(r"\1***", text)
     text = _CURL_USER.sub(r"\1***", text)
@@ -562,7 +569,21 @@ def redact(text: str) -> str:
     text = _RU_SECRET.sub(lambda m: m.group(1) + "***", text)
     for rx in _SECRETS:
         text = rx.sub("[hidden]", text)
+    text = _WEBHOOKS.sub(r"\1[hidden]", text)
+    text = _SLASH_TOKEN.sub(_mask_slash, text)
     return _LONG_TOKEN.sub(_mask_long, text)
+
+
+def _mask_slash(m: "re.Match[str]") -> str:
+    tok = m.group(0)
+    if not ("/" in tok or "+" in tok) or tok[0] in "/.~" or not (
+            any(c.isupper() for c in tok) and any(c.islower() for c in tok) and any(c.isdigit() for c in tok)):
+        return tok
+    if sum(c.islower() or c in "/-" for c in tok) > 0.75 * len(tok):
+        return tok   # mostly lowercase words and hyphens: a relative path or an identifier
+    if any(_PLAIN_WORD.fullmatch(p) for p in tok.split("/")):
+        return tok   # a piece that is an ordinary word: a path or URL path, not random
+    return "[hidden]"
 
 
 def _mask_long(m: "re.Match[str]") -> str:
@@ -677,7 +698,8 @@ def read_session(path: Path, cursor: Optional[str], session: str = "") -> Dict[s
             size, ident = st.st_size, _file_id(st)
             ours = offset is not None and who == session and fid == ident and 0 <= offset <= size
             reset = offset is not None and not ours
-            if ours and size - offset <= SESSION_TAIL:
+            exact = ours and size - offset <= SESSION_TAIL   # the cursor is a line start: nothing to cut off
+            if exact:
                 start, window = offset, size - offset
             else:
                 start, window = max(0, size - SESSION_TAIL), None
@@ -690,11 +712,11 @@ def read_session(path: Path, cursor: Optional[str], session: str = "") -> Dict[s
                 raw = fh.read(size - start)
                 cut = raw.rfind(b"\n") + 1            # an unfinished last line waits for the next poll
                 raw, end = raw[:cut], start + cut
-                if start > 0 and not ours:
+                if start > 0 and not exact:
                     nl = raw.find(b"\n")               # we landed mid-line: drop the partial first line
                     raw = raw[nl + 1:] if nl >= 0 else b""
                 entries = session_entries(raw)
-                if ours or len(entries) >= SESSION_ENTRIES or start == 0 or size - start >= SESSION_TAIL:
+                if exact or len(entries) >= SESSION_ENTRIES or start == 0 or size - start >= SESSION_TAIL:
                     break
                 window = min(window * 4, SESSION_TAIL)
                 start = max(0, size - window)
