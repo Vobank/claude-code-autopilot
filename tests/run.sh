@@ -948,6 +948,12 @@ rm -f "$H/.claude/vobank.conf"; printf '[arms]\nmax_side = 1\n' > "$C/elsewhere.
 if mklink "$C/elsewhere.conf" "$H/.claude/vobank.conf"; then fdoc; case "$OUT" in *"vobank.conf is a symbolic link: every product ignores it"*) ok "family profile: a linked file is reported as ignored" ;; *) bad "family profile link" "$OUT" ;; esac
 else ok "family profile link (skipped: no symbolic links here)"; fi
 rm -f "$H/.claude/vobank.conf"
+# a header with a comment ("[ARMS] # c") is a section, as the products' parser reads it: its weakening keys are named
+printf '[fresh-web]\nregion=x\n[ARMS] # c\nallow_host=1\nTARGET : host\n' > "$H/.claude/vobank.conf"; fdoc
+case "$OUT" in *"[fresh-web] region; [arms] allow_host, target"*"weaken host safety: allow_host, target"*) ok "family profile: a header with a comment still counts" ;; *) bad "family profile header comment" "$OUT" ;; esac
+rm -f "$H/.claude/vobank.conf"
+fdoc CLAUDE_CONFIG_DIR=rel
+case "$OUT" in *"CLAUDE_CONFIG_DIR is a relative path (rel): fresh-web and arms read no family profile"*) ok "family profile: a relative CLAUDE_CONFIG_DIR is reported" ;; *) bad "family profile relative" "$OUT" ;; esac
 doc_case; doc; case "$OUT" in *"family ("*) bad "no --family" "section printed without the flag: $OUT" ;; *) ok "without --family the report is unchanged (no family section)" ;; esac
 # Exit code: the family section only warns.
 fam_case; fdoc; [ "$CODE" = 0 ] && ok "family: warnings never fail the doctor (exit 0)" || bad "family exit" "exit $CODE: $OUT"
@@ -2009,6 +2015,11 @@ tpre Write file_path "D:/ccfg/vobank.conf"; tasks "tainted: a write to vobank.co
 tpre Write file_path "/home/u/.config/claude/vobank.conf"; tasks "tainted: a write to vobank.conf under .config/claude asks"
 tpre Bash command "cat notes.txt >> D:/ccfg/VoBank.conf"; tasks "tainted: a shell command that mentions vobank.conf asks"
 tpre Bash command "gh repo view Vobank/fresh-web"; tquiet "tainted: the Vobank org name alone asks nothing"
+# 8.3 short names with an extension: VOBANK~1.CON is vobank.conf on Windows (verification of the profile fixes)
+tpre Write file_path "C:/Users/u/ccfg/VOBANK~1.CON"; tasks "tainted: a write through an 8.3 name with an extension asks"
+tpre Bash command "type vobank~1.con"; tasks "tainted: a command naming vobank.conf by its 8.3 name asks"
+tpre Bash command "copy x D:/cfg/SETTIN~1.JSO"; tasks "tainted: a command naming settings.json by its 8.3 name asks"
+tpre Bash command "git diff HEAD~1 --stat"; tquiet "tainted: git's HEAD~1 is not an 8.3 name"
 tmark WebSearch s1 '{"query":"second"}'; grep -q 'evil.example' "$TD/s1" && ok "the first source stays on record" || bad "first source" "$(cat "$TD/s1")"
 
 for t in WebSearch mcp__fresh-web__web_search mcp__plugin_fresh-web_fresh-web__web_read mcp__arms__screenshot mcp__plugin_arms_arms__list_elements mcp__arms__list_windows; do
