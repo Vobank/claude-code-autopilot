@@ -61,6 +61,7 @@ cfgdir="${CLAUDE_CONFIG_DIR:-$HOME/.claude}"
 confcat() {   # confcat [config folder, default $cfgdir] [autopilot.conf path, default <folder>/autopilot.conf]
   local cd="${1:-$cfgdir}" ln k val h t sec=0 last="" ki=-1 ind=0 have=" " size=0 out="" cr=$'\r' bom=$'\xef\xbb\xbf' nl=$'\n'
   local f="${2:-$cd/autopilot.conf}" v="$cd/vobank.conf" limits=0 LC_ALL=C
+  local up=ABCDEFGHIJKLMNOPQRSTUVWXYZ lo=abcdefghijklmnopqrstuvwxyz
   local known=" five_hour_limit weekly_limit weekly_free_days idle_limit stale_minutes lang isolation flight_recorder daily_budget five_hour_action schedule taint "
   if [ -f "$f" ]; then
     while IFS= read -r ln || [ -n "$ln" ]; do
@@ -95,7 +96,11 @@ confcat() {   # confcat [config folder, default $cfgdir] [autopilot.conf path, d
     [ -n "$k" ] || return 0
     last=""; ki="$ind"
     [ "$sec" = 1 ] || { last="(other)"; continue; }
-    case "$k" in *[A-Z]*) k="$(printf '%s' "$k" | tr 'A-Z' 'a-z')" ;; esac
+    [ "${#k}" -le 40 ] || continue   # no known key is that long
+    case "$k" in *[A-Z]*)   # lower-case with builtins: a fork per key would cost a second on Windows for a dozen keys
+      t="$k"; k=""; while [ -n "$t" ]; do h="${t:0:1}"; t="${t:1}"
+        case "$h" in [A-Z]) h="${up%%"$h"*}"; h="${lo:${#h}:1}" ;; esac; k="$k$h"; done ;;
+    esac
     k="${k//-/_}"
     val="${val%%[[:space:]][#;]*}"; val="${val#"${val%%[![:space:]]*}"}"; val="${val%"${val##*[![:space:]]}"}"
     while [ "${val:0:1}" = '"' ]; do val="${val#\"}"; done
