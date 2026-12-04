@@ -24,7 +24,7 @@ Ohne Claude-Code-Plugins: `python3 remote/server/autopilot_remote.py --project /
 ## Handy koppeln
 
 1. Der Server öffnet im Browser des Computers von selbst eine **Kopplungsseite**. Das ist eine private lokale Datei, `<config>/autopilot-remote/pair.html`, keine Webadresse: Der Server hat keine Kopplungs-URL. Mit `--no-browser` wird sie nicht geöffnet. Mit `--local` und ohne `--host` zeigen die QR-Codes auf 127.0.0.1; setze also `--host`, wenn das Handy sie scannen soll.
-2. Einen QR-Code mit der Handykamera scannen: bei der **Android-App** zuerst das APK installieren (Releases-Seite → `autopilot-remote-<version>.apk`); im **Browser** öffnet sich die App im Browser, mit *Zum Startbildschirm hinzufügen* erhältst du ein Symbol.
+2. Den **Browser**-QR-Code (oben) mit der Handykamera scannen und den Link im Browser öffnen (nicht suchen); mit *Zum Startbildschirm hinzufügen* erhältst du ein Symbol. Der **Android-App**-Code ist unter „Ich habe die Android-App installiert“ eingeklappt: zuerst das APK installieren (Releases-Seite → `autopilot-remote-<version>.apk`), sonst öffnet er eine Websuche.
 3. Handy und Computer müssen im selben Netzwerk sein. Unter Windows Python in der Firewall für **private Netzwerke** erlauben, wenn danach gefragt wird.
 
 Um alle Handys zu entkoppeln, den Server stoppen und mit `--new-token` neu starten.

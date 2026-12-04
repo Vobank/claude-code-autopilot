@@ -24,7 +24,7 @@ Claude Code eklentileri olmadan: `python3 remote/server/autopilot_remote.py --pr
 ## Telefonu eşleştirme
 
 1. Sunucu, bilgisayardaki tarayıcıda bir **eşleştirme sayfasını** kendiliğinden açar. Bu bir web adresi değil, özel bir yerel dosyadır: `<config>/autopilot-remote/pair.html`; sunucunun eşleştirme URL'si yoktur. Açmamak için `--no-browser` kullanın. `--local` ile ve `--host` olmadan QR kodları 127.0.0.1'i gösterir; telefonun taramasını istiyorsanız `--host` ayarlayın.
-2. Telefon kamerasıyla bir QR kodu tarayın: **Android uygulaması** için önce APK'yı kurun (Releases sayfası → `autopilot-remote-<version>.apk`); **tarayıcıda** uygulama tarayıcıda açılır, simge için *Ana ekrana ekle* kullanabilirsiniz.
+2. Telefon kamerasıyla **tarayıcı** QR kodunu (ilk olan) tarayın ve bağlantıyı tarayıcıda açın (aratmayın); simge için *Ana ekrana ekle* kullanabilirsiniz. **Android uygulaması** kodu “Android uygulaması kurulu” altında kapalıdır: önce APK'yı kurun (Releases sayfası → `autopilot-remote-<version>.apk`), yoksa web araması açılır.
 3. Telefon ve bilgisayar aynı ağda olmalıdır. Windows'ta sorulduğunda Python'a **özel ağlar** için güvenlik duvarında izin verin.
 
 Tüm telefonların eşleşmesini kaldırmak için sunucuyu durdurun ve `--new-token` ile yeniden başlatın.
