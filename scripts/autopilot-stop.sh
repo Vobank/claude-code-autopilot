@@ -6,7 +6,8 @@
 # Output: nothing (let Claude stop) or {"decision":"block","reason":"..."} (keep working). Always exits 0.
 # State:  <project>/.claude/autopilot/{on,log.md,.stamp,.idle,.progress,.paused,unlocked}; the flight recorder appends one
 #         JSON line per stop of a held run to flight.jsonl (counter in .flight; rotated to flight.1.jsonl); limits from
-#         <config>/autopilot-usage; settings from <config>/autopilot.conf (<config> = $CLAUDE_CONFIG_DIR or ~/.claude).
+#         <config>/autopilot-usage; settings from <config>/autopilot.conf, then the [autopilot] section of the family profile
+#         <config>/vobank.conf for keys autopilot.conf does not set (<config> = $CLAUDE_CONFIG_DIR or ~/.claude).
 #         Reads only these files: <project>/.claude/autopilot/{stop,.offnote,run,worktree} and its other state files above
 #         (worktree: when the run's identity file run says mode=worktree and the record's base= is the run's tag — or,
 #         with no run file, under isolation=worktree — the run's own git worktree, whose .git file, the gitdir file
@@ -60,14 +61,14 @@ cfgdir="${CLAUDE_CONFIG_DIR:-$HOME/.claude}"
 # than its key continues the value, which drops the key (a line break in a value is refused); quotes stripped; the last
 # value of a key wins. Every autopilot key can loosen a limit or a guard, so on POSIX the section counts only when the
 # file and its folder are the user's own and not group- or world-writable (Windows has no cheap check).
-confcat() {   # confcat [config folder, default $cfgdir] [autopilot.conf path, default <folder>/autopilot.conf]
+confcat() {   # confcat [config folder, default $cfgdir] [autopilot.conf path, default <folder>/autopilot.conf] [only: the profile's lines]
   local cd="${1:-$cfgdir}" ln k val h t sec=0 last="" ki=-1 ind=0 have=" " size=0 out="" cr=$'\r' bom=$'\xef\xbb\xbf' nl=$'\n'
   local f="${2:-$cd/autopilot.conf}" v="$cd/vobank.conf" limits=0 LC_ALL=C
   local up=ABCDEFGHIJKLMNOPQRSTUVWXYZ lo=abcdefghijklmnopqrstuvwxyz
   local known=" five_hour_limit weekly_limit weekly_free_days idle_limit stale_minutes lang isolation flight_recorder daily_budget five_hour_action schedule taint "
   if [ -f "$f" ]; then
     while IFS= read -r ln || [ -n "$ln" ]; do
-      printf '%s\n' "$ln"
+      [ "${3:-}" = only ] || printf '%s\n' "$ln"
       ln="${ln#"$bom"}"; ln="${ln%%#*}"; k="${ln%%=*}"; k="${k//[[:space:]]/}"
       case "$ln" in *=*) [ -n "$k" ] && have="$have$k " ;; esac
     done < "$f"
@@ -94,11 +95,12 @@ confcat() {   # confcat [config folder, default $cfgdir] [autopilot.conf path, d
     fi
     [ "$sec" = 0 ] && return 0   # before any section: the products ignore the whole file
     k="${t%%[=:]*}"; [ "$k" = "$t" ] && return 0   # no "=" or ":": does not parse
+    case "$k" in *[[:space:]][#\;]*) return 0 ;; esac   # "note #x: 1": the comment hides the "=" (does not parse)
     val="${t#"$k"}"; val="${val#?}"; k="${k%"${k##*[![:space:]]}"}"
     [ -n "$k" ] || return 0
     last=""; ki="$ind"
     [ "$sec" = 1 ] || { last="(other)"; continue; }
-    [ "${#k}" -le 40 ] || continue   # no known key is that long
+    [ "${#k}" -le 40 ] || { last="(long)"; continue; }   # no known key is that long (its continuations still count as such)
     case "$k" in *[A-Z]*)   # lower-case with builtins: a fork per key would cost a second on Windows for a dozen keys
       t="$k"; k=""; while [ -n "$t" ]; do h="${t:0:1}"; t="${t:1}"
         case "$h" in [A-Z]) h="${up%%"$h"*}"; h="${lo:${#h}:1}" ;; esac; k="$k$h"; done ;;
@@ -837,7 +839,9 @@ sched_apply() {   # sched_apply <weekly reset epoch or 0>
   sched_ctx "$cfgdir" "$now" "${fr:-0}"   # presence, other consumer and the 5-hour reset, for the present/alone/five-* conditions
   sched_pick "$now" "$1"
   # One bad schedule= line anywhere: fail closed, loudly (a skipped line could leave a looser limit than written).
-  [ -z "$SCH_BAD" ] || offblock "Autopilot is now OFF: $SCH_BAD; fix $conf (see the schedule section of the README) and say 'enable autopilot' again. Start nothing new: bring the current change to a working state or revert it, commit, note in $logref where you stopped, and give the user the summary from section 9 (Stopping) of the autopilot skill, in their language."
+  local sfile="$conf"   # the bad line is in autopilot.conf, or else in the profile (its schedule counts only then)
+  [ -z "$SCH_BAD" ] || grep -qiE '^[[:space:]]*schedule[[:space:]]*=' "$conf" 2>/dev/null || sfile="the [autopilot] section of ${conf%/*}/vobank.conf"
+  [ -z "$SCH_BAD" ] || offblock "Autopilot is now OFF: $SCH_BAD; fix $sfile (see the schedule section of the README) and say 'enable autopilot' again. Start nothing new: bring the current change to a working state or revert it, commit, note in $logref where you stopped, and give the user the summary from section 9 (Stopping) of the autopilot skill, in their language."
   [ -n "$SCH_RULE" ] || return 0
   [ "$1" -gt "$now" ] || set -- ""
   sched_eff

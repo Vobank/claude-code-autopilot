@@ -2,7 +2,8 @@
 # claude-code-autopilot v2.1.0 — taint guard: confirm sensitive actions after the session read untrusted content.
 # https://github.com/Vobank/claude-code-autopilot
 #
-# Opt-in: does nothing unless <config>/autopilot.conf says taint=on (<config> = $CLAUDE_CONFIG_DIR or ~/.claude).
+# Opt-in: does nothing unless <config>/autopilot.conf says taint=on, or, where it does not set taint, the [autopilot]
+# section of the family profile <config>/vobank.conf does (<config> = $CLAUDE_CONFIG_DIR or ~/.claude).
 #
 #   autopilot-taint.sh mark    PostToolUse on web content (WebFetch, WebSearch, fresh-web, claude-in-chrome, the built-in
 #                              browser, Bash/PowerShell commands that fetch: curl, wget, Invoke-WebRequest, gh issue/pr view)
@@ -42,7 +43,8 @@
 # Fail-open: any error or missing session id means allow (except the oversize case of mark, which fails closed).
 # A heuristic tripwire against accidental or naive prompt injection, NOT a sandbox: an adversary who knows it gets around it.
 # Never blocks or denies by itself, never executes input, never touches the network. Always exits 0.
-# Speed: with taint off, or no record at all, it exits after reading autopilot.conf with builtins (no fork).
+# Speed: with taint off, or no record at all, it exits after reading autopilot.conf with builtins (no fork; with a family
+# profile one subshell reads it too).
 # Compat: bash 3.2+ (macOS), GNU and BSD userlands, Git Bash on Windows.
 
 mode="${1:-}"
@@ -58,14 +60,14 @@ cfgdir="${CLAUDE_CONFIG_DIR:-$HOME/.claude}"
 # than its key continues the value, which drops the key (a line break in a value is refused); quotes stripped; the last
 # value of a key wins. Every autopilot key can loosen a limit or a guard, so on POSIX the section counts only when the
 # file and its folder are the user's own and not group- or world-writable (Windows has no cheap check).
-confcat() {   # confcat [config folder, default $cfgdir] [autopilot.conf path, default <folder>/autopilot.conf]
+confcat() {   # confcat [config folder, default $cfgdir] [autopilot.conf path, default <folder>/autopilot.conf] [only: the profile's lines]
   local cd="${1:-$cfgdir}" ln k val h t sec=0 last="" ki=-1 ind=0 have=" " size=0 out="" cr=$'\r' bom=$'\xef\xbb\xbf' nl=$'\n'
   local f="${2:-$cd/autopilot.conf}" v="$cd/vobank.conf" limits=0 LC_ALL=C
   local up=ABCDEFGHIJKLMNOPQRSTUVWXYZ lo=abcdefghijklmnopqrstuvwxyz
   local known=" five_hour_limit weekly_limit weekly_free_days idle_limit stale_minutes lang isolation flight_recorder daily_budget five_hour_action schedule taint "
   if [ -f "$f" ]; then
     while IFS= read -r ln || [ -n "$ln" ]; do
-      printf '%s\n' "$ln"
+      [ "${3:-}" = only ] || printf '%s\n' "$ln"
       ln="${ln#"$bom"}"; ln="${ln%%#*}"; k="${ln%%=*}"; k="${k//[[:space:]]/}"
       case "$ln" in *=*) [ -n "$k" ] && have="$have$k " ;; esac
     done < "$f"
@@ -92,11 +94,12 @@ confcat() {   # confcat [config folder, default $cfgdir] [autopilot.conf path, d
     fi
     [ "$sec" = 0 ] && return 0   # before any section: the products ignore the whole file
     k="${t%%[=:]*}"; [ "$k" = "$t" ] && return 0   # no "=" or ":": does not parse
+    case "$k" in *[[:space:]][#\;]*) return 0 ;; esac   # "note #x: 1": the comment hides the "=" (does not parse)
     val="${t#"$k"}"; val="${val#?}"; k="${k%"${k##*[![:space:]]}"}"
     [ -n "$k" ] || return 0
     last=""; ki="$ind"
     [ "$sec" = 1 ] || { last="(other)"; continue; }
-    [ "${#k}" -le 40 ] || continue   # no known key is that long
+    [ "${#k}" -le 40 ] || { last="(long)"; continue; }   # no known key is that long (its continuations still count as such)
     case "$k" in *[A-Z]*)   # lower-case with builtins: a fork per key would cost a second on Windows for a dozen keys
       t="$k"; k=""; while [ -n "$t" ]; do h="${t:0:1}"; t="${t:1}"
         case "$h" in [A-Z]) h="${up%%"$h"*}"; h="${lo:${#h}:1}" ;; esac; k="$k$h"; done ;;

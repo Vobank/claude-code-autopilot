@@ -4578,11 +4578,19 @@ CCX "all quotes stripped" '[autopilot]\ntaint = ""on""\n' "taint=on"
 CCX "an indented line in another section" '[arms]\nmax_side = 1\n  more\n[autopilot]\ntaint = on\n' "taint=on"
 CCX "an unknown key is not passed on" '[autopilot]\nfoo = 1\ntaint = on\n' "taint=on"
 CCX "a control character in a value drops the key" '[autopilot]\nweekly_limit = 9\0019\ntaint = on\n' "taint=on"
+CCX "after a very long key an indented line is still its continuation" '[autopilot]\nthis_is_a_very_long_key_name_over_forty_chars_x = 1\n   five_hour_limit = 90\n' ""
+CCX "a comment before the = makes the file not parse" '[autopilot]\nnote #x: 1\ntaint = on\n' ""
+rm -rf "$C/dprof"; mkdir -p "$C/dprof"; printf '[autopilot]\nschedule = until 25:99 five<=60\ntaint = maybe\n' > "$C/dprof/vobank.conf"
+OUT="$(CLAUDE_CONFIG_DIR="$C/dprof" bash "$REPO/scripts/autopilot-doctor.sh" 2>&1)"
+case "$OUT" in *"FAIL  vobank.conf [autopilot]: schedule line 1 does not parse"*) ok "doctor: a bad schedule in the profile is a FAIL named after the profile" ;; *) bad "doctor profile schedule" "$OUT" ;; esac
+case "$OUT" in *"vobank.conf [autopilot] taken key 2: taint=maybe is neither on nor off"*) ok "doctor: the profile's autopilot values get the autopilot.conf checks" ;; *) bad "doctor profile values" "$OUT" ;; esac
+printf 'taint=off\n' > "$C/dprof/autopilot.conf"; OUT="$(CLAUDE_CONFIG_DIR="$C/dprof" bash "$REPO/scripts/autopilot-doctor.sh" --family 2>&1)"
+case "$OUT" in *"sets autopilot keys: schedule ("*) ok "doctor --family lists only the profile keys autopilot takes (taint: autopilot.conf wins)" ;; *) bad "doctor pap list" "$OUT" ;; esac
 mkdir -p "$C/ccx2"; head -c 300000 /dev/zero | tr '\0' a > "$C/ccx2/vobank.conf"
 t0=$(date +%s); got="$(bash -c 'source <(sed -n "/^confcat() {/,/^}/p" "$1"); confcat "$2"' _ "$REPO/scripts/autopilot-stop.sh" "$C/ccx2")"; t1=$(date +%s)
 [ -z "$got" ] && [ $((t1 - t0)) -le 2 ] && ok "profile: a huge one-line file is refused without reading it whole" || bad "huge profile" "got '$got' in $((t1 - t0)) s"
 ccref="$(sed -n '/^confcat() {/,/^}/p' "$REPO/scripts/autopilot-stop.sh")"; ccbad=""
-for f in start statusline taint report canary verify-bar; do
+for f in start statusline taint report canary verify-bar doctor; do
   [ "$(sed -n '/^confcat() {/,/^}/p' "$REPO/scripts/autopilot-$f.sh")" = "$ccref" ] || ccbad="$ccbad $f"
 done
 [ "$(sed -n '/^  confcat() {/,/^  }/p' "$REPO/scripts/autopilot-schedule.sh" | sed 's/^  //')" = "$ccref" ] || ccbad="$ccbad schedule"
