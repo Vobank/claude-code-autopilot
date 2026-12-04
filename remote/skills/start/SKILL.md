@@ -34,7 +34,10 @@ The phone app talks to a small server on this computer. Start it, then let the u
    - on Windows, allow Python through the firewall for **private networks** when asked;
    - instructions sent from the phone reach Claude at the next step of a running autopilot; Stop finishes
      the current step and stops cleanly;
-   - to unpair every phone: restart the server with `--new-token`.
+   - to unpair every phone: restart the server with `--new-token`;
+   - so that the phone page works whenever this PC is on, the server can start at login: only if the user asks
+     for it, run `"${CLAUDE_PLUGIN_ROOT}/bin/autopilot-remote" --autostart on` (foreground; `off` removes it,
+     `status` shows it; no admin rights).
 
 3. If the server failed to start, show its error and the fix (Python 3.9+ missing → python.org; port busy →
    `--port`). Do not retry in a loop.

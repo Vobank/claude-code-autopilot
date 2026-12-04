@@ -65,6 +65,7 @@ python3 remote/server/autopilot_remote.py --project . --local --host https://<pc
 | `--host NAME` | Endereço dos links de pareamento: um nome/IP ou uma origem completa como `https://pc.tailnet.ts.net` (lembrado) |
 | `--new-token` | Emite um token novo; todos os celulares pareados precisam parear de novo |
 | `--no-browser` | Não abre a página de pareamento automaticamente (o arquivo ainda é gravado) |
+| `--autostart on\|off\|status` | Iniciar o servidor ao entrar no sistema, para que a página do celular funcione sempre que o PC estiver ligado (`on`, sem direitos de administrador); `off` remove, `status` mostra. Exige um projeto iniciado uma vez (`/autopilot-remote:start`) |
 
 ## Segurança
 

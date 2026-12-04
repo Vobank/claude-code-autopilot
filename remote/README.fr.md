@@ -65,6 +65,7 @@ python3 remote/server/autopilot_remote.py --project . --local --host https://<pc
 | `--host NAME` | Adresse des liens d'appairage : un nom/IP ou une origine complète comme `https://pc.tailnet.ts.net` (mémorisée) |
 | `--new-token` | Émet un nouveau jeton ; chaque téléphone appairé doit se réappairer |
 | `--no-browser` | N'ouvre pas la page d'appairage automatiquement (le fichier est tout de même écrit) |
+| `--autostart on\|off\|status` | Démarrer le serveur à l'ouverture de session, pour que la page du téléphone fonctionne dès que le PC est allumé (`on`, sans droits d'administrateur) ; `off` le retire, `status` l'affiche. Il faut avoir démarré un projet une fois (`/autopilot-remote:start`) |
 
 ## Sécurité
 

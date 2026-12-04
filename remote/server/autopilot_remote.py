@@ -44,10 +44,12 @@ import json
 import os
 import re
 import secrets
+import shlex
 import shutil
 import signal
 import socket
 import stat
+import subprocess
 import sys
 import threading
 import time
@@ -57,7 +59,7 @@ from datetime import datetime
 from http import HTTPStatus
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict, List, Optional, Tuple
 from urllib.error import HTTPError, URLError
 from urllib.parse import parse_qs, urlparse
 from urllib.request import Request, urlopen
@@ -1204,6 +1206,127 @@ def serve(projects: List[Project], token: str, bind: str, port: int) -> BoundedS
     return httpd
 
 
+# ---------------------------------------------------------------------------------------------------------------- autostart
+# "If the PC is on, the phone page works": start the server when the user logs in. Only on the user's own command
+# (--autostart on); --autostart off removes every trace; status says where it is registered. No admin rights needed:
+# Windows HKCU Run key (pythonw: no console window), macOS a LaunchAgent, Linux a systemd user unit, else an XDG
+# autostart entry. The entry runs this file with --no-browser; each server start re-points an existing entry at the
+# current file, so a plugin update (a new cache folder) never leaves a dead path behind.
+AUTOSTART_NAME = "VobankAutopilotRemote"
+AUTOSTART_LABEL = "com.vobank.autopilot-remote"
+
+
+def _autostart_command(server: Path) -> List[str]:
+    exe = Path(sys.executable)
+    if os.name == "nt":
+        w = exe.with_name("pythonw.exe")
+        exe = w if w.is_file() else exe
+    return [str(exe), str(server.resolve()), "--no-browser"]
+
+
+def _quote_windows(args: List[str]) -> str:
+    return " ".join('"%s"' % a if (" " in a or not a) else a for a in args)
+
+
+def _autostart_paths(home: Path) -> Dict[str, Path]:
+    return {"launchd": home / "Library" / "LaunchAgents" / f"{AUTOSTART_LABEL}.plist",
+            "systemd": home / ".config" / "systemd" / "user" / "autopilot-remote.service",
+            "xdg": home / ".config" / "autostart" / "autopilot-remote.desktop"}
+
+
+def _run_quiet(cmd: List[str]) -> bool:
+    try:
+        return subprocess.run(cmd, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=20).returncode == 0
+    except (OSError, subprocess.SubprocessError):
+        return False
+
+
+def _winreg():   # imported lazily: the module exists on Windows only (tests replace this function)
+    import winreg
+    return winreg
+
+
+def autostart(action: str, server: Path, home: Optional[Path] = None, system: Optional[str] = None) -> Tuple[bool, str]:
+    """on / off / status / refresh for the login autostart. Returns (ok, message). refresh only re-points an existing
+    entry (called at every server start) and is silent when there is none."""
+    home = home or Path.home()
+    system = system or ("windows" if os.name == "nt" else ("macos" if sys.platform == "darwin" else "linux"))
+    cmd = _autostart_command(server)
+    paths = _autostart_paths(home)
+    if system == "windows":
+        wr = _winreg()
+        key_path = r"Software\Microsoft\Windows\CurrentVersion\Run"
+        try:
+            with wr.OpenKey(wr.HKEY_CURRENT_USER, key_path, 0, wr.KEY_READ) as k:
+                current = wr.QueryValueEx(k, AUTOSTART_NAME)[0]
+        except OSError:
+            current = None
+        if action == "status":
+            return True, (f"on (Windows, at login): {current}" if current else "off")
+        if action == "refresh" and current is None:
+            return True, ""
+        try:
+            with wr.CreateKey(wr.HKEY_CURRENT_USER, key_path) as k:
+                if action == "off":
+                    if current is not None:
+                        wr.DeleteValue(k, AUTOSTART_NAME)
+                    return True, "off: removed from Windows login startup" if current else "off (was not registered)"
+                wr.SetValueEx(k, AUTOSTART_NAME, 0, wr.REG_SZ, _quote_windows(cmd))
+        except OSError as e:
+            return False, f"cannot change the login startup entry: {e}"
+        return True, "on: starts at Windows login (no console window); turn it off with --autostart off"
+    if system == "macos":
+        p = paths["launchd"]
+        if action == "status":
+            return True, (f"on (macOS LaunchAgent): {p}" if p.is_file() else "off")
+        if action == "refresh" and not p.is_file():
+            return True, ""
+        if action == "off":
+            if not p.is_file():
+                return True, "off (was not registered)"
+            _run_quiet(["launchctl", "unload", "-w", str(p)])
+            p.unlink()
+            return True, f"off: removed {p}"
+        args = "".join(f"    <string>{a.replace('&', '&amp;').replace('<', '&lt;')}</string>\n" for a in cmd)
+        p.parent.mkdir(parents=True, exist_ok=True)
+        p.write_text('<?xml version="1.0" encoding="UTF-8"?>\n<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" '
+                     '"http://www.apple.com/DTDs/PropertyList-1.0.dtd">\n<plist version="1.0"><dict>\n'
+                     f"  <key>Label</key><string>{AUTOSTART_LABEL}</string>\n  <key>ProgramArguments</key><array>\n{args}"
+                     "  </array>\n  <key>RunAtLoad</key><true/>\n</dict></plist>\n", encoding="utf-8")
+        if action == "on":
+            _run_quiet(["launchctl", "load", "-w", str(p)])
+        return True, f"on: starts at macOS login ({p}); turn it off with --autostart off"
+    # Linux and other POSIX: a systemd user unit when systemd runs for the user, else an XDG autostart entry
+    unit, desk = paths["systemd"], paths["xdg"]
+    if action == "status":
+        on = [str(x) for x in (unit, desk) if x.is_file()]
+        return True, ("on (at login): " + ", ".join(on)) if on else "off"
+    if action == "refresh" and not (unit.is_file() or desk.is_file()):
+        return True, ""
+    if action == "off":
+        gone = []
+        if unit.is_file():
+            _run_quiet(["systemctl", "--user", "disable", "autopilot-remote.service"])
+            unit.unlink(); gone.append(str(unit))
+        if desk.is_file():
+            desk.unlink(); gone.append(str(desk))
+        return True, ("off: removed " + ", ".join(gone)) if gone else "off (was not registered)"
+    exec_line = " ".join(shlex.quote(a) for a in cmd)
+    use_systemd = unit.is_file() or (action == "on" and _run_quiet(["systemctl", "--user", "show-environment"]))
+    if use_systemd:
+        unit.parent.mkdir(parents=True, exist_ok=True)
+        unit.write_text("[Unit]\nDescription=Autopilot Remote (Vobank): the phone app's server\n\n[Service]\n"
+                        f"ExecStart={exec_line}\nRestart=on-failure\n\n[Install]\nWantedBy=default.target\n", encoding="utf-8")
+        if action == "on":
+            _run_quiet(["systemctl", "--user", "daemon-reload"])
+            _run_quiet(["systemctl", "--user", "enable", "autopilot-remote.service"])
+        return True, f"on: starts at login (systemd user unit {unit}); turn it off with --autostart off"
+    desk.parent.mkdir(parents=True, exist_ok=True)
+    desk.write_text("[Desktop Entry]\nType=Application\nName=Autopilot Remote\nComment=The phone app's server (Vobank)\n"
+                    f"Exec={exec_line}\nTerminal=false\nX-GNOME-Autostart-enabled=true\n", encoding="utf-8")
+    return True, f"on: starts at login ({desk}); turn it off with --autostart off"
+
+
 def main(argv: Optional[List[str]] = None) -> int:
     ap = argparse.ArgumentParser(prog="autopilot-remote", description="Watch and steer autopilot from your phone.")
     ap.add_argument("--project", action="append", default=[], metavar="DIR",
@@ -1221,6 +1344,8 @@ def main(argv: Optional[List[str]] = None) -> int:
                          "https://pc.tailnet.ts.net (remembered; empty string to forget)")
     ap.add_argument("--new-token", action="store_true", help="issue a new token: every paired phone must pair again")
     ap.add_argument("--no-browser", action="store_true", help="do not open the pairing page automatically")
+    ap.add_argument("--autostart", choices=("on", "off", "status"), default=None,
+                    help="start the server when you log in to this computer (on), stop doing so (off), or show it (status)")
     ap.add_argument("--version", action="version", version=__version__)
     args = ap.parse_args(argv)
 
@@ -1238,6 +1363,16 @@ def main(argv: Optional[List[str]] = None) -> int:
             origin_for(args.host.strip(), DEFAULT_PORT)
         except ValueError as e:
             ap.error(str(e))
+
+    if args.autostart:
+        if args.autostart == "on" and not (load_settings().get("projects") or args.project or args.add_project):
+            # at login the current folder is the home folder: never watch that by accident
+            print("autopilot-remote autostart: no project is remembered yet — start the server once in your project "
+                  "(/autopilot-remote:start), then turn autostart on.", file=sys.stderr)
+            return 2
+        ok, msg = autostart(args.autostart, Path(__file__))
+        print(f"autopilot-remote autostart: {msg}")
+        return 0 if ok else 1
 
     settings = load_settings()
     try:
@@ -1296,6 +1431,7 @@ def main(argv: Optional[List[str]] = None) -> int:
         return 1
     settings["token"] = token
     save_settings(settings)
+    autostart("refresh", Path(__file__))   # an existing login entry follows this file (a plugin update moves it)
     host = settings.get("host") or ("127.0.0.1" if local else lan_address())
     try:
         origin = origin_for(host, port)

@@ -1519,5 +1519,103 @@ class DecisionsEndToEnd(ServerCase):
         self.assertFalse(self.req("POST", "/api/decisions", again)[1]["queued"])
 
 
+class FakeWinreg:
+    """The few winreg calls autostart() makes, over a dict (no real registry is touched)."""
+    HKEY_CURRENT_USER, KEY_READ, REG_SZ = object(), 1, 1
+
+    def __init__(self):
+        self.values = {}
+
+    class _Key:
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *a):
+            return False
+
+    def OpenKey(self, *a):
+        return self._Key()
+
+    def CreateKey(self, *a):
+        return self._Key()
+
+    def QueryValueEx(self, key, name):
+        if name not in self.values:
+            raise FileNotFoundError(name)
+        return self.values[name], 1
+
+    def SetValueEx(self, key, name, _r, _t, value):
+        self.values[name] = value
+
+    def DeleteValue(self, key, name):
+        del self.values[name]
+
+
+class Autostart(unittest.TestCase):
+    """--autostart on/off/status/refresh: only on the user's command, removed completely, re-pointed on each start."""
+
+    def setUp(self):
+        self.tmp = Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, self.tmp, True)
+        self.server = self.tmp / "plugin-v1" / "server" / "autopilot_remote.py"
+        self.server.parent.mkdir(parents=True)
+        self.server.write_text("# server", encoding="utf-8")
+        self.calls = []
+        orig = ar._run_quiet
+        ar._run_quiet = lambda cmd: (self.calls.append(cmd) or True)
+        self.addCleanup(setattr, ar, "_run_quiet", orig)
+
+    def test_windows_run_key(self):
+        fake = FakeWinreg()
+        orig = ar._winreg
+        ar._winreg = lambda: fake
+        self.addCleanup(setattr, ar, "_winreg", orig)
+        self.assertEqual(ar.autostart("status", self.server, self.tmp, "windows"), (True, "off"))
+        self.assertEqual(ar.autostart("refresh", self.server, self.tmp, "windows"), (True, ""))
+        self.assertEqual(fake.values, {})  # refresh never creates an entry
+        ok, msg = ar.autostart("on", self.server, self.tmp, "windows")
+        self.assertTrue(ok and msg.startswith("on"))
+        entry = fake.values[ar.AUTOSTART_NAME]
+        self.assertIn(str(self.server.resolve()), entry)
+        self.assertTrue(entry.endswith("--no-browser"))
+        # a plugin update moves the file: the next start re-points the entry
+        moved = self.tmp / "plugin-v2" / "server" / "autopilot_remote.py"
+        moved.parent.mkdir(parents=True)
+        moved.write_text("# server", encoding="utf-8")
+        ar.autostart("refresh", moved, self.tmp, "windows")
+        self.assertIn(str(moved.resolve()), fake.values[ar.AUTOSTART_NAME])
+        self.assertTrue(ar.autostart("status", moved, self.tmp, "windows")[1].startswith("on"))
+        self.assertTrue(ar.autostart("off", moved, self.tmp, "windows")[1].startswith("off: removed"))
+        self.assertEqual(fake.values, {})
+
+    def test_macos_launch_agent(self):
+        plist = self.tmp / "Library" / "LaunchAgents" / f"{ar.AUTOSTART_LABEL}.plist"
+        ar.autostart("on", self.server, self.tmp, "macos")
+        text = plist.read_text(encoding="utf-8")
+        self.assertIn("<key>RunAtLoad</key><true/>", text)
+        self.assertIn(str(self.server.resolve()), text)
+        self.assertIn(["launchctl", "load", "-w", str(plist)], self.calls)
+        self.assertTrue(ar.autostart("status", self.server, self.tmp, "macos")[1].startswith("on"))
+        ar.autostart("off", self.server, self.tmp, "macos")
+        self.assertFalse(plist.exists())
+        self.assertIn(["launchctl", "unload", "-w", str(plist)], self.calls)
+
+    def test_linux_systemd_user_unit_or_xdg(self):
+        unit = self.tmp / ".config" / "systemd" / "user" / "autopilot-remote.service"
+        desk = self.tmp / ".config" / "autostart" / "autopilot-remote.desktop"
+        ar.autostart("on", self.server, self.tmp, "linux")  # _run_quiet says systemctl works
+        self.assertIn("ExecStart=", unit.read_text(encoding="utf-8"))
+        self.assertIn(["systemctl", "--user", "enable", "autopilot-remote.service"], self.calls)
+        ar.autostart("off", self.server, self.tmp, "linux")
+        self.assertFalse(unit.exists())
+        ar._run_quiet = lambda cmd: False  # no systemd for this user: an XDG autostart entry instead
+        ar.autostart("on", self.server, self.tmp, "linux")
+        self.assertIn("--no-browser", desk.read_text(encoding="utf-8"))
+        self.assertFalse(unit.exists())
+        self.assertTrue(ar.autostart("off", self.server, self.tmp, "linux")[1].startswith("off: removed"))
+        self.assertFalse(desk.exists())
+        self.assertEqual(ar.autostart("off", self.server, self.tmp, "linux"), (True, "off (was not registered)"))
+
+
 if __name__ == "__main__":
     unittest.main()
