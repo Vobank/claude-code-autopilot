@@ -7,6 +7,18 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions follo
 Next release: autopilot 2.1.0 (the Stop hook's behaviour changed), autopilot-panel 0.2.0, autopilot-remote 0.2.0. The manifests already carry
 these versions; this section becomes `[2.1.0]` on release.
 
+### Added (remote: Session view, pairing page)
+
+- autopilot-remote: read-only **Session (live)** section on each project card (`GET /api/session`, signed, refreshed
+  every 3 s while open): your prompts (also those typed while Claude works), Claude's replies and one line per tool
+  call; never tool inputs or results. `<system-reminder>` blocks, `!` bash mode, hooks and compaction summaries are left
+  out; texts are cut at 4000 characters and obvious secrets are masked (key/secret/token/password names, `Authorization:`
+  schemes, `--password x`, `curl -u user:pass`, Russian `пароль:`, vendor keys, long tokens; paths and ordinary words stay).
+  The first load reads back until it has 200 entries or 2 MB; the cursor carries the session id and the file identity
+  and restarts the feed when the file was replaced. Strings in all 12 languages.
+- The pairing page is reordered: the Android app and its QR code come first, the browser (PWA) way second. In the
+  Android app, `autopilotremote://` actions are accepted only from the bundled pages, never from the relay's page.
+
 ### Added (optional: turn the PC on, vobank-wake)
 
 - New marketplace entry `wake` (the separate program [vobank-wake](https://github.com/Vobank/vobank-wake): Wake-on-LAN

@@ -1738,9 +1738,12 @@ class SessionFeed(ServerCase):
         self.assertEqual(self.feed(more["cursor"])[1]["entries"], [])
         self.assertEqual(self.feed("abc")[0], 400)
         self.assertEqual(self.feed(-1)[0], 400)
-        self.assertTrue(self.feed(f"{SID}:{10 ** 9}")[1].get("reset"))   # a file replaced by a shorter one
+        self.assertTrue(self.feed(first['cursor'].rsplit(':', 1)[0] + ':' + str(10 ** 9))[1].get('reset'))   # a file replaced by a shorter one
         self.assertTrue(self.feed(10 ** 9)[1].get("reset"))
-        self.assertTrue(self.feed(f"otherses1:{first['cursor'].split(':')[1]}")[1].get("reset"))   # another session
+        sid_, ino_, off_ = first["cursor"].split(":")
+        self.assertTrue(self.feed(f"otherses1:{ino_}:{off_}")[1].get("reset"))   # another session
+        self.assertTrue(self.feed(f"{SID}:fffff:{off_}")[1].get("reset"))         # another file
+        self.assertFalse(self.feed(first["cursor"])[1].get("reset"))
         self.assertTrue(first["cursor"].startswith(SID + ":"))
 
     def test_bash_mode_hooks_and_compact_summaries_are_left_out(self):
@@ -1779,6 +1782,67 @@ class SessionFeed(ServerCase):
             self.assertNotIn(secret, ar.redact(src), src)
         self.assertIn("postgres://u:***@h/db", ar.redact("postgres://u:p@h/db"))
         self.assertEqual(ar.redact("a keyboard and plain words"), "a keyboard and plain words")
+
+    def test_cursor_resets_when_the_file_is_replaced(self):
+        self.file.write_text(user("one") + user("two"), encoding="utf-8")
+        self.turn_on()
+        first = self.feed()[1]
+        tmp = self.dir / "new.tmp"
+        tmp.write_text(user("one") + user("two") + user("three") + user("four"), encoding="utf-8")
+        os.replace(tmp, self.file)   # same name, longer, but another file
+        again = self.feed(first["cursor"])[1]
+        self.assertTrue(again.get("reset"))
+        self.assertEqual([e["text"] for e in again["entries"]], ["one", "two", "three", "four"])
+
+    def test_first_load_reaches_back_to_a_user_line(self):
+        pad = tline(type="assistant", message={"content": [{"type": "text", "text": "y" * 2000}]})
+        self.file.write_text(user("the question") + pad * 400, encoding="utf-8")   # 200+ entries after it, > 256 KB
+        self.assertGreater(self.file.stat().st_size, 256 * 1024)
+        self.turn_on()
+        texts = [e["text"] for e in self.feed()[1]["entries"]]
+        self.assertEqual(len(texts), 200)
+        self.file.write_text(user("the question") + pad * 20, encoding="utf-8")
+        self.assertEqual(self.feed()[1]["entries"][0]["text"], "the question")
+
+    def test_prompts_typed_while_claude_works_are_shown(self):
+        def queued(prompt, kind, **extra):
+            return tline(type="attachment", timestamp="2026-01-01T10:00:05Z", attachment=dict(
+                type="queued_command", prompt=prompt, origin={"kind": kind}, commandMode="prompt", **extra))
+        self.file.write_text(
+            queued("also fix the docs <system-reminder>SECRET-R</system-reminder> token=hunter2", "human")
+            + queued("from a peer session", "peer")
+            + queued("<task-notification>done</task-notification>", "task-notification")
+            + queued("<task-notification>done</task-notification>", "human")
+            + tline(type="attachment", attachment={"type": "queued_command", "prompt": "no origin"})
+            + tline(type="attachment", attachment={"type": "other", "prompt": "x", "origin": {"kind": "human"}})
+            + user("normal"), encoding="utf-8")
+        self.turn_on()
+        data = self.feed()[1]
+        self.assertEqual([(e["role"], e["text"]) for e in data["entries"]],
+                         [("user", "also fix the docs  token=***"), ("user", "normal")])
+        self.assertEqual(data["entries"][0]["t"], "2026-01-01T10:00:05Z")
+
+    def test_redaction_review2(self):
+        for src, secret in {
+            "Authorization: token ghx_realvalue99": "ghx_realvalue99",
+            "DB_PASS=hunter2": "hunter2",
+            "mysql --password hunter2 -h x": "hunter2",
+            "mysql --password=hunter2": "hunter2",
+            "curl -u admin:hunter2 https://x": "hunter2",
+            "curl --user admin:hunter2 https://x": "hunter2",
+            "пароль: hunter2": "hunter2",
+            "Пароль=hunter2": "hunter2",
+            "A1b2" * 10 + "Zz": "A1b2A1b2",
+        }.items():
+            self.assertNotIn(secret, ar.redact(src), src)
+        self.assertIn("admin:***", ar.redact("curl -u admin:hunter2 https://x"))
+        for keep in ("author: Alice", "authors: Bob and Carol", "bypass: yes", "compass=north",
+                     "/usr/local/lib/python3/site-packages/some_very_long_package_name_v2/x.py",
+                     r"C:\Users\someone\Documents\a_really_long_directory_name_2026_final\x",
+                     "src/components/a-very-long-component-name-for-the-thing2/",
+                     "feature-branch-for-the-new-session-view-v2 is merged",
+                     "authentication of users", "the quick brown fox"):
+            self.assertEqual(ar.redact(keep), keep)
 
     def test_tail_only_when_file_is_huge(self):
         big = user("old") + user("x" * 1000) * 3000 + user("last")

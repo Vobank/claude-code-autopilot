@@ -228,7 +228,12 @@ public class MainActivity extends Activity {
         @Override
         public boolean shouldOverrideUrlLoading(WebView view, WebResourceRequest request) {
             Uri uri = request.getUrl();
+            String current = view.getUrl();
+            boolean bundled = current != null && current.startsWith(ASSETS);
             if ("autopilotremote".equals(uri.getScheme())) {
+                if (!bundled) {
+                    return true;   // the relay's page (plain http) or any other origin can never fire app actions
+                }
                 String action = uri.getHost();
                 if ("pair".equals(action)) {
                     handlePairing(uri);
@@ -251,13 +256,17 @@ public class MainActivity extends Activity {
             if (uri.toString().startsWith(ASSETS)) {
                 return false;   // the bundled pages
             }
+            String relay = savedWakeUrl();
+            if (relay != null && relay.equals(Pairing.origin(uri.toString()))) {
+                return false;   // the saved relay's own pages and redirects stay in the app
+            }
             openOutside(uri);   // anything else, the paired computer included, never replaces the app's own code
             return true;
         }
 
         @Override
         public void onPageFinished(WebView view, String url) {
-            if (url != null && url.startsWith(LOCAL) && url.endsWith("#offline")) {
+            if (url != null && url.startsWith(LOCAL) && (url.endsWith("#offline") || url.endsWith("#wake"))) {
                 showWakeBlock(view);
             }
             if (clearHistoryAfterLoad) {   // clearHistory() only works once the new page is the current one

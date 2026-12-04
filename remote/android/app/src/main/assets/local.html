@@ -69,23 +69,23 @@
   var TT = {
     'ru': {
       wTitle: 'Подключение к компьютеру',
-      w1: 'На компьютере попроси Claude: «запусти приложение автопилота для телефона» (или запусти сервер autopilot-remote).',
+      w1: 'На компьютере попросите Claude: «запустите приложение автопилота для телефона» (или запустите сервер autopilot-remote).',
       w2: 'Страница сопряжения откроется на том компьютере сама.',
-      w3: 'Отсканируй камерой телефона QR-код «Android-приложение».',
-      wOr: 'Или вставь ссылку сопряжения (она заканчивается на #pair=…):',
+      w3: 'Отсканируйте камерой телефона QR-код «Android-приложение».',
+      wOr: 'Или вставьте ссылку сопряжения (она заканчивается на #pair=…):',
       wGo: 'Подключить',
       oTitle: 'Компьютер недоступен',
-      o1: 'Проверь, что компьютер включён, сервер autopilot-remote запущен, а телефон в той же сети (или подключён Tailscale).',
+      o1: 'Проверьте, что компьютер включён, сервер autopilot-remote запущен, а телефон в той же сети (или подключён Tailscale).',
       retry: 'Повторить',
       forget: 'Подключить другой компьютер',
       bTitle: 'Код сопряжения неверный',
-      b1: 'Открой страницу сопряжения на компьютере ещё раз и отсканируй код «Android-приложение».',
+      b1: 'Откройте страницу сопряжения на компьютере ещё раз и отсканируйте код «Android-приложение».',
       back: 'Назад',
       bad: 'Это не ссылка сопряжения.',
       wkTitle: 'Включить ПК',
-      wkHint: 'Открывает ваш relay пробуждения, который может включить выключенный компьютер.',
+      wkHint: 'Открывает ваш ретранслятор пробуждения, который может включить выключенный компьютер.',
       wkOpen: 'Включить ПК',
-      wkForget: 'Забыть relay пробуждения'
+      wkForget: 'Забыть ретранслятор пробуждения'
     },
     'zh-CN': {
       wTitle: '连接到你的电脑',
@@ -298,7 +298,9 @@
     mode = (location.hash || '#welcome').slice(1);
     var all = document.querySelectorAll('section');
     for (var i = 0; i < all.length; i++) all[i].hidden = true;
-    (document.getElementById(mode) || document.getElementById('welcome')).hidden = false;
+    if (mode === 'wake') mode = 'offline';   // the wake block lives inside the offline page
+    var sec = document.getElementById(mode);
+    (sec && sec.tagName === 'SECTION' ? sec : document.getElementById('welcome')).hidden = false;
   }
   select();
   window.addEventListener('hashchange', select);
