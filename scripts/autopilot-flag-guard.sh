@@ -1,9 +1,9 @@
 #!/usr/bin/env bash
 # claude-code-autopilot — PreToolUse guard (Bash, PowerShell): the model may not switch autopilot off by accident.
 # Seen in a real run (arena, 27.11): the task looked finished inside the deadline, so the model ran
-# `rm -f .claude/autopilot/on` itself and skipped review, report and lessons. A run ends when the USER says stop (panel,
-# phone app, /autopilot:stop, Esc + "stop"), the deadline passes or a limit rule fires (the Stop hook does that) — never
-# because the work "looks done".
+# `rm -f .claude/autopilot/on` itself and skipped review, report and lessons. A run ends when the USER switches it off
+# (panel, phone app, /autopilot:stop, "turn off autopilot" as the whole message; a bare "stop" only pauses), the deadline
+# passes, a limit rule fires, or the hook accepts a checked Convergence ('converged') — never because the work "looks done".
 # Scope: literal, direct removals or moves of the flag, its folder or .claude; indirect forms are allowed on purpose;
 # writes are not guarded. An accident guard, not a security boundary: a false deny costs more than a miss.
 # Denied, while the flag exists: a simple command (the text split on ; & && || | ( ) and newlines, PowerShell also on
@@ -424,6 +424,6 @@ until="${until%%[.,]*}"; until="${until//[!0-9]/}"; until="${until:0:12}"
 if [ -n "$until" ]; then until="${until#"${until%%[!0]*}"}"; until="${until:-0}"; fi
 now="${EPOCHSECONDS:-}"; [ -n "$now" ] || now="$(date +%s)"
 [ -n "$until" ] && [ "$now" -ge "$until" ] && exit 0
-reason="Autopilot: you may not switch autopilot off yourself. A run ends only when the user switches it off (their own prompt: 'turn off autopilot', «выключи автопилот», /autopilot:stop, or Stop in the panel or phone app; a bare 'stop' only pauses), the deadline (until=) passes, or a limit rule fires - the Stop hook handles all of those. Writing the stop file yourself does not count, except 'converged' when the last recorded strict review of this run found only nits (section 6, Convergence: the Stop hook checks it and switches off). Work that looks finished is the cue to raise the bar (section 6, Convergence: strict review, edge cases, error handling, docs, polish), not to stop. If you believe the run should end, say so to the user (they can type /autopilot:stop or 'turn off autopilot') and keep working until they do."
+reason="Autopilot: you may not switch autopilot off yourself. A run ends only when the user switches it off (their own prompt, as the whole message: 'turn off autopilot', «выключи автопилот», /autopilot:stop, or Stop in the panel or phone app; a bare 'stop' only pauses), the deadline (until=) passes, or a limit rule fires - the Stop hook handles all of those. Writing the stop file yourself does not count, except 'converged' when the last recorded strict review of this run found only nits (section 6, Convergence: the Stop hook checks it and switches off). Work that looks finished is the cue to raise the bar (section 6, Convergence: strict review, edge cases, error handling, docs, polish), not to stop. If you believe the run should end, say so to the user (they can type /autopilot:stop or 'turn off autopilot') and keep working until they do."
 printf '{"hookSpecificOutput":{"hookEventName":"PreToolUse","permissionDecision":"deny","permissionDecisionReason":"%s"}}\n' "$reason"
 exit 0

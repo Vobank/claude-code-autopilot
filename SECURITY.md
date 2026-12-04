@@ -43,14 +43,14 @@
     records older than a week are dropped).
   - *Asks* (PreToolUse `check`, answer `permissionDecision: "ask"` with source and reason) while that file exists.
     Bash/PowerShell: any command that mentions, in any case and with any surrounding characters, a sensitive name
-    (`.claude`, `settings`, `CLAUDE.md`, `.mcp.json`, `hooks`, `.git/hooks`, `.github`, `.ssh`, git config files,
+    (`.claude`, `settings`, `CLAUDE.md`, `.mcp.json`, `vobank.conf`, `hooks`, `.git/hooks`, `.github`, `.ssh`, git config files,
     shell profiles, `autopilot-taint`), or that writes with a variable, glob, `~` or `cd` in it (the path may be built
     at run time), redirects into a file, downloads into a file (`curl -o/-O`, any `wget`, `-OutFile`, BITS), creates
     links (`ln`, `mklink`, `New-Item -ItemType SymbolicLink/Junction`), runs `git push`/`git config`/`git -c`/
     `git remote add`, publishes (`npm/cargo publish`, `twine`, `docker push`), uses `gh gist`/`gh api` writes, runs
     `ssh`/`scp`/`sftp`, or runs a network command that contains variables or command substitution or reads secret
     paths (`~/.aws`, `~/.ssh`, `.env`, credentials, tokens). It deliberately over-asks; the user approves. Write,
-    Edit, MultiEdit, NotebookEdit: the same paths (`.claude/**`, CLAUDE.md, `.mcp.json`, `settings*.json`, hooks,
+    Edit, MultiEdit, NotebookEdit: the same paths (`.claude/**`, CLAUDE.md, `.mcp.json`, `settings*.json`, `vobank.conf` anywhere, hooks,
     CI files, git config and `.git/info`, `.gitattributes`, `~/.ssh`, shell profiles, `.vscode/`, `.envrc`, Startup
     folders, the taint record), with NTFS tricks (trailing dots, `::$DATA`, 8.3 names) normalised. WebFetch and
     fresh-web tools: ask when the URL or query carries a long high-entropy or base64-like string (a 40+ character

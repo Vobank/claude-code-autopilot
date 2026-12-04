@@ -75,7 +75,7 @@ ends; the world stays open for Q&A only when the user asks to keep it (arms main
    (`taint=on`) today asks before every arms acting tool, which makes tasks unusable; in task mode world-target
    actions do not ask (explicit mandate, the world is the boundary), host-target actions and all existing
    sensitive Bash / network / config checks still do. Headless, an ask is a deny → `blocked`.
-4. **Kill switch**: "stop"/«стоп», panel or phone Stop, arms fail-safe (screen corner, `ctrl+alt+f12`) on the
+4. **Kill switch**: "turn off autopilot"/«выключи автопилот» or `/autopilot:stop` (a bare "stop" pauses), panel or phone Stop, arms fail-safe (screen corner, `ctrl+alt+f12`) on the
    host, `world_stop`. New: the gate (section 5) denies the next arms call once `stop` exists, so stopping
    does not wait for the turn to end.
 5. **Budgets** (defaults, question 2): 30 min, 200 acting calls, 10 % of the 5-hour window; global limit

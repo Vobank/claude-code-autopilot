@@ -4,7 +4,7 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions follo
 
 ## [Unreleased]
 
-Next release: autopilot 2.1.0 (the Stop hook's behaviour changed), autopilot-panel 0.2.0. The manifests already carry
+Next release: autopilot 2.1.0 (the Stop hook's behaviour changed), autopilot-panel 0.2.0, autopilot-remote 0.2.0. The manifests already carry
 these versions; this section becomes `[2.1.0]` on release.
 
 ### Added (family profile)
@@ -16,6 +16,18 @@ these versions; this section becomes `[2.1.0]` on release.
   Section names ignore case, as the products read them.
 - The taint guard treats `vobank.conf` as sensitive wherever `CLAUDE_CONFIG_DIR` points (a write to it, or a command
   that mentions it, asks while the session is tainted): it can loosen arms and fresh-web for every project.
+
+### Fixed (review Q4, 04.12)
+
+- Convergence is accepted only for the exact verdict `nits only` (any case, a final full stop): any verdict that merely
+  started with nits / no issues / none ("none of the tests pass") was accepted.
+- Docs and the hook reasons say the switch-off phrase must be the whole message; inside a longer message it does not
+  count, and the Stop reason tells the model to ask for just the phrase. Stale "stop switches off" wording fixed in the
+  panel's toast (12 languages), install.ps1, the flag guard's header, start-manual.md and the operator-mode design.
+- doctor --family: a profile that does not parse (a line before any section, a header without "]"), keys that look
+  like secrets and fresh-web keys that can weaken safety are reported. The taint guard's docs list vobank.conf.
+- docs/architecture.md: rows for paused-user and autopilot-week-stop, the converged exception, the Stop hook's
+  pause / stop request / Convergence steps; a duplicated row removed. The v1 migration guide names only real v1 hooks.
 
 ### Added (moving from v1)
 

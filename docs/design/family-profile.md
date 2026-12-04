@@ -1,10 +1,10 @@
 # One profile for the Vobank family (`vobank.conf`) — design
 
-Status: design 26.11.2026; v1 implemented 03.12.2026 in fresh-web (49a1b5c) and arms (22abc4b) with a shared,
-byte-identical loader, and listed by `/autopilot:doctor --family`. Not yet: autopilot reading `[autopilot]` (its
-settings stay in `autopilot.conf`), strict review rounds beyond the first (one opus review and two verification rounds done 04.12). Instead of
-`install --profile` (the installer only ever runs `claude plugin` commands, a tested promise) the template ships as
-`docs/vobank.conf.example`.
+Status: design 26.11.2026. v1 implemented 03–04.12.2026 in fresh-web and arms with a shared, byte-identical
+loader, listed by `/autopilot:doctor --family`, and reviewed (one opus review, two verification rounds; the last found
+only nits). Not yet: autopilot reading `[autopilot]` (its settings stay in `autopilot.conf`). The template ships as
+`docs/vobank.conf.example` instead of `install --profile`: the installer only ever runs `claude plugin` commands (a
+tested promise).
 
 ## Problem
 
@@ -52,6 +52,6 @@ A reviewer of the family (25.11, idea #3) called this the main gap between "five
 3. Doctors: effective-config table, WEAKENED lines, unknown keys.
 4. Tests: precedence, unknown keys, bad values keep the safe default, unsafe file permissions, CRLF/BOM,
    huge file (bounded), `CLAUDE_CONFIG_DIR`.
-5. Docs: one "Configuration" page in the autopilot README linking each product's key list; installer may write a
-   commented template (`install --profile`).
+5. Docs: one "Configuration" page in the autopilot README linking each product's key list; a commented template
+   (`docs/vobank.conf.example`; done).
 6. Strict review until two rounds are nits only.

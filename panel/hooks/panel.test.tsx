@@ -234,7 +234,7 @@ test('stop writes nothing when the flag is gone', async ($, on) => {
   await ui.press({ key: 'stop' })
   await ui.unmount()
   expect(fake.writes).toEqual([])
-  expect(fake.toasts).toEqual(['Could not ask autopilot to stop. Say "stop" in the chat.'])
+  expect(fake.toasts).toEqual(['Could not ask autopilot to stop. Type /autopilot:stop or "turn off autopilot" in the chat.'])
 })
 
 test('stop writes nothing when the flag is a link (a cloned repository could plant one)', async ($, on) => {
@@ -244,7 +244,7 @@ test('stop writes nothing when the flag is a link (a cloned repository could pla
   await ui.press({ key: 'stop' })
   await ui.unmount()
   expect(fake.writes).toEqual([])
-  expect(fake.toasts.at(-1)).toBe('Could not ask autopilot to stop. Say "stop" in the chat.')
+  expect(fake.toasts.at(-1)).toBe('Could not ask autopilot to stop. Type /autopilot:stop or "turn off autopilot" in the chat.')
 })
 
 test('stop writes nothing when the stop file is a link', async ($, on) => {
@@ -254,7 +254,7 @@ test('stop writes nothing when the stop file is a link', async ($, on) => {
   await ui.press({ key: 'stop' })
   await ui.unmount()
   expect(fake.writes).toEqual([])
-  expect(fake.toasts.at(-1)).toBe('Could not ask autopilot to stop. Say "stop" in the chat.')
+  expect(fake.toasts.at(-1)).toBe('Could not ask autopilot to stop. Type /autopilot:stop or "turn off autopilot" in the chat.')
 })
 
 test('a linked .claude folder is ignored: nothing read, stop writes nothing', async ($, on) => {

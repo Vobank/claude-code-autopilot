@@ -16,7 +16,8 @@
    /plugin install autopilot@vobank
    ```
 4. **Уберите старые хуки** из `~/.claude/settings.json`: каждую запись хука, чья команда запускает
-   `hooks/autopilot-stop.sh` или `hooks/autopilot-prompt.sh` (всё остальное не трогайте). С двумя Stop-хуками каждая
+   `hooks/autopilot-stop.sh` или другой добавленный вами `hooks/autopilot-*.sh` (всё остальное не трогайте; строку
+   состояния `autopilot-statusline.sh` можно оставить — старт плагина её заменит). С двумя Stop-хуками каждая
    сессия удерживалась бы дважды. Сами файлы `~/.claude/hooks/autopilot-*.sh` можно пока оставить — так проще вернуться.
 5. **Выключите старый навык.** В claude.ai: Settings → Capabilities → Skills → `autopilot` выключить. На этом компьютере:
    уберите папку `~/.claude/skills/autopilot` из `~/.claude/skills`. Иначе «включи автопилот» может запустить старый
