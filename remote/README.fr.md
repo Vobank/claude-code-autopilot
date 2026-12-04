@@ -24,7 +24,7 @@ Sans plugins Claude Code : `python3 remote/server/autopilot_remote.py --project 
 ## Appairer le téléphone
 
 1. Le serveur ouvre de lui-même une **page d'appairage** dans le navigateur de l'ordinateur. C'est un fichier local privé, `<config>/autopilot-remote/pair.html`, pas une adresse web : le serveur n'a pas d'URL d'appairage. Utilisez `--no-browser` pour ne pas l'ouvrir. Avec `--local` et sans `--host`, les QR codes pointent vers 127.0.0.1 ; définissez donc `--host` si le téléphone doit les scanner.
-2. Scannez un QR code avec l'appareil photo du téléphone : pour l'**application Android**, installez d'abord l'APK (page Releases → `autopilot-remote-<version>.apk`) ; pour le **navigateur**, l'application s'ouvre dans le navigateur et *Ajouter à l'écran d'accueil* donne une icône.
+2. Scannez le QR code du **navigateur** (le premier) avec l'appareil photo du téléphone et ouvrez le lien dans le navigateur (ne le recherchez pas) ; *Ajouter à l'écran d'accueil* donne une icône. Le code de l'**application Android** est replié sous « J'ai installé l'appli Android » : installez d'abord l'APK (page Releases → `autopilot-remote-<version>.apk`), sinon il ouvre une recherche web.
 3. Le téléphone et l'ordinateur doivent être sur le même réseau. Sous Windows, autorisez Python dans le pare-feu pour les **réseaux privés** quand on vous le demande.
 
 Pour désappairer tous les téléphones, arrêtez le serveur et relancez-le avec `--new-token`.

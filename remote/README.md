@@ -45,10 +45,11 @@ Without Claude Code plugins: `python3 remote/server/autopilot_remote.py --projec
    `<config>/autopilot-remote/pair.html` (`~/.claude`, or `$CLAUDE_CONFIG_DIR`), not a web address: the server has
    no pairing URL. Use `--no-browser` to skip opening it. With `--local` and no `--host` the QR codes point to
    127.0.0.1, so set `--host` (see "Away from home") if the phone is to scan them.
-2. Scan a QR code with the phone camera:
-   - **Android app** — install the APK first (Releases page → `autopilot-remote-<version>.apk`; allow
-     "install unknown apps" for your browser once);
-   - **Browser** — opens the app in the browser; use *Add to Home screen* for an app icon.
+2. Scan the **Browser** QR code (the first one) with the phone camera and open the link in the browser (don't search it):
+   - **Browser** — opens the app in the browser; use *Add to Home screen* for an app icon;
+   - **Android app** — its code is collapsed under "I have the Android app installed": install the APK first
+     (Releases page → `autopilot-remote-<version>.apk`; allow "install unknown apps" for your browser once),
+     otherwise the code opens a web search.
 3. Phone and computer must be on the same network. On Windows allow Python through the firewall for
    **private networks** when asked.
 

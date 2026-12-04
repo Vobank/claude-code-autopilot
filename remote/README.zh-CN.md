@@ -24,7 +24,7 @@
 ## 配对手机
 
 1. 服务器会自动在电脑的浏览器中打开**配对页面**。它是一个私有的本地文件 `<config>/autopilot-remote/pair.html`，不是网址：服务器没有配对 URL。使用 `--no-browser` 可跳过打开。只用 `--local` 而不带 `--host` 时，二维码指向 127.0.0.1，所以若要手机扫描，请设置 `--host`。
-2. 用手机相机扫描二维码：**Android 应用**需先安装 APK（Releases 页面 → `autopilot-remote-<version>.apk`）；**浏览器**则直接在浏览器中打开应用，可用 *添加到主屏幕* 获得图标。
+2. 用手机相机扫描第一个**浏览器**二维码，并在浏览器中打开链接（不要搜索）；可用 *添加到主屏幕* 获得图标。**Android 应用**二维码折叠在“我已安装 Android 应用”下：需先安装 APK（Releases 页面 → `autopilot-remote-<version>.apk`），否则会打开网页搜索。
 3. 手机和电脑必须在同一网络。在 Windows 上，系统询问时请允许 Python 通过**专用网络**的防火墙。
 
 要解除所有手机的配对，请停止服务器，再用 `--new-token` 重新启动。

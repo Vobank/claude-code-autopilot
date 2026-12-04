@@ -808,6 +808,15 @@ process.stdout.write(JSON.stringify({ hidden: els.err.hidden, text: els.err.text
             "process.stdout.write(JSON.stringify(Object.keys(P).filter(k => !P[k].missing)))", pair))
         self.assertEqual(langs, [])
 
+        keys = json.loads(run_node(
+            "const s=require('fs').readFileSync(process.argv[1],'utf8');"
+            "const P=eval('('+s.slice(s.indexOf('const PAIR = {')+13, s.indexOf('\\n};', s.indexOf('const PAIR = {'))+2)+')');"
+            "process.stdout.write(JSON.stringify(Object.keys(P).filter(k => !P[k].scanTip || !P[k].appToggle || !P[k].appNote)))", pair))
+        self.assertEqual(keys, [])
+        html = (HERE.parent / "web" / "pair.html").read_text(encoding="utf-8")
+        self.assertLess(html.index('id="qrWeb"'), html.index('id="qrApp"'))   # browser code first, app code collapsed
+        self.assertIn("<details", html)
+
     def test_every_language_explains_a_waiting_stop(self):
         app = HERE.parent / "web" / "app.js"
         missing = json.loads(run_node(

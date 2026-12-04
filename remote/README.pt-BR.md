@@ -24,7 +24,7 @@ Sem plugins do Claude Code: `python3 remote/server/autopilot_remote.py --project
 ## Parear o celular
 
 1. O servidor abre sozinho uma **página de pareamento** no navegador do computador. É um arquivo local privado, `<config>/autopilot-remote/pair.html`, não um endereço web: o servidor não tem URL de pareamento. Use `--no-browser` para não abri-la. Com `--local` e sem `--host`, os QR codes apontam para 127.0.0.1; defina `--host` se o celular precisar escaneá-los.
-2. Escaneie um QR code com a câmera do celular: no **app Android**, instale primeiro o APK (página de Releases → `autopilot-remote-<version>.apk`); no **navegador**, o app abre no navegador e você pode usar *Adicionar à tela inicial* para ter um ícone.
+2. Escaneie o QR code do **navegador** (o primeiro) com a câmera do celular e abra o link no navegador (não o pesquise); use *Adicionar à tela inicial* para ter um ícone. O código do **app Android** fica recolhido em “Tenho o app Android instalado”: instale primeiro o APK (página de Releases → `autopilot-remote-<version>.apk`); sem ele abre uma busca na web.
 3. Celular e computador precisam estar na mesma rede. No Windows, permita o Python no firewall para **redes privadas** quando for solicitado.
 
 Para desparear todos os celulares, pare o servidor e inicie-o de novo com `--new-token`.

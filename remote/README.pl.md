@@ -24,7 +24,7 @@ Bez wtyczek Claude Code: `python3 remote/server/autopilot_remote.py --project /p
 ## Parowanie telefonu
 
 1. Serwer sam otwiera **stronę parowania** w przeglądarce na komputerze. To prywatny plik lokalny, `<config>/autopilot-remote/pair.html`, a nie adres internetowy: serwer nie ma adresu URL parowania. Użyj `--no-browser`, aby jej nie otwierać. Z `--local` i bez `--host` kody QR wskazują na 127.0.0.1, więc ustaw `--host`, jeśli telefon ma je skanować.
-2. Zeskanuj kod QR aparatem telefonu: w **aplikacji na Androida** najpierw zainstaluj APK (strona Releases → `autopilot-remote-<version>.apk`); w **przeglądarce** aplikacja otwiera się w przeglądarce, a *Dodaj do ekranu głównego* daje ikonę.
+2. Zeskanuj aparatem telefonu kod QR **przeglądarki** (pierwszy) i otwórz link w przeglądarce (nie wyszukuj go); *Dodaj do ekranu głównego* daje ikonę. Kod **aplikacji na Androida** jest zwinięty pod „Mam zainstalowaną aplikację na Androida”: najpierw zainstaluj APK (strona Releases → `autopilot-remote-<version>.apk`), inaczej otworzy wyszukiwanie w sieci.
 3. Telefon i komputer muszą być w tej samej sieci. W Windows zezwól Pythonowi w zaporze dla **sieci prywatnych**, gdy zostaniesz zapytany.
 
 Aby odparować wszystkie telefony, zatrzymaj serwer i uruchom go ponownie z `--new-token`.

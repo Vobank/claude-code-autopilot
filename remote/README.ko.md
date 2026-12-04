@@ -24,7 +24,7 @@ Claude Code 플러그인 없이: `python3 remote/server/autopilot_remote.py --pr
 ## 폰 페어링
 
 1. 서버가 컴퓨터의 브라우저에서 **페어링 페이지**를 자동으로 엽니다. 이것은 웹 주소가 아니라 비공개 로컬 파일 `<config>/autopilot-remote/pair.html`이며, 서버에는 페어링 URL이 없습니다. 열지 않으려면 `--no-browser`를 쓰세요. `--local`만 쓰고 `--host`가 없으면 QR 코드가 127.0.0.1을 가리키므로, 폰이 스캔하게 하려면 `--host`를 설정하세요.
-2. 폰 카메라로 QR 코드를 스캔합니다. **Android 앱**은 먼저 APK를 설치하세요(Releases 페이지 → `autopilot-remote-<version>.apk`). **브라우저**는 앱이 브라우저에서 열리며, *홈 화면에 추가*로 아이콘을 만들 수 있습니다.
+2. 폰 카메라로 첫 번째 **브라우저**용 QR 코드를 스캔하고 링크를 브라우저에서 여세요(검색하지 마세요). *홈 화면에 추가*로 아이콘을 만들 수 있습니다. **Android 앱**용 코드는 “Android 앱을 설치했습니다” 아래에 접혀 있습니다. 먼저 APK를 설치하세요(Releases 페이지 → `autopilot-remote-<version>.apk`). 없으면 웹 검색이 열립니다.
 3. 폰과 컴퓨터는 같은 네트워크에 있어야 합니다. Windows에서는 요청이 뜨면 Python을 **개인 네트워크**에서 방화벽 허용하세요.
 
 모든 폰의 페어링을 해제하려면 서버를 멈추고 `--new-token`으로 다시 시작하세요.
