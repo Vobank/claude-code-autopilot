@@ -1283,6 +1283,7 @@ function createCard(id) {
 // ---------------------------------------------------------------- session feed
 // Read-only: what Claude says and which tools it calls (name + description), never command output or file contents.
 // Polled every 3 s while the section is open and the page is visible; texts are only ever set as text.
+const SESSION_KEEP = 400;   // rows the page keeps; the server sends at most this many after a skip (SESSION_KEEP)
 async function pollSession(ses, id) {
   clearTimeout(ses._timer);
   if (!ses.open || ses._busy) return;
@@ -1294,8 +1295,7 @@ async function pollSession(ses, id) {
     const data = await api('/api/session?id=' + encodeURIComponent(id) + q);
     if (data.reset) { feed.replaceChildren(); ses._n = 0; }
     const stick = feed.scrollHeight - feed.scrollTop - feed.clientHeight < 40;   // the reader is at the bottom
-    const h0 = feed.scrollHeight, top0 = feed.scrollTop;
-    if (data.skipped) feed.append(el('div', 'fe skipped', t('sessionSkipped')));
+    const top0 = feed.scrollTop;
     more = data.more === true;
     if (typeof data.cursor === 'string') ses._cursor = data.cursor;
     const items = (data.entries || []).map(e => {
@@ -1308,7 +1308,12 @@ async function pollSession(ses, id) {
     feed.append(...items);
     ses._n = (ses._n || 0) + items.length;
     let cut = 0;
-    while (feed.children.length > 400) { cut += feed.firstChild.offsetHeight; feed.firstChild.remove(); }
+    const gap = parseFloat(getComputedStyle(feed).rowGap) || 0;   // the grid gap moves the anchor too
+    while (feed.children.length > SESSION_KEEP) { cut += feed.firstChild.offsetHeight + gap; feed.firstChild.remove(); }
+    if (data.skipped) {   // after trimming, so the marker is never the row that gets removed
+      feed.querySelectorAll('.fe.skipped').forEach(x => x.remove());
+      feed.prepend(el('div', 'fe skipped', t('sessionSkipped')));
+    }
     if (!stick && !data.reset && cut) feed.scrollTop = Math.max(0, top0 - cut);   // keep the scroll anchor of a reader who scrolled up
     if (!feed.children.length) feed.append(el('p', 'muted small fempty', t('sessionEmpty')));
     else if (items.length) feed.querySelectorAll('.fempty').forEach(x => x.remove());
