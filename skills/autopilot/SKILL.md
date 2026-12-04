@@ -80,7 +80,7 @@ Cost ≈ **calls × context**: every call re-reads the conversation. Spend like 
 or Haiku: start, saying in one line that Opus does better. Never Fable or Mythos for subagents. Always set the subagent
 model: **haiku** — search, summaries, running tests and extracting failures, edits from an exact pattern; **sonnet** —
 building from a clear plan, tests, docs, regular reviews; **opus** — architecture, hard bugs, security-critical reviews,
-the review that would confirm Convergence of a medium or large project. Unsure Haiku copes — Sonnet. Plugin agents:
+the review that would confirm Convergence of a medium or large project. Unsure of Haiku — Sonnet. Plugin agents:
 `autopilot:architect` (opus), `autopilot:reviewer` (sonnet; pass `model: "opus"` for that Convergence round),
 `autopilot:scout` (haiku), `autopilot:saboteur` (sonnet, canary only); the `model` you pass overrides.
 
@@ -163,7 +163,7 @@ the confirming review is a **canary round** (`references/review.md`): it counts 
 bug `autopilot:saboteur` planted; at most 2 per attempt, then "canary not caught — convergence measured without canary";
 skip when `autopilot-canary.sh gate` says no; give the recall in the summary. Never delete the flag yourself: commit,
 record the deciding review as `--verdict "nits only"`, `printf 'converged\n' > '<project root>/.claude/autopilot/stop'`,
-end the turn. The Stop hook accepts it only if the last review of this run is nits-only at a commit of this run, then
+end the turn. The Stop hook accepts it only if the last review of this run is nits-only at HEAD, a commit of this run, then
 switches autopilot off and sends you to section 9, step 2. No busywork.
 
 ## 7. If the user writes during work

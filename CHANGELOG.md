@@ -19,6 +19,11 @@ these versions; this section becomes `[2.1.0]` on release.
 
 ### Fixed (review Q4, 04.12)
 
+- Strict review 8: a bare stop word pauses only the run of the session that owns it (another session in the same folder
+  released the owner's Stop hook and lifted its pause); Convergence needs the reviewed commit to be HEAD (later,
+  unreviewed commits passed) and finds the last review anywhere in the receipt log (more than 200 gate records hid
+  it). The docs say plainly that the hook checks the model's own record: it stops an accidental early exit, not a
+  dishonest one.
 - Convergence is accepted only for the exact verdict `nits only` (any case, a final full stop): any verdict that merely
   started with nits / no issues / none ("none of the tests pass") was accepted.
 - Docs and the hook reasons say the switch-off phrase must be the whole message; inside a longer message it does not
@@ -68,7 +73,8 @@ these versions; this section becomes `[2.1.0]` on release.
 - New `<config>/autopilot-week-stop` = `<pct> <until epoch>`: a one-off weekly stop ("work until the week is at 50%
   today"); while it holds, the daily budget is suspended and autopilot switches off at that weekly percentage.
 
-- The routine Stop-hook reason is half as long (was 1151 characters; about 640 now, after the pause and Convergence notes were added): every block stays in the context and is
+- The routine Stop-hook reason is shorter (1151 characters before the diet; its fixed text is about 810 now, with the pause
+  and Convergence notes): every block stays in the context and is
   re-read on every later call (11–22 KB per Arena run).
 - Skill: long runs (full suite, builds) stay with the main session in the background; subagents run targeted tests
   only and return with nothing of theirs running (a fixer that polled a 25-minute suite spent 362k tokens).

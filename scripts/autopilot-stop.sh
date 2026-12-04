@@ -851,21 +851,24 @@ fivecap() {   # fivecap <five reset epoch>: sets lim5
 ureqf="$cfgdir/autopilot-stopreq/$sid"
 # Convergence (SKILL section 6) is the model's one own exit, and it is checked here, not taken on its word: a stop file
 # reading "converged" counts only when the last strict review recorded in this run (autopilot-receipt.py review, in
-# receipt-log.jsonl) says nits only, at a commit made in this run (after the run's start tag) that HEAD contains.
+# receipt-log.jsonl) says exactly "nits only", at HEAD, a commit made in this run (after the run's start tag). The record
+# is the model's own: this stops an accidental early exit, not a dishonest one.
 # Without that the file is removed and the reason says why (Arena 03.12: with no way out, finished runs added tests
 # for 11-17 more turns until the spinning rule ended them; Arena 01.12: a model stopped on "the goal was met").
 convc=""; convnote=""
 convok() {
-  local rl="$d/receipt-log.jsonl" ln="" last="" w="$root" c="" v="" t=""
+  local rl="$d/receipt-log.jsonl" last="" w="$root" c="" v="" t="" h=""
   [ -n "$rtag" ] && [ -f "$rl" ] && [ ! -L "$rl" ] || return 1
   [ "$wtok" = 1 ] && w="$wt"
-  while IFS= read -r ln || [ -n "$ln" ]; do case "$ln" in *'"type": "review"'*) last="$ln" ;; esac; done < <(tail -n 200 "$rl" 2>/dev/null)
+  last="$(grep -a -F '"type": "review"' "$rl" 2>/dev/null | tail -n 1)"   # the whole log: gate records after it do not hide it
   [[ $last =~ \"commit\":\ \"([0-9a-f]{7,64})\" ]] && c="${BASH_REMATCH[1]}" || return 1
   [[ $last =~ \"verdict\":\ \"([^\"]*)\" ]] && v="${BASH_REMATCH[1]}" || return 1
   # exactly "nits only" (any case, a final "." allowed): "nits and one critical hole" or "none of the tests pass" are not
   case "$v" in [Nn][Ii][Tt][Ss]\ [Oo][Nn][Ll][Yy]|[Nn][Ii][Tt][Ss]\ [Oo][Nn][Ll][Yy].) ;; *) return 1 ;; esac
   t="$(git -C "$w" rev-parse -q --verify "$rtag^{commit}" 2>/dev/null)" && [ -n "$t" ] && [ "$t" != "$c" ] || return 1
-  git -C "$w" merge-base --is-ancestor "$t" "$c" 2>/dev/null && git -C "$w" merge-base --is-ancestor "$c" HEAD 2>/dev/null || return 1
+  git -C "$w" merge-base --is-ancestor "$t" "$c" 2>/dev/null || return 1
+  # the reviewed commit is HEAD: work committed after the deciding review was never reviewed (review 8)
+  h="$(git -C "$w" rev-parse -q --verify HEAD 2>/dev/null)"; case "$h" in "$c"*) ;; *) return 1 ;; esac
   convc="$c"
 }
 if [ -z "$stopreq" ] && [ -f "$stopf" ] && [ ! -L "$stopf" ]; then
@@ -873,7 +876,7 @@ if [ -z "$stopreq" ] && [ -f "$stopf" ] && [ ! -L "$stopf" ]; then
   if [ "$sl" = stop=1 ] || { [ -n "$sid" ] && [ -f "$ureqf" ] && [ ! -L "$ureqf" ]; }; then stopreq=1
   elif [ "${sl%% *}" = converged ]; then
     rm -f "$stopf"
-    convok || convnote=" Your 'converged' stop file was NOT accepted and is removed: the last strict review recorded in this run is not 'nits only' at a commit of this run that HEAD contains (record the deciding review with autopilot-receipt.py review --verdict \"nits only\" after committing, per section 6, Convergence)."
+    convok || convnote=" Your 'converged' stop file was NOT accepted and is removed: the last strict review recorded in this run is not exactly 'nits only' at HEAD, a commit of this run (commit nothing after the deciding review) (record the deciding review with autopilot-receipt.py review --verdict \"nits only\" after committing, per section 6, Convergence)."
   else rm -f "$stopf"; fi
 fi
 # Task mode (flag mode=task): its own finish rules and reason, in a sourced file that always ends in block or exit; nothing

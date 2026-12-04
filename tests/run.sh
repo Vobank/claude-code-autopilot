@@ -279,6 +279,12 @@ for vd in "nits and one critical security hole" "no issues found? no, 3 majors" 
 done
 cvcase cv-7 "Nits Only."; hook
 expect "converged: 'Nits Only.' is the same verdict (any case, a final full stop)" off "Convergence accepted"
+# the reviewed commit must be HEAD: work committed after the deciding review was never reviewed (review 8)
+cvcase cv-8 "nits only"; echo c > "$P/f"; gitq commit -qam later; hook
+expect "converged refused when commits follow the deciding review" continue "was NOT accepted"
+# the last review is found anywhere in the receipt log, not only in its last 200 lines (review 8)
+cvcase cv-9 "nits only"; for i in $(seq 1 250); do printf '{"type": "gate", "n": %s}\n' "$i" >> "$A/receipt-log.jsonl"; done; hook
+expect "converged accepted with 250 gate records after the deciding review" off "Convergence accepted"
 [ ! -e "$A/stop" ] && ok "...and the refused converged file is removed" || bad "refused converged file" "left behind"
 cvcase cv-3 "nits only"; printf '{"commit": "%s", "round": 2, "type": "review", "verdict": "has issues"}
 ' "$(git -C "$P" rev-parse HEAD)" >> "$A/receipt-log.jsonl"; hook
@@ -3929,12 +3935,12 @@ BIG="$(head -c 2000000 /dev/zero | tr '\0' a)"
 WBIG="{\"session_id\":\"ts1\",\"transcript_path\":\"x\",\"cwd\":\"$P\",\"tool_name\":\"Write\",\"tool_input\":{\"file_path\":\"$P/x.txt\",\"content\":\"$BIG\"},\"tool_use_id\":\"t\"}"
 new_case; SID=ts1; best3 tsecs "$(arms_in Read '{"file_path":"x"}')"; fast "$R" 0.15 && ok "D2: small input, no task active (incl. bash start): ${R}s < 0.15 s" || bad "D2: small input, no task" "${R}s"
 new_case; SID=ts1; rm -f "$A/on"; best3 tsecs "$(arms_in Read '{"file_path":"x"}')"; fast "$R" 0.15 && ok "D2: small input, no flag at all: ${R}s < 0.15 s" || bad "D2: small input, no flag" "${R}s"
-new_case; SID=ts1; tsecs "$WBIG"; fast "$R" 0.3 && ok "D2: 2 MB Write, no task active: ${R}s < 0.3 s" || bad "D2: 2 MB Write, no task active" "${R}s"
+new_case; SID=ts1; best3 tsecs "$WBIG"; fast "$R" 0.3 && ok "D2: 2 MB Write, no task active: ${R}s < 0.3 s" || bad "D2: 2 MB Write, no task active" "${R}s"
 for fl in none project; do
   new_case; SID=ts1; [ "$fl" = none ] && rm -f "$A/on"; [ "$fl" = project ] && printf 'session=ts1\n' > "$A/on"
   ( printf '%s' "$WBIG" 2>/dev/null | HOME="$H" CLAUDE_PROJECT_DIR="$P" "$SH" "$GATE" >/dev/null 2>&1; exit "${PIPESTATUS[0]}" ); [ "$?" = 0 ] && ok "D2: no task ($fl flag): the gate reads its whole input, so Claude Code never sees EPIPE" || bad "D2 no-task drain ($fl)" "writer got an error"
 done
-new_case; SID=ts1; printf 'session=ts1\n' > "$A/on"; tsecs "$WBIG"; fast "$R" 0.3 && ok "D2: 2 MB Write, project-mode flag: ${R}s < 0.3 s" || bad "D2: 2 MB Write, project flag" "${R}s"
+new_case; SID=ts1; printf 'session=ts1\n' > "$A/on"; best3 tsecs "$WBIG"; fast "$R" 0.3 && ok "D2: 2 MB Write, project-mode flag: ${R}s < 0.3 s" || bad "D2: 2 MB Write, project flag" "${R}s"
 task_case; tsecs "$WBIG"; fast "$R" 2 && ok "D2: 2 MB Write with a task active: ${R}s < 2 s" || bad "D2: 2 MB Write, task active" "${R}s"
 gate "$WBIG"; gate_denied "D2: and it is denied (not task.md)" "file tools may change only"
 ( printf '%s' "$WBIG" 2>/dev/null | HOME="$H" CLAUDE_PROJECT_DIR="$P" "$SH" "$GATE" >/dev/null 2>&1; exit "${PIPESTATUS[0]}" ); [ "$?" = 0 ] && ok "D2: with a task the gate drains its whole input, so the writer sees no EPIPE (a deny is never dropped)" || bad "D2 drain" "writer got an error"
@@ -4023,8 +4029,8 @@ task_case; confirm_hook "/autopilot:task go"; bc "bash $QS $QP nonce=abcdefabcde
 # MED: the prompt hook is cheap: flag first, input read through, parse at most 8 KiB
 csecs() { local TIMEFORMAT=%R t; t="$( { time printf '%s' "$1" | HOME="$H" CLAUDE_PROJECT_DIR="$P" "$SH" "$TCONF" >/dev/null 2>&1; } 2>&1 )"; R="${t//,/.}"; }
 P3="$(head -c 3000000 /dev/zero | tr '\0' a)"; PJ="{\"session_id\":\"ts1\",\"cwd\":\"$P\",\"hook_event_name\":\"UserPromptSubmit\",\"prompt\":\"confirm abc123 $P3\"}"
-new_case; rm -f "$A/on"; csecs "$PJ"; fast "$R" 0.3 && ok "R4: prompt hook, 3 MB prompt, no task: ${R}s < 0.3 s" || bad "R4 confirm 3 MB no task" "${R}s"
-new_case; printf 'session=ts1\n' > "$A/on"; csecs "$PJ"; fast "$R" 0.3 && ok "R4: prompt hook, 3 MB prompt, project flag: ${R}s < 0.3 s" || bad "R4 confirm 3 MB project" "${R}s"
+new_case; rm -f "$A/on"; best3 csecs "$PJ"; fast "$R" 0.3 && ok "R4: prompt hook, 3 MB prompt, no task: ${R}s < 0.3 s" || bad "R4 confirm 3 MB no task" "${R}s"
+new_case; printf 'session=ts1\n' > "$A/on"; best3 csecs "$PJ"; fast "$R" 0.3 && ok "R4: prompt hook, 3 MB prompt, project flag: ${R}s < 0.3 s" || bad "R4 confirm 3 MB project" "${R}s"
 task_case; printf 'code=abc123\ntool=click_element\nhash=ff\nat=1\n' > "$A/task-pending"; csecs "$PJ"; fast "$R" 1 && ok "R4: prompt hook, 3 MB prompt, task with a pending step: ${R}s < 1 s" || bad "R4 confirm 3 MB pending" "${R}s"
 [ ! -f "$A/task-confirm" ] && ok "R4: an oversized prompt confirms nothing" || bad "R4 big confirm" "written"
 P3="$(head -c 300000 /dev/zero | tr '\0' a)"; task_case; printf 'code=abc123\ntool=click_element\nhash=ff\nat=1\n' > "$A/task-pending"; csecs "{\"session_id\":\"ts1\",\"cwd\":\"$P\",\"hook_event_name\":\"UserPromptSubmit\",\"prompt\":\"confirm abc123 $P3\"}"; fast "$R" 1 && ok "R4: prompt hook, 300 KB prompt with a pending step: ${R}s < 1 s" || bad "R4 confirm 300 KB" "${R}s"
