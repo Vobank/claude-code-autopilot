@@ -24,6 +24,9 @@ See everything at once (the expression honours `CLAUDE_CONFIG_DIR`):
 out of date (the hook says so in its reason).
 Human-readable reset time: `date -d @N '+%d.%m %H:%M'` (macOS: `date -r N '+%d.%m %H:%M'`).
 
+`lanes=` (1–6, default 3) in `autopilot.conf` caps how many helper agents run at once (advice, the hook does not
+enforce it); `references/parallel.md` lowers it with the 5-hour window: above 50% used at most 2, above 70% one.
+
 `schedule=` lines in `autopilot.conf` (grammar in the README) change both thresholds by time of day, date
 or distance to the weekly reset, so the plain 70% above may not be what applies now. Before the checks below run
 `cfg="${CLAUDE_CONFIG_DIR:-$HOME/.claude}"; bash "${CLAUDE_PLUGIN_ROOT}/scripts/autopilot-schedule.sh" --show "$cfg/autopilot.conf"`
