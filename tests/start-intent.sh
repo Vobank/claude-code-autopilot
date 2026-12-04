@@ -350,6 +350,15 @@ intent 'ещё одно сообщение'; [ -z "$IOUT" ] && ok "after the pau
 [ ! -e "$(PU)" ] && [ -f "$(SREQ)" ] && ok "explicit off while paused: marker removed, stop recorded" || bad "off while paused" "pu/req wrong"
 rm -f "$(SREQ)"
 # Stop hook: paused -> the turn may end, autopilot stays on; no flag -> the marker is removed; the model is not forced on
+# Only the session that owns the run pauses or lifts it: another session in the same folder does neither (review 8)
+new_case; printf 'session=owner-s\nnonce=abcdefabcdef12\n' > "$A/on"; SID=other-s
+rm -f "$(PU)"; intent 'stop'
+[ ! -e "$(PU)" ] && ok "another session's bare stop does not pause the owner's run" || bad "cross-session pause" "paused-user written"
+: > "$(PU)"; intent 'how are you'
+[ -e "$(PU)" ] && ! case "$IOUT" in *"Pause lifted"*) true ;; *) false ;; esac && ok "another session's prompt does not lift the owner's pause (and says nothing)" || bad "cross-session lift" "$IOUT"
+SID=owner-s; intent 'go on'
+[ ! -e "$(PU)" ] && ok "the owner's next prompt lifts its own pause" || bad "owner lift" "still paused"
+rm -f "$(PU)" "$(PEND)"
 new_case; SID=pz4; printf 'session=pz4\n' > "$A/on"; : > "$A/paused-user"; touch "$A/.stamp" "$A/.idle"; hook
 expect "paused: the Stop hook lets the turn end" release
 [ -f "$A/on" ] && [ -f "$A/paused-user" ] && [ ! -e "$A/.stamp" ] && [ ! -e "$A/.idle" ] && ok "paused: flag and marker stay, stamp and idle are cleaned" || bad "paused state" "$(ls -A "$A")"

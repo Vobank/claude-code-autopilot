@@ -305,7 +305,8 @@ the hook reminds it once. A kept world is never reused by the next task.
    nits and no criterion a real user would notice can be added. Then the product is finished for its
    scope (a small project: one nits-only review after a finish pass): autopilot switches itself off and says so
    honestly. The Stop hook enforces the last step: it accepts the run's `converged` request only when the last strict
-   review recorded in this run is nits-only at a commit of this run; the two-in-a-row and canary rules are the skill's.
+   review recorded in this run is exactly `nits only` at HEAD, a commit of this run; the two-in-a-row and canary rules
+   are the skill's. The hook checks the model's own record, so it stops an accidental early exit, not a dishonest one.
 
 Everything is recorded in `.claude/autopilot/log.md` — goal, bar, gates, plan, estimates, decisions
 to review, what waits for you. The log survives context compaction; the next run continues from it. [See an illustrative log](examples/log-example.md).

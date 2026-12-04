@@ -65,11 +65,17 @@ cfg="${CLAUDE_CONFIG_DIR:-$HOME/.claude}"; pd="$cfg/autopilot-pending"; pf="$pd/
 re='"cwd"[[:space:]]*:[[:space:]]*"([^"]*)"'; cwd=""; [[ $hd =~ $re ]] && cwd="${BASH_REMATCH[1]//\\\\//}"
 root="${CLAUDE_PROJECT_DIR:-${cwd:-$PWD}}"
 pu="$root/.claude/autopilot/paused-user"   # the user paused the answer with a bare "stop" (see below)
+ownrun() {   # this session owns the run in this project (the flag's session=), or the flag has no owner yet
+  local l own="" f="$root/.claude/autopilot/on"
+  [ -f "$f" ] && [ ! -L "$f" ] || return 1
+  while IFS= read -r l || [ -n "$l" ]; do case "$l" in session=*) own="${l#session=}"; own="${own%$'\r'}"; break ;; esac; done < "$f"
+  [ -z "$own" ] || [ "$own" = "$sid" ]
+}
 lift() {   # any prompt but a pause or an explicit stop ends a pause: say so (builtin test; rm only when there is one)
   # A subagent's report or a background-task notification arrives as a prompt too, but it is not the user: it never
   # lifts the user's pause (02.12: a hand-back quoting "switches autopilot off" reached this hook).
   case "$hd" in *'<agent-message'*|*'<task-notification'*|*'"prompt":"Another Claude session'*|*'[SYSTEM NOTIFICATION'*) return 0 ;; esac
-  if [ -e "$pu" ] && [ ! -L "$pu" ]; then
+  if [ -e "$pu" ] && [ ! -L "$pu" ] && ownrun; then   # another session in the same folder never lifts the owner's pause
     rm -f "$pu" 2>/dev/null
     printf '%s\n' "[autopilot] Pause lifted: do what the user asks, then continue the autopilot work."
   fi
@@ -154,7 +160,9 @@ stopreq() {
 # end while it exists). Only when a run is on; it is not a stop request.
 pause() {
   local ad="$root/.claude/autopilot"
-  if [ -f "$ad/on" ] && [ ! -L "$ad/on" ] && [ ! -L "$ad" ] && [ ! -L "$root/.claude" ] && [ ! -L "$pu" ] && : > "$pu" 2>/dev/null; then
+  # only the session that owns the run pauses it: a bare "stop" typed in another session in the same folder is not
+  # the owner's (review: it released the owner's Stop hook)
+  if [ -f "$ad/on" ] && [ ! -L "$ad/on" ] && [ ! -L "$ad" ] && [ ! -L "$root/.claude" ] && [ ! -L "$pu" ] && ownrun && : > "$pu" 2>/dev/null; then
     if [ -e "$pf" ] || [ -L "$pf" ]; then rm -f "$pf" 2>/dev/null; fi
     printf '%s\n' "[autopilot] The user wrote a bare stop word: this is a PAUSE, not a switch-off. Do not touch the autopilot flag. End this answer now with a one-line status (where you stopped); do not start anything new. Autopilot stays on; the user's next message resumes it (to switch it off the user says \"turn off autopilot\")."
     exit 0
