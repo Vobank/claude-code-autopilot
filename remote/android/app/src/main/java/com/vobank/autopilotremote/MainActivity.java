@@ -23,11 +23,16 @@ import android.webkit.WebViewClient;
  *
  * Pairing: the QR code on the computer encodes {@code autopilotremote://pair?url=<origin>&token=<token>}.
  * Any web page or app can fire that link, so every pairing is confirmed by the user, showing the address.
+ * Optional extra: a wake relay (vobank-wake) is paired the same way with {@code vobank-wake://pair?url=&token=},
+ * confirmed by the user, stored in the same private preferences. The "Turn on PC" button only opens the relay's own
+ * page (which does the signed wake itself) in this WebView; nothing is signed here.
  * The WebView shows only the bundled pages; every other link opens in the browser. No JavaScript bridge.
  */
 public class MainActivity extends Activity {
     private static final String PREFS = "autopilot-remote";
     private static final String KEY_ORIGIN = "origin";
+    private static final String KEY_WAKE_URL = "wake_url";
+    private static final String KEY_WAKE_TOKEN = "wake_token";
     private static final String ASSETS = "file:///android_asset/";
     private static final String LOCAL = ASSETS + "local.html";
     private static final String APP = ASSETS + "app/index.html";
@@ -66,7 +71,9 @@ public class MainActivity extends Activity {
     /** A pairing link is handled once: reopening the app from Recents re-delivers the old intent, ignore it. */
     private void handleIntent(Intent intent) {
         if (intent != null && (intent.getFlags() & Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY) == 0) {
-            handlePairing(intent.getData());
+            if (!handlePairing(intent.getData())) {
+                handleWakePairing(intent.getData());
+            }
         }
         setIntent(new Intent(Intent.ACTION_MAIN));
     }
@@ -105,8 +112,65 @@ public class MainActivity extends Activity {
         return prefs().getString(KEY_ORIGIN, null);
     }
 
-    private static String appUrl(String origin) {
-        return APP + "?api=" + Uri.encode(origin);
+    private String appUrl(String origin) {
+        return APP + "?api=" + Uri.encode(origin) + (savedWakeUrl() != null ? "&wake=1" : "");
+    }
+
+    private String savedWakeUrl() {
+        return Pairing.origin(prefs().getString(KEY_WAKE_URL, null));
+    }
+
+    /** Handles vobank-wake://pair?url=...&token=... ; returns false if the URI is not a wake relay link. */
+    private boolean handleWakePairing(Uri uri) {
+        if (uri == null || !"vobank-wake".equals(uri.getScheme()) || !"pair".equals(uri.getHost())) {
+            return false;
+        }
+        String origin = Pairing.origin(uri.getQueryParameter("url"));
+        String token = uri.getQueryParameter("token");
+        if (origin == null || !Pairing.validToken(token)) {
+            web.loadUrl(LOCAL + "#bad");
+            return true;
+        }
+        new AlertDialog.Builder(this)
+                .setTitle(R.string.wake_title)
+                .setMessage(getString(R.string.wake_message, Pairing.hostOf(origin)))
+                .setPositiveButton(R.string.switch_yes, (d, w) -> {
+                    prefs().edit().putString(KEY_WAKE_URL, origin).putString(KEY_WAKE_TOKEN, token).apply();
+                    loadOffline();
+                })
+                .setNegativeButton(R.string.switch_no, (d, w) -> d.dismiss())
+                .setCancelable(false)
+                .show();
+        return true;
+    }
+
+    private void loadOffline() {
+        web.loadUrl(LOCAL + "#offline");
+    }
+
+    private void openWakeRelay() {
+        String url = Pairing.wakePageUrl(savedWakeUrl(), prefs().getString(KEY_WAKE_TOKEN, null));
+        if (url != null) {
+            web.loadUrl(url);   // a programmatic load: only this button opens the relay page in the app
+        }
+    }
+
+    private void forgetWakeRelay() {
+        String origin = savedWakeUrl();
+        prefs().edit().remove(KEY_WAKE_URL).remove(KEY_WAKE_TOKEN).apply();
+        if (origin != null) {
+            WebStorage.getInstance().deleteOrigin(origin);   // the relay page's own copy of the secret goes too
+        }
+        loadOffline();
+    }
+
+    /** Shows the "Turn on PC" block of the offline page, only when a relay is saved (no JavaScript bridge). */
+    private void showWakeBlock(WebView view) {
+        String origin = savedWakeUrl();
+        if (origin != null) {
+            view.evaluateJavascript("(function(){var w=document.getElementById('wake');if(w){w.hidden=false;"
+                    + "document.getElementById('wakeHost').textContent=" + org.json.JSONObject.quote(Pairing.hostOf(origin)) + "}})()", null);
+        }
     }
 
     private void loadHome() {
@@ -163,6 +227,12 @@ public class MainActivity extends Activity {
                 String action = uri.getHost();
                 if ("pair".equals(action)) {
                     handlePairing(uri);
+                } else if ("offline".equals(action)) {
+                    loadOffline();
+                } else if ("wake".equals(action)) {
+                    openWakeRelay();
+                } else if ("wakeforget".equals(action)) {
+                    forgetWakeRelay();
                 } else if ("retry".equals(action)) {
                     loadHome();
                 } else if ("forget".equals(action)) {
@@ -182,6 +252,9 @@ public class MainActivity extends Activity {
 
         @Override
         public void onPageFinished(WebView view, String url) {
+            if (url != null && url.startsWith(LOCAL) && url.endsWith("#offline")) {
+                showWakeBlock(view);
+            }
             if (clearHistoryAfterLoad) {   // clearHistory() only works once the new page is the current one
                 clearHistoryAfterLoad = false;
                 view.clearHistory();

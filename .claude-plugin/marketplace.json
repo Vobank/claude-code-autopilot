@@ -70,6 +70,21 @@
         "automation",
         "mcp"
       ]
+    },
+    {
+      "name": "wake",
+      "source": {
+        "source": "github",
+        "repo": "Vobank/vobank-wake"
+      },
+      "description": "Turn your PC on from anywhere and go on working: Wake-on-LAN through your router or a tiny always-on relay, Remote Desktop only through Tailscale (never open to the internet), Visual Studio opens with your project when you sign in. Doctor, one-step setup with exact undo, signed requests. Pure Python standard library.",
+      "category": "productivity",
+      "tags": [
+        "wake-on-lan",
+        "remote-desktop",
+        "tailscale",
+        "windows"
+      ]
     }
   ]
 }

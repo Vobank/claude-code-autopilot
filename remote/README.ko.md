@@ -52,6 +52,10 @@ python3 remote/server/autopilot_remote.py --project . --local --host https://<pc
 
 `--local`은 이 컴퓨터에서만 수신합니다(Tailscale serve가 여기로 전달). `--host`는 기억되며 그 주소를 페어링 QR 코드에 넣습니다. 포트 포워딩으로 서버를 공용 인터넷에 **노출하지 마세요**. 터널(예: Cloudflare Tunnel)을 쓴다면 터널의 접근 제어로도 보호하세요.
 
+## 꺼진 PC 켜기(선택, vobank-wake)
+
+꺼진 컴퓨터는 휴대폰에 응답할 수 없습니다. [vobank-wake](https://github.com/Vobank/vobank-wake)(`/plugin install wake@vobank`)는 별도의 프로그램으로, 집에서 항상 켜져 있는 작은 도우미(공유기, Raspberry Pi, 오래된 휴대폰)가 Wake-on-LAN 패킷을 보냅니다. 그 페어링 링크(`vobank-wake://pair?...`, QR 코드가 출력됩니다)를 Android 앱에서 열면 “컴퓨터에 연결할 수 없습니다” 화면에 **PC 켜기** 버튼이 생기고, 서명된 요청을 보내는 릴레이 자체 페이지가 열립니다. **웨이크 릴레이 삭제** 로 다시 지울 수 있습니다. PWA는 안내만 하며(PWA는 PC가 제공하기 때문), 사용하지 않으면 아무것도 바뀌지 않습니다.
+
 ## 서버 옵션
 
 | 옵션 | 의미 |

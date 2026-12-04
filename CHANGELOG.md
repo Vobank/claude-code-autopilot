@@ -7,6 +7,15 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions follo
 Next release: autopilot 2.1.0 (the Stop hook's behaviour changed), autopilot-panel 0.2.0, autopilot-remote 0.2.0. The manifests already carry
 these versions; this section becomes `[2.1.0]` on release.
 
+### Added (optional: turn the PC on, vobank-wake)
+
+- New marketplace entry `wake` (the separate program [vobank-wake](https://github.com/Vobank/vobank-wake): Wake-on-LAN
+  through the router or a tiny always-on relay; RDP only through Tailscale). Optional for the phone app: the Android
+  app can be paired with the relay's link `vobank-wake://pair?url=&token=` (confirmed by the user, stored like the
+  pairing); the "Can't reach your computer" page then shows **Turn on PC** (opens the relay's own page, which signs
+  the request itself) and **Forget the wake relay**. The PWA only mentions it in one line. All 12 languages; short
+  "Turn the PC on when it is off" section in every `remote/README.*.md`.
+
 ### Added (family profile)
 
 - `/autopilot:doctor --family` lists what the Vobank family profile `~/.claude/vobank.conf` sets: the `[fresh-web]` and

@@ -1617,5 +1617,42 @@ class Autostart(unittest.TestCase):
         self.assertEqual(ar.autostart("off", self.server, self.tmp, "linux"), (True, "off (was not registered)"))
 
 
+class WakeExtra(unittest.TestCase):
+    """The optional vobank-wake extra: marketplace entry and its strings in every language."""
+    LANGS = ["en", "ru", "zh-CN", "es", "pt-BR", "de", "fr", "ja", "ko", "tr", "pl", "uk"]
+    MAIN = HERE.parent / "android" / "app" / "src" / "main"
+
+    def test_marketplace_lists_wake_like_the_other_github_plugins(self):
+        plugins = {p["name"]: p for p in json.loads((REPO / ".claude-plugin" / "marketplace.json").read_text("utf-8"))["plugins"]}
+        self.assertEqual(plugins["wake"]["source"], {"source": "github", "repo": "Vobank/vobank-wake"})
+        self.assertEqual(set(plugins["wake"]["source"]), set(plugins["arms"]["source"]))
+        self.assertTrue(plugins["wake"]["description"])
+
+    def test_android_strings_in_every_language(self):
+        folders = [d for d in (self.MAIN / "res").iterdir() if d.name.startswith("values")]
+        self.assertEqual(len(folders), 12)
+        for d in folders:
+            text = (d / "strings.xml").read_text("utf-8")
+            self.assertIn('name="wake_title"', text, d.name)
+            self.assertIn('name="wake_message"', text, d.name)
+            self.assertRegex(text, r'name="wake_message">[^<]*%1\$s', d.name)
+
+    def test_local_page_and_pwa_have_the_wake_keys(self):
+        local = (self.MAIN / "assets" / "local.html").read_text("utf-8")
+        app = (HERE.parent / "web" / "app.js").read_text("utf-8")
+        for key in ("wkTitle", "wkHint", "wkOpen", "wkForget"):
+            self.assertEqual(local.count(key + ":"), 11, key)   # en is the markup's own text
+            self.assertIn('data-t="%s"' % key, local)
+        self.assertEqual(app.count("wakeInfo:"), 12)
+        self.assertEqual(app.count("wakeOpen:"), 12)
+
+    def test_every_remote_readme_has_the_wake_section(self):
+        for f in HERE.parent.glob("README*.md"):
+            self.assertIn("vobank-wake", f.read_text("utf-8"), f.name)
+
+    def test_manifest_registers_the_wake_scheme(self):
+        self.assertIn('android:scheme="vobank-wake"', (self.MAIN / "AndroidManifest.xml").read_text("utf-8"))
+
+
 if __name__ == "__main__":
     unittest.main()

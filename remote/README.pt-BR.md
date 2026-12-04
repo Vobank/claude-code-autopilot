@@ -52,6 +52,10 @@ python3 remote/server/autopilot_remote.py --project . --local --host https://<pc
 
 `--local` escuta somente neste computador (o Tailscale serve encaminha para ele). `--host` é lembrado e coloca esse endereço nos QR codes de pareamento. **Não** exponha o servidor à internet pública com redirecionamento de portas; se usar um túnel (p. ex. Cloudflare Tunnel), proteja-o também com o controle de acesso do túnel.
 
+## Ligar o PC quando ele está desligado (opcional, vobank-wake)
+
+Um computador desligado não consegue responder ao celular. O [vobank-wake](https://github.com/Vobank/vobank-wake) (`/plugin install wake@vobank`) é um programa à parte: um pequeno auxiliar sempre ligado em casa (roteador, Raspberry Pi, celular antigo) envia o pacote Wake-on-LAN. Abra o link de pareamento dele (`vobank-wake://pair?...`, ele imprime um QR code) no app Android e a tela “Não foi possível alcançar o computador” ganha um botão **Ligar o PC** que abre a página do próprio relay, onde o pedido assinado é feito; **Esquecer o relay de ativação** o remove. A PWA apenas o menciona (quem serve a PWA é o PC); se você não usar, nada muda.
+
 ## Opções do servidor
 
 | Opção | Significado |

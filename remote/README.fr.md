@@ -52,6 +52,10 @@ python3 remote/server/autopilot_remote.py --project . --local --host https://<pc
 
 `--local` n'écoute que sur cet ordinateur (Tailscale serve y redirige). `--host` est mémorisé et place cette adresse dans les QR codes d'appairage. N'exposez **pas** le serveur à l'Internet public par redirection de ports ; si vous utilisez un tunnel (p. ex. Cloudflare Tunnel), protégez-le aussi par le contrôle d'accès du tunnel.
 
+## Allumer le PC quand il est éteint (optionnel, vobank-wake)
+
+Un ordinateur éteint ne peut pas répondre au téléphone. [vobank-wake](https://github.com/Vobank/vobank-wake) (`/plugin install wake@vobank`) est un programme à part : un petit assistant toujours allumé à la maison (box, Raspberry Pi, vieux téléphone) envoie le paquet Wake-on-LAN. Ouvrez son lien d’appairage (`vobank-wake://pair?...`, il affiche un QR code) dans l’appli Android et l’écran « Ordinateur injoignable » reçoit un bouton **Allumer le PC** qui ouvre la page propre du relais, où la requête signée est faite ; **Oublier le relais de réveil** le retire. La PWA ne fait que le mentionner (c’est le PC qui sert la PWA) ; si vous ne l’utilisez pas, rien ne change.
+
 ## Options du serveur
 
 | Option | Signification |

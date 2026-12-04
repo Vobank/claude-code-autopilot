@@ -145,7 +145,8 @@ powershell -ExecutionPolicy Bypass -File .\install.ps1
 
 **Ещё от Vobank:** [fresh-web](https://github.com/Vobank/fresh-web) (актуальный веб-поиск и чтение страниц
 без ключей) и [claude-arms](https://github.com/Vobank/claude-arms) (скриншоты, мышь и клавиатура в Windows,
-в песочнице). Все три ставятся из одного маркетплейса `vobank`.
+в песочнице). Все три ставятся из одного маркетплейса `vobank`. Необязательно для телефонного приложения:
+[vobank-wake](https://github.com/Vobank/vobank-wake) (`wake`, включить ПК откуда угодно).
 
 ## Зачем
 

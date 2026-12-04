@@ -52,6 +52,10 @@ python3 remote/server/autopilot_remote.py --project . --local --host https://<pc
 
 `--local` lauscht nur auf diesem Computer (Tailscale serve leitet dorthin weiter). `--host` wird gemerkt und setzt diese Adresse in die Kopplungs-QR-Codes. Setze den Server **nicht** per Portweiterleitung dem öffentlichen Internet aus; nutzt du einen Tunnel (z. B. Cloudflare Tunnel), schütze ihn zusätzlich mit der Zugriffskontrolle des Tunnels.
 
+## PC einschalten, wenn er aus ist (optional, vobank-wake)
+
+Ein ausgeschalteter Computer kann dem Handy nicht antworten. [vobank-wake](https://github.com/Vobank/vobank-wake) (`/plugin install wake@vobank`) ist ein eigenes Programm: ein kleiner, immer eingeschalteter Helfer zu Hause (Router, Raspberry Pi, altes Handy) sendet das Wake-on-LAN-Paket. Öffne seinen Kopplungslink (`vobank-wake://pair?...`, er gibt einen QR-Code aus) in der Android-App, dann erhält der Bildschirm „Computer nicht erreichbar“ eine Schaltfläche **PC einschalten**, die die eigene Seite des Relays öffnet, auf der die signierte Anfrage gestellt wird; **Wake-Relay vergessen** entfernt sie wieder. Die PWA erwähnt es nur (der PC liefert die PWA aus); wer es nicht nutzt, merkt nichts davon.
+
 ## Server-Optionen
 
 | Option | Bedeutung |

@@ -7,4 +7,6 @@
     <string name="switch_no">Annuler</string>
     <string name="pair_title">Se connecter à cet ordinateur ?</string>
     <string name="pair_message">Connecter l’appli à %1$s ? Ne le faites que si vous venez de scanner le code sur votre propre ordinateur.</string>
+    <string name="wake_title">Enregistrer le relais de réveil ?</string>
+    <string name="wake_message">Enregistrer %1$s comme relais qui allume votre PC ? Ne le faites que si vous venez de scanner son code.</string>
 </resources>

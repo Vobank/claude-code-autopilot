@@ -7,4 +7,6 @@
     <string name="switch_no">Anuluj</string>
     <string name="pair_title">Połączyć z tym komputerem?</string>
     <string name="pair_message">Połączyć aplikację z %1$s? Zrób to tylko wtedy, gdy przed chwilą zeskanowano kod na własnym komputerze.</string>
+    <string name="wake_title">Zapisać przekaźnik wybudzania?</string>
+    <string name="wake_message">Zapisać %1$s jako przekaźnik, który włącza Twój komputer? Zrób to tylko wtedy, gdy właśnie zeskanowałeś jego kod.</string>
 </resources>

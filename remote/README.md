@@ -101,6 +101,10 @@ python3 remote/server/autopilot_remote.py --project . --local --host https://<pc
 public internet with port forwarding; if you use a tunnel (e.g. Cloudflare Tunnel), protect it with the
 tunnel's access control as well.
 
+## Turn the PC on when it is off (optional, vobank-wake)
+
+A switched-off computer cannot answer the phone. [vobank-wake](https://github.com/Vobank/vobank-wake) (`/plugin install wake@vobank`) is a separate program: a tiny always-on helper at home (router, Raspberry Pi, old phone) sends the Wake-on-LAN packet. Open its pairing link (`vobank-wake://pair?...`, it prints a QR code) on the Android app and the "Can't reach your computer" screen gets a **Turn on PC** button that opens the relay's own page, where the signed request is made; **Forget the wake relay** removes it again. The PWA only mentions it (the PC serves the PWA), and nothing changes if you do not use it.
+
 ## Server options
 
 | Option | Meaning |
