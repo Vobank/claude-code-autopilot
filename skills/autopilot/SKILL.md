@@ -85,7 +85,7 @@ the review that would confirm Convergence of a medium or large project. Unsure H
 `autopilot:scout` (haiku), `autopilot:saboteur` (sonnet, canary only); the `model` you pass overrides.
 
 **Fewer calls, small context.** Batch independent commands. Long runs (full suite, builds) are yours, in the background,
-never a subagent's (it polls); subagents run targeted tests only and return with nothing left running. Never poll a
+never a subagent's; subagents run targeted tests only and return with nothing left running. Never poll a
 background agent (no sleep loops, `Monitor`, `ScheduleWakeup`): its completion wakes you. Search, not whole files;
 never re-read what you just edited; trim output (`| tail -n 40`). The change's tests while working, the full suite
 before each commit. Bulky research → a haiku subagent. Goal and bar met → the Convergence review, no invented rounds.
@@ -147,7 +147,7 @@ a measured speed-up), never one test per commit; none to name → the Convergenc
 **Rigour by size.** **Small** (one package, < ~3k own lines, or deadline ≤ 1 h): bar of 10–12, one-line micro-designs,
 no canary, no second review. When tests and bar pass, one **finish pass**: (a) README covering every user-visible rule of
 the spec (formats, options, errors) plus docstrings; (b) a test per failure path the spec names; (c) one strict review on
-sonnet (the reviewer's default; not opus, even though it confirms Convergence). Start (c) in the background and write (a)
+sonnet (the reviewer's default, not opus, though it confirms Convergence). Start (c) in the background and write (a)
 and (b) yourself; fix its findings in one round, rerun the gates, converge. **Medium and large**: everything here.
 
 **In parallel**: independent pieces to subagents (section 3); never two agents on the same files.
@@ -168,7 +168,7 @@ switches autopilot off and sends you to section 9, step 2. Never invent busywork
 
 ## 7. If the user writes during work
 
-- **A bare "stop", "wait", "pause", «стоп», «стой», «хватит», «пауза», «подожди»** = PAUSE: end this answer with a
+- **A bare "stop", "wait", "pause", "enough", "halt", «стоп», «стой», «хватит», «пауза», «подожди»** = PAUSE: end this answer with a
   one-line status; autopilot stays on (the prompt hook writes `.claude/autopilot/paused-user`) and the next message
   resumes it. Only a phrase naming autopilot ("turn off autopilot", «выключи автопилот», `/autopilot:stop`) switches it
   off — section 9.
