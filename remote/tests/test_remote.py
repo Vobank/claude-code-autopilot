@@ -1844,6 +1844,34 @@ class SessionFeed(ServerCase):
                      "authentication of users", "the quick brown fox"):
             self.assertEqual(ar.redact(keep), keep)
 
+    def test_redaction_review3(self):
+        for src, secret in {
+            "aws wJalrXUtnFEMI/K7MDENG/bPxRfiCYEXAMPLEKEY ok": "K7MDENG",
+            "key " + "Qm9vS2V5MTIzNDU2Nzg5MGFiY2RlZmdoaWprbG1ub3BxcnN0dXZ3eHl6QUJDREVGR0hJSktMTU5PUFFSU1RV+/abc12==": "Qm9vS2V5",
+            "jwt eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiIxMjM0NTY3ODkwIn0.SflKxwRJSMeKKF2QT4fwpMeJf36POk6yJV_adQssw5c": "SflKxw",
+            "bot 1234567890:AAH9sdkfjh2398sdkjfh2398sdkjfh23-_x": "AAH9sdkfjh",
+            "https://hooks.slack.com/services/T00000000/B00000000/XXXXXXXXXXXXXXXXXXXXXXXX": "B00000000",
+            "https://discord.com/api/webhooks/123456789/abcDEF_ghi-JKL": "abcDEF",
+            "https://discordapp.com/api/webhooks/123456789/abcDEF_ghi-JKL": "abcDEF",
+        }.items():
+            self.assertNotIn(secret, ar.redact(src), src)
+        self.assertIn("https://hooks.slack.com/services/", ar.redact("https://hooks.slack.com/services/T0/B0/XXXX"))
+        for keep in ("docs/Guides/some-long-path-2026-11-30/", "src/Foo/bar-baz-qux-2026-11-30/notes/",
+                     "https://example.com/Some/Plain/Words/Here/And/More/Words/x",
+                     "/Users/Alice/Projects/MyApp2/src/components/Header/index", "author: Alice"):
+            self.assertEqual(ar.redact(keep), keep)
+
+    def test_read_session_backfills_when_much_is_new(self):
+        old = user("old")
+        self.file.write_text(old, encoding="utf-8")
+        first = ar.read_session(self.file, None, SID)
+        self.file.write_text(old + user("x" * 1000) * 3000 + user("last"), encoding="utf-8")   # > 2 MB new
+        out = ar.read_session(self.file, first["cursor"], SID)
+        self.assertTrue(out.get("reset"))
+        self.assertEqual(out["entries"][-1]["text"], "last")
+        self.assertEqual(len(out["entries"]), ar.SESSION_ENTRIES)
+        self.assertTrue(all(e["text"] == "x" * 1000 for e in out["entries"][:-1]))   # no cut-off first line
+
     def test_tail_only_when_file_is_huge(self):
         big = user("old") + user("x" * 1000) * 3000 + user("last")
         self.file.write_text(big, encoding="utf-8")
