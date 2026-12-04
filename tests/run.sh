@@ -965,7 +965,7 @@ printf '[fresh-web]\nregion=x\n[ARMS] # c\nallow_host=1\nTARGET : host\n' > "$H/
 case "$OUT" in *"[fresh-web] region; [arms] allow_host, target"*"weaken host safety: allow_host, target"*) ok "family profile: a header with a comment still counts" ;; *) bad "family profile header comment" "$OUT" ;; esac
 rm -f "$H/.claude/vobank.conf"
 fdoc CLAUDE_CONFIG_DIR=rel
-case "$OUT" in *"CLAUDE_CONFIG_DIR is a relative path (rel): fresh-web and arms read no family profile"*) ok "family profile: a relative CLAUDE_CONFIG_DIR is reported" ;; *) bad "family profile relative" "$OUT" ;; esac
+case "$OUT" in *"CLAUDE_CONFIG_DIR is a relative path (rel): autopilot, fresh-web and arms read no family profile"*) ok "family profile: a relative CLAUDE_CONFIG_DIR is reported" ;; *) bad "family profile relative" "$OUT" ;; esac
 # configparser reads "[arms]#x" as the arms section (the header is a prefix match): so does the doctor
 printf '[fresh-web]\nregion=x\n[arms]#x\nallow_host_shell=1\n' > "$H/.claude/vobank.conf"; fdoc
 case "$OUT" in *"[arms] allow_host_shell"*"weaken host safety: allow_host_shell"*) ok "family profile: '[arms]#x' is the arms section" ;; *) bad "family profile [arms]#x" "$OUT" ;; esac
@@ -982,7 +982,14 @@ case "$OUT" in *"commented template: docs/vobank.conf.example"*) ok "doctor: no 
 printf 'region = x\n[fresh-web]\nrender = off\n' > "$H/.claude/vobank.conf"; fdoc
 case "$OUT" in *"does not parse (line 1: not a section header nor a key = value line): autopilot, fresh-web and arms ignore the whole file"*) ok "doctor: a key before any section = the file does not parse" ;; *) bad "profile parse" "$OUT" ;; esac
 printf '[fresh-web\nregion = x\n' > "$H/.claude/vobank.conf"; fdoc
-case "$OUT" in *"does not parse (line 1: a section header without ])"*) ok "doctor: a header without ] = the file does not parse" ;; *) bad "profile header" "$OUT" ;; esac
+case "$OUT" in *"does not parse (line 1: a section header without ] or without a name)"*) ok "doctor: a header without ] = the file does not parse" ;; *) bad "profile header" "$OUT" ;; esac
+# convergence review: doctor rejects what the hooks and configparser reject, and reads indentation as they do
+printf '[autopilot]\n= 1\ntaint = on\n' > "$H/.claude/vobank.conf"; fdoc
+case "$OUT" in *"does not parse (line 2: a value without a key)"*) ok "doctor: a value without a key = the file does not parse" ;; *) bad "profile empty key" "$OUT" ;; esac
+printf '[]\n[autopilot]\ntaint = on\n' > "$H/.claude/vobank.conf"; fdoc
+case "$OUT" in *"does not parse (line 1: a section header without ] or without a name)"*) ok "doctor: an empty section header = the file does not parse" ;; *) bad "profile empty header" "$OUT" ;; esac
+printf '[autopilot]\n  taint = on\n  idle_limit = 4\n' > "$H/.claude/vobank.conf"; fdoc
+case "$OUT" in *"sets autopilot keys: taint, idle_limit"*) ok "doctor: keys indented alike are keys, not continuations" ;; *) bad "profile indented keys" "$OUT" ;; esac
 printf '[fresh-web]\nregion = a\n  more\nallow_private = 1\nbrave_api_key = zz\n' > "$H/.claude/vobank.conf"; fdoc
 case "$OUT" in *"keys that look like secrets (brave_api_key)"*"fresh-web keys that can weaken safety: allow_private"*) ok "doctor: secret-looking and fresh-web weakening keys are warned; a continuation line is no key" ;; *) bad "profile secret/weak" "$OUT" ;; esac
 case "$OUT" in *"does not parse"*|*"more"*) bad "continuation" "$OUT" ;; *) ok "doctor: a continuation line is neither a parse error nor a key" ;; esac
@@ -4570,6 +4577,10 @@ CCX "a hyphen in a key is an underscore" '[autopilot]\nfive-hour-limit = 30\n' "
 CCX "all quotes stripped" '[autopilot]\ntaint = ""on""\n' "taint=on"
 CCX "an indented line in another section" '[arms]\nmax_side = 1\n  more\n[autopilot]\ntaint = on\n' "taint=on"
 CCX "an unknown key is not passed on" '[autopilot]\nfoo = 1\ntaint = on\n' "taint=on"
+CCX "a control character in a value drops the key" '[autopilot]\nweekly_limit = 9\0019\ntaint = on\n' "taint=on"
+mkdir -p "$C/ccx2"; head -c 300000 /dev/zero | tr '\0' a > "$C/ccx2/vobank.conf"
+t0=$(date +%s); got="$(bash -c 'source <(sed -n "/^confcat() {/,/^}/p" "$1"); confcat "$2"' _ "$REPO/scripts/autopilot-stop.sh" "$C/ccx2")"; t1=$(date +%s)
+[ -z "$got" ] && [ $((t1 - t0)) -le 2 ] && ok "profile: a huge one-line file is refused without reading it whole" || bad "huge profile" "got '$got' in $((t1 - t0)) s"
 ccref="$(sed -n '/^confcat() {/,/^}/p' "$REPO/scripts/autopilot-stop.sh")"; ccbad=""
 for f in start statusline taint report canary verify-bar; do
   [ "$(sed -n '/^confcat() {/,/^}/p' "$REPO/scripts/autopilot-$f.sh")" = "$ccref" ] || ccbad="$ccbad $f"

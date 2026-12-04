@@ -77,7 +77,7 @@ confcat() {   # confcat [config folder, default $cfgdir] [autopilot.conf path, d
     [ -z "$t" ] || return 0 ;;
   esac
   case " $have " in *" five_hour_limit "*|*" weekly_limit "*|*" schedule "*) limits=1 ;; esac
-  while IFS= read -r ln || [ -n "$ln" ]; do
+  while IFS= read -r -n 65537 ln || [ -n "$ln" ]; do   # -n: a huge one-line file is not read whole before it is refused
     size=$((size + ${#ln} + 1)); [ "$size" -le 65537 ] || return 0   # bytes (LC_ALL=C): over 64 KiB, ignored as a whole
     ln="${ln%"$cr"}"; ln="${ln#"$bom"}"
     t="${ln#"${ln%%[![:space:]]*}"}"; ind=$(( ${#ln} - ${#t} ))
@@ -106,6 +106,7 @@ confcat() {   # confcat [config folder, default $cfgdir] [autopilot.conf path, d
     while [ "${val:0:1}" = '"' ]; do val="${val#\"}"; done
     while [ -n "$val" ] && [ "${val:${#val}-1}" = '"' ]; do val="${val%\"}"; done
     last="$k"
+    case "$val" in *[[:cntrl:]]*) out="$out-$k$nl"; continue ;; esac   # a control character: the products drop the key
     case "$known" in *" $k "*) out="$out+$k=$val$nl" ;; esac   # only keys autopilot reads: the list stays short
   done < "$v"
   # Newest first: the last value of a key wins (as configparser), and a key whose last value went on to a continuation
@@ -139,7 +140,8 @@ tainton() {   # reads settings lines on stdin: 0 when taint=on|1|yes|true ('#' c
   return 1
 }
 enabled() {   # taint=on in autopilot.conf, else in the family profile's [autopilot] section; anything else is off
-  if [ -f "$cfgdir/vobank.conf" ]; then tainton < <(confcat)   # only with a profile: this guard runs on every tool call
+  local c
+  if [ -f "$cfgdir/vobank.conf" ]; then c="$(confcat)"; tainton <<< "$c"   # only with a profile: this guard runs on every tool call
   elif [ -f "$cfgdir/autopilot.conf" ]; then tainton < "$cfgdir/autopilot.conf"
   else return 1; fi
 }
