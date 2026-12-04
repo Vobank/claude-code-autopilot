@@ -1517,7 +1517,11 @@ function render(state) {
     updateCard(cards.get(p.id), p, state.now);
   }
   for (const id of [...cards.keys()]) {
-    if (!ids.includes(id)) { cards.get(id).remove(); cards.delete(id); projects.delete(id); }
+    if (!ids.includes(id)) {
+      const ses = $('.session', cards.get(id));   // a removed card must not keep polling its feed
+      if (ses) { clearTimeout(ses._timer); ses.open = false; }
+      cards.get(id).remove(); cards.delete(id); projects.delete(id);
+    }
   }
   const shown = [...list.children].map(el => el.dataset.id || '');
   if (shown.join('|') !== ids.join('|')) {   // re-order only when needed: moving a node would drop the focus
