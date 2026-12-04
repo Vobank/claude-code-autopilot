@@ -2,7 +2,6 @@ package com.vobank.autopilotremote;
 
 import android.app.Activity;
 import android.app.AlertDialog;
-import android.content.ActivityNotFoundException;
 import android.content.Intent;
 import android.content.SharedPreferences;
 import android.net.Uri;
@@ -25,9 +24,8 @@ import android.webkit.WebViewClient;
  * Any web page or app can fire that link, so every pairing is confirmed by the user, showing the address.
  * Optional extra: a wake relay (vobank-wake) is paired the same way with {@code vobank-wake://pair?url=&token=},
  * confirmed by the user, stored in the same private preferences. The "Turn on PC" button only opens the relay's own
- * page (which does the signed wake itself) in this WebView; nothing is signed here.
- * The WebView shows only the bundled pages and, after the "Turn on PC" button, the saved relay's own page; every
- * other link opens in the browser. No JavaScript bridge.
+ * page (which does the signed wake itself) in the browser; nothing is signed here.
+ * The WebView shows only the bundled pages; a link tapped on them opens in the browser. No JavaScript bridge.
  */
 public class MainActivity extends Activity {
     private static final String PREFS = "autopilot-remote";
@@ -277,7 +275,8 @@ public class MainActivity extends Activity {
         @Override
         public void onPageStarted(WebView view, String url, android.graphics.Bitmap favicon) {
             // only bundled pages live in this WebView; a navigation Android did not report to
-            // shouldOverrideUrlLoading (a form POST, for one) is stopped here
+            // shouldOverrideUrlLoading (a form POST, for one) is replaced by the offline page here (the request itself
+            // may already have been sent; what it returns never stays in the app)
             if (url != null && !url.startsWith(ASSETS) && !url.startsWith("about:")) {
                 view.stopLoading();
                 loadOffline();
