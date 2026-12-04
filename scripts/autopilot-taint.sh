@@ -49,17 +49,19 @@ mode="${1:-}"
 cr=$'\r'; nl=$'\n'; tab=$'\t'; bom=$'\xef\xbb\xbf'; bs=$'\x5c'; q='"'; soh=$'\001'   # bs: one backslash; soh: a placeholder
 cfgdir="${CLAUDE_CONFIG_DIR:-$HOME/.claude}"
 # confcat: the effective autopilot.conf, one setting per line: autopilot.conf itself (a link is followed, as before),
-# then the [autopilot] section of the family profile <config>/vobank.conf as key=value lines for the keys autopilot.conf
-# does not set. autopilot.conf wins in meaning too: the profile's schedule counts only when autopilot.conf sets none of
-# five_hour_limit, weekly_limit and schedule. The profile is read exactly as fresh-web and arms read theirs
-# (vobank_conf.py): a file that does not parse (a line before any section, a header without "]") or is a link, over
-# 64 KiB or in a relative CLAUDE_CONFIG_DIR is ignored as a whole; section names in any case; "key = value" or
-# "key: value"; # and ; comments; keys lower-cased; quotes stripped; the last value of a key wins; a key whose value
-# goes on to a continuation line is dropped. Every autopilot key can loosen a limit or a guard, so on POSIX the section
-# counts only when the file and its folder are the user's own and not group- or world-writable (no check on Windows).
+# then the [autopilot] section of the family profile <config>/vobank.conf as key=value lines for the known keys
+# autopilot.conf does not set. autopilot.conf wins in meaning too: the profile's schedule counts only when autopilot.conf
+# sets none of five_hour_limit, weekly_limit and schedule. The profile is read as fresh-web and arms read theirs
+# (vobank_conf.py, configparser): a file that does not parse (a line before any section, a header without "]" or empty,
+# a line without = or :, an empty key) or is a link, over 64 KiB or in a relative CLAUDE_CONFIG_DIR is ignored as a
+# whole; section names in any case; keys lower-cased, "-" as "_"; # and ; comments, also indented; a line indented deeper
+# than its key continues the value, which drops the key (a line break in a value is refused); quotes stripped; the last
+# value of a key wins. Every autopilot key can loosen a limit or a guard, so on POSIX the section counts only when the
+# file and its folder are the user's own and not group- or world-writable (Windows has no cheap check).
 confcat() {   # confcat [config folder, default $cfgdir] [autopilot.conf path, default <folder>/autopilot.conf]
-  local cd="${1:-$cfgdir}" ln k val h sec=0 last="" have=" " n=0 out="" cr=$'\r' bom=$'\xef\xbb\xbf' nl=$'\n'
-  local f="${2:-$cd/autopilot.conf}" v="$cd/vobank.conf" bad=0 limits=0
+  local cd="${1:-$cfgdir}" ln k val h t sec=0 last="" ki=-1 ind=0 have=" " size=0 out="" cr=$'\r' bom=$'\xef\xbb\xbf' nl=$'\n'
+  local f="${2:-$cd/autopilot.conf}" v="$cd/vobank.conf" limits=0 LC_ALL=C
+  local known=" five_hour_limit weekly_limit weekly_free_days idle_limit stale_minutes lang isolation flight_recorder daily_budget five_hour_action schedule taint "
   if [ -f "$f" ]; then
     while IFS= read -r ln || [ -n "$ln" ]; do
       printf '%s\n' "$ln"
@@ -69,36 +71,38 @@ confcat() {   # confcat [config folder, default $cfgdir] [autopilot.conf path, d
   fi
   case "$cd" in /*|[A-Za-z]:[/\\]*) ;; *) return 0 ;; esac   # a relative config folder: no profile (it may be a repository)
   [ -f "$v" ] && [ ! -L "$v" ] || return 0
-  case "${OSTYPE:-}" in msys*|cygwin*|win*)
-      [ -z "$(find "$v" -maxdepth 0 -size +64k 2>/dev/null)" ] || return 0 ;;
-    *)  out="$(find -H "$v" "$cd/." -maxdepth 0 \( -size +64k -o ! -uid "${EUID:-x}" -o -perm -020 -o -perm -002 \) 2>/dev/null)" || return 0
-        [ -z "$out" ] || return 0 ;;
+  case "${OSTYPE:-}" in msys*|cygwin*|win*) ;; *)
+    t="$(find -H "$v" "$cd/." -maxdepth 0 \( ! -uid "${EUID:-x}" -o -perm -020 -o -perm -002 \) 2>/dev/null)" || return 0
+    [ -z "$t" ] || return 0 ;;
   esac
   case " $have " in *" five_hour_limit "*|*" weekly_limit "*|*" schedule "*) limits=1 ;; esac
-  out=""
   while IFS= read -r ln || [ -n "$ln" ]; do
-    n=$((n + 1)); [ "$n" -le 2000 ] || break
+    size=$((size + ${#ln} + 1)); [ "$size" -le 65537 ] || return 0   # bytes (LC_ALL=C): over 64 KiB, ignored as a whole
     ln="${ln%"$cr"}"; ln="${ln#"$bom"}"
-    case "$ln" in [[:space:]]*)   # a continuation line: its key's value would hold a line break, which drops the key
-        if [ -n "${ln//[[:space:]]/}" ] && [ -n "$last" ]; then out="$out-$last$nl"; fi; continue ;; esac
-    case "$ln" in ""|"#"*|";"*) continue ;; esac
-    if [ "${ln:0:1}" = "[" ]; then
-      h="${ln%%[[:space:]][#;]*}"
-      case "$h" in *"]"*) ;; *) bad=1; break ;; esac
+    t="${ln#"${ln%%[![:space:]]*}"}"; ind=$(( ${#ln} - ${#t} ))
+    case "$t" in ""|"#"*|";"*) continue ;; esac   # blank and comment lines, indented or not
+    if [ -n "$last" ] && [ "$ind" -gt "$ki" ]; then out="$out-$last$nl"; continue; fi   # a continuation: drops its key
+    if [ "${t:0:1}" = "[" ]; then
+      h="${t%%[[:space:]][#;]*}"
+      case "$h" in "["?*"]"*) ;; *) return 0 ;; esac   # "[name" or "[]": does not parse
       h="${h#[}"; h="${h%]*}"; h="${h#"${h%%[![:space:]]*}"}"; h="${h%"${h##*[![:space:]]}"}"
       case "$h" in [Aa][Uu][Tt][Oo][Pp][Ii][Ll][Oo][Tt]) sec=1 ;; *) sec=2 ;; esac
       last=""; continue
     fi
-    [ "$sec" = 0 ] && { bad=1; break; }   # before any section: the products ignore the whole file
-    k="${ln%%[=:]*}"; [ "$k" = "$ln" ] && { bad=1; break; }
-    val="${ln#"$k"}"; val="${val#?}"; k="${k%"${k##*[![:space:]]}"}"; last=""
-    [ "$sec" = 1 ] || continue
-    case "$k" in *[!A-Za-z0-9_]*|"") continue ;; *[A-Z]*) k="$(printf '%s' "$k" | tr 'A-Z' 'a-z')" ;; esac
+    [ "$sec" = 0 ] && return 0   # before any section: the products ignore the whole file
+    k="${t%%[=:]*}"; [ "$k" = "$t" ] && return 0   # no "=" or ":": does not parse
+    val="${t#"$k"}"; val="${val#?}"; k="${k%"${k##*[![:space:]]}"}"
+    [ -n "$k" ] || return 0
+    last=""; ki="$ind"
+    [ "$sec" = 1 ] || { last="(other)"; continue; }
+    case "$k" in *[A-Z]*) k="$(printf '%s' "$k" | tr 'A-Z' 'a-z')" ;; esac
+    k="${k//-/_}"
     val="${val%%[[:space:]][#;]*}"; val="${val#"${val%%[![:space:]]*}"}"; val="${val%"${val##*[![:space:]]}"}"
-    val="${val#\"}"; val="${val%\"}"
-    out="$out+$k=$val$nl"; last="$k"
+    while [ "${val:0:1}" = '"' ]; do val="${val#\"}"; done
+    while [ -n "$val" ] && [ "${val:${#val}-1}" = '"' ]; do val="${val%\"}"; done
+    last="$k"
+    case "$known" in *" $k "*) out="$out+$k=$val$nl" ;; esac   # only keys autopilot reads: the list stays short
   done < "$v"
-  [ "$bad" = 1 ] && return 0
   # Newest first: the last value of a key wins (as configparser), and a key whose last value went on to a continuation
   # line ("-key") is dropped; autopilot.conf's keys win; the order of the remaining lines is kept.
   local rev="" seen=" " emit=""

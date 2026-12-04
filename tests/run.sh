@@ -4553,6 +4553,23 @@ OUT="$(SHOWP "$PC/none.conf")"; case "$OUT" in *"five_limit=31"*) ok "profile: k
 printf '[autopilot]\nfive_hour_limit = 35\n  continued\n' > "$PC/vobank.conf"
 OUT="$(SHOWP "$PC/none.conf")"; case "$OUT" in *"five_limit=70"*) ok "profile: a value that goes on to a continuation line is dropped (as the products do)" ;; *) bad "profile continuation" "$OUT" ;; esac
 rm -f "$PC/vobank.conf" "$PC/trial.conf"
+# confcat reads the profile as vobank_conf.py (configparser) does: each fixture's expected keys are what the Python loader
+# of fresh-web and arms takes from the same text (checked side by side on 04.12)
+CCX() {   # CCX <name> <profile text, printf format> <expected sorted key=value lines, space-separated>
+  local d="$C/ccx"; rm -rf "$d"; mkdir -p "$d"; printf "$2" > "$d/vobank.conf"
+  local got; got="$(bash -c 'source <(sed -n "/^confcat() {/,/^}/p" "$1"); confcat "$2"' _ "$REPO/scripts/autopilot-stop.sh" "$d" | sort | tr '\n' ' ')"
+  [ "${got% }" = "$3" ] && ok "profile parity: $1" || bad "profile parity: $1" "got '${got% }', want '$3'"
+}
+CCX "an indented comment after a key" '[autopilot]\ntaint = on\n  # note\n' "taint=on"
+CCX "keys indented alike" '[autopilot]\n  taint = on\n  idle_limit = 4\n' "idle_limit=4 taint=on"
+CCX "a continuation drops its key" '[autopilot]\ntaint = on\n  more\nidle_limit = 4\n' "idle_limit=4"
+CCX "an empty key: the file does not parse" '[autopilot]\n=x\ntaint=on\n' ""
+CCX "an empty header: the file does not parse" '[]\n[autopilot]\ntaint=on\n' ""
+CCX "a line without = or :: the file does not parse" '[autopilot]\ntaint\n' ""
+CCX "a hyphen in a key is an underscore" '[autopilot]\nfive-hour-limit = 30\n' "five_hour_limit=30"
+CCX "all quotes stripped" '[autopilot]\ntaint = ""on""\n' "taint=on"
+CCX "an indented line in another section" '[arms]\nmax_side = 1\n  more\n[autopilot]\ntaint = on\n' "taint=on"
+CCX "an unknown key is not passed on" '[autopilot]\nfoo = 1\ntaint = on\n' "taint=on"
 ccref="$(sed -n '/^confcat() {/,/^}/p' "$REPO/scripts/autopilot-stop.sh")"; ccbad=""
 for f in start statusline taint report canary verify-bar; do
   [ "$(sed -n '/^confcat() {/,/^}/p' "$REPO/scripts/autopilot-$f.sh")" = "$ccref" ] || ccbad="$ccbad $f"
