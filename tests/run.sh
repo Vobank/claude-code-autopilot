@@ -990,6 +990,8 @@ printf '[]\n[autopilot]\ntaint = on\n' > "$H/.claude/vobank.conf"; fdoc
 case "$OUT" in *"does not parse (line 1: a section header without ] or without a name)"*) ok "doctor: an empty section header = the file does not parse" ;; *) bad "profile empty header" "$OUT" ;; esac
 printf '[autopilot]\n  taint = on\n  idle_limit = 4\n' > "$H/.claude/vobank.conf"; fdoc
 case "$OUT" in *"sets autopilot keys: taint, idle_limit"*) ok "doctor: keys indented alike are keys, not continuations" ;; *) bad "profile indented keys" "$OUT" ;; esac
+printf '[autopilot]\nweekly_limt = 50\n' > "$H/.claude/vobank.conf"; fdoc
+case "$OUT" in *"family profile [autopilot] has unknown keys: weekly_limt (a typo?"*) ok "doctor: a typo in the profile's [autopilot] keys is reported" ;; *) bad "profile unknown key" "$OUT" ;; esac
 printf '[fresh-web]\nregion = a\n  more\nallow_private = 1\nbrave_api_key = zz\n' > "$H/.claude/vobank.conf"; fdoc
 case "$OUT" in *"keys that look like secrets (brave_api_key)"*"fresh-web keys that can weaken safety: allow_private"*) ok "doctor: secret-looking and fresh-web weakening keys are warned; a continuation line is no key" ;; *) bad "profile secret/weak" "$OUT" ;; esac
 case "$OUT" in *"does not parse"*|*"more"*) bad "continuation" "$OUT" ;; *) ok "doctor: a continuation line is neither a parse error nor a key" ;; esac
@@ -4343,6 +4345,12 @@ for bad_line in 'until 25:00 five<=90' 'until' 'five<=abc' 'five<=90 until 19:00
 done
 sched_case 0 10 3600 10 432000 'schedule=until 19:00 five<=90\nschedule=five<=abc\n'; hook
 expect "a bad line AFTER a matching one is not skipped: autopilot off, line 2 named" off "schedule line 2 does not parse: five<=abc"
+# the message names the file the bad line came from, as the hook reads it (convergence review round 3)
+sched_case 0 10 3600 10 432000 '\xef\xbb\xbfschedule=bogus\n'; hook
+expect "a bad schedule in autopilot.conf saved with a BOM: autopilot.conf is named" off "autopilot.conf (see the schedule section"
+sched_case 0 10 3600 10 432000 'daily_budget=7\n'; printf '[autopilot]\nschedule = bogus\n' > "$H/.claude/vobank.conf"; hook
+expect "a bad schedule in the profile: the profile's [autopilot] section is named" off "fix the [autopilot] section of"
+rm -f "$H/.claude/vobank.conf"
 sched_case 0 10 3600 10 432000 '# c\nschedule=until 19:00 five<=90\n\nschedule=oops\n'; hook
 expect "a bad line off even with the usage far below every threshold" off "fix"
 sched_case 0 10 3600 10 432000 'schedule=five<=100\nschedule=always week<=0 only\nschedule=until 19:00 five<=0\n'; hook

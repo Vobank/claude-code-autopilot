@@ -129,7 +129,7 @@ fi
 # file the model wrote on its own was already removed there.
 if [ -n "$stopreq" ]; then [ -n "$ureqf" ] && rm -f "$ureqf" 2>/dev/null; t_end stop "The user pressed Stop"; fi
 if [ -n "$deadline" ] && [ "$now" -ge "$deadline" ]; then t_end deadline "The autopilot deadline has passed"; fi
-[ -n "$SCH_BAD" ] && t_end schedule "Autopilot's limit schedule cannot be read ($SCH_BAD in $conf; fix it, see the schedule section of the README), so autopilot is off"
+[ -n "$SCH_BAD" ] && t_end schedule "Autopilot's limit schedule cannot be read ($SCH_BAD in $(schedsrc); fix it, see the schedule section of the README), so autopilot is off"
 if [ "$dbud" -gt 0 ] && dbover "$t_wpr" "$t_wr"; then
   t_end daily "The daily budget of the weekly limit (${dbud}%) is used up (today the weekly limit grew by $((DBU / 10)).$((DBU % 10)) points)"
 fi

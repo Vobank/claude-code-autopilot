@@ -268,7 +268,7 @@ if [ "${BASH_SOURCE[0]}" = "$0" ]; then
   case "${AUTOPILOT_TEST_NOW:-}" in ''|*[!0-9]*) ;; *) if [ "${AUTOPILOT_TEST:-}" = 1 ]; then now="$AUTOPILOT_TEST_NOW"; fi ;; esac
   sched_ctx "$cdir" "$now" "$fr"
   sched_pick "$now" "$wr"
-  if [ -n "$SCH_BAD" ]; then echo "invalid: $SCH_BAD; the autopilot hook switches autopilot off until autopilot.conf is fixed"; exit 1; fi
+  if [ -n "$SCH_BAD" ]; then echo "invalid: $SCH_BAD; the autopilot hook switches autopilot off until it is fixed (in autopilot.conf, or in the [autopilot] section of vobank.conf when autopilot.conf sets no schedule or limit)"; exit 1; fi
   sched_eff
   echo "rule=${SCH_RULE:-none}"
   echo "five_limit=$lim5"
