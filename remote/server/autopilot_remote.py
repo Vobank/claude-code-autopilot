@@ -533,7 +533,7 @@ _SECRETS = [re.compile(p) for p in (
     r"\bsk-[A-Za-z0-9_-]{16,}", r"\bgh[pousr]_[A-Za-z0-9]{20,}", r"\bgithub_pat_[A-Za-z0-9_]{20,}",
     r"\b(?:AKIA|ASIA)[A-Z0-9]{16}\b",
     r"\bglpat-[A-Za-z0-9_-]{16,}", r"\bxox[abp]-[A-Za-z0-9-]{10,}", r"\b[sr]k_(?:live|test)_[A-Za-z0-9]{8,}",
-    r"\bAIza[A-Za-z0-9_-]{30,}",
+    r"\bAIza[A-Za-z0-9_-]{30,}", r"\bya29\.[A-Za-z0-9_-]{20,}", r"\bSG\.[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}",
     r"(?s)-----BEGIN [A-Z ]*PRIVATE KEY-----.*?(?:-----END [A-Z ]*PRIVATE KEY-----|\Z)",
     r"\b[0-9A-Fa-f]{32,}\b",
     r"\beyJ[\w-]+\.[\w-]+\.[\w-]+",              # JWT: all three parts
@@ -546,6 +546,7 @@ _LONG_TOKEN = re.compile(r"(?<![A-Za-z0-9+/\\=_.-])(?=[A-Za-z+_-]*\d)(?=[0-9+_-]
 # long tokens that contain / or + (bare AWS secrets, base64 keys); a path, URL path or kebab-case name is not one
 _SLASH_TOKEN = re.compile(r"(?<![A-Za-z0-9+/\=_.~-])[A-Za-z0-9+/_=-]{32,}(?![A-Za-z0-9+/\=_-]|\.[A-Za-z0-9])")
 _PLAIN_WORD = re.compile(r"[A-Z]?[a-z]{3,}(?:[-_][a-z]+)*")
+_DATEISH = re.compile(r"[a-z]+(?:-[a-z0-9]+)*-?\d{4}-\d\d(?:-\d\d)?|\d{4}-\d\d-\d\d")
 _WORDISH = re.compile(r"[a-z]+[0-9]{0,4}|[0-9]{1,4}")
 # values after NAME=value / NAME: value (NAME mentions a secret word), scheme://user:pass@, Bearer tokens
 _ASSIGNED = re.compile(r"""(?i)\b([A-Za-z0-9_.-]*(?:KEY|SECRET|TOKEN|PASSWORD|PASSWD|PWD|CREDENTIAL|(?<![A-Za-z])PASS(?![A-Za-z])"""
@@ -554,7 +555,8 @@ _ASSIGNED = re.compile(r"""(?i)\b([A-Za-z0-9_.-]*(?:KEY|SECRET|TOKEN|PASSWORD|PA
 _RU_SECRET = re.compile(r"""(?i)\b((?:парол|токен|секрет)\w*["']?\s*[=:]\s*)("[^"\n]*"|'[^'\n]*'|[^\s"',;&<>]+)""")
 _FLAG_SECRET = re.compile(r"""(?i)(--(?:[a-z0-9]+-)*(?:password|passwd|pass|token|secret|api-?key)\s+)(?!-)("[^"\n]*"|'[^'\n]*'|\S+)""")
 _CURL_USER = re.compile(r"""(?i)(\bcurl\b[^\n]*?\s(?:-u|--user)[\s=]+["']?[^\s:"']+:)[^\s"']+""")
-_URL_PASS = re.compile(r"(\b[A-Za-z][A-Za-z0-9+.-]*://[^\s/:@]*:)[^\s/@]+@")
+_URL_PASS = re.compile(r"(\b[A-Za-z][A-Za-z0-9+.-]*://[^\s/:@]*:)[^\s/]+@")   # up to the LAST @: the password may hold one
+_MYSQL_P = re.compile(r"""(\bmysql(?:dump)?\b[^\n|;&]*?\s-p)("[^"\n]*"|'[^'\n]*'|[^\s"'-]\S*)""")
 _BEARER = re.compile(r"(?i)\b(Bearer\s+)[A-Za-z0-9._~+/=-]{6,}")
 
 
@@ -563,6 +565,7 @@ def redact(text: str) -> str:
     keys, private keys, long hex, JWT, Telegram and webhook secrets, and long random-looking tokens."""
     text = _URL_PASS.sub(r"\1***@", text)
     text = _BEARER.sub(r"\1***", text)
+    text = _MYSQL_P.sub(r"\1***", text)
     text = _CURL_USER.sub(r"\1***", text)
     text = _FLAG_SECRET.sub(lambda m: m.group(1) + "***", text)
     text = _ASSIGNED.sub(lambda m: m.group(1) + "***", text)
@@ -576,14 +579,17 @@ def redact(text: str) -> str:
 
 def _mask_slash(m: "re.Match[str]") -> str:
     tok = m.group(0)
-    if not ("/" in tok or "+" in tok) or tok[0] in "/.~" or not (
+    if not ("/" in tok or "+" in tok) or not (
             any(c.isupper() for c in tok) and any(c.islower() for c in tok) and any(c.isdigit() for c in tok)):
-        return tok
+        return tok   # no path signs: _mask_long decides; or not mixed enough to look random
+    i = m.start()
+    if tok[0] == "/" and i >= 2 and m.string[i - 1] == ":" and m.string[i - 2].isalpha():
+        return tok   # X:/ drive path
     if sum(c.islower() or c in "/-" for c in tok) > 0.75 * len(tok):
         return tok   # mostly lowercase words and hyphens: a relative path or an identifier
-    if any(_PLAIN_WORD.fullmatch(p) for p in tok.split("/")):
-        return tok   # a piece that is an ordinary word: a path or URL path, not random
-    return "[hidden]"
+    plain = sum(1 for p in tok.split("/") if len(p) >= 3 and (
+        _PLAIN_WORD.fullmatch(p) or _DATEISH.fullmatch(p)))
+    return tok if plain >= 2 else "[hidden]"   # >= 2 ordinary-word pieces: a path or URL path, not random
 
 
 def _mask_long(m: "re.Match[str]") -> str:

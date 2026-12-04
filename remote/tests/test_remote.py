@@ -1861,6 +1861,25 @@ class SessionFeed(ServerCase):
                      "/Users/Alice/Projects/MyApp2/src/components/Header/index", "author: Alice"):
             self.assertEqual(ar.redact(keep), keep)
 
+    def test_redaction_review4(self):
+        for src, secret in {
+            "k /wJalrXUtnFEMI/K7MDENG/bPxRfiCYEXAMPLEKEY1 ok": "K7MDENG",
+            "k /Qm9vS2V5MTIzNDU2Nzg5MGFiY2RlZmdoaWprbG1ub3BxcnN0": "Qm9vS2V5",
+            "t ya29.a0AfH6SMBx1234567890abcdefghijkl": "a0AfH6SMBx",
+            "SENDGRID SG.abcdEFGH12345.zyxwVUTS98765_-abc": "abcdEFGH12345",
+            "mysql -u root -pS3cretPass db": "S3cretPass",
+            "mysqldump -pS3cretPass db > x.sql": "S3cretPass",
+            "mysql -uroot -p'my secret' db": "my secret",
+            "postgres://u:p@ss@w0rd@host/db": "w0rd",
+        }.items():
+            self.assertNotIn(secret, ar.redact(src), src)
+        self.assertIn("postgres://u:***@host/db", ar.redact("postgres://u:p@ss@w0rd@host/db"))
+        for keep in ("./Qm9vS2V5MTIzNDU2Nzg5MGFiY2RlZmdoaWprbG1ub3BxcnN0", "~/Docs/Guides/Qm9vS2V5MTIzNDU2Nzg5MGFiY2R",
+                     "C:/Users/Alice/Projects/MyApp2/src/components/Header/index",
+                     "src/remote-ui/2026-11-30", "/src/remote-ui/2026-11-30/notes-v2",
+                     "mysql -u root -P 3306 db", "git push -p origin"):
+            self.assertEqual(ar.redact(keep), keep)
+
     def test_read_session_backfills_when_much_is_new(self):
         old = user("old")
         self.file.write_text(old, encoding="utf-8")
