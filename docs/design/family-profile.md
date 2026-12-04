@@ -2,7 +2,7 @@
 
 Status: design 26.11.2026. v1 implemented 03–04.12.2026 in fresh-web and arms with a shared, byte-identical
 loader, listed by `/autopilot:doctor --family`, and reviewed (one opus review, two verification rounds; the last found
-only nits). Not yet: autopilot reading `[autopilot]` (its settings stay in `autopilot.conf`). The template ships as
+only nits). Since 04.12 autopilot reads `[autopilot]` too, for the keys `autopilot.conf` does not set (one shared reader, `confcat`, in every script that reads the settings). The template ships as
 `docs/vobank.conf.example` instead of `install --profile`: the installer only ever runs `claude plugin` commands (a
 tested promise).
 

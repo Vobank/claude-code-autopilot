@@ -954,7 +954,7 @@ mkdir -p "$H/.claude"; printf '\xef\xbb\xbf# profile\r\n[fresh-web]\r\nregion = 
 before="$(snap)"; fdoc
 case "$OUT" in *"[fresh-web] region, render; [arms] max_side, allow_host"*) ok "family profile: sections and keys listed (BOM, CRLF)" ;; *) bad "family profile keys" "$OUT" ;; esac
 case "$OUT" in *"arms keys that can weaken host safety: allow_host"*) ok "family profile: a weakening arms key is a warning (max_side is not)" ;; *) bad "family profile weak" "$OUT" ;; esac
-case "$OUT" in *"[autopilot] section (weekly_limit): autopilot does not read it yet"*"no product reads: [foo]"*) ok "family profile: [autopilot] and unknown sections are warned about" ;; *) bad "family profile sections" "$OUT" ;; esac
+case "$OUT" in *"family profile sets autopilot keys: weekly_limit (autopilot.conf wins"*"no product reads: [foo]"*) ok "family profile: [autopilot] keys and unknown sections are warned about" ;; *) bad "family profile sections" "$OUT" ;; esac
 [ "$(snap)" = "$before" ] && ok "family profile check is read-only" || bad "family profile wrote" "changed"
 rm -f "$H/.claude/vobank.conf"; printf '[arms]\nmax_side = 1\n' > "$C/elsewhere.conf"
 if mklink "$C/elsewhere.conf" "$H/.claude/vobank.conf"; then fdoc; case "$OUT" in *"vobank.conf is a symbolic link: every product ignores it"*) ok "family profile: a linked file is reported as ignored" ;; *) bad "family profile link" "$OUT" ;; esac
@@ -4507,6 +4507,31 @@ pfile "daily budget carry: an overspent day carries nothing (no 4th field)" "$PC
 # a new week starts without carry
 pfresh; printf '2026-11-25 20 %s 30\n' "$WR" > "$PC/autopilot-daybase"; pusage 10 $FR 1 "$WR2"; prun "$(ep "2026-11-26 09:00")"
 pfile "daily budget carry: a new week resets the carry" "$PC/autopilot-daybase" "2026-11-26 1 $WR2"
+# The family profile's [autopilot] section (vobank.conf) sets the keys autopilot.conf does not; autopilot.conf wins.
+pfresh; printf 'weekly_limit=70\n' > "$PC/autopilot.conf"; printf '[fresh-web]\nregion = x\n[Autopilot]  # mine\ndaily_budget = 2   # two\n' > "$PC/vobank.conf"
+printf '%s 20 %s\n' "$D" "$WR" > "$PC/autopilot-daybase"; pusage 10 $FR 22 $WR; prun "$N"
+expect "profile: daily_budget from [autopilot] applies when autopilot.conf does not set it" off "daily budget of the weekly limit (2%)"
+pfresh; printf 'weekly_limit=70\ndaily_budget=7\n' > "$PC/autopilot.conf"; printf '[autopilot]\ndaily_budget = 2\n' > "$PC/vobank.conf"
+printf '%s 20 %s\n' "$D" "$WR" > "$PC/autopilot-daybase"; pusage 10 $FR 22 $WR; prun "$N"
+expect "profile: autopilot.conf wins over the profile for a key it sets" continue "$ON"
+case "$(uname -s)" in MINGW*|MSYS*|CYGWIN*) ok "profile: group-writable profile check (skipped: no POSIX permissions here)" ;; *)
+  pfresh; printf 'weekly_limit=70\n' > "$PC/autopilot.conf"; printf '[autopilot]\ndaily_budget = 2\n' > "$PC/vobank.conf"; chmod 666 "$PC/vobank.conf"
+  printf '%s 20 %s\n' "$D" "$WR" > "$PC/autopilot-daybase"; pusage 10 $FR 22 $WR; prun "$N"
+  expect "profile: a profile other users can write is ignored (every autopilot key can loosen a guard)" continue "$ON"
+  chmod 644 "$PC/vobank.conf" ;;
+esac
+rm -f "$PC/vobank.conf"
+# schedule --show reads it too; every reader carries the same confcat (as the other shared functions)
+pfresh; printf 'weekly_limit=60\n' > "$PC/autopilot.conf"; printf '[autopilot]\nschedule = five<=90\nweekly_limit = 80\n' > "$PC/vobank.conf"
+OUT="$(bash "$REPO/scripts/autopilot-schedule.sh" --show "$PC/autopilot.conf" 2>&1)"
+case "$OUT" in *"five_limit=90"*"week_limit=60"*) ok "profile: schedule --show takes the profile's schedule, autopilot.conf's weekly_limit" ;; *) bad "profile schedule show" "$OUT" ;; esac
+rm -f "$PC/vobank.conf"
+ccref="$(sed -n '/^confcat() {/,/^}/p' "$REPO/scripts/autopilot-stop.sh")"; ccbad=""
+for f in start statusline taint report canary verify-bar; do
+  [ "$(sed -n '/^confcat() {/,/^}/p' "$REPO/scripts/autopilot-$f.sh")" = "$ccref" ] || ccbad="$ccbad $f"
+done
+[ "$(sed -n '/^  confcat() {/,/^  }/p' "$REPO/scripts/autopilot-schedule.sh" | sed 's/^  //')" = "$ccref" ] || ccbad="$ccbad schedule"
+[ -n "$ccref" ] && [ -z "$ccbad" ] && ok "every autopilot.conf reader carries the same confcat" || bad "confcat copies differ" "$ccbad"
 pfresh; printf 'schedule=five<=60\n' > "$PC/autopilot.conf"; pusage 10 $FR 60 $WR; prun "$N"
 pnofile "no daily_budget: no baseline file is written" "$PC/autopilot-daybase"
 pfresh; printf 'daily_budget=0\n' > "$PC/autopilot.conf"; pusage 10 $FR 60 $WR; prun "$N"
