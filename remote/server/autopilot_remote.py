@@ -543,7 +543,6 @@ _SECRETS = [re.compile(p) for p in (
 _WEBHOOKS = re.compile(r"(https://(?:hooks\.slack\.com/(?:services|workflows|triggers)|discord(?:app)?\.com/api(?:/v\d+)?/webhooks)/)[\w/.+=-]{1,512}")
 # long mixed letter+digit tokens; never a piece of a path (neighbours / or \\) and never plain kebab/snake-case words
 _TOK = SESSION_TEXT + 256   # longest run the masks look at: texts are cut to this before masking
-_TOK = SESSION_TEXT + 256   # longest run the masks look at: texts are cut to this before masking
 # Candidate runs are found by simple linear scans; the boundary and randomness rules are applied per run in Python
 # (look-behind regexes with nested ranges were quadratic on inputs like =a=a=a...).
 _LONG_RUN = re.compile(r"[A-Za-z0-9+_-]+")      # long tokens: letters+digits, no /; up to two = of padding
@@ -650,8 +649,20 @@ def _mask_long(tok: str) -> str:
     return "[hidden]"
 
 
+_TOKCHARS = frozenset("ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/_=-")
+
+
 def _feed_text(text: str) -> str:
-    text = redact(text.strip()[: SESSION_TEXT + 256])   # cut first, then mask: bounded work per text
+    text = text.strip()
+    if len(text) > _TOK:
+        # cut first (bounded work), then drop the token the cut touches: a secret cut in half must not show its
+        # first half; mask only after that
+        text = text[:_TOK]
+        i = len(text)
+        while i and text[i - 1] in _TOKCHARS:
+            i -= 1
+        text = text[:i] + "…"
+    text = redact(text)
     return text if len(text) <= SESSION_TEXT else text[: SESSION_TEXT - 1] + "…"
 
 
@@ -743,6 +754,7 @@ def read_session(path: Path, cursor: Optional[str], session: str = "") -> Dict[s
     inode), or past the end: start over. A first load reads back from the end until it has SESSION_ENTRIES entries
     or SESSION_TAIL bytes, so a user line is usually in it."""
     who = fid = None
+    skipped = False
     offset: Optional[int] = None
     if cursor is not None:
         parts = cursor.split(":")
@@ -760,7 +772,8 @@ def read_session(path: Path, cursor: Optional[str], session: str = "") -> Dict[s
                 start, window = offset, size - offset
             else:
                 start, window = max(0, size - SESSION_TAIL), None
-                reset = reset or ours   # ours but too much new data: the feed jumps ahead
+                skipped = ours          # ours but too much new data: the feed jumps ahead
+                reset = reset or ours
             while True:
                 if window is None:
                     window = 256 * 1024
@@ -769,12 +782,13 @@ def read_session(path: Path, cursor: Optional[str], session: str = "") -> Dict[s
                 raw = fh.read(size - start)
                 cut = raw.rfind(b"\n") + 1            # an unfinished last line waits for the next poll
                 raw, end = raw[:cut], start + cut
+                avail = end
                 if start > 0 and not exact:
                     nl = raw.find(b"\n")               # we landed mid-line: drop the partial first line
                     raw = raw[nl + 1:] if nl >= 0 else b""
                 if exact:
-                    # at most SESSION_ENTRIES new entries per poll: the cursor stops after the line that fills it,
-                    # the rest comes with the next poll (nothing is dropped)
+                    # the cursor stops after the line that fills SESSION_ENTRIES (one transcript line can carry
+                    # several entries, so a page may hold more); the rest comes with the next poll (`more`)
                     entries, pos = [], 0
                     for ln in raw.split(b"\n")[:-1]:
                         entries += session_entries(ln)
@@ -793,6 +807,10 @@ def read_session(path: Path, cursor: Optional[str], session: str = "") -> Dict[s
     out = {"entries": entries if exact else entries[-SESSION_ENTRIES:], "cursor": f"{session}:{ident}:{end}"}
     if reset:
         out["reset"] = True
+    if skipped:
+        out["skipped"] = True      # more than SESSION_TAIL bytes were new: the feed jumped ahead
+    if exact and end < avail:
+        out["more"] = True         # entries remain after this page: poll again at once
     return out
 
 
