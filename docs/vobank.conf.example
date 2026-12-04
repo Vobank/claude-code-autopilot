@@ -1,0 +1,43 @@
+# The Vobank family profile — a template. Copy it to ~/.claude/vobank.conf ($CLAUDE_CONFIG_DIR/vobank.conf when that
+# is set) and uncomment what you want. Everything here is optional; nothing below is active until you remove its "#".
+#
+# Rules (the same in every product):
+# - A key is the product's environment variable without its prefix, in lower case: region = FRESH_WEB_REGION.
+# - An environment variable always wins over this file (an "env" block in .mcp.json too).
+# - Secrets (API keys, tokens) never belong here: the products ignore them; keep them in the environment.
+# - Settings that can weaken safety are taken from this file only when no other user can write it or its folder
+#   (Linux/macOS; Windows has no such check). Check what each product took: `fresh-web doctor`,
+#   `python -m claude_arms doctor`, and `/autopilot:doctor --family` for the whole family.
+# - "#" or ";" starts a comment, also after a value ("region = de-DE  # German").
+# - A file that does not parse, is a link or is larger than 64 KiB is ignored as a whole.
+# Autopilot's own settings stay in ~/.claude/autopilot.conf (it does not read an [autopilot] section).
+
+[fresh-web]
+# region = de-DE              # search region; "auto" (default) follows the language of each query
+# render = off                # do not re-render JavaScript-only pages with a local browser
+# timeout = 20                # seconds per request (2-120)
+# cache_max_mb = 500          # disk cache size
+# backends = duckduckgo,bing  # only these search backends
+# disable_backends = bing     # never these
+# log_level = INFO
+# Weakens safety (honoured only from a file no one else can write):
+# allow_private = 1           # let pages on private/local addresses be read
+# robots = ignore             # ignore robots.txt
+# flag_injection = 0          # do not flag prompt-injection-looking text in pages
+# browser = C:\Program Files\Google\Chrome\Application\chrome.exe
+# searxng_url = http://127.0.0.1:8080
+
+[arms]
+# Visual and timing settings:
+# max_side = 1280             # longest side of a screenshot, in pixels (256-4096)
+# settle_ms = 400             # wait after each action before the screenshot
+# draw_cursor = 1
+# auto_screenshot = 1
+# world_start_timeout = 180   # seconds to wait for the sandbox to start
+# world_idle_stop_min = 30    # stop the sandbox this session started after N idle minutes (0 = never)
+# sandbox_memory_mb = 4096
+# Everything else in [arms] can weaken host safety, is named by its doctor, and host control still needs your Allow
+# in the consent window, which marks every setting that came from this file. Examples:
+# world_project = C:\Users\me\source\repos\myapp    # folder shown to the sandbox world
+# world_project_mode = snapshot                     # snapshot (default) or live
+# rate_limit = 120                                  # actions per minute

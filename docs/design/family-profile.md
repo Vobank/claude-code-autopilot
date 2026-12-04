@@ -2,7 +2,9 @@
 
 Status: design 26.11.2026; v1 implemented 03.12.2026 in fresh-web (49a1b5c) and arms (22abc4b) with a shared,
 byte-identical loader, and listed by `/autopilot:doctor --family`. Not yet: autopilot reading `[autopilot]` (its
-settings stay in `autopilot.conf`), an installer template (`install --profile`), strict review rounds.
+settings stay in `autopilot.conf`), strict review rounds beyond the first (one opus review and two verification rounds done 04.12). Instead of
+`install --profile` (the installer only ever runs `claude plugin` commands, a tested promise) the template ships as
+`docs/vobank.conf.example`.
 
 ## Problem
 

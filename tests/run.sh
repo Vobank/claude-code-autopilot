@@ -961,6 +961,11 @@ case "$OUT" in *"[arms] allow_host_shell"*"weaken host safety: allow_host_shell"
 mkdir -p "$H/cfg"; mv "$H/.claude/vobank.conf" "$H/cfg/vobank.conf"; fdoc 'CLAUDE_CONFIG_DIR=~/cfg'
 case "$OUT" in *"relative path"*) bad "family profile ~" "$OUT" ;; *"[arms] allow_host_shell"*) ok "family profile: CLAUDE_CONFIG_DIR=~/cfg is read from the home folder" ;; *) bad "family profile ~ read" "$OUT" ;; esac
 rm -f "$H/cfg/vobank.conf"
+# the shipped template sets nothing until the user uncomments it (and the doctor's "none" line points to it)
+cp "$REPO/docs/vobank.conf.example" "$H/.claude/vobank.conf"; fdoc
+case "$OUT" in *"[fresh-web] nothing; [arms] nothing"*) case "$OUT" in *"weaken host safety"*|*"no product reads"*) bad "template sets something" "$OUT" ;; *) ok "docs/vobank.conf.example: as shipped it sets nothing" ;; esac ;; *) bad "template" "$OUT" ;; esac
+rm -f "$H/.claude/vobank.conf"; fdoc
+case "$OUT" in *"commented template: docs/vobank.conf.example"*) ok "doctor: no profile points to the template" ;; *) bad "template pointer" "$OUT" ;; esac
 doc_case; doc; case "$OUT" in *"family ("*) bad "no --family" "section printed without the flag: $OUT" ;; *) ok "without --family the report is unchanged (no family section)" ;; esac
 # Exit code: the family section only warns.
 fam_case; fdoc; [ "$CODE" = 0 ] && ok "family: warnings never fail the doctor (exit 0)" || bad "family exit" "exit $CODE: $OUT"
