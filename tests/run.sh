@@ -980,6 +980,9 @@ case "$OUT" in *"does not parse (line 1: a section header without ])"*) ok "doct
 printf '[fresh-web]\nregion = a\n  more\nallow_private = 1\nbrave_api_key = zz\n' > "$H/.claude/vobank.conf"; fdoc
 case "$OUT" in *"keys that look like secrets (brave_api_key)"*"fresh-web keys that can weaken safety: allow_private"*) ok "doctor: secret-looking and fresh-web weakening keys are warned; a continuation line is no key" ;; *) bad "profile secret/weak" "$OUT" ;; esac
 case "$OUT" in *"does not parse"*|*"more"*) bad "continuation" "$OUT" ;; *) ok "doctor: a continuation line is neither a parse error nor a key" ;; esac
+# an indented first key right after a header is a key (configparser reads it), not a continuation
+printf '[fresh-web]\n  robots: off\nbrowser = x\n' > "$H/.claude/vobank.conf"; fdoc
+case "$OUT" in *"[fresh-web] robots, browser"*"can weaken safety: robots, browser"*) ok "doctor: an indented key after a header counts" ;; *) bad "indented first key" "$OUT" ;; esac
 rm -f "$H/.claude/vobank.conf"
 doc_case; doc; case "$OUT" in *"family ("*) bad "no --family" "section printed without the flag: $OUT" ;; *) ok "without --family the report is unchanged (no family section)" ;; esac
 # Exit code: the family section only warns.
