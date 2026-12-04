@@ -16,8 +16,9 @@ these versions; this section becomes `[2.1.0]` on release.
   schemes, `--password x`, `curl -u user:pass`, Russian `пароль:`, vendor keys, long tokens; paths and ordinary words stay).
   The first load reads back until it has 200 entries or 2 MB; the cursor carries the session id and the file identity
   and restarts the feed when the file was replaced.
-  Paging: a reply carries `more` while entries remain (the page polls again at once) and `skipped` when over 2 MB
-  were new (the page shows "(earlier entries skipped)"). A secret cut by the 4000-character limit is dropped with its
+  Paging: a reply carries `more` while entries remain (the page polls again at once); more new entries than the page
+  keeps (400) return the newest 400 with `skipped`, over 2 MB new the newest 200 with `skipped` and `reset` (the page
+  shows "(earlier entries skipped)"). A secret cut by the 4000-character limit is dropped with its
   token before masking. Strings in all 12 languages.
 - The pairing page is reordered: the browser (PWA) QR code comes first, and the Android app and its QR code are under a toggle. In the
   Android app, `autopilotremote://` actions are accepted only from the bundled pages, never from the relay's page.
