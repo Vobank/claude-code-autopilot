@@ -387,7 +387,7 @@ pathhit() {   # pathhit <path> -> R: why writing this path is sensitive, "" if i
   for c in "${parts[@]}"; do
     case "$c" in *:*) case "$c" in [a-z]:) ;; *) c="${c%%:*}" ;; esac ;; esac
     case "$c" in ..|.) ;; *) while [ -n "$c" ]; do case "$c" in *.|*" ") c="${c%?}" ;; *) break ;; esac; done ;; esac
-    case "$c" in ?*~[0-9]|?*~[0-9][0-9]) R="a path using 8.3 short names"; return ;; esac
+    case "$c" in ?*~[0-9]|?*~[0-9][0-9]|?*~[0-9].*|?*~[0-9][0-9].*) R="a path using 8.3 short names"; return ;; esac
     out="$out/$c"
   done
   p="$out"
@@ -424,8 +424,8 @@ fraghit() {   # fraghit <lowercase text, padded with spaces> -> R: a sensitive n
     *autopilot-t*) R="the taint record itself" ;;
     *@unlock@*) R="autopilot's weekly-limit unlock" ;;
     *.claude*) R="Claude Code configuration (.claude/)" ;;
-    *vobank.conf*) R="the Vobank family profile (vobank.conf: it can loosen arms and fresh-web)" ;;
-    *settings*) R="a settings file" ;;
+    *vobank.conf*|*vobank~*) R="the Vobank family profile (vobank.conf: it can loosen arms and fresh-web)" ;;
+    *settings*|*settin~*) R="a settings file" ;;
     *claude.md*|*claude.local.md*|*.mcp.json*) R="Claude Code instructions or MCP servers" ;;
     *.github*|*.gitlab-ci*|*.circleci*|*azure-pipelines*|*bitbucket-pipelines*|*jenkinsfile*) R="CI configuration" ;;
     *hooks*|*.husky*|*.githooks*|*pre-commit-config*|*lefthook*) R="hooks" ;;
