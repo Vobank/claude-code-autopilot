@@ -866,9 +866,20 @@ alonetrack() {   # alonetrack <five_pct as written> <five reset epoch>
 # Daily budget of the weekly limit: daily_budget=N in autopilot.conf. autopilot-daybase = "<YYYY-MM-DD> <week_pct at the day's
 # first stop> <week_reset>"; a new baseline on a new local day or a new week (week_reset moved by an hour or more).
 # Sets dbbase (the baseline, as written) and dbtoday/dbmidn (local date, local midnight epoch); empty when off or unknown.
-dbbase=""; dbtoday=""; dbmidn=""; dbwfail=0   # dbwfail: the baseline file could not be written (the budget cannot accumulate)
+dbbase=""; dbtoday=""; dbmidn=""; dbwfail=0; dbcarry=0   # dbwfail: the baseline file could not be written (the budget cannot accumulate)
+# The budget is cumulative within a week (the user's rule, 04.12): what earlier days of the same week left unused carries
+# over ("spent 6 of 7 yesterday, started today at 30% -> stop at 38, not 37"), days autopilot did not run included. The
+# carry (tenths of a point) is the baseline line's optional 4th field, written only when it is above 0; a new week resets it.
+civil() {   # civil <YYYY-MM-DD> -> R = days since 1970-01-01 (proleptic Gregorian; arithmetic only, no date -d on macOS)
+  local y=$((10#${1:0:4})) m=$((10#${1:5:2})) d=$((10#${1:8:2})) era yoe doy
+  [ "$m" -le 2 ] && y=$((y - 1))
+  era=$((y / 400)); yoe=$((y - era * 400))
+  if [ "$m" -gt 2 ]; then doy=$(( (153 * (m - 3) + 2) / 5 + d - 1 )); else doy=$(( (153 * (m + 9) + 2) / 5 + d - 1 )); fi
+  R=$((era * 146097 + yoe * 365 + yoe / 4 - yoe / 100 + doy - 719468))
+}
 daybase() {   # daybase <week_pct as written> <week reset epoch>
-  local dbf="$cfgdir/autopilot-daybase" t="" bd="" bp="" br="" re='^([0-9]{4}-[0-9]{2}-[0-9]{2}) ([0-9]{2}) ([0-9]{2}) ([0-9]{2})$'
+  local dbf="$cfgdir/autopilot-daybase" t="" bd="" bp="" br="" bc="" gap=0 opt=0 npt=0 used=0 carry=0 rd='^[0-9]{4}-[0-9]{2}-[0-9]{2}$'
+  local re='^([0-9]{4}-[0-9]{2}-[0-9]{2}) ([0-9]{2}) ([0-9]{2}) ([0-9]{2})$'
   [ "$dbud" -gt 0 ] && [[ $1 =~ $repct ]] && [ "$2" -gt 0 ] || return 0
   [ -L "$dbf" ] && rm -f "$dbf"   # a linked baseline is replaced, never read or written through
   if printf '%(%H)T' 0 >/dev/null 2>&1; then printf -v t '%(%Y-%m-%d %H %M %S)T' "$now"
@@ -876,21 +887,31 @@ daybase() {   # daybase <week_pct as written> <week reset epoch>
   [[ $t =~ $re ]] || return 0   # no usable clock: the budget cannot be told, the other rules still apply
   # Local midnight is derived from the clock time of day, so on a DST change day "tomorrow at 00:00" is off by the 1-hour shift (wording only).
   dbtoday="${BASH_REMATCH[1]}"; dbmidn=$((now - 10#${BASH_REMATCH[2]} * 3600 - 10#${BASH_REMATCH[3]} * 60 - 10#${BASH_REMATCH[4]}))
-  [ -f "$dbf" ] && { read -r bd bp br < "$dbf" || :; }
+  [ -f "$dbf" ] && { read -r bd bp br bc < "$dbf" || :; }
+  [[ $bc =~ ^[0-9]{1,5}$ ]] || bc=0
   if [ "$bd" != "$dbtoday" ] || ! [[ $bp =~ $repct ]] || ! [[ $br =~ $reep ]] || [ $(($2 - 10#$br)) -ge 3600 ] || [ $((10#$br - $2)) -ge 3600 ]; then
-    bp="$1"
-    wstate "$dbf" "$dbtoday $1 $2" || dbwfail=1
+    # A new day of the same week (a well-formed earlier line, week_reset unchanged): the unused budget carries over.
+    if [[ $bd =~ $rd ]] && [[ $bp =~ $repct ]] && [[ $br =~ $reep ]] && [ $(($2 - 10#$br)) -lt 3600 ] && [ $((10#$br - $2)) -lt 3600 ]; then
+      civil "$dbtoday"; gap="$R"; civil "$bd"; gap=$((gap - R))
+      if [ "$gap" -ge 1 ]; then
+        [ "$gap" -gt 7 ] && gap=7
+        tenths opt "$bp"; tenths npt "$1"; used=$((npt - opt)); [ "$used" -lt 0 ] && used=0
+        carry=$((10#$bc + dbud * 10 * gap - used)); [ "$carry" -lt 0 ] && carry=0
+      fi
+    fi
+    bp="$1"; bc="$carry"
+    if [ "$carry" -gt 0 ]; then wstate "$dbf" "$dbtoday $1 $2 $carry" || dbwfail=1; else wstate "$dbf" "$dbtoday $1 $2" || dbwfail=1; fi
   fi
   # No else: a LOWER week_pct within the same week_reset never moves the baseline down. The week's usage only grows, so a
   # lower figure is a stale writer of autopilot-usage (two sessions alternating); a real new week changes week_reset (above).
-  dbbase="$bp"
+  dbbase="$bp"; dbcarry=$((10#$bc))
 }
 dbover() {   # dbover <week_pct as written> <week reset epoch>: 0 when today's growth DBU (tenths of a point) reached daily_budget
   local wpt bpt
   DBU=0
   [ -n "$dbbase" ] && [ "$now" -lt "$2" ] && [[ $1 =~ $repct ]] || return 1
   tenths wpt "$1"; tenths bpt "$dbbase"; DBU=$((wpt - bpt))
-  [ "$DBU" -ge $((dbud * 10)) ]
+  [ "$DBU" -ge $((dbud * 10 + dbcarry)) ]   # today's budget plus what earlier days of this week left unused
 }
 # One-day 5-hour cap file (the user's override, the highest precedence): autopilot-five-cap = "A T B E": cap A while the
 # window resets at or before T, B after that; ignored once now >= E (all epochs; caps 0..100). Malformed or linked: ignored.
@@ -1031,9 +1052,10 @@ if [ -f "$u" ]; then
     dbnote=" Note: daily_budget=${dbud} is NOT enforced at this stop: the weekly figures in $u are missing, malformed or past their reset (or there is no usable clock); if this persists, mention it under 'Waiting for you'."
   fi
   if [ "$dbud" -gt 0 ] && dbover "$wpr" "$wr"; then   # daily budget (daily_budget=N): points of the weekly limit used today
-    du="$DBU"
+    du="$DBU"; cnote=""
+    [ "$dbcarry" -gt 0 ] && cnote=" (the budget was ${dbud} points plus $((dbcarry / 10)).$((dbcarry % 10)) carried over from earlier days of this week)"
     if [ "$wr" -lt $((dbmidn + 86400)) ]; then when="at $(hm "$wr"), when the weekly limit resets"; else when="tomorrow at 00:00"; fi
-    offblock "The daily budget of the weekly limit (${dbud}%) is used up: today the weekly limit grew by $((du / 10)).$((du % 10)) points (from ${dbbase}% to ${wpr}%) and autopilot is now OFF. Start nothing new: bring the current change to a working state or revert it, commit, note in $logref where you stopped, and give the user the summary from section 9 (Stopping) of the autopilot skill, in their language. Tell them: 'daily budget of the weekly limit (${dbud}%) used up — continuing tomorrow'; the new daily budget opens $when, and then they can say 'enable autopilot' again."
+    offblock "The daily budget of the weekly limit (${dbud}%) is used up: today the weekly limit grew by $((du / 10)).$((du % 10)) points (from ${dbbase}% to ${wpr}%)${cnote} and autopilot is now OFF. Start nothing new: bring the current change to a working state or revert it, commit, note in $logref where you stopped, and give the user the summary from section 9 (Stopping) of the autopilot skill, in their language. Tell them: 'daily budget of the weekly limit (${dbud}%) used up — continuing tomorrow'; the new daily budget opens $when, and then they can say 'enable autopilot' again."
   fi
   # An announced pause holds until its window resets, whatever five_pct says now (a stale or alternating writer), unless the
   # threshold was raised (then lim5 > pvl: normal evaluation, and a new pause at the new threshold if it is reached).
