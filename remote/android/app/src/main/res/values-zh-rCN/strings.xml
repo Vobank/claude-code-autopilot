@@ -7,4 +7,7 @@
     <string name="switch_no">取消</string>
     <string name="pair_title">连接到这台电脑?</string>
     <string name="pair_message">将应用连接到 %1$s?仅当你刚在自己的电脑上扫描了该二维码时才继续。</string>
+    <string name="wake_title">保存唤醒中继?</string>
+    <string name="wake_message">将 %1$s 保存为开启电脑的中继?仅当你刚刚扫描了它的二维码时才这样做。</string>
+    <string name="wake_replace_message">将已保存的中继 %1$s 替换为 %2$s?仅当你刚亲自扫描了它的二维码时才替换。</string>
 </resources>

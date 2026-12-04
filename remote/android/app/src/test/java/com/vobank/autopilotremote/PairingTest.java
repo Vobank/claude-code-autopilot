@@ -40,4 +40,14 @@ public class PairingTest {
         assertFalse(Pairing.validToken("short"));
         assertFalse(Pairing.validToken("x".repeat(32) + "\"><script>"));
     }
+
+    @Test
+    public void wakePageUrlCarriesTheTokenInTheFragmentOnly() {
+        String token = "lwWHN26h3NKAWPEXY7IAwolYaICgnmYELKz1SyWcjV0";
+        assertEquals("http://relay.local:8080/#pair=" + token, Pairing.wakePageUrl("http://relay.local:8080/x?y=1", token));
+        assertNull(Pairing.wakePageUrl(null, token));
+        assertNull(Pairing.wakePageUrl("javascript:alert(1)", token));
+        assertNull(Pairing.wakePageUrl("http://relay.local", "short"));
+        assertNull(Pairing.wakePageUrl("http://relay.local", null));
+    }
 }

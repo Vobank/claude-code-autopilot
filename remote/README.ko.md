@@ -24,7 +24,7 @@ Claude Code 플러그인 없이: `python3 remote/server/autopilot_remote.py --pr
 ## 폰 페어링
 
 1. 서버가 컴퓨터의 브라우저에서 **페어링 페이지**를 자동으로 엽니다. 이것은 웹 주소가 아니라 비공개 로컬 파일 `<config>/autopilot-remote/pair.html`이며, 서버에는 페어링 URL이 없습니다. 열지 않으려면 `--no-browser`를 쓰세요. `--local`만 쓰고 `--host`가 없으면 QR 코드가 127.0.0.1을 가리키므로, 폰이 스캔하게 하려면 `--host`를 설정하세요.
-2. 폰 카메라로 QR 코드를 스캔합니다. **Android 앱**은 먼저 APK를 설치하세요(Releases 페이지 → `autopilot-remote-<version>.apk`). **브라우저**는 앱이 브라우저에서 열리며, *홈 화면에 추가*로 아이콘을 만들 수 있습니다.
+2. 폰 카메라로 첫 번째 **브라우저**용 QR 코드를 스캔하고 링크를 브라우저에서 여세요(검색하지 마세요). *홈 화면에 추가*로 아이콘을 만들 수 있습니다. **Android 앱**용 코드는 “Android 앱을 설치했습니다” 아래에 접혀 있습니다. 먼저 APK를 설치하세요(Releases 페이지 → `autopilot-remote-<version>.apk`). 없으면 웹 검색이 열립니다.
 3. 폰과 컴퓨터는 같은 네트워크에 있어야 합니다. Windows에서는 요청이 뜨면 Python을 **개인 네트워크**에서 방화벽 허용하세요.
 
 모든 폰의 페어링을 해제하려면 서버를 멈추고 `--new-token`으로 다시 시작하세요.
@@ -51,6 +51,10 @@ python3 remote/server/autopilot_remote.py --project . --local --host https://<pc
 ```
 
 `--local`은 이 컴퓨터에서만 수신합니다(Tailscale serve가 여기로 전달). `--host`는 기억되며 그 주소를 페어링 QR 코드에 넣습니다. 포트 포워딩으로 서버를 공용 인터넷에 **노출하지 마세요**. 터널(예: Cloudflare Tunnel)을 쓴다면 터널의 접근 제어로도 보호하세요.
+
+## 꺼진 PC 켜기(선택, vobank-wake)
+
+꺼진 컴퓨터는 휴대폰에 응답할 수 없습니다. [vobank-wake](https://github.com/Vobank/vobank-wake)(`/plugin install wake@vobank`)는 별도의 프로그램으로, 집에서 항상 켜져 있는 작은 도우미(공유기, Raspberry Pi, 오래된 휴대폰)가 Wake-on-LAN 패킷을 보냅니다. 그 페어링 링크(`vobank-wake://pair?...`, QR 코드가 출력됩니다)를 Android 앱에서 열면 “컴퓨터에 연결할 수 없습니다” 화면에 **PC 켜기** 버튼이 생기고, 서명된 요청을 보내는 릴레이 자체 페이지가 열립니다. **웨이크 릴레이 삭제** 로 다시 지울 수 있습니다. PWA는 안내만 하며(PWA는 PC가 제공하기 때문), 사용하지 않으면 아무것도 바뀌지 않습니다.
 
 ## 서버 옵션
 
@@ -79,3 +83,5 @@ python3 remote/server/autopilot_remote.py --project . --local --host https://<pc
 - **지시는 설계상 신뢰되는 입력입니다:** 토큰을 가진 사람은 채팅에 입력하는 것과 똑같이 Claude에게 무엇을 할지 말할 수 있습니다. 페어링 페이지와 `~/.claude/autopilot-remote.json`을 비밀번호처럼 다루세요. `--new-token`은 모든 폰을 폐기합니다.
 
 전체 문서: [README.md(영어)](README.md)
+
+**세션 보기**: 각 프로젝트 카드의 읽기 전용 «세션 (실시간)» 영역(`GET /api/session`, 열려 있는 동안 3초마다 갱신)은 터미널에서 Claude가 하는 일(내 입력, Claude의 답변, 도구 호출당 한 줄: 이름과 설명)을 보여 줍니다. 비밀이 들어 있기 쉬운 명령 출력, 파일 내용, 도구 입력은 의도적으로 표시하지 않으며, 명백한 키는 가려집니다. 최선의 노력일 뿐이며, Claude 자신의 답변이 파일 내용을 인용할 수 있습니다. 밀린 항목이 많으면(새 항목 400개 초과) 서버는 추가 페이지 없이 최신 400개만 반환하고, 화면에 “(이전 항목 건너뜀)” 줄이 표시됩니다.

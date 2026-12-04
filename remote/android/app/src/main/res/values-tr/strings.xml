@@ -7,4 +7,7 @@
     <string name="switch_no">İptal</string>
     <string name="pair_title">Bu bilgisayara bağlanılsın mı?</string>
     <string name="pair_message">Uygulama %1$s cihazına bağlansın mı? Bunu yalnızca kodu az önce kendi bilgisayarında taradıysan yap.</string>
+    <string name="wake_title">Uyandırma rölesi kaydedilsin mi?</string>
+    <string name="wake_message">%1$s, PC’ni açan röle olarak kaydedilsin mi? Bunu yalnızca kodunu az önce kendin taradıysan yap.</string>
+    <string name="wake_replace_message">Kayıtlı röle %1$s, %2$s ile değiştirilsin mi? Yalnızca kodunu az önce kendin taradıysan değiştir.</string>
 </resources>

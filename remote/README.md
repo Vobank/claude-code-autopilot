@@ -45,10 +45,11 @@ Without Claude Code plugins: `python3 remote/server/autopilot_remote.py --projec
    `<config>/autopilot-remote/pair.html` (`~/.claude`, or `$CLAUDE_CONFIG_DIR`), not a web address: the server has
    no pairing URL. Use `--no-browser` to skip opening it. With `--local` and no `--host` the QR codes point to
    127.0.0.1, so set `--host` (see "Away from home") if the phone is to scan them.
-2. Scan a QR code with the phone camera:
-   - **Android app** — install the APK first (Releases page → `autopilot-remote-<version>.apk`; allow
-     "install unknown apps" for your browser once);
-   - **Browser** — opens the app in the browser; use *Add to Home screen* for an app icon.
+2. Scan the **Browser** QR code (the first one) with the phone camera and open the link in the browser (don't search it):
+   - **Browser** — opens the app in the browser; use *Add to Home screen* for an app icon;
+   - **Android app** — its code is collapsed under "I have the Android app installed": install the APK first
+     (Releases page → `autopilot-remote-<version>.apk`; allow "install unknown apps" for your browser once),
+     otherwise the code opens a web search.
 3. Phone and computer must be on the same network. On Windows allow Python through the firewall for
    **private networks** when asked.
 
@@ -101,6 +102,10 @@ python3 remote/server/autopilot_remote.py --project . --local --host https://<pc
 public internet with port forwarding; if you use a tunnel (e.g. Cloudflare Tunnel), protect it with the
 tunnel's access control as well.
 
+## Turn the PC on when it is off (optional, vobank-wake)
+
+A switched-off computer cannot answer the phone. [vobank-wake](https://github.com/Vobank/vobank-wake) (`/plugin install wake@vobank`) is a separate program: a tiny always-on helper at home (router, Raspberry Pi, old phone) sends the Wake-on-LAN packet. Open its pairing link (`vobank-wake://pair?...`, it prints a QR code) on the Android app and the "Can't reach your computer" screen gets a **Turn on PC** button that opens the relay's own page in the browser (never inside the app), where the signed request is made; **Forget the wake relay** removes it from the app (the browser keeps its own copy of the relay page and its pairing link in its history: to revoke a lost phone, run `relay rotate` on the relay device). The PWA only mentions it (the PC serves the PWA), and nothing changes if you do not use it.
+
 ## Server options
 
 | Option | Meaning |
@@ -146,3 +151,7 @@ Without secrets the APK is signed with a throwaway debug key: it installs, but a
 ```bash
 python3 -m unittest discover -s remote/tests -v     # server, security rules, phone → hook end to end
 ```
+
+### Session view
+
+Each project card has a read-only **Session (live)** section (`GET /api/session`, signed like the other reads; refreshed every 3 s while open). It shows what Claude does in the terminal: your prompts, Claude's replies, and one line per tool call (tool name and its description, e.g. `Bash: Run the tests`). It deliberately does **not** show command outputs, file contents, or tool inputs such as the commands themselves: those are where secrets live, and a phone view of what is going on does not need them. `<system-reminder>` blocks are stripped, texts are cut at 4000 characters, and obvious secrets (`sk-…`, `ghp_…`, `AKIA…`, `#pair=…`, long hex strings, JWTs, Telegram bot tokens, Slack/Discord webhook URLs, long random-looking tokens (also with `/` or `+`; plain paths and kebab-case words are left alone, but UUIDs and other long identifiers mixing digits and letters may be hidden too), `NAME=value` pairs whose name mentions a key, secret, token or password, URL passwords, `Bearer` tokens, private-key blocks) are masked. Output of `!` bash mode and hooks is skipped, and so are compaction summaries. This is best effort: Claude’s own replies can quote file contents, so treat the feed as sensitive. Entries come 200 at a time: while `more` is true the page polls again at once; if more entries are new than the page keeps (400), the reply holds only the newest 400 with `skipped`; if over 2 MB are new, it holds the newest 200 with `skipped` and `reset` (the page starts over). Either way there is no further paging and the page shows one line "(earlier entries skipped)". The cursor (`after`) is `<session id>:<inode>:<offset>`; one from another session or file restarts the feed (`reset`). The server reads only the transcript of the session that owns the run (`<config>/projects/*/<session id>.jsonl`, no links followed), never anything else.

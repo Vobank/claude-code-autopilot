@@ -7,4 +7,7 @@
     <string name="switch_no">Cancelar</string>
     <string name="pair_title">¿Conectar con este ordenador?</string>
     <string name="pair_message">¿Conectar la app con %1$s? Hazlo solo si acabas de escanear el código en tu propio ordenador.</string>
+    <string name="wake_title">¿Guardar el relé de activación?</string>
+    <string name="wake_message">¿Guardar %1$s como el relé que enciende tu PC? Hazlo solo si acabas de escanear su código.</string>
+    <string name="wake_replace_message">¿Reemplazar el relé guardado %1$s por %2$s? Reemplázalo solo si acabas de escanear su código tú mismo.</string>
 </resources>

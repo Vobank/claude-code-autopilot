@@ -517,6 +517,311 @@ def pending_messages(session: str) -> List[Path]:
     return sorted(p for p in d.glob("*.msg") if _regular(p))
 
 
+# ------------------------------------------------------------------------------------------ session feed
+SESSION_TAIL = 2 * 1024 * 1024   # bytes of the transcript read per request (from the end, or from the cursor)
+SESSION_ENTRIES = 200            # entries returned per request
+SESSION_KEEP = 400               # entries the PWA keeps; a bigger backlog is cut to the newest of them (skipped)
+SESSION_TEXT = 4000             # characters of one text
+_SYSREM = re.compile(r"<system-reminder>.*?(?:</system-reminder>|\Z)", re.S)
+# User-role entries Claude Code writes itself (background-task notices, helper hand-backs, slash-command echoes)
+_HARNESS_PREFIXES = ("<task-notification>", "Another Claude session sent a message", "<command-name>", "<local-command",
+                     "<command-message>", "Caveat: The messages below were generated",
+                     "<bash-input>", "<bash-stdout>", "<bash-stderr>", "<user-prompt-submit-hook>")
+# `!` bash mode and hook blocks are command output: cut out of longer texts as well
+_HARNESS_BLOCKS = re.compile(r"<(bash-input|bash-stdout|bash-stderr|user-prompt-submit-hook)>.*?(?:</\1>|\Z)", re.S)
+_SECRETS = [re.compile(p) for p in (
+    r"#pair=[^\s&\"'<>]+",
+    r"\bsk-[A-Za-z0-9_-]{16,512}", r"\bgh[pousr]_[A-Za-z0-9]{20,512}", r"\bgithub_pat_[A-Za-z0-9_]{20,512}",
+    r"\b(?:AKIA|ASIA)[A-Z0-9]{16}\b",
+    r"\bglpat-[A-Za-z0-9_-]{16,512}", r"\bxox[abp]-[A-Za-z0-9-]{10,512}", r"\b[sr]k_(?:live|test)_[A-Za-z0-9]{8,512}",
+    r"\bAIza[A-Za-z0-9_-]{30,512}", r"\bya29\.[A-Za-z0-9_-]{20,512}", r"\bSG\.[A-Za-z0-9_-]{10,512}\.[A-Za-z0-9_-]{10,512}",
+    r"(?s)-----BEGIN [A-Z ]*PRIVATE KEY-----.*?(?:-----END [A-Z ]*PRIVATE KEY-----|\Z)",
+    r"\b[0-9A-Fa-f]{32,4256}\b",
+    r"\beyJ[\w-]{1,1024}\.[\w-]{1,1024}\.[\w-]{1,1024}",              # JWT: all three parts
+    r"\b\d{6,20}:[A-Za-z0-9_-]{30,512}\b",            # Telegram bot token
+)]
+# webhook URLs: the path after the host is the secret
+_WEBHOOKS = re.compile(r"(https://(?:hooks\.slack\.com/(?:services|workflows|triggers)|discord(?:app)?\.com/api(?:/v\d+)?/webhooks)/)[\w/.+=-]{1,512}")
+# long mixed letter+digit tokens; never a piece of a path (neighbours / or \\) and never plain kebab/snake-case words
+_TOK = SESSION_TEXT + 256   # longest run the masks look at: texts are cut to this before masking
+# Candidate runs are found by simple linear scans; the boundary and randomness rules are applied per run in Python
+# (look-behind regexes with nested ranges were quadratic on inputs like =a=a=a...).
+_LONG_RUN = re.compile(r"[A-Za-z0-9+_-]+")      # long tokens: letters+digits, no /; up to two = of padding
+_SLASH_RUN = re.compile(r"[A-Za-z0-9+/_=-]+")   # tokens that contain / or + (bare AWS secrets, base64 keys)
+_ALNUM = frozenset("ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789")
+_PLAIN_WORD = re.compile(r"[A-Z]?[a-z]{3,}(?:[-_][a-z]+)*")
+_DATEISH = re.compile(r"[a-z]+(?:-[a-z0-9]+)*-?\d{4}-\d\d(?:-\d\d)?|\d{4}-\d\d-\d\d")
+_WORDISH = re.compile(r"[a-z]+[0-9]{0,4}|[0-9]{1,4}")
+# values after NAME=value / NAME: value (NAME mentions a secret word), scheme://user:pass@, Bearer tokens
+_ASSIGNED = re.compile(r"""(?i)((?:KEY|SECRET|TOKEN|PASSWORD|PASSWD|PWD|CREDENTIAL|(?<![A-Za-z])PASS(?![A-Za-z])"""
+                       r"""|(?<![A-Za-z])AUTH(?:ORIZATION)?(?![A-Za-z]))[A-Za-z0-9_.-]{0,64}"""
+                       r"""["']?\s{0,8}[=:]\s{0,8})(?:(?:Bearer|Basic|Token|Digest|Negotiate)\s{1,8})?("[^"\n]{0,512}"|'[^'\n]{0,512}'|[^\s"',;&<>]{1,512})""")
+_RU_SECRET = re.compile(r"""(?i)\b((?:парол|токен|секрет)\w{0,64}["']?\s{0,8}[=:]\s{0,8})("[^"\n]{0,512}"|'[^'\n]{0,512}'|[^\s"',;&<>]{1,512})""")
+_FLAG_SECRET = re.compile(r"""(?i)(--(?:[a-z0-9]{1,32}-){0,4}(?:password|passwd|pass|token|secret|api-?key)\s{1,8})(?!-)("[^"\n]{0,512}"|'[^'\n]{0,512}'|\S{1,512})""")
+_CURL_USER = re.compile(r"""(?i)(\bcurl\b[^\n]{0,300}?\s(?:-u|--user)[\s=]{1,8}["']?[^\s:"']{1,128}:)[^\s"']{1,512}""")
+_URL_PASS = re.compile(r"(\b[A-Za-z][A-Za-z0-9+.-]{0,31}://[^\s/:@]{0,128}:)[^\s/]{1,512}@")   # up to the LAST @: the password may hold one
+_MYSQL_P = re.compile(r"""(\bmysql(?:dump)?\b[^\n|;&]{0,200}?\s-p)("[^"\n]{0,512}"|'[^'\n]{0,512}'|[^\s"'-]\S{0,511})""")
+_BEARER = re.compile(r"(?i)\b(Bearer\s{1,8})[A-Za-z0-9._~+/=-]{6,512}")
+
+
+def redact(text: str) -> str:
+    """Mask obvious secrets (best effort): NAME=value pairs, URL passwords, Bearer tokens, pairing fragments, vendor
+    keys, private keys, long hex, JWT, Telegram and webhook secrets, and long random-looking tokens."""
+    text = _URL_PASS.sub(r"\1***@", text)
+    text = _BEARER.sub(r"\1***", text)
+    text = _MYSQL_P.sub(r"\1***", text)
+    text = _CURL_USER.sub(r"\1***", text)
+    text = _FLAG_SECRET.sub(lambda m: m.group(1) + "***", text)
+    text = _ASSIGNED.sub(lambda m: m.group(1) + "***", text)
+    text = _RU_SECRET.sub(lambda m: m.group(1) + "***", text)
+    for rx in _SECRETS:
+        text = rx.sub("[hidden]", text)
+    text = _WEBHOOKS.sub(r"\1[hidden]", text)
+    return _mask_long_runs(_mask_slash_runs(text))
+
+
+def _mask_slash_runs(text: str) -> str:
+    """A run of [A-Za-z0-9+/_=-] of 32.._TOK chars, started at the run start (unless after . or ~) or after an =,
+    and not followed by .<alnum>."""
+    out: List[str] = []
+    last = 0
+    for m in _SLASH_RUN.finditer(text):
+        s, e = m.span()
+        if e - s < 32:
+            continue
+        lo = e - _TOK
+        p = -1
+        if s >= lo and not (s > 0 and text[s - 1] in ".~"):
+            p = s
+        else:
+            q = text.find("=", max(s, lo - 1), e)
+            if q >= 0:
+                p = q + 1
+        if p < 0 or e - p < 32 or (text[e:e + 1] == "." and text[e + 1:e + 2] in _ALNUM and e + 1 < len(text)):
+            continue
+        out.append(text[last:p])
+        out.append(_mask_slash(text[p:e], p, text))
+        last = e
+    out.append(text[last:])
+    return "".join(out)
+
+
+def _mask_long_runs(text: str) -> str:
+    """A run of [A-Za-z0-9+_-] of 32.._TOK chars with a letter and a digit, not after /, then up to two = and
+    nothing from [A-Za-z0-9+/=_-]."""
+    out: List[str] = []
+    last = 0
+    n = len(text)
+    for m in _LONG_RUN.finditer(text):
+        s, e = m.span()
+        if not 32 <= e - s <= _TOK or (s > 0 and text[s - 1] == "/"):
+            continue
+        k = e
+        while k < n and text[k] == "=":
+            k += 1
+        if k - e > 2 or (k < n and (text[k] in _ALNUM or text[k] in "+/_-")):
+            continue
+        tok = text[s:e]
+        if not (any(c.isdigit() for c in tok) and any(c.isalpha() for c in tok)):
+            continue
+        out.append(text[last:s])
+        out.append(_mask_long(text[s:k]))
+        last = k
+    out.append(text[last:])
+    return "".join(out)
+
+
+def _mask_slash(tok: str, i: int, string: str) -> str:
+    if not ("/" in tok or "+" in tok) or not (
+            any(c.isupper() for c in tok) and any(c.islower() for c in tok) and any(c.isdigit() for c in tok)):
+        return tok   # no path signs: _mask_long decides; or not mixed enough to look random
+    if tok[0] == "/" and i >= 2 and string[i - 1] == ":" and string[i - 2].isalpha():
+        return tok   # X:/ drive path
+    if sum(c.islower() or c in "/-" for c in tok) > 0.75 * len(tok):
+        return tok   # mostly lowercase words and hyphens: a relative path or an identifier
+    plain = sum(1 for p in tok.split("/") if len(p) >= 3 and (
+        _PLAIN_WORD.fullmatch(p) or _DATEISH.fullmatch(p)))
+    return tok if plain >= 2 else "[hidden]"   # >= 2 ordinary-word pieces: a path or URL path, not random
+
+
+def _mask_long(tok: str) -> str:
+    if ("-" in tok or "_" in tok) and all(_WORDISH.fullmatch(p) for p in re.split(r"[-_]+", tok.strip("-_")) if p):
+        return tok   # an ordinary identifier (kebab/snake-case words and short numbers), not a secret
+    return "[hidden]"
+
+
+_TOKCHARS = frozenset("ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/_=-")
+
+
+def _feed_text(text: str) -> str:
+    text = text.strip()
+    if len(text) > _TOK:
+        # cut first (bounded work), then drop the token the cut touches: a secret cut in half must not show its
+        # first half; mask only after that
+        text = text[:_TOK]
+        i = len(text)
+        while i and text[i - 1] in _TOKCHARS:
+            i -= 1
+        text = text[:i] + "…"
+    text = redact(text)
+    return text if len(text) <= SESSION_TEXT else text[: SESSION_TEXT - 1] + "…"
+
+
+def session_entries(raw: bytes) -> List[Dict[str, Any]]:
+    """Feed entries from transcript lines. Only user text, assistant text and one line per tool call
+    (name + description): never tool inputs and never tool results."""
+    out: List[Dict[str, Any]] = []
+    for line in raw.split(b"\n"):
+        if not line.strip():
+            continue
+        try:
+            rec = json.loads(line.decode("utf-8", "replace"))
+        except ValueError:
+            continue
+        if not isinstance(rec, dict) or rec.get("isSidechain") or rec.get("isMeta") \
+                or rec.get("isCompactSummary") or rec.get("isVisibleInTranscriptOnly"):
+            continue
+        kind = rec.get("type")
+        msg = rec.get("message")
+        ts = rec.get("timestamp")
+        ts = ts[:40] if isinstance(ts, str) else None
+        if kind == "attachment":
+            # what the user typed while Claude was working; other origins (peers, task notices) are not theirs
+            att = rec.get("attachment")
+            org = att.get("origin") if isinstance(att, dict) else None
+            if isinstance(att, dict) and att.get("type") == "queued_command" and isinstance(org, dict) \
+                    and org.get("kind") == "human" and isinstance(att.get("prompt"), str):
+                text = _HARNESS_BLOCKS.sub("", _SYSREM.sub("", att["prompt"])).strip()
+                if text and not text.startswith(_HARNESS_PREFIXES):
+                    out.append({"t": ts, "role": "user", "text": _feed_text(text)})
+            continue
+        if kind not in ("user", "assistant") or not isinstance(msg, dict):
+            continue
+        content = msg.get("content")
+        blocks = [{"type": "text", "text": content}] if isinstance(content, str) else content
+        if not isinstance(blocks, list):
+            continue
+        for b in blocks:
+            if not isinstance(b, dict):
+                continue
+            bt = b.get("type")
+            if bt == "text" and isinstance(b.get("text"), str):
+                text = _HARNESS_BLOCKS.sub("", _SYSREM.sub("", b["text"])).strip()
+                if kind == "user" and text.startswith(_HARNESS_PREFIXES):
+                    continue   # background-task notices and helper reports: Claude Code's, not the user's words
+                if text:
+                    out.append({"t": ts, "role": kind, "text": _feed_text(text)})
+            elif bt == "tool_use" and kind == "assistant":
+                name = b.get("name")
+                inp = b.get("input")
+                desc = inp.get("description") if isinstance(inp, dict) else None
+                line_ = " ".join(str(name or "tool")[:64].split())
+                if isinstance(desc, str) and desc.strip():
+                    line_ += ": " + " ".join(desc.split())
+                out.append({"t": ts, "role": "tool", "text": _feed_text(line_)})
+    return out
+
+
+def find_transcript(session: str) -> Optional[Path]:
+    """<config>/projects/<any folder>/<session>.jsonl: exact file name, one directory level, no links, inside projects."""
+    if not session or not SESSION_RE.fullmatch(session):
+        return None
+    root = config_dir() / "projects"
+    try:
+        if not root.is_dir() or _linked(root):
+            return None
+        real_root = os.path.normcase(os.path.realpath(str(root)))
+        for d in sorted(root.iterdir()):
+            if _linked(d) or not d.is_dir():
+                continue
+            cand = d / (session + ".jsonl")
+            if not _regular(cand):
+                continue
+            real = os.path.normcase(os.path.realpath(str(cand)))
+            if os.path.dirname(os.path.dirname(real)) == real_root:
+                return cand
+    except OSError:
+        return None
+    return None
+
+
+def _file_id(st: os.stat_result) -> str:
+    return format(st.st_ino & (2 ** 64 - 1), "x") if st.st_ino else "0"
+
+
+def read_session(path: Path, cursor: Optional[str], session: str = "") -> Dict[str, Any]:
+    """The newest entries of a transcript, or those after `cursor` ("<session>:<file id>:<byte offset>"; the reply's
+    `cursor` is the end of the last complete line read). A cursor of another session or file (replaced: another
+    inode), or past the end: start over. A first load reads back from the end until it has SESSION_ENTRIES entries
+    or SESSION_TAIL bytes, so a user line is usually in it."""
+    who = fid = None
+    skipped = keep_all = False
+    offset: Optional[int] = None
+    if cursor is not None:
+        parts = cursor.split(":")
+        offset = int(parts[-1]) if parts[-1].isdigit() else -1
+        if len(parts) == 3:
+            who, fid = parts[0], parts[1]
+    try:
+        with open(path, "rb") as fh:
+            st = os.fstat(fh.fileno())
+            size, ident = st.st_size, _file_id(st)
+            ours = offset is not None and who == session and fid == ident and 0 <= offset <= size
+            reset = offset is not None and not ours
+            exact = ours and size - offset <= SESSION_TAIL   # the cursor is a line start: nothing to cut off
+            if exact:
+                start, window = offset, size - offset
+            else:
+                start, window = max(0, size - SESSION_TAIL), None
+                skipped = ours          # ours but too much new data: the feed jumps ahead
+                reset = reset or ours
+            while True:
+                if window is None:
+                    window = 256 * 1024
+                    start = max(0, size - window)
+                fh.seek(start)
+                raw = fh.read(size - start)
+                cut = raw.rfind(b"\n") + 1            # an unfinished last line waits for the next poll
+                raw, end = raw[:cut], start + cut
+                avail = end
+                if start > 0 and not exact:
+                    nl = raw.find(b"\n")               # we landed mid-line: drop the partial first line
+                    raw = raw[nl + 1:] if nl >= 0 else b""
+                if exact:
+                    # the cursor stops after the line that fills SESSION_ENTRIES (one transcript line can carry
+                    # several entries, so a page may hold more); the rest comes with the next poll (`more`)
+                    lines = raw.split(b"\n")[:-1]
+                    per = [session_entries(ln) for ln in lines]
+                    if sum(len(x) for x in per) > SESSION_KEEP:
+                        # more than the PWA keeps: only the newest SESSION_KEEP, the rest skipped (no pages to discard)
+                        entries = [e for x in per for e in x][-SESSION_KEEP:]
+                        skipped = keep_all = True
+                        break
+                    entries, pos = [], 0
+                    for ln, x in zip(lines, per):
+                        entries += x
+                        pos += len(ln) + 1
+                        if len(entries) >= SESSION_ENTRIES:
+                            break
+                    end = start + pos
+                    break
+                entries = session_entries(raw)
+                if exact or len(entries) >= SESSION_ENTRIES or start == 0 or size - start >= SESSION_TAIL:
+                    break
+                window = min(window * 4, SESSION_TAIL)
+                start = max(0, size - window)
+    except OSError:
+        return {"entries": [], "cursor": cursor or f"{session}:0:0", "reason": "transcript unreadable"}
+    out = {"entries": entries if exact or keep_all else entries[-SESSION_ENTRIES:], "cursor": f"{session}:{ident}:{end}"}
+    if reset:
+        out["reset"] = True
+    if skipped:
+        out["skipped"] = True      # more than SESSION_TAIL bytes were new: the feed jumped ahead
+    if exact and not keep_all and end < avail:
+        out["more"] = True         # entries remain after this page: poll again at once
+    return out
+
+
 class Project:
     def __init__(self, root: Path) -> None:
         self.root = root.resolve()
@@ -585,6 +890,18 @@ class Project:
             d["request"] = r["action"] if r else None
             d["request_state"] = r["state"] if r else None
         return items
+
+    def session(self, cursor: Optional[str]) -> Dict[str, Any]:
+        """Read-only feed of the owning session's transcript (see read_session)."""
+        f = self.flag()
+        if f is None:
+            return {"entries": [], "reason": "autopilot is not running in this project"}
+        if not f["owner"]:
+            return {"entries": [], "reason": "autopilot is just starting"}
+        path = find_transcript(f["owner"])
+        if path is None:
+            return {"entries": [], "reason": "transcript of the session not found"}
+        return read_session(path, cursor, f["owner"])
 
     def log(self) -> str:
         return (_read_tail(self.state / "log.md", MAX_LOG) or "") if self.state_ok else ""
@@ -1082,7 +1399,7 @@ def make_handler(remote: Remote):
             try:
                 if url.path in STATIC:
                     return self._static(url.path)
-                if url.path not in ("/api/status", "/api/log", "/api/decisions"):
+                if url.path not in ("/api/status", "/api/log", "/api/decisions", "/api/session"):
                     return self._error(HTTPStatus.NOT_FOUND, "not found")
                 if not self._authorized(EMPTY_SHA):
                     return
@@ -1094,6 +1411,12 @@ def make_handler(remote: Remote):
                     f = project.flag()
                     return self._json(HTTPStatus.OK, {"id": pid, "on": f is not None,
                                                       "decisions": project.decisions(f["owner"] if f else "")})
+                if url.path == "/api/session":
+                    raw = parse_qs(url.query).get("after", [""])[0]
+                    if raw and not re.fullmatch(r"(?:[A-Za-z0-9_-]{8,128}:[0-9a-f]{1,16}:)?[0-9]{1,15}", raw):
+                        raise ApiError(HTTPStatus.BAD_REQUEST, "bad cursor", "bad_cursor")
+                    out = remote.project(pid).session(raw or None)
+                    return self._json(HTTPStatus.OK, dict(out, id=pid))
                 self._json(HTTPStatus.OK, {"id": pid, "log": remote.project(pid).log()})
             except ApiError as e:
                 self._error(e.status, e.message, e.code)

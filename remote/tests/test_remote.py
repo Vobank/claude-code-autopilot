@@ -808,6 +808,15 @@ process.stdout.write(JSON.stringify({ hidden: els.err.hidden, text: els.err.text
             "process.stdout.write(JSON.stringify(Object.keys(P).filter(k => !P[k].missing)))", pair))
         self.assertEqual(langs, [])
 
+        keys = json.loads(run_node(
+            "const s=require('fs').readFileSync(process.argv[1],'utf8');"
+            "const P=eval('('+s.slice(s.indexOf('const PAIR = {')+13, s.indexOf('\\n};', s.indexOf('const PAIR = {'))+2)+')');"
+            "process.stdout.write(JSON.stringify(Object.keys(P).filter(k => !P[k].scanTip || !P[k].appToggle || !P[k].appNote)))", pair))
+        self.assertEqual(keys, [])
+        html = (HERE.parent / "web" / "pair.html").read_text(encoding="utf-8")
+        self.assertLess(html.index('id="qrWeb"'), html.index('id="qrApp"'))   # browser code first, app code collapsed
+        self.assertIn("<details", html)
+
     def test_every_language_explains_a_waiting_stop(self):
         app = HERE.parent / "web" / "app.js"
         missing = json.loads(run_node(
@@ -1617,5 +1626,413 @@ class Autostart(unittest.TestCase):
         self.assertEqual(ar.autostart("off", self.server, self.tmp, "linux"), (True, "off (was not registered)"))
 
 
+class WakeExtra(unittest.TestCase):
+    """The optional vobank-wake extra: marketplace entry and its strings in every language."""
+    LANGS = ["en", "ru", "zh-CN", "es", "pt-BR", "de", "fr", "ja", "ko", "tr", "pl", "uk"]
+    MAIN = HERE.parent / "android" / "app" / "src" / "main"
+
+    def test_marketplace_lists_wake_like_the_other_github_plugins(self):
+        plugins = {p["name"]: p for p in json.loads((REPO / ".claude-plugin" / "marketplace.json").read_text("utf-8"))["plugins"]}
+        self.assertEqual(plugins["wake"]["source"], {"source": "github", "repo": "Vobank/vobank-wake"})
+        self.assertEqual(set(plugins["wake"]["source"]), set(plugins["arms"]["source"]))
+        self.assertTrue(plugins["wake"]["description"])
+
+    def test_android_strings_in_every_language(self):
+        folders = [d for d in (self.MAIN / "res").iterdir() if d.name.startswith("values")]
+        self.assertEqual(len(folders), 12)
+        for d in folders:
+            text = (d / "strings.xml").read_text("utf-8")
+            self.assertIn('name="wake_title"', text, d.name)
+            self.assertIn('name="wake_message"', text, d.name)
+            self.assertRegex(text, r'name="wake_message">[^<]*%1\$s', d.name)
+
+    def test_local_page_and_pwa_have_the_wake_keys(self):
+        local = (self.MAIN / "assets" / "local.html").read_text("utf-8")
+        app = (HERE.parent / "web" / "app.js").read_text("utf-8")
+        for key in ("wkTitle", "wkHint", "wkOpen", "wkForget"):
+            self.assertEqual(local.count(key + ":"), 11, key)   # en is the markup's own text
+            self.assertIn('data-t="%s"' % key, local)
+        self.assertEqual(app.count("wakeInfo:"), 12)
+        self.assertEqual(app.count("wakeOpen:"), 12)
+
+    def test_every_remote_readme_has_the_wake_section(self):
+        for f in HERE.parent.glob("README*.md"):
+            self.assertIn("vobank-wake", f.read_text("utf-8"), f.name)
+
+    def test_manifest_registers_the_wake_scheme(self):
+        self.assertIn('android:scheme="vobank-wake"', (self.MAIN / "AndroidManifest.xml").read_text("utf-8"))
+
+
 if __name__ == "__main__":
     unittest.main()
+
+
+SID = "abcdef123456"
+
+
+def tline(**kw):
+    return json.dumps(kw) + "\n"
+
+
+def user(text, ts="2026-01-01T10:00:00Z"):
+    return tline(type="user", timestamp=ts, message={"role": "user", "content": text})
+
+
+class Redaction(unittest.TestCase):
+    def test_redaction_after_equals_and_dot(self):
+        tok = "Xk9fQ2mLp7RtZ4vB8nW1sYc6Hd3Jg0Ae5uKq"
+        for src in ("https://h/x?a=1&sig=" + tok, "https://h/cb?code=" + tok, "v.1." + tok, "x=" + tok):
+            self.assertNotIn(tok, ar.redact(src), src)
+        self.assertIn("https://h/cb?code=", ar.redact("https://h/cb?code=" + tok))
+        self.assertEqual(ar.redact("see my-long-kebab-case-name.and.more-words-here-1.2.3"),
+                         "see my-long-kebab-case-name.and.more-words-here-1.2.3")
+
+    def test_redaction_is_fast_on_adversarial_input(self):
+        import time
+        hexs = "-".join(["deadbeef"] * 2600)                 # ~23 KB hyphenated hex
+        parts = [hexs] * 4 + ["a." * 20000] * 2 + ["mysql " + "-p" * 20000] * 2 + ["x://u:p@" * 10000] * 2 \
+            + ["curl -u " + "a" * 30000, "KEY" * 20000, "a-" * 20000 + "KEY=", "Bearer " + "A" * 30000]             + ["=a" * 2000 + ".b", "/a" * 2000 + ".b", "a-" * 2000 + "a"] * 20
+        self.assertGreater(sum(map(len, parts)), 300_000)
+        t = time.perf_counter()
+        for part in parts:
+            ar.redact(part)
+        raw = b"\n".join(user(part).encode("utf-8") for part in parts)
+        ar.session_entries(raw)
+        self.assertLess(time.perf_counter() - t, 1.0)
+
+    def test_a_secret_cut_by_the_length_limit_does_not_show_partly(self):
+        secret = "wJalrXUtnFEMI/K7MDENG/bPxRfiCYEXAMPLEKEY"      # 40 chars
+        for pad in (4231, 4240, 4250, 4255):
+            out = ar._feed_text("word " * (pad // 5) + "x" * (pad % 5) + " " + secret)
+            self.assertNotIn("wJalr", out, pad)
+            self.assertNotIn("EXAMPLE", out, pad)
+            self.assertTrue(out.endswith("…"), pad)
+
+
+class SessionFeed(ServerCase):
+    def setUp(self):
+        super().setUp()
+        self.dir = self.cfg / "projects" / "C--some-cwd"
+        self.dir.mkdir(parents=True)
+        self.file = self.dir / f"{SID}.jsonl"
+
+    def feed(self, after=None):
+        q = f"/api/session?id={self.project.id}" + ("" if after is None else f"&after={after}")
+        return self.req("GET", q)
+
+    def test_needs_a_signature_and_a_run(self):
+        path = f"/api/session?id={self.project.id}"
+        self.assertEqual(self.req("GET", path, sign=False)[0], 401)
+        self.assertEqual(self.req("GET", path, token="x" * 43)[0], 401)
+        status, data, _ = self.feed()
+        self.assertEqual((status, data["entries"]), (200, []))
+        self.assertIn("not running", data["reason"])
+        self.turn_on()
+        self.assertIn("not found", self.feed()[1]["reason"])   # on, but no transcript yet
+        self.assertEqual(self.req("GET", "/api/session?id=nope")[0], 404)
+
+    def test_filters_and_never_leaks_inputs_or_results(self):
+        self.file.write_text(
+            user("fix the bug <system-reminder>SECRET-REMINDER</system-reminder>")
+            + user("<system-reminder>only this</system-reminder>")
+            + tline(type="assistant", timestamp="2026-01-01T10:00:01Z", message={"content": [
+                {"type": "thinking", "thinking": "PRIVATE-THOUGHT"},
+                {"type": "text", "text": "Looking at it"},
+                {"type": "tool_use", "name": "Bash", "input": {"command": "cat /etc/SECRET-CMD", "description": "Show the file"}},
+                {"type": "tool_use", "name": "Write", "input": {"file_path": "/x/SECRET-PATH", "content": "SECRET-BODY"}}]})
+            + tline(type="user", message={"content": [{"type": "tool_result", "content": "SECRET-OUTPUT"}]})
+            + "{not json\n"
+            + tline(type="user", isMeta=True, message={"content": "META"}), encoding="utf-8")
+        self.turn_on()
+        data = self.feed()[1]
+        body = json.dumps(data)
+        for leak in ("SECRET", "PRIVATE", "META", "only this"):
+            self.assertNotIn(leak, body)
+        self.assertEqual([(e["role"], e["text"]) for e in data["entries"]],
+                         [("user", "fix the bug"), ("assistant", "Looking at it"), ("tool", "Bash: Show the file"), ("tool", "Write")])
+        self.assertEqual(data["entries"][0]["t"], "2026-01-01T10:00:00Z")
+
+    def test_truncation_last_200_and_cursor(self):
+        self.file.write_text(user("word " * 1000) + "".join(user(f"m{i}") for i in range(250)), encoding="utf-8")
+        self.turn_on()
+        data = self.feed()[1]
+        self.assertEqual(len(data["entries"]), 200)
+        self.assertEqual(data["entries"][-1]["text"], "m249")
+        self.file.write_text(user("word " * 1000), encoding="utf-8")
+        self.assertEqual(len(self.feed()[1]["entries"][0]["text"]), 4000)
+        first = self.feed()[1]
+        self.assertEqual(self.feed(first["cursor"])[1]["entries"], [])
+        with open(self.file, "a", encoding="utf-8") as fh:
+            fh.write(user("next") + '{"type": "user", "mess')   # the unfinished last line waits
+        more = self.feed(first["cursor"])[1]
+        self.assertEqual([e["text"] for e in more["entries"]], ["next"])
+        self.assertEqual(self.feed(more["cursor"])[1]["entries"], [])
+        self.assertEqual(self.feed("abc")[0], 400)
+        self.assertEqual(self.feed(-1)[0], 400)
+        self.assertTrue(self.feed(first['cursor'].rsplit(':', 1)[0] + ':' + str(10 ** 9))[1].get('reset'))   # a file replaced by a shorter one
+        self.assertTrue(self.feed(10 ** 9)[1].get("reset"))
+        sid_, ino_, off_ = first["cursor"].split(":")
+        self.assertTrue(self.feed(f"otherses1:{ino_}:{off_}")[1].get("reset"))   # another session
+        self.assertTrue(self.feed(f"{SID}:fffff:{off_}")[1].get("reset"))         # another file
+        self.assertFalse(self.feed(first["cursor"])[1].get("reset"))
+        self.assertTrue(first["cursor"].startswith(SID + ":"))
+
+    def test_bash_mode_hooks_and_compact_summaries_are_left_out(self):
+        self.file.write_text(
+            user("<bash-input>cat .env</bash-input>")
+            + user("<bash-stdout>DB_PASSWORD=hunter2</bash-stdout><bash-stderr></bash-stderr>")
+            + user("<user-prompt-submit-hook>HOOKLEAK</user-prompt-submit-hook>")
+            + user("look <bash-stdout>DB_PASSWORD=hunter2</bash-stdout> here")
+            + tline(type="user", isCompactSummary=True, message={"content": "COMPACTLEAK"})
+            + tline(type="user", isVisibleInTranscriptOnly=True, message={"content": "VISLEAK"})
+            + user("visible"), encoding="utf-8")
+        self.turn_on()
+        data = self.feed()[1]
+        body = json.dumps(data)
+        for leak in ("hunter2", "cat .env", "HOOKLEAK", "COMPACTLEAK", "VISLEAK"):
+            self.assertNotIn(leak, body)
+        self.assertEqual([e["text"] for e in data["entries"]], ["look  here", "visible"])
+
+    def test_redaction_named_values_and_vendor_keys(self):
+        cases = {
+            "AWS_SECRET_ACCESS_KEY=wJalrXUtnFEMI/K7MDENG/bPxRfiCYEXAMPLEKEY": "wJalr",
+            "STRIPE=sk_live_51HabcdefGHIJKLMNOP": "51Habc",
+            "password=hunter2": "hunter2",
+            "api_key: abc123": "abc123",
+            "postgres://u:p4ssw0rd@h/db": "p4ssw0rd",
+            "Authorization: Bearer abc.def.ghi": "abc.def",
+            "curl -H 'Bearer abc.def.ghi'": "abc.def",
+            "glpat-abcdefghijklmnopqrst": "abcdefghij",
+            "xoxb-1234567890-abcdefgh": "1234567890",
+            "rk_test_abcdefghijkl": "abcdefghij",
+            "AIzaSyA1234567890abcdefghijklmnopqrstuvw": "SyA1234",
+            "-----BEGIN RSA PRIVATE KEY-----\nMIIEabc\n-----END RSA PRIVATE KEY-----": "MIIEabc",
+            "token=" + "A1b2" * 10: "A1b2A1b2",
+        }
+        for src, secret in cases.items():
+            self.assertNotIn(secret, ar.redact(src), src)
+        self.assertIn("postgres://u:***@h/db", ar.redact("postgres://u:p@h/db"))
+        self.assertEqual(ar.redact("a keyboard and plain words"), "a keyboard and plain words")
+
+    def test_cursor_resets_when_the_file_is_replaced(self):
+        self.file.write_text(user("one") + user("two"), encoding="utf-8")
+        self.turn_on()
+        first = self.feed()[1]
+        tmp = self.dir / "new.tmp"
+        tmp.write_text(user("one") + user("two") + user("three") + user("four"), encoding="utf-8")
+        os.replace(tmp, self.file)   # same name, longer, but another file
+        again = self.feed(first["cursor"])[1]
+        self.assertTrue(again.get("reset"))
+        self.assertEqual([e["text"] for e in again["entries"]], ["one", "two", "three", "four"])
+
+    def test_first_load_reaches_back_to_a_user_line(self):
+        pad = tline(type="assistant", message={"content": [{"type": "text", "text": "y" * 2000}]})
+        self.file.write_text(user("the question") + pad * 400, encoding="utf-8")   # 200+ entries after it, > 256 KB
+        self.assertGreater(self.file.stat().st_size, 256 * 1024)
+        self.turn_on()
+        texts = [e["text"] for e in self.feed()[1]["entries"]]
+        self.assertEqual(len(texts), 200)
+        self.file.write_text(user("the question") + pad * 20, encoding="utf-8")
+        self.assertEqual(self.feed()[1]["entries"][0]["text"], "the question")
+
+    def test_prompts_typed_while_claude_works_are_shown(self):
+        def queued(prompt, kind, **extra):
+            return tline(type="attachment", timestamp="2026-01-01T10:00:05Z", attachment=dict(
+                type="queued_command", prompt=prompt, origin={"kind": kind}, commandMode="prompt", **extra))
+        self.file.write_text(
+            queued("also fix the docs <system-reminder>SECRET-R</system-reminder> token=hunter2", "human")
+            + queued("from a peer session", "peer")
+            + queued("<task-notification>done</task-notification>", "task-notification")
+            + queued("<task-notification>done</task-notification>", "human")
+            + tline(type="attachment", attachment={"type": "queued_command", "prompt": "no origin"})
+            + tline(type="attachment", attachment={"type": "other", "prompt": "x", "origin": {"kind": "human"}})
+            + user("normal"), encoding="utf-8")
+        self.turn_on()
+        data = self.feed()[1]
+        self.assertEqual([(e["role"], e["text"]) for e in data["entries"]],
+                         [("user", "also fix the docs  token=***"), ("user", "normal")])
+        self.assertEqual(data["entries"][0]["t"], "2026-01-01T10:00:05Z")
+
+    def test_redaction_review2(self):
+        for src, secret in {
+            "Authorization: token ghx_realvalue99": "ghx_realvalue99",
+            "DB_PASS=hunter2": "hunter2",
+            "mysql --password hunter2 -h x": "hunter2",
+            "mysql --password=hunter2": "hunter2",
+            "curl -u admin:hunter2 https://x": "hunter2",
+            "curl --user admin:hunter2 https://x": "hunter2",
+            "пароль: hunter2": "hunter2",
+            "Пароль=hunter2": "hunter2",
+            "A1b2" * 10 + "Zz": "A1b2A1b2",
+        }.items():
+            self.assertNotIn(secret, ar.redact(src), src)
+        self.assertIn("admin:***", ar.redact("curl -u admin:hunter2 https://x"))
+        for keep in ("author: Alice", "authors: Bob and Carol", "bypass: yes", "compass=north",
+                     "/usr/local/lib/python3/site-packages/some_very_long_package_name_v2/x.py",
+                     r"C:\Users\someone\Documents\a_really_long_directory_name_2026_final\x",
+                     "src/components/a-very-long-component-name-for-the-thing2/",
+                     "feature-branch-for-the-new-session-view-v2 is merged",
+                     "authentication of users", "the quick brown fox"):
+            self.assertEqual(ar.redact(keep), keep)
+
+    def test_redaction_review3(self):
+        for src, secret in {
+            "aws wJalrXUtnFEMI/K7MDENG/bPxRfiCYEXAMPLEKEY ok": "K7MDENG",
+            "key " + "Qm9vS2V5MTIzNDU2Nzg5MGFiY2RlZmdoaWprbG1ub3BxcnN0dXZ3eHl6QUJDREVGR0hJSktMTU5PUFFSU1RV+/abc12==": "Qm9vS2V5",
+            "jwt eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiIxMjM0NTY3ODkwIn0.SflKxwRJSMeKKF2QT4fwpMeJf36POk6yJV_adQssw5c": "SflKxw",
+            "bot 1234567890:AAH9sdkfjh2398sdkjfh2398sdkjfh23-_x": "AAH9sdkfjh",
+            "https://hooks.slack.com/services/T00000000/B00000000/XXXXXXXXXXXXXXXXXXXXXXXX": "B00000000",
+            "https://discord.com/api/webhooks/123456789/abcDEF_ghi-JKL": "abcDEF",
+            "https://discordapp.com/api/webhooks/123456789/abcDEF_ghi-JKL": "abcDEF",
+        }.items():
+            self.assertNotIn(secret, ar.redact(src), src)
+        self.assertIn("https://hooks.slack.com/services/", ar.redact("https://hooks.slack.com/services/T0/B0/XXXX"))
+        for keep in ("docs/Guides/some-long-path-2026-11-30/", "src/Foo/bar-baz-qux-2026-11-30/notes/",
+                     "https://example.com/Some/Plain/Words/Here/And/More/Words/x",
+                     "/Users/Alice/Projects/MyApp2/src/components/Header/index", "author: Alice"):
+            self.assertEqual(ar.redact(keep), keep)
+
+    def test_redaction_review4(self):
+        for src, secret in {
+            "k /wJalrXUtnFEMI/K7MDENG/bPxRfiCYEXAMPLEKEY1 ok": "K7MDENG",
+            "k /Qm9vS2V5MTIzNDU2Nzg5MGFiY2RlZmdoaWprbG1ub3BxcnN0": "Qm9vS2V5",
+            "t ya29.a0AfH6SMBx1234567890abcdefghijkl": "a0AfH6SMBx",
+            "SENDGRID SG.abcdEFGH12345.zyxwVUTS98765_-abc": "abcdEFGH12345",
+            "mysql -u root -pS3cretPass db": "S3cretPass",
+            "mysqldump -pS3cretPass db > x.sql": "S3cretPass",
+            "mysql -uroot -p'my secret' db": "my secret",
+            "postgres://u:p@ss@w0rd@host/db": "w0rd",
+        }.items():
+            self.assertNotIn(secret, ar.redact(src), src)
+        self.assertIn("postgres://u:***@host/db", ar.redact("postgres://u:p@ss@w0rd@host/db"))
+        for keep in ("./Qm9vS2V5MTIzNDU2Nzg5MGFiY2RlZmdoaWprbG1ub3BxcnN0", "~/Docs/Guides/Qm9vS2V5MTIzNDU2Nzg5MGFiY2R",
+                     "C:/Users/Alice/Projects/MyApp2/src/components/Header/index",
+                     "src/remote-ui/2026-11-30", "/src/remote-ui/2026-11-30/notes-v2",
+                     "mysql -u root -P 3306 db", "git push -p origin"):
+            self.assertEqual(ar.redact(keep), keep)
+
+    def test_read_session_backfills_when_much_is_new(self):
+        old = user("old")
+        self.file.write_text(old, encoding="utf-8")
+        first = ar.read_session(self.file, None, SID)
+        self.file.write_text(old + user("x" * 1000) * 3000 + user("last"), encoding="utf-8")   # > 2 MB new
+        out = ar.read_session(self.file, first["cursor"], SID)
+        self.assertTrue(out.get("reset"))
+        self.assertEqual(out["entries"][-1]["text"], "last")
+        self.assertEqual(len(out["entries"]), ar.SESSION_ENTRIES)
+        self.assertTrue(all(e["text"] == "x" * 1000 for e in out["entries"][:-1]))   # no cut-off first line
+
+    def test_tail_only_when_file_is_huge(self):
+        big = user("old") + user("x" * 1000) * 3000 + user("last")
+        self.file.write_text(big, encoding="utf-8")
+        self.assertGreater(self.file.stat().st_size, ar.SESSION_TAIL)
+        self.turn_on()
+        data = self.feed()[1]
+        self.assertEqual(data["entries"][-1]["text"], "last")
+        self.assertNotIn("old", [e["text"] for e in data["entries"]])
+
+    def test_redaction(self):
+        text = ("key sk-abcdefghijklmnopqrstuvwx ghp_abcdefghijklmnopqrstuv AKIAABCDEFGHIJKLMNOP "
+                "http://h/#pair=TOKENVALUE hex deadbeefdeadbeefdeadbeefdeadbeef "
+                "b64 Qm9vS2V5MTIzNDU2Nzg5MGFiY2RlZmdoaWprbG1ub3A= plain words stay")
+        out = ar.redact(text)
+        for gone in ("sk-abc", "ghp_", "AKIA", "TOKENVALUE", "deadbeef", "Qm9v"):
+            self.assertNotIn(gone, out)
+        self.assertIn("plain words stay", out)
+        self.file.write_text(user(text), encoding="utf-8")
+        self.turn_on()
+        self.assertNotIn("TOKENVALUE", json.dumps(self.feed()[1]))
+
+    def test_read_session_fast_on_adversarial_replies(self):
+        import time
+        evil = "=a" * 2100 + ".b"
+        self.file.write_text("".join(user(evil) for _ in range(600)), encoding="utf-8")
+        t = time.perf_counter()
+        ar.read_session(self.file, None, SID)
+        self.assertLess(time.perf_counter() - t, 3.0)
+
+    def test_read_session_pages_through_many_new_entries(self):
+        old = user("old")
+        self.file.write_text(old, encoding="utf-8")
+        first = ar.read_session(self.file, None, SID)
+        self.file.write_text(old + "".join(user("m%d" % i) for i in range(400)), encoding="utf-8")
+        a = ar.read_session(self.file, first["cursor"], SID)
+        b = ar.read_session(self.file, a["cursor"], SID)
+        c = ar.read_session(self.file, b["cursor"], SID)
+        self.assertFalse(a.get("reset"))
+        self.assertEqual([e["text"] for e in a["entries"] + b["entries"]], ["m%d" % i for i in range(400)])
+        self.assertEqual(len(a["entries"]), ar.SESSION_ENTRIES)
+        self.assertEqual(c["entries"], [])
+
+    def test_more_is_set_while_entries_remain_and_skipped_after_a_huge_backlog(self):
+        old = user("old")
+        self.file.write_text(old, encoding="utf-8")
+        first = ar.read_session(self.file, None, SID)
+        self.assertNotIn("more", first)
+        self.file.write_text(old + "".join(user("m%d" % i) for i in range(400)), encoding="utf-8")
+        a = ar.read_session(self.file, first["cursor"], SID)
+        b = ar.read_session(self.file, a["cursor"], SID)
+        c = ar.read_session(self.file, b["cursor"], SID)
+        self.assertTrue(a.get("more"))
+        self.assertFalse(b.get("more") or c.get("more"))
+        self.assertNotIn("skipped", a)
+        self.file.write_text(old + user("y" * 1000) * 3000, encoding="utf-8")
+        big = ar.read_session(self.file, first["cursor"], SID)
+        self.assertTrue(big.get("reset") and big.get("skipped"))
+        self.assertNotIn("skipped", ar.read_session(self.file, None, SID))
+        self.assertNotIn("skipped", ar.read_session(self.file, "other:1:5", SID))
+
+    def test_backlog_over_the_pwa_cap_returns_only_the_newest_rows(self):
+        old = user("old")
+        self.file.write_text(old, encoding="utf-8")
+        first = ar.read_session(self.file, None, SID)
+        n = 1_900_000 // len(user("m00000"))
+        self.file.write_text(old + "".join(user("m%05d" % i) for i in range(n)), encoding="utf-8")
+        a = ar.read_session(self.file, first["cursor"], SID)
+        self.assertTrue(a.get("skipped"))
+        self.assertFalse(a.get("more") or a.get("reset"))
+        self.assertEqual(len(a["entries"]), ar.SESSION_KEEP)
+        self.assertEqual(a["entries"][-1]["text"], "m%05d" % (n - 1))
+        self.assertEqual(ar.read_session(self.file, a["cursor"], SID)["entries"], [])
+
+    def test_discovery_is_exact_and_contained(self):
+        self.assertEqual(ar.find_transcript(SID), None)
+        self.file.write_text(user("x"), encoding="utf-8")
+        self.assertEqual(ar.find_transcript(SID), self.file)
+        for bad in ("", "../x", "a/b", "abc", "..", "abcdef123456.jsonl", "a" * 129, "abcdef12 34", "abcdef12\n"):
+            self.assertIsNone(ar.find_transcript(bad), bad)
+        deep = self.dir / "deeper"
+        deep.mkdir()
+        (deep / "feedface1234.jsonl").write_text("{}", encoding="utf-8")
+        self.assertIsNone(ar.find_transcript("feedface1234"))   # one level only
+
+    def test_links_are_refused(self):
+        outside = self.tmp / "outside"
+        outside.mkdir()
+        (outside / "feedface1234.jsonl").write_text(user("LEAK"), encoding="utf-8")
+        try:
+            os.symlink(outside, self.cfg / "projects" / "linkdir", target_is_directory=True)
+            os.symlink(outside / "feedface1234.jsonl", self.dir / "feedface1234.jsonl")
+        except (OSError, NotImplementedError):
+            self.skipTest("symlinks not available")
+        self.assertIsNone(ar.find_transcript("feedface1234"))
+        self.file.write_text(user("x"), encoding="utf-8")
+        self.assertEqual(ar.find_transcript(SID), self.file)
+
+
+class SessionDocsAndStrings(unittest.TestCase):
+    def test_every_language_has_the_session_strings(self):
+        app = HERE.parent / "web" / "app.js"
+        got = json.loads(run_node(
+            "const s=require('fs').readFileSync(process.argv[1],'utf8');"
+            "const I=eval('('+s.slice(s.indexOf('const I18N = {')+13, s.indexOf('\\n};', s.indexOf('const I18N = {'))+2)+')');"
+            "process.stdout.write(JSON.stringify(I))", app))
+        for lang, strings in got.items():
+            for key in ("session", "sessionEmpty", "sessionSkipped", "sessionNote", "sessionYou", "sessionClaude"):
+                self.assertTrue(strings.get(key), f"{lang}: {key}")
+            if lang != "en":
+                self.assertNotEqual(strings["sessionNote"], got["en"]["sessionNote"], lang)
+
+    def test_every_readme_mentions_the_session_view(self):
+        for f in sorted(HERE.parent.glob("README*.md")):
+            self.assertIn("/api/session", f.read_text(encoding="utf-8"), f.name)

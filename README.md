@@ -144,7 +144,8 @@ Without the plugin, autopilot installs its Stop hook into `~/.claude/settings.js
 
 **Also by Vobank:** [fresh-web](https://github.com/Vobank/fresh-web) (keyless, current web search and
 page reading) and [claude-arms](https://github.com/Vobank/claude-arms) (screenshots, mouse and keyboard
-on Windows, in a sandbox). All three install from the same `vobank` marketplace.
+on Windows, in a sandbox). All three install from the same `vobank` marketplace. Optional for the phone app:
+[vobank-wake](https://github.com/Vobank/vobank-wake) (`wake`, turn the PC on from anywhere).
 
 ## Why
 
