@@ -954,6 +954,13 @@ case "$OUT" in *"[fresh-web] region; [arms] allow_host, target"*"weaken host saf
 rm -f "$H/.claude/vobank.conf"
 fdoc CLAUDE_CONFIG_DIR=rel
 case "$OUT" in *"CLAUDE_CONFIG_DIR is a relative path (rel): fresh-web and arms read no family profile"*) ok "family profile: a relative CLAUDE_CONFIG_DIR is reported" ;; *) bad "family profile relative" "$OUT" ;; esac
+# configparser reads "[arms]#x" as the arms section (the header is a prefix match): so does the doctor
+printf '[fresh-web]\nregion=x\n[arms]#x\nallow_host_shell=1\n' > "$H/.claude/vobank.conf"; fdoc
+case "$OUT" in *"[arms] allow_host_shell"*"weaken host safety: allow_host_shell"*) ok "family profile: '[arms]#x' is the arms section" ;; *) bad "family profile [arms]#x" "$OUT" ;; esac
+# "~/…" is not relative: the products expand it, and so does the doctor
+mkdir -p "$H/cfg"; mv "$H/.claude/vobank.conf" "$H/cfg/vobank.conf"; fdoc 'CLAUDE_CONFIG_DIR=~/cfg'
+case "$OUT" in *"relative path"*) bad "family profile ~" "$OUT" ;; *"[arms] allow_host_shell"*) ok "family profile: CLAUDE_CONFIG_DIR=~/cfg is read from the home folder" ;; *) bad "family profile ~ read" "$OUT" ;; esac
+rm -f "$H/cfg/vobank.conf"
 doc_case; doc; case "$OUT" in *"family ("*) bad "no --family" "section printed without the flag: $OUT" ;; *) ok "without --family the report is unchanged (no family section)" ;; esac
 # Exit code: the family section only warns.
 fam_case; fdoc; [ "$CODE" = 0 ] && ok "family: warnings never fail the doctor (exit 0)" || bad "family exit" "exit $CODE: $OUT"
