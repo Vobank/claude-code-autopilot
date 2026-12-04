@@ -208,3 +208,4 @@ code.link { display: block; overflow-wrap: anywhere; font-size: 12px; background
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { transition: none !important; animation: none !important; scroll-behavior: auto !important; }
 }
+.fe.skipped { color: var(--muted); font-style: italic; }

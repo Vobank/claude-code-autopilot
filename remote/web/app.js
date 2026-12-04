@@ -1293,10 +1293,11 @@ async function pollSession(ses, id) {
     const q = ses._cursor ? '&after=' + encodeURIComponent(ses._cursor) : '';
     const data = await api('/api/session?id=' + encodeURIComponent(id) + q);
     if (data.reset) { feed.replaceChildren(); ses._n = 0; }
+    const stick = feed.scrollHeight - feed.scrollTop - feed.clientHeight < 40;   // the reader is at the bottom
+    const h0 = feed.scrollHeight, top0 = feed.scrollTop;
     if (data.skipped) feed.append(el('div', 'fe skipped', t('sessionSkipped')));
     more = data.more === true;
     if (typeof data.cursor === 'string') ses._cursor = data.cursor;
-    const stick = feed.scrollHeight - feed.scrollTop - feed.clientHeight < 40;   // the reader is at the bottom
     const items = (data.entries || []).map(e => {
       const row = el('div', 'fe ' + e.role);
       const who = e.role === 'user' ? t('sessionYou') : e.role === 'assistant' ? t('sessionClaude') : '';
@@ -1306,7 +1307,9 @@ async function pollSession(ses, id) {
     });
     feed.append(...items);
     ses._n = (ses._n || 0) + items.length;
-    while (feed.children.length > 400) feed.firstChild.remove();
+    let cut = 0;
+    while (feed.children.length > 400) { cut += feed.firstChild.offsetHeight; feed.firstChild.remove(); }
+    if (!stick && !data.reset && cut) feed.scrollTop = Math.max(0, top0 - cut);   // keep the scroll anchor of a reader who scrolled up
     if (!feed.children.length) feed.append(el('p', 'muted small fempty', t('sessionEmpty')));
     else if (items.length) feed.querySelectorAll('.fempty').forEach(x => x.remove());
     if (items.length && stick) feed.scrollTop = feed.scrollHeight;
