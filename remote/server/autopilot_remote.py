@@ -536,11 +536,17 @@ _SECRETS = [re.compile(p) for p in (
     r"\bAIza[A-Za-z0-9_-]{30,}",
     r"(?s)-----BEGIN [A-Z ]*PRIVATE KEY-----.*?(?:-----END [A-Z ]*PRIVATE KEY-----|\Z)",
     r"\b[0-9A-Fa-f]{32,}\b",
-    r"(?<![A-Za-z0-9+/=_-])(?=[A-Za-z+/_-]*\d)(?=[0-9+/_-]*[A-Za-z])[A-Za-z0-9+/_-]{32,}={0,2}(?![A-Za-z0-9+/=_-])",
 )]
+# long mixed letter+digit tokens; never a piece of a path (neighbours / or \\) and never plain kebab/snake-case words
+_LONG_TOKEN = re.compile(r"(?<![A-Za-z0-9+/\\=_.-])(?=[A-Za-z+_-]*\d)(?=[0-9+_-]*[A-Za-z])[A-Za-z0-9+_-]{32,}={0,2}(?![A-Za-z0-9+/\\=_-])")
+_WORDISH = re.compile(r"[a-z]+[0-9]{0,4}|[0-9]{1,4}")
 # values after NAME=value / NAME: value (NAME mentions a secret word), scheme://user:pass@, Bearer tokens
-_ASSIGNED = re.compile(r"""(?i)\b([A-Za-z0-9_.-]*(?:KEY|SECRET|TOKEN|PASSWORD|PASSWD|PWD|CREDENTIAL|AUTH)[A-Za-z0-9_.-]*"""
-                       r"""["']?\s*[=:]\s*)(?:(?:Bearer|Basic)\s+)?("[^"\n]*"|'[^'\n]*'|[^\s"',;&<>]+)""")
+_ASSIGNED = re.compile(r"""(?i)\b([A-Za-z0-9_.-]*(?:KEY|SECRET|TOKEN|PASSWORD|PASSWD|PWD|CREDENTIAL|(?<![A-Za-z])PASS(?![A-Za-z])"""
+                       r"""|(?<![A-Za-z])AUTH(?:ORIZATION)?(?![A-Za-z]))[A-Za-z0-9_.-]*"""
+                       r"""["']?\s*[=:]\s*)(?:(?:Bearer|Basic|Token|Digest|Negotiate)\s+)?("[^"\n]*"|'[^'\n]*'|[^\s"',;&<>]+)""")
+_RU_SECRET = re.compile(r"""(?i)\b((?:парол|токен|секрет)\w*["']?\s*[=:]\s*)("[^"\n]*"|'[^'\n]*'|[^\s"',;&<>]+)""")
+_FLAG_SECRET = re.compile(r"""(?i)(--(?:[a-z0-9]+-)*(?:password|passwd|pass|token|secret|api-?key)\s+)(?!-)("[^"\n]*"|'[^'\n]*'|\S+)""")
+_CURL_USER = re.compile(r"""(?i)(\bcurl\b[^\n]*?\s(?:-u|--user)[\s=]+["']?[^\s:"']+:)[^\s"']+""")
 _URL_PASS = re.compile(r"(\b[A-Za-z][A-Za-z0-9+.-]*://[^\s/:@]*:)[^\s/@]+@")
 _BEARER = re.compile(r"(?i)\b(Bearer\s+)[A-Za-z0-9._~+/=-]{6,}")
 
@@ -550,10 +556,20 @@ def redact(text: str) -> str:
     keys, private keys, long hex and base64-like tokens."""
     text = _URL_PASS.sub(r"\1***@", text)
     text = _BEARER.sub(r"\1***", text)
+    text = _CURL_USER.sub(r"\1***", text)
+    text = _FLAG_SECRET.sub(lambda m: m.group(1) + "***", text)
     text = _ASSIGNED.sub(lambda m: m.group(1) + "***", text)
+    text = _RU_SECRET.sub(lambda m: m.group(1) + "***", text)
     for rx in _SECRETS:
         text = rx.sub("[hidden]", text)
-    return text
+    return _LONG_TOKEN.sub(_mask_long, text)
+
+
+def _mask_long(m: "re.Match[str]") -> str:
+    tok = m.group(0)
+    if ("-" in tok or "_" in tok) and all(_WORDISH.fullmatch(p) for p in re.split(r"[-_]+", tok.strip("-_")) if p):
+        return tok   # an ordinary identifier (kebab/snake-case words and short numbers), not a secret
+    return "[hidden]"
 
 
 def _feed_text(text: str) -> str:
@@ -577,10 +593,20 @@ def session_entries(raw: bytes) -> List[Dict[str, Any]]:
             continue
         kind = rec.get("type")
         msg = rec.get("message")
-        if kind not in ("user", "assistant") or not isinstance(msg, dict):
-            continue
         ts = rec.get("timestamp")
         ts = ts[:40] if isinstance(ts, str) else None
+        if kind == "attachment":
+            # what the user typed while Claude was working; other origins (peers, task notices) are not theirs
+            att = rec.get("attachment")
+            org = att.get("origin") if isinstance(att, dict) else None
+            if isinstance(att, dict) and att.get("type") == "queued_command" and isinstance(org, dict) \
+                    and org.get("kind") == "human" and isinstance(att.get("prompt"), str):
+                text = _HARNESS_BLOCKS.sub("", _SYSREM.sub("", att["prompt"])).strip()
+                if text and not text.startswith(_HARNESS_PREFIXES):
+                    out.append({"t": ts, "role": "user", "text": _feed_text(text)})
+            continue
+        if kind not in ("user", "assistant") or not isinstance(msg, dict):
+            continue
         content = msg.get("content")
         blocks = [{"type": "text", "text": content}] if isinstance(content, str) else content
         if not isinstance(blocks, list):
@@ -629,34 +655,52 @@ def find_transcript(session: str) -> Optional[Path]:
     return None
 
 
+def _file_id(st: os.stat_result) -> str:
+    return format(st.st_ino & (2 ** 64 - 1), "x") if st.st_ino else "0"
+
+
 def read_session(path: Path, cursor: Optional[str], session: str = "") -> Dict[str, Any]:
-    """The newest entries of a transcript, or those after `cursor` ("<session>:<byte offset>"; the reply's `cursor` is
-    the end of the last complete line read). A cursor of another session, or past the end (the file was replaced):
-    start over."""
+    """The newest entries of a transcript, or those after `cursor` ("<session>:<file id>:<byte offset>"; the reply's
+    `cursor` is the end of the last complete line read). A cursor of another session or file (replaced: another
+    inode), or past the end: start over. A first load reads back from the end until it has SESSION_ENTRIES entries
+    or SESSION_TAIL bytes, so a user line is usually in it."""
+    who = fid = None
     offset: Optional[int] = None
     if cursor is not None:
-        who, _, num = cursor.rpartition(":")
-        offset = int(num) if who == session and num.isdigit() else -1   # -1: not ours
+        parts = cursor.split(":")
+        offset = int(parts[-1]) if parts[-1].isdigit() else -1
+        if len(parts) == 3:
+            who, fid = parts[0], parts[1]
     try:
         with open(path, "rb") as fh:
-            size = os.fstat(fh.fileno()).st_size
-            reset = offset is not None and not 0 <= offset <= size
-            start = 0 if offset is None or reset else offset
-            if offset is None or reset:
-                start = max(0, size - SESSION_TAIL)
-            elif size - start > SESSION_TAIL:
-                start = size - SESSION_TAIL
-                reset = True
-            fh.seek(start)
-            raw = fh.read(size - start)
+            st = os.fstat(fh.fileno())
+            size, ident = st.st_size, _file_id(st)
+            ours = offset is not None and who == session and fid == ident and 0 <= offset <= size
+            reset = offset is not None and not ours
+            if ours and size - offset <= SESSION_TAIL:
+                start, window = offset, size - offset
+            else:
+                start, window = max(0, size - SESSION_TAIL), None
+                reset = reset or ours   # ours but too much new data: the feed jumps ahead
+            while True:
+                if window is None:
+                    window = 256 * 1024
+                    start = max(0, size - window)
+                fh.seek(start)
+                raw = fh.read(size - start)
+                cut = raw.rfind(b"\n") + 1            # an unfinished last line waits for the next poll
+                raw, end = raw[:cut], start + cut
+                if start > 0 and not ours:
+                    nl = raw.find(b"\n")               # we landed mid-line: drop the partial first line
+                    raw = raw[nl + 1:] if nl >= 0 else b""
+                entries = session_entries(raw)
+                if ours or len(entries) >= SESSION_ENTRIES or start == 0 or size - start >= SESSION_TAIL:
+                    break
+                window = min(window * 4, SESSION_TAIL)
+                start = max(0, size - window)
     except OSError:
-        return {"entries": [], "cursor": cursor or f"{session}:0", "reason": "transcript unreadable"}
-    cut = raw.rfind(b"\n") + 1            # an unfinished last line waits for the next poll
-    raw, end = raw[:cut], start + cut
-    if start > 0 and (offset is None or reset):
-        nl = raw.find(b"\n")               # we landed mid-line: drop the partial first line
-        raw = raw[nl + 1:] if nl >= 0 else b""
-    out = {"entries": session_entries(raw)[-SESSION_ENTRIES:], "cursor": f"{session}:{end}"}
+        return {"entries": [], "cursor": cursor or f"{session}:0:0", "reason": "transcript unreadable"}
+    out = {"entries": entries[-SESSION_ENTRIES:], "cursor": f"{session}:{ident}:{end}"}
     if reset:
         out["reset"] = True
     return out
@@ -1253,7 +1297,7 @@ def make_handler(remote: Remote):
                                                       "decisions": project.decisions(f["owner"] if f else "")})
                 if url.path == "/api/session":
                     raw = parse_qs(url.query).get("after", [""])[0]
-                    if raw and not re.fullmatch(r"(?:[A-Za-z0-9_-]{8,128}:)?[0-9]{1,15}", raw):
+                    if raw and not re.fullmatch(r"(?:[A-Za-z0-9_-]{8,128}:[0-9a-f]{1,16}:)?[0-9]{1,15}", raw):
                         raise ApiError(HTTPStatus.BAD_REQUEST, "bad cursor", "bad_cursor")
                     out = remote.project(pid).session(raw or None)
                     return self._json(HTTPStatus.OK, dict(out, id=pid))
