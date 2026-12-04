@@ -16,7 +16,7 @@ these versions; this section becomes `[2.1.0]` on release.
   schemes, `--password x`, `curl -u user:pass`, Russian `пароль:`, vendor keys, long tokens; paths and ordinary words stay).
   The first load reads back until it has 200 entries or 2 MB; the cursor carries the session id and the file identity
   and restarts the feed when the file was replaced. Strings in all 12 languages.
-- The pairing page is reordered: the Android app and its QR code come first, the browser (PWA) way second. In the
+- The pairing page is reordered: the browser (PWA) QR code comes first, and the Android app and its QR code are under a toggle. In the
   Android app, `autopilotremote://` actions are accepted only from the bundled pages, never from the relay's page.
 
 ### Added (optional: turn the PC on, vobank-wake)
