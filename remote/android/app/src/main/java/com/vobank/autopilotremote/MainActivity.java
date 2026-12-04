@@ -26,7 +26,8 @@ import android.webkit.WebViewClient;
  * Optional extra: a wake relay (vobank-wake) is paired the same way with {@code vobank-wake://pair?url=&token=},
  * confirmed by the user, stored in the same private preferences. The "Turn on PC" button only opens the relay's own
  * page (which does the signed wake itself) in this WebView; nothing is signed here.
- * The WebView shows only the bundled pages; every other link opens in the browser. No JavaScript bridge.
+ * The WebView shows only the bundled pages and, after the "Turn on PC" button, the saved relay's own page; every
+ * other link opens in the browser. No JavaScript bridge.
  */
 public class MainActivity extends Activity {
     private static final String PREFS = "autopilot-remote";
@@ -131,9 +132,13 @@ public class MainActivity extends Activity {
             web.loadUrl(LOCAL + "#bad");
             return true;
         }
+        String current = savedWakeUrl();
+        String message = current == null || current.equals(origin)
+                ? getString(R.string.wake_message, Pairing.hostOf(origin))
+                : getString(R.string.wake_replace_message, Pairing.hostOf(current), Pairing.hostOf(origin));
         new AlertDialog.Builder(this)
                 .setTitle(R.string.wake_title)
-                .setMessage(getString(R.string.wake_message, Pairing.hostOf(origin)))
+                .setMessage(message)
                 .setPositiveButton(R.string.switch_yes, (d, w) -> {
                     prefs().edit().putString(KEY_WAKE_URL, origin).putString(KEY_WAKE_TOKEN, token).apply();
                     loadOffline();
@@ -145,7 +150,7 @@ public class MainActivity extends Activity {
     }
 
     private void loadOffline() {
-        web.loadUrl(LOCAL + "#offline");
+        web.loadUrl(LOCAL + "?t=" + System.currentTimeMillis() + "#offline");   // a new query: a real reload, never just a hash change
     }
 
     private void openWakeRelay() {

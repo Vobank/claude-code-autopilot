@@ -294,8 +294,14 @@
     Array.prototype.forEach.call(document.querySelectorAll('[data-t]'), function (el) { if (T[el.dataset.t]) el.textContent = T[el.dataset.t]; });
   }
   var mode = (location.hash || '#welcome').slice(1);
-  var section = document.getElementById(mode) || document.getElementById('welcome');
-  section.hidden = false;
+  function select() {
+    mode = (location.hash || '#welcome').slice(1);
+    var all = document.querySelectorAll('section');
+    for (var i = 0; i < all.length; i++) all[i].hidden = true;
+    (document.getElementById(mode) || document.getElementById('welcome')).hidden = false;
+  }
+  select();
+  window.addEventListener('hashchange', select);
   document.getElementById('go').addEventListener('click', function () {
     var raw = document.getElementById('link').value.trim();
     var m = /^(https?:\/\/[^\/#?]+)\/?[^#]*#pair=([A-Za-z0-9_-]{32,128})$/.exec(raw);

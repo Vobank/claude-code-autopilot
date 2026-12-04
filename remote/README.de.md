@@ -84,4 +84,4 @@ Ein ausgeschalteter Computer kann dem Handy nicht antworten. [vobank-wake](https
 
 Vollständige Dokumentation: [README.md (Englisch)](README.md)
 
-**Sitzungsansicht**: Der schreibgeschützte Abschnitt „Sitzung (live)“ jeder Projektkarte (`GET /api/session`, alle 3 s aktualisiert) zeigt, was Claude im Terminal tut: deine Eingaben, Claudes Antworten und eine Zeile pro Werkzeugaufruf (Name und Beschreibung). Befehlsausgaben, Dateiinhalte und Werkzeug-Eingaben werden absichtlich nicht gezeigt, denn dort liegen Geheimnisse; offensichtliche Schlüssel werden maskiert.
+**Sitzungsansicht**: Der schreibgeschützte Abschnitt „Sitzung (live)“ jeder Projektkarte (`GET /api/session`, alle 3 s aktualisiert) zeigt, was Claude im Terminal tut: deine Eingaben, Claudes Antworten und eine Zeile pro Werkzeugaufruf (Name und Beschreibung). Befehlsausgaben, Dateiinhalte und Werkzeug-Eingaben werden absichtlich nicht gezeigt, denn dort liegen Geheimnisse; offensichtliche Schlüssel werden maskiert. Bestmöglich: Claudes eigene Antworten können Dateiinhalte zitieren.

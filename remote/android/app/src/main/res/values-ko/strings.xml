@@ -9,4 +9,5 @@
     <string name="pair_message">앱을 %1$s에 연결할까요? 방금 내 컴퓨터에서 코드를 스캔한 경우에만 연결하세요.</string>
     <string name="wake_title">웨이크 릴레이를 저장할까요?</string>
     <string name="wake_message">%1$s을(를) PC를 켜는 릴레이로 저장할까요? 방금 그 코드를 직접 스캔한 경우에만 진행하세요.</string>
+    <string name="wake_replace_message">저장된 릴레이 %1$s을(를) %2$s(으)로 바꿀까요?</string>
 </resources>

@@ -524,18 +524,33 @@ SESSION_TEXT = 4000              # characters of one text
 _SYSREM = re.compile(r"<system-reminder>.*?(?:</system-reminder>|\Z)", re.S)
 # User-role entries Claude Code writes itself (background-task notices, helper hand-backs, slash-command echoes)
 _HARNESS_PREFIXES = ("<task-notification>", "Another Claude session sent a message", "<command-name>", "<local-command",
-                     "<command-message>", "Caveat: The messages below were generated")
+                     "<command-message>", "Caveat: The messages below were generated",
+                     "<bash-input>", "<bash-stdout>", "<bash-stderr>", "<user-prompt-submit-hook>")
+# `!` bash mode and hook blocks are command output: cut out of longer texts as well
+_HARNESS_BLOCKS = re.compile(r"<(bash-input|bash-stdout|bash-stderr|user-prompt-submit-hook)>.*?(?:</\1>|\Z)", re.S)
 _SECRETS = [re.compile(p) for p in (
     r"#pair=[^\s&\"'<>]+",
     r"\bsk-[A-Za-z0-9_-]{16,}", r"\bgh[pousr]_[A-Za-z0-9]{20,}", r"\bgithub_pat_[A-Za-z0-9_]{20,}",
     r"\b(?:AKIA|ASIA)[A-Z0-9]{16}\b",
+    r"\bglpat-[A-Za-z0-9_-]{16,}", r"\bxox[abp]-[A-Za-z0-9-]{10,}", r"\b[sr]k_(?:live|test)_[A-Za-z0-9]{8,}",
+    r"\bAIza[A-Za-z0-9_-]{30,}",
+    r"(?s)-----BEGIN [A-Z ]*PRIVATE KEY-----.*?(?:-----END [A-Z ]*PRIVATE KEY-----|\Z)",
     r"\b[0-9A-Fa-f]{32,}\b",
     r"(?<![A-Za-z0-9+/=_-])(?=[A-Za-z+/_-]*\d)(?=[0-9+/_-]*[A-Za-z])[A-Za-z0-9+/_-]{32,}={0,2}(?![A-Za-z0-9+/=_-])",
 )]
+# values after NAME=value / NAME: value (NAME mentions a secret word), scheme://user:pass@, Bearer tokens
+_ASSIGNED = re.compile(r"""(?i)\b([A-Za-z0-9_.-]*(?:KEY|SECRET|TOKEN|PASSWORD|PASSWD|PWD|CREDENTIAL|AUTH)[A-Za-z0-9_.-]*"""
+                       r"""["']?\s*[=:]\s*)(?:(?:Bearer|Basic)\s+)?("[^"\n]*"|'[^'\n]*'|[^\s"',;&<>]+)""")
+_URL_PASS = re.compile(r"(\b[A-Za-z][A-Za-z0-9+.-]*://[^\s/:@]*:)[^\s/@]+@")
+_BEARER = re.compile(r"(?i)\b(Bearer\s+)[A-Za-z0-9._~+/=-]{6,}")
 
 
 def redact(text: str) -> str:
-    """Mask obvious secrets: pairing fragments, sk-/ghp_/AKIA keys, long hex and base64-like tokens."""
+    """Mask obvious secrets (best effort): NAME=value pairs, URL passwords, Bearer tokens, pairing fragments, vendor
+    keys, private keys, long hex and base64-like tokens."""
+    text = _URL_PASS.sub(r"\1***@", text)
+    text = _BEARER.sub(r"\1***", text)
+    text = _ASSIGNED.sub(lambda m: m.group(1) + "***", text)
     for rx in _SECRETS:
         text = rx.sub("[hidden]", text)
     return text
@@ -557,7 +572,8 @@ def session_entries(raw: bytes) -> List[Dict[str, Any]]:
             rec = json.loads(line.decode("utf-8", "replace"))
         except ValueError:
             continue
-        if not isinstance(rec, dict) or rec.get("isSidechain") or rec.get("isMeta"):
+        if not isinstance(rec, dict) or rec.get("isSidechain") or rec.get("isMeta") \
+                or rec.get("isCompactSummary") or rec.get("isVisibleInTranscriptOnly"):
             continue
         kind = rec.get("type")
         msg = rec.get("message")
@@ -574,7 +590,7 @@ def session_entries(raw: bytes) -> List[Dict[str, Any]]:
                 continue
             bt = b.get("type")
             if bt == "text" and isinstance(b.get("text"), str):
-                text = _SYSREM.sub("", b["text"]).strip()
+                text = _HARNESS_BLOCKS.sub("", _SYSREM.sub("", b["text"])).strip()
                 if kind == "user" and text.startswith(_HARNESS_PREFIXES):
                     continue   # background-task notices and helper reports: Claude Code's, not the user's words
                 if text:
@@ -613,15 +629,20 @@ def find_transcript(session: str) -> Optional[Path]:
     return None
 
 
-def read_session(path: Path, cursor: Optional[int]) -> Dict[str, Any]:
-    """The newest entries of a transcript, or those after `cursor` (a byte offset; the reply's `cursor` is the end of
-    the last complete line read). A cursor past the end means the file was replaced: start over."""
+def read_session(path: Path, cursor: Optional[str], session: str = "") -> Dict[str, Any]:
+    """The newest entries of a transcript, or those after `cursor` ("<session>:<byte offset>"; the reply's `cursor` is
+    the end of the last complete line read). A cursor of another session, or past the end (the file was replaced):
+    start over."""
+    offset: Optional[int] = None
+    if cursor is not None:
+        who, _, num = cursor.rpartition(":")
+        offset = int(num) if who == session and num.isdigit() else -1   # -1: not ours
     try:
         with open(path, "rb") as fh:
             size = os.fstat(fh.fileno()).st_size
-            reset = cursor is not None and cursor > size
-            start = 0 if cursor is None or reset else cursor
-            if cursor is None or reset:
+            reset = offset is not None and not 0 <= offset <= size
+            start = 0 if offset is None or reset else offset
+            if offset is None or reset:
                 start = max(0, size - SESSION_TAIL)
             elif size - start > SESSION_TAIL:
                 start = size - SESSION_TAIL
@@ -629,13 +650,13 @@ def read_session(path: Path, cursor: Optional[int]) -> Dict[str, Any]:
             fh.seek(start)
             raw = fh.read(size - start)
     except OSError:
-        return {"entries": [], "cursor": cursor or 0, "reason": "transcript unreadable"}
+        return {"entries": [], "cursor": cursor or f"{session}:0", "reason": "transcript unreadable"}
     cut = raw.rfind(b"\n") + 1            # an unfinished last line waits for the next poll
     raw, end = raw[:cut], start + cut
-    if start > 0 and (cursor is None or reset):
+    if start > 0 and (offset is None or reset):
         nl = raw.find(b"\n")               # we landed mid-line: drop the partial first line
         raw = raw[nl + 1:] if nl >= 0 else b""
-    out = {"entries": session_entries(raw)[-SESSION_ENTRIES:], "cursor": end}
+    out = {"entries": session_entries(raw)[-SESSION_ENTRIES:], "cursor": f"{session}:{end}"}
     if reset:
         out["reset"] = True
     return out
@@ -710,7 +731,7 @@ class Project:
             d["request_state"] = r["state"] if r else None
         return items
 
-    def session(self, cursor: Optional[int]) -> Dict[str, Any]:
+    def session(self, cursor: Optional[str]) -> Dict[str, Any]:
         """Read-only feed of the owning session's transcript (see read_session)."""
         f = self.flag()
         if f is None:
@@ -720,7 +741,7 @@ class Project:
         path = find_transcript(f["owner"])
         if path is None:
             return {"entries": [], "reason": "transcript of the session not found"}
-        return read_session(path, cursor)
+        return read_session(path, cursor, f["owner"])
 
     def log(self) -> str:
         return (_read_tail(self.state / "log.md", MAX_LOG) or "") if self.state_ok else ""
@@ -1232,9 +1253,9 @@ def make_handler(remote: Remote):
                                                       "decisions": project.decisions(f["owner"] if f else "")})
                 if url.path == "/api/session":
                     raw = parse_qs(url.query).get("after", [""])[0]
-                    if raw and not (raw.isascii() and raw.isdigit() and len(raw) <= 15):
+                    if raw and not re.fullmatch(r"(?:[A-Za-z0-9_-]{8,128}:)?[0-9]{1,15}", raw):
                         raise ApiError(HTTPStatus.BAD_REQUEST, "bad cursor", "bad_cursor")
-                    out = remote.project(pid).session(int(raw) if raw else None)
+                    out = remote.project(pid).session(raw or None)
                     return self._json(HTTPStatus.OK, dict(out, id=pid))
                 self._json(HTTPStatus.OK, {"id": pid, "log": remote.project(pid).log()})
             except ApiError as e:
