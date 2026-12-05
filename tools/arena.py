@@ -13,7 +13,7 @@ Layout of a run directory (only workspace/ is ever shown to the agent):
     run.json  prompt.md  workspace/  result.json (run)  score.json (score)
 Hidden tests are never copied into workspace/; score copies the workspace elsewhere first.
 """
-import argparse, contextlib, hashlib, json, math, os, shutil, statistics, subprocess, sys, tempfile, time
+import argparse, contextlib, hashlib, json, math, os, re, shutil, statistics, subprocess, sys, tempfile, time
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 REPO = os.path.dirname(HERE)
@@ -474,10 +474,26 @@ def find_claude():
     return exe
 
 
+_CONF_LINE = re.compile(r"[a-z_]{1,40}=[A-Za-z0-9_.,: -]{0,200}")
+
+
+def check_conf(conf, use_real_config):
+    """``--conf KEY=VALUE`` lines for the run's own autopilot.conf (e.g. lanes=3). Only with the temporary config:
+    the Arena never writes into your real ~/.claude."""
+    conf = list(conf or [])
+    if conf and use_real_config:
+        raise ArenaError("--conf needs the temporary config; it is refused with --use-real-config")
+    for c in conf:
+        if not _CONF_LINE.fullmatch(c):
+            raise ArenaError("--conf %r is not KEY=VALUE (lower-case key, plain value)" % c)
+    return conf
+
+
 def run(run_dir, model=None, max_turns=None, max_budget_usd=None, timeout=3 * 3600,
         accept_cost=False, dry_run=True, out=print, total_cap_usd=DEFAULT_CAP_USD, use_real_config=False,
-        hard_max_usd=MAX_CAP_USD, minutes=DEFAULT_AUTOPILOT_MINUTES):
+        hard_max_usd=MAX_CAP_USD, minutes=DEFAULT_AUTOPILOT_MINUTES, conf=None):
     run_dir = os.path.abspath(run_dir)
+    conf = check_conf(conf, use_real_config)
     meta = _read_json(os.path.join(run_dir, "run.json"))
     ws = os.path.join(run_dir, "workspace")
     check_no_leak(meta["task"], ws)
@@ -494,11 +510,13 @@ def run(run_dir, model=None, max_turns=None, max_budget_usd=None, timeout=3 * 36
         return None
     if not model:
         raise ArenaError("--model is required for paid runs (results are grouped by model)")
-    if not use_real_config and not (os.environ.get("ANTHROPIC_API_KEY") or os.environ.get("ANTHROPIC_AUTH_TOKEN")):
+    if not use_real_config and not any(os.environ.get(k) for k in
+                                       ("ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN", "CLAUDE_CODE_OAUTH_TOKEN")):
         # the run gets an empty temporary config, so without a key it cannot log in; refuse before reserving budget
-        raise ArenaError("no ANTHROPIC_API_KEY: runs use an empty temporary Claude Code config and are not logged in. "
-                         "Give the key to this command only (see 'Authentication' in arena/README.md) "
-                         "or pass --use-real-config to use your own login")
+        raise ArenaError("no ANTHROPIC_API_KEY or CLAUDE_CODE_OAUTH_TOKEN: runs use an empty temporary Claude Code config "
+                         "and are not logged in. Give an API key, or a subscription token from 'claude setup-token', to "
+                         "this command only (see 'Authentication' in arena/README.md), or pass --use-real-config to use "
+                         "your own login")
     root = os.path.dirname(run_dir)
     key = "%s#%d" % (os.path.basename(run_dir), time.time_ns())
     exe = find_claude()
@@ -512,11 +530,17 @@ def run(run_dir, model=None, max_turns=None, max_budget_usd=None, timeout=3 * 36
             home = os.path.join(tmp, "home")
             os.makedirs(home)
             env.update(CLAUDE_CONFIG_DIR=os.path.join(home, ".claude"), HOME=home, USERPROFILE=home)
+            if conf:
+                os.makedirs(os.path.join(home, ".claude"), exist_ok=True)
+                with open(os.path.join(home, ".claude", "autopilot.conf"), "w", encoding="utf-8") as f:
+                    f.write("".join(c + "\n" for c in conf))
         plugin = copy_plugin(os.path.join(tmp, "plugin")) if meta["arm"] == "with" else None
         if plugin:  # the skill raises the block cap only for NEW sessions; an arena run is always the first one
             env["CLAUDE_CODE_STOP_HOOK_BLOCK_CAP"] = "1000"
         cmd = build_command(prompt, meta["arm"], model, max_turns, budget, plugin, exe, minutes=minutes)
         meta["model"] = model
+        if conf:
+            meta["conf"] = conf
         _write_json(os.path.join(run_dir, "run.json"), meta)
         t0 = time.time()
         try:
@@ -881,6 +905,8 @@ def main(argv=None):
     p.add_argument("--timeout", type=int, default=3 * 3600)
     p.add_argument("--minutes", type=int, default=DEFAULT_AUTOPILOT_MINUTES,
                    help="the 'with' arm's autopilot deadline in minutes (default %(default)s)")
+    p.add_argument("--conf", action="append", metavar="KEY=VALUE",
+                   help="a line for the run's own autopilot.conf, e.g. lanes=3 (repeatable; temporary config only)")
     p.add_argument("--dry-run", action="store_true", help="print the command only (the default without --i-accept-cost)")
     p.add_argument("--i-accept-cost", action="store_true")
     p = sub.add_parser("score"); p.add_argument("run_dir")
@@ -898,7 +924,7 @@ def main(argv=None):
             for rd in a.run_dir:  # one failure (cap, unknown cost) stops the whole batch
                 rec = run(rd, a.model, a.max_turns, a.max_budget_usd, a.timeout, a.i_accept_cost, a.dry_run,
                           total_cap_usd=a.total_cap_usd, use_real_config=a.use_real_config,
-                          hard_max_usd=a.hard_max_usd, minutes=a.minutes)
+                          hard_max_usd=a.hard_max_usd, minutes=a.minutes, conf=a.conf)
                 if rec:
                     print(json.dumps(rec))
         elif a.cmd == "score":

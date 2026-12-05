@@ -65,12 +65,22 @@ ANTHROPIC_API_KEY="$(cat ~/arena-key.txt)" python tools/arena.py run <run-dir>..
 $env:ANTHROPIC_API_KEY = Get-Content ~\arena-key.txt; python tools/arena.py run <run-dir>... --model sonnet --i-accept-cost; Remove-Item Env:ANTHROPIC_API_KEY
 ```
 
+**On your subscription instead of an API key:** run `claude setup-token` once (it opens the browser and prints a
+long-lived token for your Claude subscription), keep it where only you can read it, and give it to the Arena process
+the same way as `CLAUDE_CODE_OAUTH_TOKEN` (and no `ANTHROPIC_API_KEY`: a key wins over the token). The runs still use
+the empty temporary config (your own plugins, settings and memory stay out), the costs in the report are then
+Claude Code's estimates, and every run counts against your plan's 5-hour and weekly limits. As with a key, the agent inside a run
+can read the token.
+
 - **Do not set it globally** (`setx`, system environment, shell profile): Claude Code prefers `ANTHROPIC_API_KEY`
   over your subscription login, so your everyday sessions would quietly start billing the API.
 - The child `claude` process receives the key and the agent inside a run has unsandboxed Bash, so the model
   can read it. Use a key made for the Arena with a spend limit set on the billing page, and revoke it afterwards.
 - Spend is billed to that key's account; the `--total-cap-usd` guard below caps what the Arena itself starts.
 - `--use-real-config` instead runs on your own `~/.claude` login (subscription), without the isolation above.
+- `--conf KEY=VALUE` (repeatable) writes that line into the run's own temporary `autopilot.conf`, e.g. `--conf lanes=1`
+  against `--conf lanes=3` to compare sequential work with parallel helper agents; recorded in `run.json` as `conf`;
+  refused with `--use-real-config` (the Arena never writes into your real config).
 
 ## Cost control (hard stop)
 
