@@ -4,6 +4,11 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions follo
 
 ## [Unreleased]
 
+### Changed (CI)
+
+- The macOS job left the push checks: macOS is not supported yet (issue #2), and its known failures marked every commit
+  red. It now runs on demand in its own workflow (`macos.yml`) until it passes.
+
 ## [2.1.0] — 2026-12-05
 
 **macOS is not supported in this release** (bash 3.2 fails 11 checks, see issue #2); Windows and Linux pass the

@@ -1,0 +1,24 @@
+name: macos
+
+# macOS is not supported yet: bash 3.2 and the BSD tools fail some checks (issue #2). This workflow runs the suite there
+# on demand (Actions > macos > Run workflow) so the fixes can be verified; it joins tests.yml once it passes.
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    name: Tests (macos-latest, bash 3.2)
+    runs-on: macos-latest
+    timeout-minutes: 45
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v6
+      - name: Run tests with the system bash 3.2
+        run: /bin/bash --version | head -1 && TEST_BASH=/bin/bash bash tests/run.sh
+      - name: Phone app server tests (autopilot-remote)
+        run: python3 -m unittest discover -s remote/tests -v

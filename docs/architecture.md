@@ -40,7 +40,7 @@ model's decision based on the skill description — covered by the activation ev
 | # | Attribute | Scenario |
 |---|---|---|
 | 1 | Safety | A session that did not start autopilot is never held by the hook; a stuck run switches itself off after `idle_limit` (default 3) stop attempts without progress (a log change and, in git projects, a repository change); nothing irreversible happens without the user. |
-| 2 | Reliability / portability | The hook produces valid JSON and exits 0 for any project path (spaces, quotes, backslashes, Cyrillic), any stdin (missing, empty, garbage), CRLF files, on Linux, macOS (BSD tools) and Windows Git Bash — verified by `tests/run.sh` in CI on all three. |
+| 2 | Reliability / portability | The hook produces valid JSON and exits 0 for any project path (spaces, quotes, backslashes, Cyrillic), any stdin (missing, empty, garbage), CRLF files, on Linux, macOS (BSD tools) and Windows Git Bash — verified by `tests/run.sh` in CI on Linux and Windows; macOS has known failures (issue #2) and runs on demand (`macos.yml`). |
 | 3 | Output quality | A run produces an explicit bar, a sized architecture artefact, micro-designs, verified commits and an honest readiness estimate — specified in the skill and its references. |
 | 4 | Token economy | The always-on cost stays ≈ 350 tokens (`claude plugin details`); the main skill body loads only on activation; references load on demand; mechanical work goes to haiku. |
 | 5 | Zero-dependency install | One `/plugin install` line; nothing beyond bash and coreutils at runtime (no jq, Python or Node required by the hook). |
