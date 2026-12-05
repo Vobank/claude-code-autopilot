@@ -195,12 +195,12 @@ save() {   # save: writes LINES atomically; over MAXSTORE the oldest live lesson
 }
 
 LOCK=""
-lock() {   # mkdir lock around load-modify-save; 10 s of retries, a lock older than 60 s is stale
+lock() {   # mkdir lock around load-modify-save; 60 s of retries (six runs stopping at once on a slow machine took over 10 s), a lock older than 60 s is stale
   local i=0
   mkdir -p "$(dirname "$store")" 2>/dev/null || return 1
   while ! mkdir "$store.lock" 2>/dev/null; do
     i=$((i + 1))
-    if [ "$i" -ge 100 ]; then return 1; fi
+    if [ "$i" -ge 600 ]; then return 1; fi
     if [ $((i % 10)) = 0 ] && [ -n "$(find "$store.lock" -maxdepth 0 -mmin +1 2>/dev/null)" ]; then rmdir "$store.lock" 2>/dev/null; fi
     sleep 0.1 2>/dev/null || sleep 1
   done
