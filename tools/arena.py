@@ -504,7 +504,7 @@ def run(run_dir, model=None, max_turns=None, max_budget_usd=None, timeout=3 * 36
         return None
     if not model:
         raise ArenaError("--model is required for paid runs (results are grouped by model)")
-    if not use_real_config and not (os.environ.get("ANTHROPIC_API_KEY") or os.environ.get("ANTHROPIC_AUTH_TOKEN")):
+    if not use_real_config and not any(os.environ.get(k) for k in ("ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN", "CLAUDE_CODE_OAUTH_TOKEN")):
         # the run gets an empty temporary config, so without a key it cannot log in; refuse before reserving budget
         raise ArenaError("no ANTHROPIC_API_KEY: runs use an empty temporary Claude Code config and are not logged in. "
                          "Give the key to this command only (see 'Authentication' in arena/README.md) "
@@ -655,7 +655,7 @@ def judge(run_dir, model=None, max_budget_usd=None, timeout=1800, accept_cost=Fa
         return None
     if not model:
         raise ArenaError("--model is required for a paid judgement")
-    if not use_real_config and not (os.environ.get("ANTHROPIC_API_KEY") or os.environ.get("ANTHROPIC_AUTH_TOKEN")):
+    if not use_real_config and not any(os.environ.get(k) for k in ("ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN", "CLAUDE_CODE_OAUTH_TOKEN")):
         raise ArenaError("no ANTHROPIC_API_KEY: judging uses an empty temporary Claude Code config and is not "
                          "logged in. Give the key to this command only or pass --use-real-config")
     root = os.path.dirname(run_dir)
