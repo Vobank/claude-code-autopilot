@@ -97,7 +97,11 @@ while ! mkdir "$lk" 2>/dev/null; do
 done
 # The lock is released only while it is still this helper's (a lock another helper has taken over is not touched).
 trap 'lockpid "$lk"; if [ "$R" = "$$" ]; then rm -f "$lk/pid"; rmdir "$lk" 2>/dev/null; fi' EXIT
-printf '%s\n' "$$" > "$lk/pid" 2>/dev/null || { rmdir "$lk" 2>/dev/null; die "cannot write the pid file in $(q "$lk")"; }
+# A failed write never removes the folder: it may already be another helper's fresh lock (one that took this one over
+# between the mkdir and this write); a pid-less lock older than a minute is taken over anyway.
+printf '%s\n' "$$" > "$lk/pid" 2>/dev/null || {
+  [ -d "$lk" ] || die "another autopilot-worktree.sh took this helper's lock $(q "$lk") over: nothing was changed by this one; run again"
+  die "cannot write the pid file in $(q "$lk") (if no autopilot-worktree.sh is running, delete that folder)"; }
 mine() {   # before every change: the lock is still this helper's
   lockpid "$lk"; [ "$R" = "$$" ] || die "another autopilot-worktree.sh took this helper's lock $(q "$lk") over: nothing was changed by this one; run again"
 }
