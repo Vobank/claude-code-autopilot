@@ -72,7 +72,9 @@ mkdir -p "$d" 2>/dev/null || die "cannot create $(q "$d")"
 lk="$d/.wtlock"; tries=0
 lockpid() { R=""; { [ -f "$1/pid" ] && [ ! -L "$1/pid" ]; } && IFS= read -r -n 32 R < "$1/pid"; R="${R//[!0-9]/}"; }
 while ! mkdir "$lk" 2>/dev/null; do
-  { [ -L "$lk" ] || { [ -e "$lk" ] && [ ! -d "$lk" ]; }; } && die "$(q "$lk") is not autopilot's lock folder: foreign state"
+  # one test per type, each true only while such a thing exists: "-e and not -d" saw a lock folder that another helper
+  # was moving away in between as a foreign file
+  { [ -L "$lk" ] || [ -f "$lk" ] || [ -p "$lk" ] || [ -S "$lk" ] || [ -b "$lk" ] || [ -c "$lk" ]; } && die "$(q "$lk") is not autopilot's lock folder: foreign state"
   tries=$((tries + 1)); lockpid "$lk"; lpid="$R"
   if { [ -n "$lpid" ] && ! kill -0 "$lpid" 2>/dev/null; } || { [ -z "$lpid" ] && [ -n "$(find "$lk" -maxdepth 0 -mmin +1 2>/dev/null)" ]; }; then
     # Take over atomically: of several waiters only one `mv` of the lock folder succeeds (rm + rmdir would let a second
