@@ -6,7 +6,8 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions follo
 
 ## [2.1.0] — 2026-12-05
 
-Released together: autopilot 2.1.0 (the Stop hook's behaviour changed), autopilot-panel 0.2.0, autopilot-remote 0.2.0
+**macOS is not supported in this release** (bash 3.2 fails 11 checks, see issue #2); Windows and Linux pass the
+whole suite. Released together: autopilot 2.1.0 (the Stop hook's behaviour changed), autopilot-panel 0.2.0, autopilot-remote 0.2.0
 (the Android app, `autopilot-remote-0.2.0.apk`, is attached to this release).
 
 ### Changed (docs: wake)
