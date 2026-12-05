@@ -306,8 +306,8 @@ for k in 1 2 3 4 5 6; do
   mkproj "c$k" package.json
   printf 'Lesson: [docs] Concurrent lesson number %s from project %s about docs\n' "$k" "$k" | newrun "c$k" $((50 + k))
 done
-for k in 1 2 3 4 5 6; do "$LS" record "$LT/c$k" >/dev/null & done; wait
-[ "$(wc -l < "$ST" | tr -d ' ')" = 6 ] && ok "six simultaneous records lose no write" || bad "concurrency" "$(wc -l < "$ST") lines"
+for k in 1 2 3 4 5 6; do "$LS" record "$LT/c$k" > "$LT/c$k.out" 2>&1 & done; wait
+[ "$(wc -l < "$ST" | tr -d ' ')" = 6 ] && ok "six simultaneous records lose no write" || bad "concurrency" "$(wc -l < "$ST") lines; $(for k in 1 2 3 4 5 6; do printf '[%s] %s ' "$k" "$(head -c 200 "$LT/c$k.out")"; done)"
 [ ! -e "$ST.lock" ] && ok "lock released" || bad "lock" "left behind"
 # the user's way in: skill and docs
 [ -f "$REPO/skills/lessons/SKILL.md" ] && grep -q '^name: lessons$' "$REPO/skills/lessons/SKILL.md" && grep -q 'disable-model-invocation: true' "$REPO/skills/lessons/SKILL.md" && grep -q 'Never run `approve` or `reject` yourself' "$REPO/skills/lessons/SKILL.md" && grep -q 'autopilot-lessons.sh" pending' "$REPO/skills/lessons/SKILL.md" && ok "/autopilot:lessons skill lists pending, never approves" || bad "lessons skill" "missing parts"
