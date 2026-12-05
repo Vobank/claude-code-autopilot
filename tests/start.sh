@@ -185,7 +185,7 @@ want "5-hour limit at the threshold: REFUSED" 2 REFUSED
 okif "...nothing started" '[ ! -e "$A/on" ] && [ "$(g symbolic-ref --short HEAD)" = main ]'
 scase; grepo; printf '[autopilot]\nlanes = 5\n' > "$CF/vobank.conf"; st
 okif "lanes from the family profile reaches the output" '[ "$SCODE" = 0 ] && printf "%s\n" "$SOUT" | grep -qx "lanes: 5"'
-scase; grepo; printf 'lanes=9\n' > "$CF/autopilot.conf"; printf '[autopilot]\nlanes = 5\n' > "$CF/vobank.conf"; st
+scase; grepo; printf 'lanes=11\n' > "$CF/autopilot.conf"; printf '[autopilot]\nlanes = 5\n' > "$CF/vobank.conf"; st
 okif "lanes out of range in autopilot.conf keeps 3 (the profile does not override it)" '[ "$SCODE" = 0 ] && printf "%s\n" "$SOUT" | grep -qx "lanes: 3"'
 scase; grepo; printf 'five_pct=10\nfive_reset=%s\nweek_pct=90\nweek_reset=%s\nupdated=%s\n' $((NOW + 3600)) $((NOW + 400000)) "$NOW" > "$CF/autopilot-usage"; printf 'weekly_free_days=\n' > "$CF/autopilot.conf"; st
 want "weekly limit at the threshold, no unlock: REFUSED" 2 REFUSED
