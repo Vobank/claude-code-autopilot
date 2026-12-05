@@ -5171,7 +5171,7 @@ grep -q "touch '<project root>/.claude/autopilot/stop'" "$STOPM" && ok "skill: s
 # LOW12: docs
 gone="$(awk '/Another session.s run, gone/ {f=1} f && /^2\. / {exit} f' skills/stop/SKILL.md)"
 case "$gone" in *"touch '<project root>/.claude/autopilot/stop' && rm -f '<project root>/.claude/autopilot/on'"*) ok "stop skill: clearing a gone session's run records the stop before deleting the flag" ;; *) bad "stop skill gone path" "no touch of the stop file" ;; esac
-awk '/^## \[Unreleased\]/ {f=1; next} f && /^## \[/ {exit} f' CHANGELOG.md | grep -q 'autopilot-flag-guard.sh' \
+awk '/^## \[Unreleased\]/ {f=1; next} f && /^## \[[0-9]/ {n++} n > 1 {exit} f' CHANGELOG.md | grep -q 'autopilot-flag-guard.sh' \
   && grep -q '^| `scripts/autopilot-flag-guard.sh` |' docs/architecture.md \
   && grep -q '/autopilot:stop` and the skill.s section 9 touch it' docs/architecture.md \
   && grep -q 'comes with the plugin only' skills/autopilot/references/standalone-setup.md && grep -q 'standalone installs have none' "$STOPM" \

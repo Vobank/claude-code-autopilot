@@ -4,8 +4,10 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions follo
 
 ## [Unreleased]
 
-Next release: autopilot 2.1.0 (the Stop hook's behaviour changed), autopilot-panel 0.2.0, autopilot-remote 0.2.0. The manifests already carry
-these versions; this section becomes `[2.1.0]` on release.
+## [2.1.0] — 2026-12-05
+
+Released together: autopilot 2.1.0 (the Stop hook's behaviour changed), autopilot-panel 0.2.0, autopilot-remote 0.2.0
+(the Android app, `autopilot-remote-0.2.0.apk`, is attached to this release).
 
 ### Changed (docs: wake)
 
@@ -587,4 +589,6 @@ First version (distributed privately as a bare skill; never tagged on GitHub).
 - "How much is left" estimates corrected by actual pace; `autopilot-start-…` git tag as a rollback point.
 - Settings in `~/.claude/autopilot.conf`; tests on Linux, macOS and Windows (Git Bash); ShellCheck.
 
+[Unreleased]: https://github.com/Vobank/claude-code-autopilot/compare/v2.1.0...HEAD
+[2.1.0]: https://github.com/Vobank/claude-code-autopilot/releases/tag/v2.1.0
 [2.0.0]: https://github.com/Vobank/claude-code-autopilot/releases/tag/v2.0.0
