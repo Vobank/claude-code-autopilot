@@ -3464,7 +3464,7 @@ uv="$(awk '/^## \[Unreleased\]/ {on=1; next} /^## \[/ {on=0} on' CHANGELOG.md | 
   && ok "versions agree everywhere ($pv)" || bad "versions disagree" "plugin=$pv skill=$sv hook=$hv line=$lv changelog=$cv"
 ppv="$(sed -n 's/.*"version"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p' panel/.claude-plugin/plugin.json | head -1)"
 if [ -n "$uv" ]; then
-  grep -q "^Next release: .*autopilot-panel $ppv[.,]" CHANGELOG.md && ok "panel version $ppv announced in [Unreleased]" || bad "panel version" "plugin.json $ppv not in the Next release line"
+  grep -q "^Next release: .*autopilot-panel ${ppv}[.,]" CHANGELOG.md && ok "panel version $ppv announced in [Unreleased]" || bad "panel version" "plugin.json $ppv not in the Next release line"
 fi
 grep -q '"timeout"[[:space:]]*:[[:space:]]*[0-9]' hooks/hooks.json && ok "hooks.json sets a timeout for the Stop hook" || bad "hooks.json timeout" "none"
 grep -q 'claude plugin validate panel --strict' .github/workflows/test.yml && ok "CI validates the panel with --strict" || bad "CI panel validate" "no --strict"

@@ -1,4 +1,5 @@
 # claude-code-autopilot v2.1.0 — shared reading of task.md for task mode. SOURCED by autopilot-task-stop.sh (Stop hook),
+# shellcheck shell=bash
 # autopilot-task-gate.sh (PreToolUse gate), autopilot-task-report.sh and autopilot-task-start.sh, so all of them read the
 # budget the same way. Builtins only; bash 3.2+.
 # tk_read <task.md> sets: t_goal, t_status (running|waiting|blocked|done|stopped|unknown, "" when absent; case-insensitive),

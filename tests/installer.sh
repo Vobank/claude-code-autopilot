@@ -1,4 +1,5 @@
 # Installer tests (install/install.sh and install/install.ps1). Sourced by tests/run.sh; needs ok(), bad(),
+# shellcheck shell=bash
 # ROOT and REPO. A fake `claude` on PATH logs its arguments, so nothing real is ever installed.
 # The PowerShell script is tested when pwsh or powershell.exe exists.
 echo "Installer: install.sh and install.ps1 (fake claude)"

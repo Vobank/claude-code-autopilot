@@ -685,8 +685,8 @@ pipehit() {   # pipehit <command> -> 0 and R if a pipe, process substitution, so
   while [[ $t == *"| @NL@"* ]]; do t="${t//"| @NL@"/|}"; done
   t="${t//@NL@/;}"
   # Mask the pipes and semicolons inside quotes ('...' always; "..." unless it holds $( or a backtick: that runs code)
-  if [ "$tool" = PowerShell ]; then rd="$q[^$q]*$q"; else rd="$q([^$q$bs]|$bs$bs.)*$q"; fi
-  re="^([^$sqc$q]*)($sqc[^$sqc]*$sqc|$rd)"
+  if [ "$tool" = PowerShell ]; then rd="${q}[^${q}]*$q"; else rd="$q([^$q$bs]|$bs$bs.)*$q"; fi
+  re="^([^$sqc$q]*)(${sqc}[^${sqc}]*$sqc|$rd)"
   out=""; rest="$t"; i=0
   while [[ $rest == *[\'\"]* ]]; do
     i=$((i + 1))

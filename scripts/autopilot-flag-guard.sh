@@ -219,7 +219,7 @@ words() {   # words <text> -> W: words; RT: redirection targets (> and >>)
 asg='^[A-Za-z_][A-Za-z0-9_]*='
 cdre='(^|[[:space:]])(cd|chdir|pushd|popd|sl|set-location|push-location|pop-location)([[:space:]]|$)'
 resub="\\\$\\(\\([^()]*\\)\\)|\\\$\\([^()]*\\)|[!@+*?]\\([^()]*\\)"   # $(( )), $( ), extglob !( ) @( ) +( ) *( ) ?( )
-rebt="$bt[^$bt]*$bt"; renet='::([A-Za-z]+)\('; sep='[|&;()]'; brc='[{}]'; dl='$_'
+rebt="${bt}[^${bt}]*$bt"; renet='::([A-Za-z]+)\('; sep='[|&;()]'; brc='[{}]'; dl='$_'
 check() {   # check <text> <mode: b bash, p PowerShell, c cmd> <depth>: every simple command of the text
   local m="$1" ps=0 E="$B" cwd="$cwd" first=1 lead p t pre c c2 l1 w k q re
   local -a parts

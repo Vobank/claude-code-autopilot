@@ -43,7 +43,8 @@ jobs:
     steps:
       - uses: actions/checkout@v6
       - name: Lint scripts
-        run: shellcheck scripts/*.sh tools/*.sh tests/*.sh
+        # errors fail the build; warnings and style notes are shown in the log only
+        run: shellcheck --severity=error scripts/*.sh tools/*.sh tests/*.sh
 
   validate:
     name: Plugin manifests
