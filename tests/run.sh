@@ -1047,7 +1047,10 @@ fam_case; fdoc
 case "$OUT" in *"browser for fresh-web's JavaScript rendering"*) ok "family: a browser installed on this machine is found" ;;
   *"warn  no Chrome, Chromium or Edge found"*"fix: install Google Chrome or Microsoft Edge"*) ok "family: no browser: warned with a fix" ;; *) bad "family browser" "$OUT" ;; esac
 fam_case; mkdir -p "$C/nope/Microsoft/Edge/Application"; : > "$C/nope/Microsoft/Edge/Application/msedge.exe"; fdoc
-case "$OUT" in *"ok    browser for fresh-web's JavaScript rendering"*"msedge.exe"*) ok "family: Edge under Program Files found" ;; *) bad "family edge" "$OUT" ;; esac
+realbr=""; for c in google-chrome google-chrome-stable chromium chromium-browser chrome microsoft-edge microsoft-edge-stable msedge; do command -v "$c" >/dev/null 2>&1 && { realbr="$c"; break; }; done
+case "$OUT" in *"ok    browser for fresh-web's JavaScript rendering"*"msedge.exe"*) ok "family: Edge under Program Files found" ;;
+  *"ok    browser for fresh-web's JavaScript rendering"*) [ -n "$realbr" ] && ok "family: a browser on PATH ($realbr) wins over the Program Files fallback" || bad "family edge" "$OUT" ;;
+  *) bad "family edge" "$OUT" ;; esac
 # Windows Sandbox.
 fam_case; fdoc; case "$OUT" in *"ok    arms: Windows Sandbox check skipped (not Windows)"*) ok "family: Windows Sandbox check is skipped off Windows" ;; *) bad "family sandbox non-windows" "$OUT" ;; esac
 fam_case; FOS=MINGW64_NT; fake powershell.exe 'echo Enabled'; fdoc
@@ -1806,7 +1809,9 @@ from=$(git -C "$P" symbolic-ref --short HEAD)" ] && ok "helper: record in the OR
   ( HOME="$H" "$SH" "$WTS" "$P" 20261127-0901 > "$C/o2" 2>"$C/e2" ) & lp2=$!
   wait "$lp1"; wait "$lp2"
   o1="$(cat "$C/o1")"; o2="$(cat "$C/o2")"; recwt="$(sed -n 's/^worktree=//p' "$A/worktree")"; nb="$(git -C "$P" branch --list 'autopilot/*' | wc -l | tr -d ' ')"
-  [ -n "$o1" ] && [ "$o1" = "$o2" ] && [ "$recwt" = "$o1" ] && [ "$nb" = 1 ] && [ ! -e "$A/.wtlock" ] \
+  # a helper that lost a race may stop with "run again" (nothing changed); every other one prints the same worktree
+  lk_ok=1; for k in 1 2; do eval "ok_o=\$o$k"; [ -n "$ok_o" ] && { [ "$ok_o" = "$recwt" ] || lk_ok=0; continue; }; grep -q "took this helper's lock .* over: nothing was changed by this one; run again" "$C/e$k" || lk_ok=0; done
+  [ -n "$recwt" ] && [ "$lk_ok" = 1 ] && [ "$nb" = 1 ] && [ ! -e "$A/.wtlock" ] \
     && ok "helper: two at once make one worktree and one record (lock)" || bad "helper lock" "o1=$o1 o2=$o2 rec=$recwt branches=$nb e1=$(cat "$C/e1") e2=$(cat "$C/e2")"
   for o in "$o1" "$o2"; do [ -n "$o" ] && git -C "$P" worktree remove --force "$o" >/dev/null 2>&1; done
   iso_case; mkdir "$A/.wtlock"; ( exit 0 ) & dpid=$!; wait "$dpid"; printf '%s\n' "$dpid" > "$A/.wtlock/pid"; wth "$P" "$TS"
@@ -2017,8 +2022,13 @@ mode=worktree" ] && ok "helper: writes the run's identity .claude/autopilot/run 
   iso_case; mkdir "$A/.wtlock"; ( exit 0 ) & dpid=$!; wait "$dpid"; printf '%s\n' "$dpid" > "$A/.wtlock/pid"
   for k in 1 2 3 4; do ( HOME="$H" "$SH" "$WTS" "$P" > "$C/o$k" 2>"$C/e$k" ) & eval "lp$k=\$!"; done
   wait "$lp1"; wait "$lp2"; wait "$lp3"; wait "$lp4"
-  nb="$(git -C "$P" branch --list 'autopilot/*' | wc -l | tr -d ' ')"; o1="$(cat "$C/o1")"; same=1
-  for k in 2 3 4; do o="$(cat "$C/o$k")"; [ -z "$o" ] || [ "$o" = "$o1" ] || same=0; done
+  nb="$(git -C "$P" branch --list 'autopilot/*' | wc -l | tr -d ' ')"; o1=""; same=1
+  for k in 1 2 3 4; do o="$(cat "$C/o$k")"; [ -n "$o1" ] || o1="$o"; done
+  # each one prints the same worktree, or lost a race and stopped with "run again" (nothing changed)
+  for k in 1 2 3 4; do o="$(cat "$C/o$k")"
+    if [ -n "$o" ]; then [ "$o" = "$o1" ] || same=0
+    else grep -q "took this helper's lock .* over: nothing was changed by this one; run again" "$C/e$k" || same=0; fi
+  done; [ -n "$o1" ] || same=0
   [ "$nb" = 1 ] && [ "$same" = 1 ] && [ ! -e "$A/.wtlock" ] && ! ls -a "$A" | grep -q 'wtlock' \
     && ok "helper: four waiters over a dead helper's lock: one worktree, the lock released, nothing left behind" || bad "helper 4-way takeover" "branches=$nb same=$same $(ls -a "$A" | tr '\n' ' ') e: $(cat "$C"/e[1-4])"
   for k in 1 2 3 4; do o="$(cat "$C/o$k")"; [ -n "$o" ] && git -C "$P" worktree remove --force "$o" >/dev/null 2>&1; done
