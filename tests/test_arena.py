@@ -273,12 +273,46 @@ class PaidRunTests(unittest.TestCase):
 
     def test_paid_run_without_key_refused_before_reserving(self):
         (rd,) = arena.prepare("todo-cli", "without", self.root)
-        with mock.patch.dict(os.environ, {"ANTHROPIC_API_KEY": "", "ANTHROPIC_AUTH_TOKEN": ""}):
+        with mock.patch.dict(os.environ, {"ANTHROPIC_API_KEY": "", "ANTHROPIC_AUTH_TOKEN": "", "CLAUDE_CODE_OAUTH_TOKEN": ""}):
             with self.assertRaises(arena.ArenaError) as c:
                 self.paid(rd)
         self.assertIn("ANTHROPIC_API_KEY", str(c.exception))
+        self.assertIn("CLAUDE_CODE_OAUTH_TOKEN", str(c.exception))
         self.assertEqual(self.fake.calls, [])
         self.assertFalse(os.path.exists(self.ledger))
+
+    def test_conf_lines_go_to_the_runs_own_autopilot_conf(self):
+        seen = {}
+        real_tree = arena._run_tree
+
+        def spy(cmd, cwd, env, timeout):
+            p = os.path.join(env["CLAUDE_CONFIG_DIR"], "autopilot.conf")
+            with open(p, encoding="utf-8") as f:
+                seen["conf"] = f.read()
+            return real_tree(cmd, cwd, env, timeout)
+        (rd,) = arena.prepare("todo-cli", "with", self.root)
+        with mock.patch.object(arena, "_run_tree", spy):
+            self.paid(rd, conf=["lanes=3", "isolation=branch"])
+        self.assertEqual(seen["conf"], "lanes=3\nisolation=branch\n")
+        with open(os.path.join(rd, "run.json"), encoding="utf-8") as f:
+            self.assertEqual(json.load(f)["conf"], ["lanes=3", "isolation=branch"])
+
+    def test_conf_is_refused_with_the_real_config_or_when_malformed(self):
+        (rd,) = arena.prepare("todo-cli", "with", self.root)
+        for kw in ({"conf": ["lanes=3"], "use_real_config": True}, {"conf": ["Lanes=3"]}, {"conf": ["lanes=3\nx=1"]},
+                   {"conf": ["lanes"]}):
+            with self.subTest(kw=kw):
+                with self.assertRaises(arena.ArenaError):
+                    self.paid(rd, **kw)
+        self.assertEqual(self.fake.calls, [])
+
+    def test_subscription_token_alone_is_enough_and_reaches_the_child(self):
+        (rd,) = arena.prepare("todo-cli", "without", self.root)
+        with mock.patch.dict(os.environ, {"ANTHROPIC_API_KEY": "", "ANTHROPIC_AUTH_TOKEN": "", "CLAUDE_CODE_OAUTH_TOKEN": "sub-token"}):
+            self.assertEqual(self.paid(rd)["cost_usd"], 1.0)
+        env = self.fake.calls[-1]["env"]
+        self.assertEqual(env.get("CLAUDE_CODE_OAUTH_TOKEN"), "sub-token")
+        self.assertNotEqual(env.get("CLAUDE_CONFIG_DIR"), None)   # still the empty temporary config, not ~/.claude
 
     def test_real_config_needs_no_key_and_child_gets_key(self):
         (rd,) = arena.prepare("todo-cli", "without", self.root)
