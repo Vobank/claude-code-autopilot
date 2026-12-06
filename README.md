@@ -707,7 +707,7 @@ hooks/hooks.json                   registers the Stop hook, the taint guard (Pre
 scripts/                           hook, taint guard, status-line, doctor, review-packet, worktree and canary sources;
                                    autopilot-task-{gate,confirm,start,stop,report,lib}.sh (task mode); autopilot-try.sh;
                                    autopilot-start-intent.sh (sure start), autopilot-start.sh (the start itself in one call)
-tests/run.sh                       test suite (Linux, macOS, Git Bash)
+tests/run.sh                       test suite (Linux, Git Bash; macOS: issue #2)
 evals/                             behavioural evals for `claude plugin eval`
 tools/build.sh, tools/package.sh   embed scripts into the skill; build autopilot.zip
 tools/replay.py                    flight.jsonl + git log -> one self-contained replay.html

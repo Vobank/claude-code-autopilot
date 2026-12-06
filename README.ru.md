@@ -689,7 +689,7 @@ hooks/hooks.json                   регистрирует Stop-хук, защ�
 scripts/                           исходники хука, защиты от заражения, строки состояния, doctor, отчёта для проверки, worktree и канареек;
                                    autopilot-task-{gate,confirm,start,stop,report,lib}.sh (режим задания); autopilot-try.sh;
                                    autopilot-start-intent.sh (надёжный старт), autopilot-start.sh (сам старт одним вызовом)
-tests/run.sh                       набор тестов (Linux, macOS, Git Bash)
+tests/run.sh                       набор тестов (Linux, Git Bash; macOS: issue #2)
 evals/                             поведенческие evals для `claude plugin eval`
 tools/build.sh, tools/package.sh   встраивают скрипты в навык; собирают autopilot.zip
 tools/replay.py                    flight.jsonl + git log -> один самодостаточный replay.html

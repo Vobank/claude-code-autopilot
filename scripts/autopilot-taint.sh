@@ -475,7 +475,7 @@ esac
 pathhit() {   # pathhit <path> -> R: why writing this path is sensitive, "" if it is not; sets logw for the log
   local p c out="" IFS=/ ; local -a parts
   R=""; p="${1//"$bs"//}"; lower "/$p"; p="$R"; R=""
-  read -r -a parts <<< "$p"   # per component: no NTFS stream (name:stream, ::$DATA), no trailing dots or spaces
+  read -r -a parts <<< "$p" || { R="a path that could not be checked (no temporary space for the check)"; return; }   # fail closed; per component: no NTFS stream (name:stream, ::$DATA), no trailing dots or spaces
   for c in "${parts[@]}"; do
     case "$c" in *:*) case "$c" in [a-z]:) ;; *) c="${c%%:*}" ;; esac ;; esac
     case "$c" in ..|.) ;; *) while [ -n "$c" ]; do case "$c" in *.|*" ") c="${c%?}" ;; *) break ;; esac; done ;; esac

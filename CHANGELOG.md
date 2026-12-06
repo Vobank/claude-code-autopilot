@@ -46,7 +46,7 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions follo
 ### Changed (docs)
 
 - READMEs: the translations show no Russian phrases (the trigger table and the weekly-limit row listed the Russian
-  commands); the language list is ordered English, Deutsch, Français, Español, then the rest, and a line under it
+  commands); the language list is ordered English, Deutsch, Français, Italiano, Español, then the rest, and a line under it
   links the Vobank website in the reader's language.
 
 ### Added (Arena)
