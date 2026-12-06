@@ -4467,7 +4467,7 @@ OUT="$(bash "$SCHED" 2>&1)"; CODE=$?; [ "$CODE" = 2 ] && ok "autopilot-schedule.
 # the library, directly: validation of every line, no clock, one date process per run
 dcount="$ROOT/dcount"; : > "$dcount"
 res="$( . "$SCHED"; printf() { return 1; }
-  date() { echo x >> "$dcount"; if [ "$1" = -r ]; then command date -u -d "@$2" "$3"; else return 1; fi; }
+  date() { echo x >> "$dcount"; if [ "$1" = -r ]; then command date -u -d "@$2" "$3" 2>/dev/null || command date -u -r "$2" "$3"; else return 1; fi; }   # the real date: GNU (-d @) or BSD (-r)
   sched='until 23:59 five<=10'; sched_pick "$T0" 0; sched_pick "$T0" 0; echo "$SCH_RULE" )"
 [ "$(wc -l < "$dcount" | tr -d ' ')" = 3 ] && [ "$res" = "until 23:59 five<=10" ] && ok "BSD-style date: the working form is remembered (3 date calls for 2 evaluations, not 4)" || bad "date forks" "calls=$(wc -l < "$dcount") rule=[$res]"
 res="$( . "$SCHED"; printf() { return 1; }; date() { return 1; }; sched='until 23:59 five<=10'; sched_pick "$T0" 0; echo "r=[$SCH_RULE] b=[$SCH_BAD]" )"

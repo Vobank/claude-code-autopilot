@@ -232,7 +232,7 @@ grep -q 'claude/settings\|\.claude\.json' "$REPO/install/install.sh" "$REPO/inst
   && bad "installer never touches Claude config files" "mentions settings" || ok "installer never touches Claude config files"
 grep -Eq 'curl|wget|Invoke-WebRequest|Invoke-RestMethod|\birm\b|DownloadString' "$REPO/install/install.sh" "$REPO/install/install.ps1" \
   && bad "installer downloads nothing" "network call found" || ok "installer downloads nothing"
-head -c 3 "$REPO/install/install.ps1" | od -An -tx1 | grep -q 'ef bb bf' && ok "install.ps1 has a UTF-8 BOM (PowerShell 5.1)" || bad "install.ps1 BOM" "missing"
+[ "$(head -c 3 "$REPO/install/install.ps1")" = "$(printf '\357\273\277')" ] && ok "install.ps1 has a UTF-8 BOM (PowerShell 5.1)" || bad "install.ps1 BOM" "missing"
 
 # install.cmd and uninstall.cmd (Windows double-click launchers): only where cmd.exe exists
 if command -v cmd.exe >/dev/null 2>&1; then
