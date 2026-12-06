@@ -515,9 +515,10 @@ class Startup(unittest.TestCase):
             with socket.socket() as s:
                 s.bind(("127.0.0.1", 0))
                 port = s.getsockname()[1]
-            code, out, err = self.run_main(Path(d) / "cfg", "--local", "--project", str(proj), "--port", str(port))
+            code, out, err = self.run_main(Path(d) / "cfg", "--local", "--project", str(proj), "--port", str(port),
+                                           timeout=15)   # a slow runner (macOS) starts Python in more than 4 s
             self.assertNotIn("Traceback", err)
-            self.assertIn("мой-сайт", out)
+            self.assertIn("мой-сайт", out, "stderr: " + err)
 
     def test_busy_port_changes_nothing(self):
         with tempfile.TemporaryDirectory() as d:
@@ -687,11 +688,14 @@ class StopAndRememberedOptions(unittest.TestCase):
                                       stdout=subprocess.PIPE, stderr=subprocess.PIPE, env=env)
             try:
                 page = cfg / "autopilot-remote" / "pair.html"
-                for _ in range(100):
-                    if page.exists():
+                for _ in range(300):   # 30 s: a slow runner (macOS) starts Python late
+                    if page.exists() or server.poll() is not None:
                         break
                     time.sleep(0.1)
-                self.assertTrue(page.exists())
+                if not page.exists():
+                    server.kill()
+                    o, e = server.communicate()
+                    self.fail("no pairing page: exit %r, stdout %r, stderr %r" % (server.returncode, o[-400:], e[-400:]))
                 code, out, err = self.run_main(cfg, "--stop", timeout=30)
                 self.assertEqual(code, 0, out + err)
                 self.assertIn("stopped", out)
