@@ -10,7 +10,9 @@ echo "Deterministic start (autopilot-start.sh)"
 # failc '<shell>': every commit of the scenario fails after running <shell> (a failing signing program: --no-verify does not skip it)
 failc() { printf '#!/bin/sh\n%s\nexit 1\n' "$1" > "$C/gpgfail"; chmod +x "$C/gpgfail"; g config commit.gpgsign true; g config gpg.program "$C/gpgfail"; }
 # tagblock <dir that is or will be refs/tags>: a lock file for every tag name of this and the next two minutes, so `git tag` fails
-tagblock() { local o; mkdir -p "$1"; for o in 0 60 120 180; do : > "$1/autopilot-start-$(date -d "+$o seconds" +%Y%m%d-%H%M).lock"; done; }
+# tsin <seconds>: the minute stamp that many seconds from now (GNU date -d, BSD date -r)
+tsin() { local t=$(( $(date +%s) + $1 )); date -d "@$t" +%Y%m%d-%H%M 2>/dev/null || date -r "$t" +%Y%m%d-%H%M; }
+tagblock() { local o; mkdir -p "$1"; for o in 0 60 120 180; do : > "$1/autopilot-start-$(tsin "$o").lock"; done; }
 # scase: a fresh hermetic scenario: empty config dir, empty project folder, a session id
 scase() {
   n=$((n + 1)); C="$ROOT/case$n"; H="$C/home"; P="$C/proj"; A="$P/.claude/autopilot"; CF="$H/.claude"
@@ -666,7 +668,7 @@ okif "size cap refusal names the MB limit, not the file limit" '[ "$SCODE" = 2 ]
 scase; for i in 1 2 3 4 5 6; do printf 'x\n' > "$P/u$i.txt"; done; AUTOPILOT_START_MAX_FILES=08 AUTOPILOT_START_MAX_MB=0500 st
 okif "AUTOPILOT_START_MAX_FILES=08 / MAX_MB=0500: read as decimal, STARTED, no base error" '[ "$SCODE" = 0 ] && g ls-files | grep -qx u1.txt && ! printf "%s" "$SERR" | grep -qi "value too great\|syntax error"'
 # the failure cause: a branch that cannot be created is not called a commit failure
-scase; grepo; mkdir -p "$P/.git/refs/heads/autopilot"; for o in 0 60 120 180; do : > "$P/.git/refs/heads/autopilot/$(date -d "+$o seconds" +%Y%m%d-%H%M).lock"; done; st
+scase; grepo; mkdir -p "$P/.git/refs/heads/autopilot"; for o in 0 60 120 180; do : > "$P/.git/refs/heads/autopilot/$(tsin "$o").lock"; done; st
 okif "checkout -b failure: the cause says the branch could not be created, not a commit failure" '[ "$SCODE" = 2 ] && printf "%s" "$SOUT" | grep -q "^REFUSED: the new branch could not be created" && ! printf "%s" "$SOUT" | grep -q "signing, identity" && [ "$(g symbolic-ref -q HEAD)" = refs/heads/main ]'
 # --- round 9: secret folders, limits, bounded scan ---
 # secret/, secrets/, credentials/ hold source code too: only data files there are secrets

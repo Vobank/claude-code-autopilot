@@ -37,7 +37,7 @@ Bir saat sonra kendiliğinden durur; daha erken bitirmek için `turn off autopil
 
 İsteğe bağlı: `/plugin install autopilot-panel@vobank` sohbetin yanına canlı bir panel ekler (bkz. [panel/README.md](panel/README.md)); `/plugin install autopilot-remote@vobank` çalışmayı telefondan izlemek ve yönetmek için küçük bir yerel sunucu ile uygulama ekler (bkz. [remote/README.md](remote/README.md)).
 
-**Gereksinimler:** Claude Code; bash (macOS/Linux'ta yerleşik; Windows'ta [Git for Windows](https://git-scm.com/download/win)); git isteğe bağlıdır (geri dönüş noktası). Limit kuralları claude.ai Pro/Max girişi gerektirir; limit kullanımını Claude Code yalnızca o zaman bildirir.
+**Gereksinimler:** Claude Code; bash (macOS/Linux'ta yerleşik; Windows'ta [Git for Windows](https://git-scm.com/download/win)); git isteğe bağlıdır (geri dönüş noktası). Limit kuralları claude.ai Pro/Max girişi gerektirir; limit kullanımını Claude Code yalnızca o zaman bildirir. macOS henüz doğrulanmadı (bash 3.2, [#2](https://github.com/Vobank/claude-code-autopilot/issues/2)).
 
 ## Kullanım
 

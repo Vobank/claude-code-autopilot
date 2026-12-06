@@ -104,9 +104,9 @@ stops by itself after an hour; to end it sooner send `turn off autopilot` as a m
 
 **Requirements:** Claude Code with plugin support (the optional panel needs 2.1.330 or newer, so that
 version covers everything here); bash (built into Linux; on Windows install
-[Git for Windows](https://git-scm.com/download/win)); git is optional (rollback point). **macOS is not supported
-yet:** its bash 3.2 fails 11 checks, the taint guard among them
-([#2](https://github.com/Vobank/claude-code-autopilot/issues/2)); Windows and Linux pass the whole suite. The limit rules
+[Git for Windows](https://git-scm.com/download/win)); git is optional (rollback point). **macOS is not confirmed
+yet:** with its bash 3.2, release 2.1.0 fails 11 checks, the taint guard among them; the fixes are in the next version
+(tested with bash 3.2 on Linux) and wait for a run on macOS ([#2](https://github.com/Vobank/claude-code-autopilot/issues/2)); Windows and Linux pass the whole suite. The limit rules
 need a claude.ai Pro/Max login — only then does Claude Code report limit usage. If your Claude Code uses a
 custom config directory, `CLAUDE_CONFIG_DIR` is honoured: read `~/.claude` in this README as
 `$CLAUDE_CONFIG_DIR`.

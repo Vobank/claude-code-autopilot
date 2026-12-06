@@ -37,7 +37,7 @@ enable autopilot for 1 hour
 
 Необов'язково: `/plugin install autopilot-panel@vobank` додає живу панель поруч із чатом (див. [panel/README.md](panel/README.md)); `/plugin install autopilot-remote@vobank` додає невеликий локальний сервер і застосунок, щоб стежити за запуском і керувати ним з телефона (див. [remote/README.md](remote/README.md)).
 
-**Вимоги:** Claude Code; bash (вбудований у macOS/Linux; у Windows — [Git for Windows](https://git-scm.com/download/win)); git необов'язковий (точка відкоту). Правила лімітів потребують входу claude.ai Pro/Max: лише тоді Claude Code повідомляє про використання лімітів.
+**Вимоги:** Claude Code; bash (вбудований у macOS/Linux; у Windows — [Git for Windows](https://git-scm.com/download/win)); git необов'язковий (точка відкоту). Правила лімітів потребують входу claude.ai Pro/Max: лише тоді Claude Code повідомляє про використання лімітів. macOS ще не підтверджено (bash 3.2, [#2](https://github.com/Vobank/claude-code-autopilot/issues/2)).
 
 ## Використання
 

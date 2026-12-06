@@ -37,7 +37,7 @@ enable autopilot for 1 hour
 
 可选:`/plugin install autopilot-panel@vobank` 会在聊天旁添加实时面板(见 [panel/README.md](panel/README.md));`/plugin install autopilot-remote@vobank` 会添加一个本地小型服务器和应用,用手机查看并控制运行(见 [remote/README.md](remote/README.md))。
 
-**环境要求:**Claude Code;bash(macOS/Linux 自带,Windows 需安装 [Git for Windows](https://git-scm.com/download/win));git 为可选(用作回滚点)。额度规则需要 claude.ai Pro/Max 登录,只有这样 Claude Code 才会报告额度用量。
+**环境要求:**Claude Code;bash(macOS/Linux 自带,Windows 需安装 [Git for Windows](https://git-scm.com/download/win));git 为可选(用作回滚点)。额度规则需要 claude.ai Pro/Max 登录,只有这样 Claude Code 才会报告额度用量。 macOS 尚未确认可用（bash 3.2，[#2](https://github.com/Vobank/claude-code-autopilot/issues/2)）。
 
 ## 使用方法
 

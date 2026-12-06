@@ -105,9 +105,9 @@ powershell -ExecutionPolicy Bypass -File .\install.ps1
 
 **Требования:** Claude Code с поддержкой плагинов (для необязательной панели нужна версия 2.1.330 или новее,
 так что она подходит для всего здесь); bash (встроен в Linux; в Windows установите
-[Git for Windows](https://git-scm.com/download/win)); git по желанию (точка отката). **macOS пока не поддерживается:**
-его bash 3.2 не проходит 11 проверок, в том числе защиту после чтения веба
-([#2](https://github.com/Vobank/claude-code-autopilot/issues/2)); Windows и Linux проходят весь набор. Для правил лимитов
+[Git for Windows](https://git-scm.com/download/win)); git по желанию (точка отката). **macOS пока не подтверждён:**
+с его bash 3.2 версия 2.1.0 не проходит 11 проверок, в том числе защиту после чтения веба; исправления — в следующей версии
+(проверены с bash 3.2 на Linux) и ждут прогона на macOS ([#2](https://github.com/Vobank/claude-code-autopilot/issues/2)); Windows и Linux проходят весь набор. Для правил лимитов
 нужен вход через claude.ai Pro/Max — только тогда Claude Code сообщает расход лимитов. Если Claude Code
 использует свой каталог настроек, `CLAUDE_CONFIG_DIR` учитывается: читайте `~/.claude` в этом README как
 `$CLAUDE_CONFIG_DIR`.

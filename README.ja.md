@@ -37,7 +37,7 @@ enable autopilot for 1 hour
 
 任意: `/plugin install autopilot-panel@vobank` はチャットの横にライブパネルを追加します([panel/README.md](panel/README.md) を参照)。`/plugin install autopilot-remote@vobank` は、スマートフォンから実行を確認・操作するための小さなローカルサーバーとアプリを追加します([remote/README.md](remote/README.md) を参照)。
 
-**要件:** Claude Code、bash(macOS/Linux は標準搭載、Windows は [Git for Windows](https://git-scm.com/download/win))。git は任意です(ロールバック地点)。上限ルールには claude.ai の Pro/Max ログインが必要で、そのときだけ Claude Code が上限の使用状況を報告します。
+**要件:** Claude Code、bash(macOS/Linux は標準搭載、Windows は [Git for Windows](https://git-scm.com/download/win))。git は任意です(ロールバック地点)。上限ルールには claude.ai の Pro/Max ログインが必要で、そのときだけ Claude Code が上限の使用状況を報告します。 macOS はまだ動作確認されていません（bash 3.2、[#2](https://github.com/Vobank/claude-code-autopilot/issues/2)）。
 
 ## 使い方
 
