@@ -448,6 +448,8 @@ if [ ! -f "$flag" ]; then
         *declined*) pdecl=1 ;;   # any line naming it (a PowerShell write is UTF-16: read drops its NUL bytes)
       esac
     done < "$pf"
+    # bash 3.2's read stops a line at the first NUL byte, so a UTF-16 "declined" is only found with the NULs removed
+    [ "$pdecl" = 1 ] || { head -c 16384 "$pf" 2>/dev/null | tr -d '\000' | grep -q declined && pdecl=1; }
     if [ -n "$pdecl" ] || [ -z "$pat" ] || [ "$pat" -gt "$now" ] || [ $((now - pat)) -gt 1800 ] \
        || [ "$pblocks" -ge 2 ] || [ "$proot" != "$root" ]; then
       rm -f "$pf" 2>/dev/null
@@ -1315,7 +1317,7 @@ block "AUTOPILOT IS ON: the user has not switched it off, so do not end your tur
 # (with "verified X/Y · claimed Z/Y" from .claude/autopilot/bar-status once the bar's checks have been run).
 # https://github.com/Vobank/claude-code-autopilot
 # Pure bash parsing (no sed/grep forks) — status lines refresh often and forks are slow on Windows.
-input="$(cat)"
+input=""; { : 9<&0; } 2>/dev/null && input="$(cat)"   # a closed stdin is not read (its $(...) pipe would take fd 0)
 cr=$'\r'; nl=$'\n'; bom=$'\xef\xbb\xbf'   # ANSI-C quotes only outside ${...}: bash 3.2 does not expand them inside
 esc=$'\033'
 flat="${input//$cr/}"; flat="${flat//$nl/}"

@@ -391,6 +391,8 @@ if [ ! -f "$flag" ]; then
         *declined*) pdecl=1 ;;   # any line naming it (a PowerShell write is UTF-16: read drops its NUL bytes)
       esac
     done < "$pf"
+    # bash 3.2's read stops a line at the first NUL byte, so a UTF-16 "declined" is only found with the NULs removed
+    [ "$pdecl" = 1 ] || { head -c 16384 "$pf" 2>/dev/null | tr -d '\000' | grep -q declined && pdecl=1; }
     if [ -n "$pdecl" ] || [ -z "$pat" ] || [ "$pat" -gt "$now" ] || [ $((now - pat)) -gt 1800 ] \
        || [ "$pblocks" -ge 2 ] || [ "$proot" != "$root" ]; then
       rm -f "$pf" 2>/dev/null

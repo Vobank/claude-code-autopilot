@@ -152,7 +152,7 @@ enabled() {   # taint=on in autopilot.conf, else in the family profile's [autopi
 anyrecord() {   # any taint record at all (builtin glob: no fork)
   local f; for f in "$tdir"/*; do [ -f "$f" ] && return 0; done; return 1
 }
-readin() { input=""; [ -t 0 ] || input="$(cat)"; }
+readin() { input=""; [ -t 0 ] || { { : 9<&0; } 2>/dev/null && input="$(cat)"; }; }   # a closed stdin is not read (see autopilot-flag-guard.sh)
 jraw() {   # jraw <key> -> R: the first JSON string value of <key>, escapes kept ("" if absent)
   local re='"'"$1"'"[[:space:]]*:[[:space:]]*"(([^"\]|\\.)*)"'
   R=""; [[ $input =~ $re ]] && R="${BASH_REMATCH[1]}"

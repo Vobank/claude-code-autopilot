@@ -29,6 +29,11 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions follo
   the start hook print. Both now use a variable for the quote.
 - Stop hook and flag guard: a flag full of garbage (300 KB) no longer takes seconds on bash 3.2: the legacy deadline is
   cut to 64 characters before digits are taken from it.
+- Flag guard on bash 3.2: at most 4 KB of a command is parsed (16 KB on bash 4+, as before): 16 KB of short commands
+  took 15 s there. The Stop hook also recognises a decline written as UTF-16 (from PowerShell) on bash 3.2, whose
+  `read` stops at the first NUL byte.
+- A closed stdin no longer hangs the flag guard on bash 3.2 (the pipe of `$(head -c …)` took fd 0 and the reader
+  waited on itself; the macOS test runs timed out there); the taint guard and the status line check it the same way.
 - Tests: portable to the BSD tools of macOS (`sed -i` through a helper, `ago` instead of `touch -d '3 minutes ago'`,
   no `$` before `\|` in a basic regex, no `seq -s`).
 

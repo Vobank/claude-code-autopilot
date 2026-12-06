@@ -38,7 +38,8 @@ root="${CLAUDE_PROJECT_DIR:-$PWD}"; root="${root//\\//}"
 d="$root/.claude/autopilot"; flag="$d/on"
 { [ -f "$flag" ] && [ ! -L "$flag" ]; } || { drain; exit 0; }
 cap=262144; input=""
-if [ ! -t 0 ]; then
+# a closed stdin must not be read inside $(...): its pipe would take fd 0 and the reader wait on itself (bash 3.2 hung)
+if [ ! -t 0 ] && { : 9<&0; } 2>/dev/null; then
   if [ "${BASH_VERSINFO[0]:-3}" -ge 4 ]; then
     c=""
     while IFS= read -r -N 65536 c; do input+="$c"; c=""; [ "${#input}" -lt "$cap" ] || { drain; break; }; done 2>/dev/null
@@ -48,8 +49,9 @@ if [ ! -t 0 ]; then
   fi
 fi
 # The command text: the JSON string after the first "command" key in the first 8 KiB; at most 16 KiB of it is parsed
-# (bash's pattern operations are quadratic on long strings), cut back to its last whole line.
-lim=16384; h="${input:0:8192}"
+# (bash's pattern operations are quadratic on long strings), cut back to its last whole line; 4 KiB on bash 3.2, whose
+# replacements are slower still (16 KiB of short commands took 15 s there, past the hook timeout).
+lim=16384; [ "${BASH_VERSINFO[0]:-3}" -ge 4 ] || lim=4096; h="${input:0:8192}"
 ps=0; re='"tool_name"[[:space:]]*:[[:space:]]*"PowerShell"'; [[ $h =~ $re ]] && ps=1
 # The user's own stop of this session, recorded by the prompt hook (autopilot-start-intent.sh): only with it does a
 # stop file the model writes count (Arena 01.12: the model wrote the stop file itself to switch a run off).

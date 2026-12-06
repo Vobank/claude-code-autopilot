@@ -4,7 +4,7 @@
 # (with "verified X/Y · claimed Z/Y" from .claude/autopilot/bar-status once the bar's checks have been run).
 # https://github.com/Vobank/claude-code-autopilot
 # Pure bash parsing (no sed/grep forks) — status lines refresh often and forks are slow on Windows.
-input="$(cat)"
+input=""; { : 9<&0; } 2>/dev/null && input="$(cat)"   # a closed stdin is not read (its $(...) pipe would take fd 0)
 cr=$'\r'; nl=$'\n'; bom=$'\xef\xbb\xbf'   # ANSI-C quotes only outside ${...}: bash 3.2 does not expand them inside
 esc=$'\033'
 flat="${input//$cr/}"; flat="${flat//$nl/}"
