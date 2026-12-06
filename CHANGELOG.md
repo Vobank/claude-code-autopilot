@@ -12,7 +12,7 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions follo
   lines, a pipe continued on the next line) asked for confirmation.
 - Taint guard: much faster on bash 3.2. Lower-casing no longer starts `tr` on every call, and a command is split at
   `;` and `|` once instead of piece by piece (`${rest#*;}`). bash 3.2 still replaces `${s//x/y}` in time quadratic in
-  the length, so there a command over 2 KB is not scanned and asks (8 KB on bash 4+, as before). An 8 KB command had
+  the length, so there a command over 1.5 KB is not scanned and asks (8 KB on bash 4+, as before; a dense 2 KB command took 6 s on a macOS runner). An 8 KB command had
   taken over three minutes on a macOS runner.
   If the split cannot be made (bash before 5.1 writes the here-string to a temporary file: a full disk), the command
   asks instead of passing unjudged.

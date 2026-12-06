@@ -38,7 +38,7 @@
 # pipe must be on a small allowlist of passive consumers (grep head jq sort ... Select-String ...), else it asks (the command
 # word is normalised: quotes, a leading path, .exe; unknown/computed/glob/unparseable = ask), and so do <( >( source eval iex
 # next to a fetch; without a fetch the old denylist of shells and wrappers after a pipe applies; quoted text is masked;
-# cd with computed/parent targets, archive extraction, PowerShell aliases (sc ac ni ...), commands over 8 KB (2 KB on
+# cd with computed/parent targets, archive extraction, PowerShell aliases (sc ac ni ...), commands over 8 KB (1.5 KB on
 # bash 3.2) or events over 200 KB, and a command that could not be split for want of temporary space (check asks;
 # mark: see above).
 # Fail-open: any error or missing session id means allow (except the oversize case of mark, which fails closed).
@@ -777,8 +777,8 @@ cmdhit() {   # cmdhit <command> -> R: why this shell command is sensitive, "" if
   # Too long to scan (a dense 32 KB command took 12-14 s here, past the 10 s hook timeout = fail open): ask instead.
   # Above 8 KB every command asks, and so does any fetch word or pipe in it: nothing in it is judged. bash 3.2 (macOS's
   # /bin/bash) replaces ${s//x/y} in time quadratic in the length (an 8 KB command took 24 s on Linux, minutes on macOS):
-  # there the cap is 2 KB.
-  local cap=8192; [ "${BASH_VERSINFO[0]:-3}" -ge 4 ] || cap=2048
+  # there the cap is 1.5 KB (a dense 2 KB command took 6 s on a macOS runner).
+  local cap=8192; [ "${BASH_VERSINFO[0]:-3}" -ge 4 ] || cap=1536
   if [ "${#c}" -gt "$cap" ]; then R="a very long command (${#c} characters, too long to check)"; return; fi
   # Pipes (and process substitution, source, eval) first, on the command as typed: a newline after | continues the pipe.
   pipehit "$c" && return

@@ -130,7 +130,7 @@ The same pattern twice: a reviewer found a hole, it got patched, and the next re
 - The taint guard, which asks before risky commands once the session has read web content. Four rounds kept finding
   ways to pipe a download into a shell the denylist did not know: quotes, `$SHELL`, `env FOO=1 bash`, `sudo -u`,
   `wsl`, a newline after the pipe. It became an allowlist: after a download only passive consumers like `grep` and
-  `jq` pass, anything else asks, and input over 8 KB (2 KB under bash 3.2) fails closed.
+  `jq` pass, anything else asks, and input over 8 KB (1.5 KB under bash 3.2) fails closed.
 
 autopilot had its own version: a guess from git tags about which run a worktree belonged to lost four reviews in a row
 and was replaced by an explicit run identity file. When a third review finds a hole in the same heuristic, I now

@@ -100,7 +100,7 @@ expect() {
   esac
   if ! json_ok "$OUT"; then bad "$name" "invalid JSON: $OUT"; return; fi
   case "$OUT" in *'"decision":"block"'*) ;; *) bad "$name" "no decision=block: $OUT"; return ;; esac
-  if [ -n "$frag" ]; then case "$OUT" in *"$frag"*) ;; *) bad "$name" "reason lacks «$frag»: $OUT"; return ;; esac; fi
+  if [ -n "$frag" ]; then case "$OUT" in *"$frag"*) ;; *) bad "$name" "reason lacks «${frag}»: $OUT"; return ;; esac; fi
   case "$want" in
     continue) if flag_on; then ok "$name"; else bad "$name" "flag must stay"; fi ;;
     off)      if flag_on; then bad "$name" "flag must be removed"; else ok "$name"; fi ;;
@@ -2402,7 +2402,7 @@ case "$OUT" in *'too long to check'*) ok "the long-command reason says so" ;; *)
 big="$(head -c 1000000 /dev/zero | tr '\0' 'a')"; t0=$SECONDS; tpre Bash command "echo $big"; t1=$((SECONDS - t0))
 tasks "tainted: a 1 MB command asks"; [ "$t1" -le 5 ] && ok "a 1 MB command is answered in ${t1}s" || bad "1 MB command speed" "${t1}s"
 big="$(head -c 6000 /dev/zero | tr '\0' 'a')"; t0=$SECONDS; tpre Bash command "echo $big"; t1=$((SECONDS - t0))
-if [ "$SHV" -ge 4 ]; then tquiet "tainted: a 6 KB harmless command asks nothing"; else tasks "tainted: a 6 KB command asks on bash 3.2 (scanned up to 2 KB there)"; fi
+if [ "$SHV" -ge 4 ]; then tquiet "tainted: a 6 KB harmless command asks nothing"; else tasks "tainted: a 6 KB command asks on bash 3.2 (scanned up to 1.5 KB there)"; fi
 [ "$t1" -le 5 ] && ok "a 20 KB command is scanned in ${t1}s" || bad "20 KB command speed" "${t1}s"
 # 8. NIT pinned limits (documented ALLOWED bypasses: a tripwire, not a sandbox). If one of these starts asking, update SECURITY.md.
 for c in 'bash build.sh' 'python setup_helper.py' 'node scripts/postinstall.js' 'make' 'npm test' 'npm install' 'git checkout -b x' 'cat .git/HEAD'; do
@@ -2594,7 +2594,7 @@ tcase; for k in $(seq 1 205); do tmark Bash s1 "{\"command\":\"curl -o f$k.sh ht
 # a command over 8 KB is not scanned: it asks; the largest command that is scanned stays well under the 10 s hook timeout
 dense=""; while [ "${#dense}" -lt 8300 ]; do dense="${dense}a|b;(c)\$(d)\`e\`&f "; done; dense="${dense:0:8300}"
 tcase; tmark WebFetch; tpb "$dense"; tasks "tainted: a dense 8.3 KB command asks (too long to check)"
-dcap=8180; [ "$SHV" -ge 4 ] || dcap=2040   # bash 3.2 scans up to 2 KB (quadratic ${s//x/y})
+dcap=8180; [ "$SHV" -ge 4 ] || dcap=1530   # bash 3.2 scans up to 1.5 KB (quadratic ${s//x/y})
 dense="${dense:0:$dcap}"; best=999   # best of 3: a loaded machine must not fail a timing test
 for k in 1 2 3; do s0="$(date +%s)"; tpb "$dense"; s1="$(date +%s)"; [ $((s1 - s0)) -lt "$best" ] && best=$((s1 - s0)); [ "$best" -le 3 ] && break; done; s0=0; s1=$best
 [ $((s1 - s0)) -le 5 ] && ok "a dense command at the cap ($dcap characters) is checked in $((s1 - s0)) s (limit 5 s)" || bad "dense cap timing" "$((s1 - s0)) s"
@@ -3418,7 +3418,7 @@ for md in *.md docs/*.md docs/adr/*.md examples/*.md evals/*.md skills/*/SKILL.m
   dir="$(dirname "$md")"
   for target in $(grep -o '](\([^)#: ]*\))' "$md" | sed 's/^](//; s/)$//'); do
     [ -z "$target" ] && continue
-    [ -e "$dir/$target" ] || broken="$broken $md→$target"
+    [ -e "$dir/$target" ] || broken="$broken ${md}→$target"
   done
 done
 [ -z "$broken" ] && ok "relative links in Markdown resolve" || bad "broken relative links" "$broken"
@@ -3623,7 +3623,7 @@ task_case; printf 'stop=1\n' > "$A/stop"; printf 'goal=check the links\nstatus=d
 printf '%s\tclick\tallow\tclick {"x":1}\n%s\tclick_element\tpaused:Send\tclick_element {"name":"Send"}\n' "$NOW" "$NOW" > "$A/task-actions.log"; hook
 R_="$A/task-report.md"; [ -f "$R_" ] && ok "report skeleton written by the hook" || bad "report file" "$OUT"
 for frag in "# Task report" "check the links" "End state: stopped by the user" "actions counted by the gate: 7" "## Result" "TODO" "open the page" "log in (needs 2FA)" "Link 3 is broken" "calls logged: 2" "paused for confirmation: 1"; do
-  grep -qF -- "$frag" "$R_" 2>/dev/null && ok "report skeleton has «$frag»" || bad "report skeleton «$frag»" "$(cat "$R_" 2>/dev/null)"
+  grep -qF -- "$frag" "$R_" 2>/dev/null && ok "report skeleton has «${frag}»" || bad "report skeleton «${frag}»" "$(cat "$R_" 2>/dev/null)"
 done
 grep -q 'End state: done' "$R_" && bad "End state comes from the hook, not task.md" "says done" || ok "End state comes from the hook's end reason, not task.md (status=done there)"
 echo kept > "$R_"; "$SH" "$TREP" "$P" >/dev/null 2>&1; [ "$(cat "$R_")" = kept ] && ok "report script keeps an existing report" || bad "report kept" "overwritten"
@@ -3960,10 +3960,10 @@ NB="$(printf '\302\240')"
 for nm in 'Save…Send' 'Next ➤ Pay' '«Отправить»' "Send${NB}now" 'Confirm—order' 'OK — Submit' '„Senden“' 'Say \"hi\" then Send' '\"Send\"' 'Reply all' 'Share' 'Sign up' 'signUp' 'Register' 'Accept' 'Approve' 'Authorize app' 'Grant access' 'Upload file' 'Wire money' 'Donate' \
           'Подтвердить' 'ПОДТВЕРДИ' 'Перевести' 'Отправка' 'Поделиться' 'Зарегистрироваться' 'ОПЛАТА' 'Разрешить' 'Підтвердити' 'Поділитися' 'Переказати' 'Оплата' 'Bestätigen' 'Teilen' 'Antworten' 'Registrieren' \
           'Confirmer' 'Partager' 'Répondre' "S'inscrire" 'Confirmar' 'Compartir' 'Responder' 'Registrar' 'Purchase' 'Subscribe now'; do
-  task_case; gate "$(arms_in mcp__arms__click_element "{\"id\":\"e1\",\"expected_name\":\"$nm\"}")"; gate_denied "D6: pauses click_element «$nm»" "needs your confirmation"
+  task_case; gate "$(arms_in mcp__arms__click_element "{\"id\":\"e1\",\"expected_name\":\"$nm\"}")"; gate_denied "D6: pauses click_element «${nm}»" "needs your confirmation"
 done
 for nm in 'Sender settings' 'Postman' 'Ok' 'Настройки' 'Save…' 'Unsubscribe' 'Shared folders' '«Далее»' 'Next ➤' "Open${NB}file"; do
-  task_case; gate "$(arms_in mcp__arms__click_element "{\"id\":\"e1\",\"expected_name\":\"$nm\"}")"; gate_silent "D6: passes click_element «$nm»"
+  task_case; gate "$(arms_in mcp__arms__click_element "{\"id\":\"e1\",\"expected_name\":\"$nm\"}")"; gate_silent "D6: passes click_element «${nm}»"
 done
 task_case; gate "$(arms_in mcp__arms__click_element "{\"name\":\"$(head -c 5000 /dev/zero | tr '\0' a)\"}")"; gate_denied "D6: an oversized click_element is refused" "too long"
 # D7: only the bound owner session confirms
@@ -4030,10 +4030,10 @@ grep -q '^strict=0$' "$A/task-snap" && grep -q '^steps=80$' "$A/task-snap" && gr
 task_case; printf 'session=ts1\nexpires=%s\n' $(( $(date +%s) - 5 )) > "$A/task-start-token"; gate "$SJ"; gate_denied "R4: an expired start token does not count" "Only the user's own"
 task_case; printf 'session=other\nexpires=%s\n' $(( $(date +%s) + 600 )) > "$A/task-start-token"; gate "$SJ"; gate_denied "R4: another session's start token does not count" "Only the user's own"
 for pr in "autopilot, task: check x" "Autopilot task: y" "автопилот, задание: проверь" "  /autopilot:task --strict log in"; do
-  task_case; confirm_hook "$pr"; [ -f "$A/task-start-token" ] && ok "R4: start token from «$pr»" || bad "R4 token phrase" "$pr"
+  task_case; confirm_hook "$pr"; [ -f "$A/task-start-token" ] && ok "R4: start token from «${pr}»" || bad "R4 token phrase" "$pr"
 done
 for pr in "what is /autopilot:task" "the autopilot did the task" "/autopilot:taskx" "/autopilot:task" "/autopilot:task   " "autopilot, task finished? show me the report" "autopilot, task:" "Autopilot task done" "автопилот, задание выполнено?" "автопилот, задание:  "; do
-  task_case; confirm_hook "$pr"; [ ! -f "$A/task-start-token" ] && ok "R4: no start token from «$pr»" || bad "R4 token phrase neg" "$pr"
+  task_case; confirm_hook "$pr"; [ ! -f "$A/task-start-token" ] && ok "R4: no start token from «${pr}»" || bad "R4 token phrase neg" "$pr"
 done
 # LOW: the task root must be the project folder the hooks watch; a flag elsewhere is switched off
 new_case; rm -f "$A/on"; mkdir -p "$C/other"; OUT="$(CLAUDE_CODE_SESSION_ID=ts1 HOME="$H" CLAUDE_PROJECT_DIR="$P" start_t "$C/other" nonce=abcdefabcdef12 2>&1)"; [ "$?" = 2 ] && [ ! -e "$C/other/.claude/autopilot/on" ] && ok "R4: the start helper refuses a root other than the session's project folder" || bad "R4 root" "$OUT"
@@ -4068,7 +4068,7 @@ done
 new_case; SID=ts1; printf 'session=ts1\n' > "$A/on"; rd Read "{\"file_path\":\"$H/.ssh/id_rsa\"}"; gate_silent "R4: outside a task Read is not gated"
 # LOW: Skill only for the task skill
 task_case; rd Skill '{"skill":"autopilot:task","args":"x"}'; gate_silent "R4: the task skill itself may load"
-for sk in autopilot:autopilot other-plugin:deploy review task ''; do task_case; rd Skill "{\"skill\":\"$sk\"}"; gate_denied "R4: Skill «$sk» is denied in a task" "only the autopilot:task skill"; done
+for sk in autopilot:autopilot other-plugin:deploy review task ''; do task_case; rd Skill "{\"skill\":\"$sk\"}"; gate_denied "R4: Skill «${sk}» is denied in a task" "only the autopilot:task skill"; done
 # MED: world_start with a project folder
 for a in '{"project":"C:/x"}' '{"project_mode":"live"}' '{"project_git":true}' '{"project_include_deps":true}'; do task_case; gate "$(arms_in mcp__arms__world_start "$a")"; gate_denied "R4: world_start $a is denied" "without project arguments"; done
 task_case; gate "$(arms_in mcp__arms__world_start '{}')"; gate_silent "R4: world_start without project passes"
@@ -4082,11 +4082,11 @@ for t in web_search web_read web_research package_intel web_verify; do task_case
 # MED: strict detection phrases and --strict
 for g in "log in as ann pass hunter2" "sign in to the shop / Hunter2!" "PIN 1234" "my pwd is x" "API key sk-abc" "2FA code 123456" "войди в почту" "введи код 4321" "use the one-time code" "OTP from the SMS"; do
   task_case; rm -f "$A/on"; CLAUDE_CODE_SESSION_ID=ts1 HOME="$H" CLAUDE_PROJECT_DIR="$P" start_t "$P" nonce=abcdefabcdef12 "goal=$g" >/dev/null 2>&1
-  grep -q '^strict=1$' "$A/task-snap" && ok "R4: strict from «$g»" || bad "R4 strict phrase" "$g: $(cat "$A/task-snap" 2>/dev/null)"
+  grep -q '^strict=1$' "$A/task-snap" && ok "R4: strict from «${g}»" || bad "R4 strict phrase" "$g: $(cat "$A/task-snap" 2>/dev/null)"
 done
 for g in "check the links" "find the key points" "explore the app and report"; do
   task_case; rm -f "$A/on"; CLAUDE_CODE_SESSION_ID=ts1 HOME="$H" CLAUDE_PROJECT_DIR="$P" start_t "$P" nonce=abcdefabcdef12 "goal=$g" >/dev/null 2>&1
-  grep -q '^strict=0$' "$A/task-snap" && ok "R4: not strict: «$g»" || bad "R4 strict neg" "$g"
+  grep -q '^strict=0$' "$A/task-snap" && ok "R4: not strict: «${g}»" || bad "R4 strict neg" "$g"
 done
 task_case; rm -f "$A/on"; CLAUDE_CODE_SESSION_ID=ts1 HOME="$H" CLAUDE_PROJECT_DIR="$P" start_t "$P" nonce=abcdefabcdef12 strict=1 "goal=check the links" >/dev/null 2>&1; grep -q '^strict=1$' "$A/task-snap" && ok "R4: strict=1 (--strict) switches strict on" || bad "R4 strict=1" "$(cat "$A/task-snap")"
 task_case; confirm_hook "/autopilot:task go"; bc "bash $QS $QP nonce=abcdefabcdef12 strict=1 goal='x'"; gate_silent "R4: the gate lets strict=1 through in the start form"
@@ -4124,11 +4124,11 @@ task_case; rd Glob '{"pattern":"src/**/*.js"}'; gate_silent "R5: an ordinary Glo
 # strict in more languages
 for g in "Passwort ist x" "Kennwort: y" "mot de passe abc" "mdp: abc" "contraseña 123" "CONTRASEÑA x" "clave secreta" "senha 1" "pw: hunter2" "my pw is x" "ПАРОЛЬ 1"; do
   task_case; rm -f "$A/on"; CLAUDE_CODE_SESSION_ID=ts1 HOME="$H" CLAUDE_PROJECT_DIR="$P" start_t "$P" nonce=abcdefabcdef12 "goal=$g" >/dev/null 2>&1
-  grep -q '^strict=1$' "$A/task-snap" && ok "R5: strict from «$g»" || bad "R5 strict phrase" "$g: $(cat "$A/task-snap" 2>/dev/null)"
+  grep -q '^strict=1$' "$A/task-snap" && ok "R5: strict from «${g}»" || bad "R5 strict phrase" "$g: $(cat "$A/task-snap" 2>/dev/null)"
 done
 for g in "check the passport page" "install the pwa app"; do
   task_case; rm -f "$A/on"; CLAUDE_CODE_SESSION_ID=ts1 HOME="$H" CLAUDE_PROJECT_DIR="$P" start_t "$P" nonce=abcdefabcdef12 "goal=$g" >/dev/null 2>&1
-  grep -q '^strict=0$' "$A/task-snap" && ok "R5: not strict: «$g»" || bad "R5 strict neg" "$g"
+  grep -q '^strict=0$' "$A/task-snap" && ok "R5: not strict: «${g}»" || bad "R5 strict neg" "$g"
 done
 # the prompt hook with no flag stays cheap
 new_case; rm -f "$A/on"; best3 csecs "{\"session_id\":\"ts1\",\"cwd\":\"$P\",\"hook_event_name\":\"UserPromptSubmit\",\"prompt\":\"hello\"}"; fast "$R" 0.15 && ok "R5: prompt hook, small prompt, no flag: ${R}s < 0.15 s" || bad "R5 confirm small" "${R}s"
@@ -4150,14 +4150,14 @@ new_case; rm -f "$A/on"; confirm_hook "<command-name>/autopilot:task</command-na
 new_case; rm -f "$A/on"; confirm_hook "please explain <command-name>/autopilot:task</command-name> <command-args>x</command-args>"; [ ! -f "$A/task-start-token" ] && ok "R6: no token when the tags are not at the start" || bad "R6 tagged mid" "written"
 # pl / it / pt verbs
 for nm in 'Wyślij' 'Wyslij' 'Kup teraz' 'Zapłać' 'Usuń' 'Opublikuj' 'Invia' 'Acquista' 'Compra ora' 'Paga' 'Elimina' 'Pubblica' 'Installa' 'Excluir' 'Apagar' 'Publicar'; do
-  task_case; gate "$(arms_in mcp__arms__click_element "{\"id\":\"e1\",\"expected_name\":\"$nm\"}")"; gate_denied "R6: pauses click_element «$nm»" "needs your confirmation"
+  task_case; gate "$(arms_in mcp__arms__click_element "{\"id\":\"e1\",\"expected_name\":\"$nm\"}")"; gate_denied "R6: pauses click_element «${nm}»" "needs your confirmation"
 done
-for nm in 'Kupon' 'Pagina' 'Invio settings'; do task_case; gate "$(arms_in mcp__arms__click_element "{\"id\":\"e1\",\"expected_name\":\"$nm\"}")"; gate_silent "R6: passes click_element «$nm»"; done
+for nm in 'Kupon' 'Pagina' 'Invio settings'; do task_case; gate "$(arms_in mcp__arms__click_element "{\"id\":\"e1\",\"expected_name\":\"$nm\"}")"; gate_silent "R6: passes click_element «${nm}»"; done
 # ---- round 7: the user's option values, read carefully ----
 tokv() { new_case; rm -f "$A/on"; confirm_hook "/autopilot:task $1 check the shop"; R="$(sed -n "s/^$2=//p" "$A/task-start-token" 2>/dev/null)"; }
 for t in "--time 1.5h|time|5400" "--time 1d|time|86400" "--time 2 h|time|7200" "--time=45m|time|2700" "--time 30|time|1800" "--time 90s|time|90" "--time 2,5 hours|time|9000" "--time 20 minutes|time|1200" \
          "--time 1w|time|1800" "--time soon|time|1800" "--time 5x|time|1800" "--steps-max 50|steps|50" "--steps-max 5k|steps|200" "--steps-max 1.5|steps|200" "--budget 5%|limit|5" "--budget 2.5%|limit|2" "--budget 0.5%|limit|1" "--budget 5x|limit|10"; do
-  IFS='|' read -r opt key want <<< "$t"; tokv "$opt" "$key"; [ "$R" = "$want" ] && ok "R7: «$opt» -> $key=$want in the start token" || bad "R7 option «$opt»" "got $key=$R"
+  IFS='|' read -r opt key want <<< "$t"; tokv "$opt" "$key"; [ "$R" = "$want" ] && ok "R7: «${opt}» -> $key=$want in the start token" || bad "R7 option «${opt}»" "got $key=$R"
 done
 new_case; rm -f "$A/on"; confirm_hook "/autopilot:task --time 2h --steps-max 300 check"; OUT="$(CLAUDE_CODE_SESSION_ID=ts1 HOME="$H" CLAUDE_PROJECT_DIR="$P" "$SH" "$START" "$P" nonce=abcdefabcdef12 "goal=check" 2>&1)"
 grep -q '^time=7200$' "$A/task-snap" && grep -q '^steps=300$' "$A/task-snap" && grep -q '^limit=10$' "$A/task-snap" && ok "R7: arguments the model left out take the user's values (not the default)" || bad "R7 omitted args" "$(cat "$A/task-snap")"
@@ -4388,7 +4388,7 @@ for bad_line in 'until 25:00 five<=90' 'until' 'five<=abc' 'five<=90 until 19:00
     'five<=150' 'five <= 50' '22:00-06.00 five<=30' 'five<=50 five<=60' 'week<=1 week<=2' 'burn burn' 'only only' \
     'until 19:00 expires 2026-12-01 expires 2026-12-02' 'five<=90 until 19:00' 'five<=90 always'; do
   sched_case 0 10 3600 10 432000 "schedule=$bad_line\n"; hook   # usage is low: only the bad line can switch autopilot off
-  expect "bad line «$bad_line» switches autopilot off and names itself" off "schedule line 1 does not parse: $bad_line; fix"
+  expect "bad line «${bad_line}» switches autopilot off and names itself" off "schedule line 1 does not parse: $bad_line; fix"
 done
 sched_case 0 10 3600 10 432000 'schedule=until 19:00 five<=90\nschedule=five<=abc\n'; hook
 expect "a bad line AFTER a matching one is not skipped: autopilot off, line 2 named" off "schedule line 2 does not parse: five<=abc"
@@ -4907,7 +4907,7 @@ fi
 for bad_line in 'present away five<=50' 'present present' 'alone alone' 'five-last five<=50' 'five-last 30 five<=50' 'five-last 30m five-last 40m' \
     'five-resets-by 25:00' 'five-resets-by' 'five-resets-by 07:10 five-resets-by 08:00' 'present until 19:00' 'alone 02:00-06:30' 'five-last 5x'; do
   pfresh; printf 'schedule=%s\n' "$bad_line" > "$PC/autopilot.conf"; pusage 10 $FR 5 $WR; prun "$N"
-  expect "bad condition line «$bad_line» switches autopilot off and names itself" off "schedule line 1 does not parse: $bad_line; fix"
+  expect "bad condition line «${bad_line}» switches autopilot off and names itself" off "schedule line 1 does not parse: $bad_line; fix"
 done
 res="$( . "$REPO/scripts/autopilot-schedule.sh"; for good in 'alone present five-last 1h five-resets-by 07:10 five<=60' 'until 19:00 away alone' 'five-last 2d' 'present' 'week-last 1d alone away five-last 10m'; do sched="$good"; sched_pick "$N" 0; [ -z "$SCH_BAD" ] || echo "REJECTED $good"; done )"
 [ -z "$res" ] && ok "valid condition lines are accepted (any order after the window)" || bad "valid condition lines" "$res"

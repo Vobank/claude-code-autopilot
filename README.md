@@ -633,7 +633,7 @@ network fetch anywhere in it (`curl`, `wget`, `iwr`, `irm`, `Invoke-WebRequest`,
 known passive consumer (`grep`, `head`, `tail`, `wc`, `sort`, `uniq`, `cut`, `tr`, `jq`, `cat`, `tee`, `base64`, checksums,
 `xxd`, `Select-String`, `Select-Object`, `ConvertFrom-Json`, ...; not `less`/`more`, which can spawn a shell), otherwise it asks; an unknown, computed, glob-built or
 unparseable command word asks too, as do `<(`/`>(`, `source`, `eval` and `iex` next to a fetch. Without a fetch the older list of
-shells and wrappers after a pipe still applies. A command over 8 KB (2 KB under bash 3.2, the `/bin/bash` of macOS) is not scanned and asks.
+shells and wrappers after a pipe still applies. A command over 8 KB (1.5 KB under bash 3.2, the `/bin/bash` of macOS) is not scanned and asks.
 
 It also remembers the files that a download wrote in the current prompt (`curl -o`/`-O`, `wget`, `-OutFile`, `DownloadFile`, `Out-File`, `> file`, ...; names only, newest 200) and asks when a later command runs or loads one: as the command word, as the first operand of an interpreter or loader (`bash`, `python`, `node`, `pwsh -File`, `cmd /c`, `source`, `Import-Module`, `rundll32`, `msiexec`, `start`), or as a `chmod` target. This is a best-effort tripwire: it lives only until your next message (cleared with the taint mark), renamed or copied files are not followed (`tar`/`unzip` of a downloaded archive asks), and it complements approval prompts and sandboxing, it does not replace them. Any hook error, missing session id or unreadable state
 means *allow* (tripwire semantics: it never blocks the session). Running a script file written earlier, and files that run code
