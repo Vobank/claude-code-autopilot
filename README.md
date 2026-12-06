@@ -104,9 +104,9 @@ stops by itself after an hour; to end it sooner send `turn off autopilot` as a m
 
 **Requirements:** Claude Code with plugin support (the optional panel needs 2.1.330 or newer, so that
 version covers everything here); bash (built into Linux; on Windows install
-[Git for Windows](https://git-scm.com/download/win)); git is optional (rollback point). **macOS is not confirmed
-yet:** with its bash 3.2, release 2.1.0 fails 11 checks, the taint guard among them; the fixes are in the next version
-(tested with bash 3.2 on Linux) and wait for a run on macOS ([#2](https://github.com/Vobank/claude-code-autopilot/issues/2)); Windows and Linux pass the whole suite. The limit rules
+[Git for Windows](https://git-scm.com/download/win)); git is optional (rollback point). **macOS** works with its
+own `/bin/bash` 3.2 from the next version on (release 2.1.0 failed 11 checks there, the taint guard among them:
+[#2](https://github.com/Vobank/claude-code-autopilot/issues/2)); Windows, Linux and macOS pass the whole suite on every push. The limit rules
 need a claude.ai Pro/Max login — only then does Claude Code report limit usage. If your Claude Code uses a
 custom config directory, `CLAUDE_CONFIG_DIR` is honoured: read `~/.claude` in this README as
 `$CLAUDE_CONFIG_DIR`.
@@ -708,7 +708,7 @@ hooks/hooks.json                   registers the Stop hook, the taint guard (Pre
 scripts/                           hook, taint guard, status-line, doctor, review-packet, worktree and canary sources;
                                    autopilot-task-{gate,confirm,start,stop,report,lib}.sh (task mode); autopilot-try.sh;
                                    autopilot-start-intent.sh (sure start), autopilot-start.sh (the start itself in one call)
-tests/run.sh                       test suite (Linux, Git Bash; macOS: issue #2)
+tests/run.sh                       test suite (Linux, macOS, Git Bash)
 evals/                             behavioural evals for `claude plugin eval`
 tools/build.sh, tools/package.sh   embed scripts into the skill; build autopilot.zip
 tools/replay.py                    flight.jsonl + git log -> one self-contained replay.html

@@ -6,6 +6,9 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions follo
 
 ### Fixed (macOS, bash 3.2: issue #2)
 
+- **macOS is supported**: the whole suite passes on macos-latest with its `/bin/bash` 3.2 (3735 checks, and the phone
+  app server tests), and macOS is back in the push checks. The items below are what it took.
+
 - Taint guard: a JSON-escaped command was decoded wrongly by bash 3.2 (`${s//"$bs/"//}` ends the pattern at the `/`
   inside the quotes), so a newline in a command turned into `"//n`. A command such as `ls` + newline + `curl …` then
   did not mark the session as having read web content, and harmless multi-line commands (a commit message with blank
@@ -66,6 +69,7 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions follo
 
 ### Changed (CI)
 
+- macOS is back in `tests.yml` (every push), running the hooks with `/bin/bash` 3.2; `macos.yml` stays for runs on demand.
 - `macos.yml` may run 180 minutes (bash 3.2 on the macOS runner is slow; the earlier runs also hung on the closed-stdin
   test, fixed above).
 
@@ -93,11 +97,6 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions follo
 - README (en, ru): the Arena section links the published raw results (Vobank/autopilot-arena) and sums up what they
   showed, including v7: 1, 3, 6 or 10 parallel helpers gave the same quality, and more helpers were slower and costlier
   on a task of this size, so `lanes=3` stays the default.
-
-### Changed (CI)
-
-- The macOS job left the push checks: macOS is not supported yet (issue #2), and its known failures marked every commit
-  red. It now runs on demand in its own workflow (`macos.yml`) until it passes.
 
 ## [2.1.0] — 2026-12-05
 

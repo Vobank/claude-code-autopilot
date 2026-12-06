@@ -1,7 +1,7 @@
 name: macos
 
-# macOS is not supported yet: bash 3.2 and the BSD tools fail some checks (issue #2). This workflow runs the suite there
-# on demand (Actions > macos > Run workflow) so the fixes can be verified; it joins tests.yml once it passes.
+# macOS is part of tests.yml (every push). This workflow runs the same suite there on demand (Actions > macos > Run
+# workflow), e.g. to check a change on macOS alone.
 on:
   workflow_dispatch:
 
