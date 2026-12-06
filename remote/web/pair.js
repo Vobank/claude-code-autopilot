@@ -1,7 +1,7 @@
 /* Pairing page: a private local file the server writes into the Claude config folder (never served over HTTP). */
 'use strict';
 
-const SUPPORTED = ['en', 'ru', 'zh-CN', 'es', 'pt-BR', 'de', 'fr', 'ja', 'ko', 'tr', 'pl', 'uk'];
+const SUPPORTED = ['en', 'ru', 'zh-CN', 'es', 'pt-BR', 'de', 'fr', 'it', 'ja', 'ko', 'tr', 'pl', 'uk'];
 function pickLang() {
   const tags = (navigator.languages && navigator.languages.length) ? navigator.languages : [navigator.language || 'en'];
   for (const tag of tags) {
@@ -92,6 +92,19 @@ const PAIR = {
     webNote: 'S’ouvre dans le navigateur ; utilisez ensuite « Ajouter à l’écran d’accueil ».',
     linkLabel: 'Lien d’appairage (gardez-le privé : il donne le contrôle de l’autopilot) :',
     missing: 'Données d’appairage manquantes : redémarrez le serveur.',
+  },
+  it: {
+    docTitle: 'Abbina il telefono — Autopilot Remote',
+    h: 'Abbina il telefono',
+    intro: 'Inquadra uno dei codici con il telefono. Telefono e computer devono essere sulla stessa rete (oppure collegati tramite Tailscale). Questa pagina è un file privato su questo computer: non condividerla.',
+    hApp: 'App Android',
+    scanTip: 'Inquadra con la fotocamera del telefono o con un lettore di codici QR e apri il link nel browser — non cercarlo.',
+    appToggle: 'Ho installato l’app Android',
+    appNote: 'Installa prima l’APK da GitHub Releases — senza, questo codice apre una ricerca sul web.',
+    hWeb: 'Browser / schermata Home',
+    webNote: 'Si apre nel browser; poi scegli «Aggiungi alla schermata Home».',
+    linkLabel: 'Link di abbinamento (tienilo segreto, dà il controllo di Autopilot):',
+    missing: 'Dati di abbinamento mancanti: riavvia il server.',
   },
   ja: {
     docTitle: 'スマートフォンのペアリング — Autopilot Remote',

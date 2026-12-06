@@ -1,6 +1,6 @@
 # Autopilot Panel
 
-[English](README.md) | [Deutsch](README.de.md) | [Français](README.fr.md) | [Español](README.es.md) | [Português (Brasil)](README.pt-BR.md) | [日本語](README.ja.md) | [简体中文](README.zh-CN.md) | [한국어](README.ko.md) | [Polski](README.pl.md) | [**Türkçe**](README.tr.md) | [Русский](README.ru.md) | [Українська](README.uk.md)
+[English](README.md) | [Deutsch](README.de.md) | [Français](README.fr.md) | [Italiano](README.it.md) | [Español](README.es.md) | [Português (Brasil)](README.pt-BR.md) | [日本語](README.ja.md) | [简体中文](README.zh-CN.md) | [한국어](README.ko.md) | [Polski](README.pl.md) | [**Türkçe**](README.tr.md) | [Русский](README.ru.md) | [Українська](README.uk.md)
 
 [autopilot](../README.md) eklentisi için, Claude Code'un sohbetin yanında çizdiği canlı bir panel: terminalde, masaüstü uygulamasında, VS Code'da ve Claude mobil uygulamasında (Remote Control üzerinden).
 
@@ -13,7 +13,7 @@
 - bir **Stop autopilot** düğmesini (yalnızca çalışmanın sahibi oturumda): ayrı bir `.claude/autopilot/stop` dosyası yazar (`stop=1`). Oturumun bir sonraki durmasında Stop hook çalışmayı kapatır; çalışma mevcut adımı bitirir, commit atar ve özetler. Hiçbir şey düzenlemenin ortasında kesilmez;
 - çalışma kendiliğinden durduğunda veya «Waiting for you» altına bir madde eklediğinde bir bildirimi (Remote Control bağlıyken telefonunuza ulaşır).
 
-Panel, autopilot'un açık olduğu bir projede oturum başlayınca kendiliğinden açılır. İstediğiniz zaman `/autopilot-panel` ile açın. Etiketler `autopilot.conf` içindeki `lang=` değerini izler (`en`, `ru`, `zh-CN`, `es`, `pt-BR`, `de`, `fr`, `ja`, `ko`, `tr`, `pl`, `uk`; takma adlar `zh`, `pt`; başka her değer `en` olur).
+Panel, autopilot'un açık olduğu bir projede oturum başlayınca kendiliğinden açılır. İstediğiniz zaman `/autopilot-panel` ile açın. Etiketler `autopilot.conf` içindeki `lang=` değerini izler (`en`, `ru`, `zh-CN`, `es`, `pt-BR`, `de`, `fr`, `it`, `ja`, `ko`, `tr`, `pl`, `uk`; takma adlar `zh`, `pt`; başka her değer `en` olur).
 
 ## Kurulum
 

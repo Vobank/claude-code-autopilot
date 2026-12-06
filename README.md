@@ -4,7 +4,9 @@
 [![license: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 [![Claude Code plugin](https://img.shields.io/badge/Claude%20Code-plugin-d97757)](https://code.claude.com/docs/en/plugins)
 
-[**English**](README.md) | [Deutsch](README.de.md) | [Français](README.fr.md) | [Español](README.es.md) | [Português (Brasil)](README.pt-BR.md) | [日本語](README.ja.md) | [简体中文](README.zh-CN.md) | [한국어](README.ko.md) | [Polski](README.pl.md) | [Türkçe](README.tr.md) | [Русский](README.ru.md) | [Українська](README.uk.md)
+[**English**](README.md) | [Deutsch](README.de.md) | [Français](README.fr.md) | [Italiano](README.it.md) | [Español](README.es.md) | [Português (Brasil)](README.pt-BR.md) | [日本語](README.ja.md) | [简体中文](README.zh-CN.md) | [한국어](README.ko.md) | [Polski](README.pl.md) | [Türkçe](README.tr.md) | [Русский](README.ru.md) | [Українська](README.uk.md)
+
+**Website:** [vobank.github.io/vobank-site](https://vobank.github.io/vobank-site/en/index.html) — all Vobank plugins for Claude Code in one place
 
 **Turn Claude Code into a senior engineering team that works until you switch it off.**
 Autopilot plans the architecture before writing code, builds in verified vertical slices, runs
@@ -97,7 +99,7 @@ enable autopilot for 1 hour
 ```
 
 You will see "Autopilot is on. To pause: Esc, then "stop"; to switch off: "turn off autopilot"", then the run's steps as in the example above
-(discover, the bar, architecture, slices, review), and a status line such as `● autopilot: on · 5h: 23% · week: 41% · ▶ autopilot` (if you already had a status line, yours is shown in place of the percentages). It
+(discover, the bar, architecture, slices, review), and a status line such as `● autopilot: on · 5h: 23% · week: 41%` (if you already had a status line, yours is shown in place of the percentages). It
 stops by itself after an hour; to end it sooner send `turn off autopilot` as a message of its own (a bare `stop` only pauses the answer; your next message resumes).
 
 **Requirements:** Claude Code with plugin support (the optional panel needs 2.1.330 or newer, so that
@@ -630,7 +632,7 @@ network fetch anywhere in it (`curl`, `wget`, `iwr`, `irm`, `Invoke-WebRequest`,
 known passive consumer (`grep`, `head`, `tail`, `wc`, `sort`, `uniq`, `cut`, `tr`, `jq`, `cat`, `tee`, `base64`, checksums,
 `xxd`, `Select-String`, `Select-Object`, `ConvertFrom-Json`, ...; not `less`/`more`, which can spawn a shell), otherwise it asks; an unknown, computed, glob-built or
 unparseable command word asks too, as do `<(`/`>(`, `source`, `eval` and `iex` next to a fetch. Without a fetch the older list of
-shells and wrappers after a pipe still applies. A command over 8 KB is not scanned and asks.
+shells and wrappers after a pipe still applies. A command over 8 KB (2 KB under bash 3.2, the `/bin/bash` of macOS) is not scanned and asks.
 
 It also remembers the files that a download wrote in the current prompt (`curl -o`/`-O`, `wget`, `-OutFile`, `DownloadFile`, `Out-File`, `> file`, ...; names only, newest 200) and asks when a later command runs or loads one: as the command word, as the first operand of an interpreter or loader (`bash`, `python`, `node`, `pwsh -File`, `cmd /c`, `source`, `Import-Module`, `rundll32`, `msiexec`, `start`), or as a `chmod` target. This is a best-effort tripwire: it lives only until your next message (cleared with the taint mark), renamed or copied files are not followed (`tar`/`unzip` of a downloaded archive asks), and it complements approval prompts and sandboxing, it does not replace them. Any hook error, missing session id or unreadable state
 means *allow* (tripwire semantics: it never blocks the session). Running a script file written earlier, and files that run code

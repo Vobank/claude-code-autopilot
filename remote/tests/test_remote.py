@@ -822,7 +822,7 @@ process.stdout.write(JSON.stringify({ hidden: els.err.hidden, text: els.err.text
         missing = json.loads(run_node(
             "const s=require('fs').readFileSync(process.argv[1],'utf8');"
             "const I=eval('('+s.slice(s.indexOf('const I18N = {')+13, s.indexOf('\\n};', s.indexOf('const I18N = {'))+2)+')');"
-            "process.stdout.write(JSON.stringify(Object.entries(I).filter(([, o]) => !o.stopQueued || !/\\{n\\}/.test(o.stopWait || '')).map(([k]) => k).concat(Object.keys(I).length === 12 ? [] : ['count'])))",
+            "process.stdout.write(JSON.stringify(Object.entries(I).filter(([, o]) => !o.stopQueued || !/\\{n\\}/.test(o.stopWait || '')).map(([k]) => k).concat(Object.keys(I).length === 13 ? [] : ['count'])))",
             app))
         self.assertEqual(missing, [])
         self.assertIn("stopWait", app.read_text(encoding="utf-8").split("function updateCard", 1)[1])
@@ -1453,7 +1453,7 @@ class DecisionStrings(unittest.TestCase):
             "const s=require('fs').readFileSync(process.argv[1],'utf8');"
             "const I=eval('('+s.slice(s.indexOf('const I18N = {')+13, s.indexOf('\\n};', s.indexOf('const I18N = {'))+2)+')');"
             "process.stdout.write(JSON.stringify(I))", app))
-        self.assertEqual(len(got), 12)
+        self.assertEqual(len(got), 13)
         for lang, strings in got.items():
             for key in self.KEYS:
                 self.assertTrue(strings.get(key), f"{lang}: {key}")
@@ -1628,7 +1628,7 @@ class Autostart(unittest.TestCase):
 
 class WakeExtra(unittest.TestCase):
     """The optional vobank-wake extra: marketplace entry and its strings in every language."""
-    LANGS = ["en", "ru", "zh-CN", "es", "pt-BR", "de", "fr", "ja", "ko", "tr", "pl", "uk"]
+    LANGS = ["en", "ru", "zh-CN", "es", "pt-BR", "de", "fr", "it", "ja", "ko", "tr", "pl", "uk"]
     MAIN = HERE.parent / "android" / "app" / "src" / "main"
 
     def test_marketplace_lists_wake_like_the_other_github_plugins(self):
@@ -1639,7 +1639,7 @@ class WakeExtra(unittest.TestCase):
 
     def test_android_strings_in_every_language(self):
         folders = [d for d in (self.MAIN / "res").iterdir() if d.name.startswith("values")]
-        self.assertEqual(len(folders), 12)
+        self.assertEqual(len(folders), 13)
         for d in folders:
             text = (d / "strings.xml").read_text("utf-8")
             self.assertIn('name="wake_title"', text, d.name)
@@ -1650,10 +1650,10 @@ class WakeExtra(unittest.TestCase):
         local = (self.MAIN / "assets" / "local.html").read_text("utf-8")
         app = (HERE.parent / "web" / "app.js").read_text("utf-8")
         for key in ("wkTitle", "wkHint", "wkOpen", "wkForget"):
-            self.assertEqual(local.count(key + ":"), 11, key)   # en is the markup's own text
+            self.assertEqual(local.count(key + ":"), 12, key)   # en is the markup's own text
             self.assertIn('data-t="%s"' % key, local)
-        self.assertEqual(app.count("wakeInfo:"), 12)
-        self.assertEqual(app.count("wakeOpen:"), 12)
+        self.assertEqual(app.count("wakeInfo:"), 13)
+        self.assertEqual(app.count("wakeOpen:"), 13)
 
     def test_every_remote_readme_has_the_wake_section(self):
         for f in HERE.parent.glob("README*.md"):

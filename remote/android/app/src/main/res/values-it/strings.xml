@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Autopilot</string>
+    <string name="switch_title">Collegarsi a un altro computer?</string>
+    <string name="switch_message">Un link di abbinamento vuole passare a %1$s. Al momento sei abbinato a %2$s. Cambia solo se hai appena scansionato il codice sul tuo computer.</string>
+    <string name="switch_yes">Collega</string>
+    <string name="switch_no">Annulla</string>
+    <string name="pair_title">Collegarsi a questo computer?</string>
+    <string name="pair_message">Collegare l’app a %1$s? Fallo solo se hai appena scansionato il codice sul tuo computer.</string>
+    <string name="wake_title">Salvare il relay di riattivazione?</string>
+    <string name="wake_message">Salvare %1$s come relay che accende il tuo PC? Fallo solo se hai appena scansionato il suo codice.</string>
+    <string name="wake_replace_message">Sostituire il relay salvato %1$s con %2$s? Sostituiscilo solo se hai appena scansionato tu il codice.</string>
+</resources>

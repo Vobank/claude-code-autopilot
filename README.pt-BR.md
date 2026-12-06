@@ -1,6 +1,8 @@
 # Autopilot for Claude Code
 
-[English](README.md) | [Deutsch](README.de.md) | [Français](README.fr.md) | [Español](README.es.md) | [**Português (Brasil)**](README.pt-BR.md) | [日本語](README.ja.md) | [简体中文](README.zh-CN.md) | [한국어](README.ko.md) | [Polski](README.pl.md) | [Türkçe](README.tr.md) | [Русский](README.ru.md) | [Українська](README.uk.md)
+[English](README.md) | [Deutsch](README.de.md) | [Français](README.fr.md) | [Italiano](README.it.md) | [Español](README.es.md) | [**Português (Brasil)**](README.pt-BR.md) | [日本語](README.ja.md) | [简体中文](README.zh-CN.md) | [한국어](README.ko.md) | [Polski](README.pl.md) | [Türkçe](README.tr.md) | [Русский](README.ru.md) | [Українська](README.uk.md)
+
+**Site:** [vobank.github.io/vobank-site](https://vobank.github.io/vobank-site/pt-BR/index.html) — todos os plugins Vobank para Claude Code em um só lugar
 
 **Transforme o Claude Code em uma equipe de engenharia sênior que trabalha até você desligá-lo.** O Autopilot planeja a arquitetura antes de escrever código, constrói em fatias verticais verificadas, roda seus quality gates a cada mudança, chama um revisor independente para desmontar o trabalho e continua por horas, sem um «Pronto!» depois de vinte minutos.
 
@@ -81,7 +83,7 @@ Arquivo opcional `~/.claude/autopilot.conf` (valores padrão mostrados):
 | `weekly_free_days` | `7` | Dias da semana sem a regra semanal, 1 = seg … 7 = dom, separados por espaço; vazio = nenhum |
 | `idle_limit` | `3` | Tentativas de parada sem progresso antes de o autopilot se desligar; `0` desativa |
 | `stale_minutes` | `30` | Minutos de silêncio após os quais a sessão dona é considerada ausente (um novo «enable autopilot» pode assumir); `0` = nunca |
-| `lang` | `en` | Idioma do painel (12 códigos: `en` `ru` `zh-CN` `es` `pt-BR` `de` `fr` `ja` `ko` `tr` `pl` `uk`; aliases `zh`, `pt`); a barra de status só `en` ou `ru` |
+| `lang` | `en` | Idioma do painel (13 códigos: `en` `ru` `zh-CN` `es` `pt-BR` `de` `fr` `it` `ja` `ko` `tr` `pl` `uk`; aliases `zh`, `pt`); a barra de status só `en` ou `ru` |
 
 ## Segurança
 

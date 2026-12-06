@@ -1,6 +1,6 @@
 # Autopilot Remote — die autopilot-App fürs Handy
 
-[English](README.md) | [**Deutsch**](README.de.md) | [Français](README.fr.md) | [Español](README.es.md) | [Português (Brasil)](README.pt-BR.md) | [日本語](README.ja.md) | [简体中文](README.zh-CN.md) | [한국어](README.ko.md) | [Polski](README.pl.md) | [Türkçe](README.tr.md) | [Русский](README.ru.md) | [Українська](README.uk.md)
+[English](README.md) | [**Deutsch**](README.de.md) | [Français](README.fr.md) | [Italiano](README.it.md) | [Español](README.es.md) | [Português (Brasil)](README.pt-BR.md) | [日本語](README.ja.md) | [简体中文](README.zh-CN.md) | [한국어](README.ko.md) | [Polski](README.pl.md) | [Türkçe](README.tr.md) | [Русский](README.ru.md) | [Українська](README.uk.md)
 
 Sieh, was [autopilot](../README.md) gerade tut, und steuere es vom Handy: aktueller Schritt, Fortschritt, Frist, Abo-Limits, was auf dich wartet, das vollständige Log, außerdem **Claude eine Anweisung senden** oder **den Lauf stoppen**.
 
@@ -8,7 +8,7 @@ Sieh, was [autopilot](../README.md) gerade tut, und steuere es vom Handy: aktuel
 - **Keine Cloud, kein Konto:** Ein kleiner Server auf deinem Computer (Python 3.9+, nur Standardbibliothek) liefert die App aus und antwortet nur gekoppelten Handys.
 - **Offline-fähig:** Ist der Computer nicht erreichbar, behält die App die letzten Daten, zeigt, wann sie zuletzt aktualisiert wurden, versucht es mit wachsenden Pausen erneut (die Schaltfläche „Erneut versuchen“ sofort), und eine gesendete Nachricht steht auf „in Warteschlange“, bis Claude sie hat, dann „zugestellt“.
 - Auch jede Antwort des Computers ist signiert; eine Antwort, die die Prüfung nicht besteht, wird nicht angezeigt („Antwort nicht authentisch“).
-- Oberfläche in **12 Sprachen**, helles und dunkles Design.
+- Oberfläche in **13 Sprachen**, helles und dunkles Design.
 
 ## Installation
 

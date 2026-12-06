@@ -1,6 +1,6 @@
 # Autopilot Panel
 
-[**English**](README.md) | [Deutsch](README.de.md) | [Français](README.fr.md) | [Español](README.es.md) | [Português (Brasil)](README.pt-BR.md) | [日本語](README.ja.md) | [简体中文](README.zh-CN.md) | [한국어](README.ko.md) | [Polski](README.pl.md) | [Türkçe](README.tr.md) | [Русский](README.ru.md) | [Українська](README.uk.md)
+[**English**](README.md) | [Deutsch](README.de.md) | [Français](README.fr.md) | [Italiano](README.it.md) | [Español](README.es.md) | [Português (Brasil)](README.pt-BR.md) | [日本語](README.ja.md) | [简体中文](README.zh-CN.md) | [한국어](README.ko.md) | [Polski](README.pl.md) | [Türkçe](README.tr.md) | [Русский](README.ru.md) | [Українська](README.uk.md)
 
 A live panel for the [autopilot](../README.md) plugin, drawn by Claude Code next to the chat: in the
 terminal, the desktop app, VS Code and the Claude mobile app (through Remote Control).
@@ -22,7 +22,7 @@ It shows:
   Control connected it reaches your phone).
 
 The panel opens by itself when a session starts in a project where autopilot is on. Open it any time
-with `/autopilot-panel`. Labels follow `lang=` in `autopilot.conf` (`en`, `ru`, `zh-CN`, `es`, `pt-BR`, `de`, `fr`, `ja`, `ko`, `tr`, `pl`, `uk`; aliases `zh`, `pt`; anything else falls back to `en`).
+with `/autopilot-panel`. Labels follow `lang=` in `autopilot.conf` (`en`, `ru`, `zh-CN`, `es`, `pt-BR`, `de`, `fr`, `it`, `ja`, `ko`, `tr`, `pl`, `uk`; aliases `zh`, `pt`; anything else falls back to `en`).
 
 ## Install
 

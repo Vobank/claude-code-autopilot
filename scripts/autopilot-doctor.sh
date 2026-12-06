@@ -310,8 +310,8 @@ confcheck() {
         esac ;;
       lang)
         lc="$(printf '%s' "$v" | tr 'A-Z' 'a-z')"
-        case "$lc" in en|ru|zh-cn|zh|es|pt-br|pt|de|fr|ja|ko|tr|pl|uk|'') ;;
-          *) warn "$lbl $lw $i: lang=$v is not a known label language, so English is used" "one of: en ru zh-CN es pt-BR de fr ja ko tr pl uk" ;;
+        case "$lc" in en|ru|zh-cn|zh|es|pt-br|pt|de|fr|it|ja|ko|tr|pl|uk|'') ;;
+          *) warn "$lbl $lw $i: lang=$v is not a known label language, so English is used" "one of: en ru zh-CN es pt-BR de fr it ja ko tr pl uk" ;;
         esac ;;
       isolation)
         lc="$(printf '%s' "$v" | tr 'A-Z' 'a-z')"

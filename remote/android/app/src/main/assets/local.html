@@ -54,7 +54,7 @@
   </section>
 </div>
 <script>
-  var SUPPORTED = ['en', 'ru', 'zh-CN', 'es', 'pt-BR', 'de', 'fr', 'ja', 'ko', 'tr', 'pl', 'uk'];
+  var SUPPORTED = ['en', 'ru', 'zh-CN', 'es', 'pt-BR', 'de', 'fr', 'it', 'ja', 'ko', 'tr', 'pl', 'uk'];
   function pickLang() {
     var tags = (navigator.languages && navigator.languages.length) ? navigator.languages : [navigator.language || 'en'];
     for (var i = 0; i < tags.length; i++) {
@@ -186,6 +186,26 @@
       wkHint: 'Ouvre votre relais de réveil, qui peut allumer l’ordinateur quand il est éteint.',
       wkOpen: 'Allumer le PC',
       wkForget: 'Oublier le relais de réveil'
+    },
+    'it': {
+      wTitle: 'Collegati al computer',
+      w1: 'Sul computer, di’ a Claude: «avvia l’app telefono di Autopilot» (oppure avvia il server autopilot-remote).',
+      w2: 'La pagina di abbinamento si apre da sola su quel computer.',
+      w3: 'Con la fotocamera di questo telefono, inquadra il codice QR «App Android».',
+      wOr: 'Oppure incolla il link di abbinamento (finisce con #pair=…):',
+      wGo: 'Collega',
+      oTitle: 'Computer non raggiungibile',
+      o1: 'Controlla che il computer sia acceso, che il server autopilot-remote sia avviato e che questo telefono sia sulla stessa rete (oppure collegato a Tailscale).',
+      retry: 'Riprova',
+      forget: 'Abbina un altro computer',
+      bTitle: 'Questo codice di abbinamento non è valido',
+      b1: 'Riapri la pagina di abbinamento sul computer e inquadra il codice «App Android».',
+      back: 'Indietro',
+      bad: 'Questo non è un link di abbinamento.',
+      wkTitle: 'Accendi il PC',
+      wkHint: 'Apre il tuo relay di riattivazione, che può accendere il computer mentre è spento.',
+      wkOpen: 'Accendi il PC',
+      wkForget: 'Dimentica il relay di riattivazione'
     },
     'ja': {
       wTitle: 'パソコンに接続',

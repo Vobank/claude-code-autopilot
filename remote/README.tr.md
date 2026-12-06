@@ -1,6 +1,6 @@
 # Autopilot Remote — autopilot telefon uygulaması
 
-[English](README.md) | [Deutsch](README.de.md) | [Français](README.fr.md) | [Español](README.es.md) | [Português (Brasil)](README.pt-BR.md) | [日本語](README.ja.md) | [简体中文](README.zh-CN.md) | [한국어](README.ko.md) | [Polski](README.pl.md) | [**Türkçe**](README.tr.md) | [Русский](README.ru.md) | [Українська](README.uk.md)
+[English](README.md) | [Deutsch](README.de.md) | [Français](README.fr.md) | [Italiano](README.it.md) | [Español](README.es.md) | [Português (Brasil)](README.pt-BR.md) | [日本語](README.ja.md) | [简体中文](README.zh-CN.md) | [한국어](README.ko.md) | [Polski](README.pl.md) | [**Türkçe**](README.tr.md) | [Русский](README.ru.md) | [Українська](README.uk.md)
 
 [autopilot](../README.md)'ın ne yaptığını telefonunuzdan izleyin ve yönetin: geçerli adım, hazır olma durumu, son tarih, abonelik limitleri, sizi bekleyenler, tam günlük; ayrıca **Claude'a talimat gönderin** veya **çalışmayı durdurun**.
 
@@ -8,7 +8,7 @@
 - **Bulut yok, hesap yok:** bilgisayarınızdaki küçük bir sunucu (Python 3.9+, yalnızca standart kütüphane) uygulamayı sunar ve yalnızca eşleştirilmiş telefonlara yanıt verir.
 - **Çevrimdışı duyarlı:** Bilgisayara ulaşılamadığında uygulama son verileri tutar, en son ne zaman güncellendiğini söyler, giderek uzayan aralıklarla yeniden dener (Yeniden dene düğmesi hemen dener) ve gönderdiğiniz mesaj Claude alana kadar «sırada», sonra «iletildi» görünür.
 - Bilgisayarın her yanıtı da imzalıdır; doğrulamayı geçemeyen yanıt gösterilmez («yanıt özgün değil»).
-- **12 dilde** arayüz, açık ve koyu tema.
+- **13 dilde** arayüz, açık ve koyu tema.
 
 ## Kurulum
 

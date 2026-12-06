@@ -3,7 +3,7 @@
 // the hook sees at its next stop: the panel prefers this session's live reading, the hook reads the usage
 // file (which the status line and the panel refresh), and both change between a poll and a stop.
 
-export const LANGS = ['en', 'ru', 'zh-CN', 'es', 'pt-BR', 'de', 'fr', 'ja', 'ko', 'tr', 'pl', 'uk'] as const
+export const LANGS = ['en', 'ru', 'zh-CN', 'es', 'pt-BR', 'de', 'fr', 'it', 'ja', 'ko', 'tr', 'pl', 'uk'] as const
 export type Lang = (typeof LANGS)[number]
 const LANG_ALIASES: Record<string, Lang> = { zh: 'zh-CN', pt: 'pt-BR' }
 
@@ -205,7 +205,7 @@ export const parseLog = (text: string): LogView => {
 /** "2 h 05 min" / "2 ч 05 мин" for a span of seconds. */
 const UNITS: Record<Lang, [string, string, string]> = {
   en: ['d', 'h', 'min'], ru: ['д', 'ч', 'мин'], 'zh-CN': ['天', '小时', '分钟'], es: ['d', 'h', 'min'],
-  'pt-BR': ['d', 'h', 'min'], de: ['T', 'Std', 'Min'], fr: ['j', 'h', 'min'], ja: ['日', '時間', '分'],
+  'pt-BR': ['d', 'h', 'min'], de: ['T', 'Std', 'Min'], fr: ['j', 'h', 'min'], it: ['g', 'h', 'min'], ja: ['日', '時間', '分'],
   ko: ['일', '시간', '분'], tr: ['g', 'sa', 'dk'], pl: ['d', 'godz.', 'min'], uk: ['д', 'год', 'хв'],
 }
 export const span = (sec: number, lang: Lang): string => {

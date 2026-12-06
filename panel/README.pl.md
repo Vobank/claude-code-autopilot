@@ -1,6 +1,6 @@
 # Autopilot Panel
 
-[English](README.md) | [Deutsch](README.de.md) | [Français](README.fr.md) | [Español](README.es.md) | [Português (Brasil)](README.pt-BR.md) | [日本語](README.ja.md) | [简体中文](README.zh-CN.md) | [한국어](README.ko.md) | [**Polski**](README.pl.md) | [Türkçe](README.tr.md) | [Русский](README.ru.md) | [Українська](README.uk.md)
+[English](README.md) | [Deutsch](README.de.md) | [Français](README.fr.md) | [Italiano](README.it.md) | [Español](README.es.md) | [Português (Brasil)](README.pt-BR.md) | [日本語](README.ja.md) | [简体中文](README.zh-CN.md) | [한국어](README.ko.md) | [**Polski**](README.pl.md) | [Türkçe](README.tr.md) | [Русский](README.ru.md) | [Українська](README.uk.md)
 
 Panel na żywo dla wtyczki [autopilot](../README.md), rysowany przez Claude Code obok czatu: w terminalu, aplikacji desktopowej, VS Code i mobilnej aplikacji Claude (przez Remote Control).
 
@@ -13,7 +13,7 @@ Pokazuje:
 - przycisk **Stop autopilot** (tylko w sesji będącej właścicielem przebiegu): zapisuje osobny plik `.claude/autopilot/stop` (`stop=1`). Przy następnym zatrzymaniu sesji Stop hook wyłącza przebieg; kończy on bieżący krok, robi commit i podsumowuje. Nic nie jest przerywane w połowie edycji;
 - powiadomienie, gdy przebieg zatrzyma się sam lub doda pozycję w „Waiting for you” (przy połączonym Remote Control trafia na telefon).
 
-Panel otwiera się sam, gdy sesja startuje w projekcie z włączonym autopilotem. Otwórz go w dowolnej chwili poleceniem `/autopilot-panel`. Etykiety zależą od `lang=` w `autopilot.conf` (`en`, `ru`, `zh-CN`, `es`, `pt-BR`, `de`, `fr`, `ja`, `ko`, `tr`, `pl`, `uk`; aliasy `zh`, `pt`; każda inna wartość daje `en`).
+Panel otwiera się sam, gdy sesja startuje w projekcie z włączonym autopilotem. Otwórz go w dowolnej chwili poleceniem `/autopilot-panel`. Etykiety zależą od `lang=` w `autopilot.conf` (`en`, `ru`, `zh-CN`, `es`, `pt-BR`, `de`, `fr`, `it`, `ja`, `ko`, `tr`, `pl`, `uk`; aliasy `zh`, `pt`; każda inna wartość daje `en`).
 
 ## Instalacja
 

@@ -1,6 +1,6 @@
 # Панель автопилота
 
-[English](README.md) | [Deutsch](README.de.md) | [Français](README.fr.md) | [Español](README.es.md) | [Português (Brasil)](README.pt-BR.md) | [日本語](README.ja.md) | [简体中文](README.zh-CN.md) | [한국어](README.ko.md) | [Polski](README.pl.md) | [Türkçe](README.tr.md) | [**Русский**](README.ru.md) | [Українська](README.uk.md)
+[English](README.md) | [Deutsch](README.de.md) | [Français](README.fr.md) | [Italiano](README.it.md) | [Español](README.es.md) | [Português (Brasil)](README.pt-BR.md) | [日本語](README.ja.md) | [简体中文](README.zh-CN.md) | [한국어](README.ko.md) | [Polski](README.pl.md) | [Türkçe](README.tr.md) | [**Русский**](README.ru.md) | [Українська](README.uk.md)
 
 Живая панель для плагина [autopilot](../README.ru.md). Claude Code рисует её рядом с чатом: в терминале,
 в приложении для компьютера, в VS Code и в мобильном приложении Claude (через Remote Control).
@@ -22,7 +22,7 @@
   Control, оно приходит на телефон).
 
 Панель открывается сама, когда сессия стартует в проекте с включённым автопилотом. Открыть её в любой
-момент: `/autopilot-panel`. Язык подписей задаёт `lang=` в `autopilot.conf` (`en`, `ru`, `zh-CN`, `es`, `pt-BR`, `de`, `fr`, `ja`, `ko`, `tr`, `pl`, `uk`; синонимы `zh`, `pt`; иначе `en`).
+момент: `/autopilot-panel`. Язык подписей задаёт `lang=` в `autopilot.conf` (`en`, `ru`, `zh-CN`, `es`, `pt-BR`, `de`, `fr`, `it`, `ja`, `ko`, `tr`, `pl`, `uk`; синонимы `zh`, `pt`; иначе `en`).
 
 ## Установка
 

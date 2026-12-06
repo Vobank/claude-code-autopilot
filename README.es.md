@@ -1,6 +1,8 @@
 # Autopilot for Claude Code
 
-[English](README.md) | [Deutsch](README.de.md) | [Français](README.fr.md) | [**Español**](README.es.md) | [Português (Brasil)](README.pt-BR.md) | [日本語](README.ja.md) | [简体中文](README.zh-CN.md) | [한국어](README.ko.md) | [Polski](README.pl.md) | [Türkçe](README.tr.md) | [Русский](README.ru.md) | [Українська](README.uk.md)
+[English](README.md) | [Deutsch](README.de.md) | [Français](README.fr.md) | [Italiano](README.it.md) | [**Español**](README.es.md) | [Português (Brasil)](README.pt-BR.md) | [日本語](README.ja.md) | [简体中文](README.zh-CN.md) | [한국어](README.ko.md) | [Polski](README.pl.md) | [Türkçe](README.tr.md) | [Русский](README.ru.md) | [Українська](README.uk.md)
+
+**Sitio web:** [vobank.github.io/vobank-site](https://vobank.github.io/vobank-site/es/index.html) — todos los plugins de Vobank para Claude Code en un solo lugar
 
 **Convierte Claude Code en un equipo de ingeniería sénior que trabaja hasta que lo apagues.** Autopilot planifica la arquitectura antes de escribir código, construye en rebanadas verticales verificadas, ejecuta tus quality gates en cada cambio, llama a un revisor independiente que desmonta el trabajo y sigue durante horas, sin un «¡Listo!» a los veinte minutos.
 
@@ -81,7 +83,7 @@ Archivo opcional `~/.claude/autopilot.conf` (se muestran los valores por defecto
 | `weekly_free_days` | `7` | Días de la semana sin regla semanal, 1 = lun … 7 = dom, separados por espacios; vacío = ninguno |
 | `idle_limit` | `3` | Intentos de parada sin progreso antes de que autopilot se apague; `0` lo desactiva |
 | `stale_minutes` | `30` | Minutos de silencio tras los que la sesión propietaria se da por desaparecida (un nuevo «enable autopilot» puede tomar el relevo); `0` = nunca |
-| `lang` | `en` | Idioma del panel (12 códigos: `en` `ru` `zh-CN` `es` `pt-BR` `de` `fr` `ja` `ko` `tr` `pl` `uk`; alias `zh`, `pt`); la barra de estado solo `en` o `ru` |
+| `lang` | `en` | Idioma del panel (13 códigos: `en` `ru` `zh-CN` `es` `pt-BR` `de` `fr` `it` `ja` `ko` `tr` `pl` `uk`; alias `zh`, `pt`); la barra de estado solo `en` o `ru` |
 
 ## Seguridad
 

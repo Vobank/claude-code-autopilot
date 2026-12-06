@@ -1,6 +1,6 @@
 # Autopilot Remote — autopilot 폰 앱
 
-[English](README.md) | [Deutsch](README.de.md) | [Français](README.fr.md) | [Español](README.es.md) | [Português (Brasil)](README.pt-BR.md) | [日本語](README.ja.md) | [简体中文](README.zh-CN.md) | [**한국어**](README.ko.md) | [Polski](README.pl.md) | [Türkçe](README.tr.md) | [Русский](README.ru.md) | [Українська](README.uk.md)
+[English](README.md) | [Deutsch](README.de.md) | [Français](README.fr.md) | [Italiano](README.it.md) | [Español](README.es.md) | [Português (Brasil)](README.pt-BR.md) | [日本語](README.ja.md) | [简体中文](README.zh-CN.md) | [**한국어**](README.ko.md) | [Polski](README.pl.md) | [Türkçe](README.tr.md) | [Русский](README.ru.md) | [Українська](README.uk.md)
 
 [autopilot](../README.md)이 무엇을 하고 있는지 폰에서 보고 조종하세요. 현재 단계, 준비 상태, 마감 시간, 구독 한도, 사용자를 기다리는 항목, 전체 로그를 볼 수 있고, **Claude에게 지시를 보내거나** **실행을 중지**할 수도 있습니다.
 
@@ -8,7 +8,7 @@
 - **클라우드도 계정도 없음:** 컴퓨터에서 도는 작은 서버(Python 3.9+, 표준 라이브러리만)가 앱을 제공하며 페어링된 폰에만 응답합니다.
 - **오프라인 대응:** 컴퓨터에 연결할 수 없으면 앱이 마지막 데이터를 유지하고 마지막 갱신 시각을 보여 주며, 간격을 늘려 가며 다시 시도합니다(다시 시도 버튼은 즉시). 보낸 메시지는 Claude가 받을 때까지 '대기 중', 받은 뒤에는 '전달됨'으로 표시됩니다.
 - 컴퓨터의 모든 응답에도 서명이 붙으며, 검증에 실패한 응답은 표시되지 않습니다('응답이 진짜가 아님').
-- **12개 언어** 인터페이스, 라이트/다크 테마.
+- **13개 언어** 인터페이스, 라이트/다크 테마.
 
 ## 설치
 

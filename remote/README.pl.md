@@ -1,6 +1,6 @@
 # Autopilot Remote — aplikacja autopilot na telefon
 
-[English](README.md) | [Deutsch](README.de.md) | [Français](README.fr.md) | [Español](README.es.md) | [Português (Brasil)](README.pt-BR.md) | [日本語](README.ja.md) | [简体中文](README.zh-CN.md) | [한국어](README.ko.md) | [**Polski**](README.pl.md) | [Türkçe](README.tr.md) | [Русский](README.ru.md) | [Українська](README.uk.md)
+[English](README.md) | [Deutsch](README.de.md) | [Français](README.fr.md) | [Italiano](README.it.md) | [Español](README.es.md) | [Português (Brasil)](README.pt-BR.md) | [日本語](README.ja.md) | [简体中文](README.zh-CN.md) | [한국어](README.ko.md) | [**Polski**](README.pl.md) | [Türkçe](README.tr.md) | [Русский](README.ru.md) | [Українська](README.uk.md)
 
 Obserwuj, co robi [autopilot](../README.md), i steruj nim z telefonu: bieżący krok, gotowość, termin, limity subskrypcji, co czeka na ciebie, pełny dziennik, a do tego **wyślij Claude instrukcję** lub **zatrzymaj przebieg**.
 
@@ -8,7 +8,7 @@ Obserwuj, co robi [autopilot](../README.md), i steruj nim z telefonu: bieżący 
 - **Bez chmury i bez konta:** mały serwer na twoim komputerze (Python 3.9+, tylko biblioteka standardowa) serwuje aplikację i odpowiada wyłącznie sparowanym telefonom.
 - **Świadoma braku połączenia:** gdy komputer jest nieosiągalny, aplikacja zachowuje ostatnie dane, pokazuje, kiedy ostatnio je odświeżono, ponawia próby ze wzrastającymi przerwami (przycisk Ponów robi to od razu), a wysłana wiadomość ma status „w kolejce”, dopóki Claude jej nie odbierze, potem „dostarczona”.
 - Każda odpowiedź komputera jest także podpisana; odpowiedź, która nie przejdzie weryfikacji, nie jest wyświetlana („odpowiedź nieautentyczna”).
-- Interfejs w **12 językach**, motyw jasny i ciemny.
+- Interfejs w **13 językach**, motyw jasny i ciemny.
 
 ## Instalacja
 

@@ -1,6 +1,6 @@
 # Autopilot Remote — l'application autopilot pour téléphone
 
-[English](README.md) | [Deutsch](README.de.md) | [**Français**](README.fr.md) | [Español](README.es.md) | [Português (Brasil)](README.pt-BR.md) | [日本語](README.ja.md) | [简体中文](README.zh-CN.md) | [한국어](README.ko.md) | [Polski](README.pl.md) | [Türkçe](README.tr.md) | [Русский](README.ru.md) | [Українська](README.uk.md)
+[English](README.md) | [Deutsch](README.de.md) | [**Français**](README.fr.md) | [Italiano](README.it.md) | [Español](README.es.md) | [Português (Brasil)](README.pt-BR.md) | [日本語](README.ja.md) | [简体中文](README.zh-CN.md) | [한국어](README.ko.md) | [Polski](README.pl.md) | [Türkçe](README.tr.md) | [Русский](README.ru.md) | [Українська](README.uk.md)
 
 Suivez ce que fait [autopilot](../README.md) et pilotez-le depuis votre téléphone : étape en cours, avancement, échéance, limites d'abonnement, ce qui attend votre intervention, le journal complet, et en plus **envoyez une instruction à Claude** ou **arrêtez l'exécution**.
 
@@ -8,7 +8,7 @@ Suivez ce que fait [autopilot](../README.md) et pilotez-le depuis votre téléph
 - **Pas de cloud, pas de compte :** un petit serveur sur votre ordinateur (Python 3.9+, bibliothèque standard uniquement) sert l'application et ne répond qu'aux téléphones appairés.
 - **Gère l'absence de connexion :** quand l'ordinateur est injoignable, l'application garde les dernières données, indique leur dernière mise à jour, réessaie avec des pauses croissantes (le bouton Réessayer le fait aussitôt), et un message envoyé reste « en attente » jusqu'à ce que Claude l'ait reçu, puis « remis ».
 - Chaque réponse de l'ordinateur est aussi signée ; une réponse qui échoue à la vérification n'est pas affichée (« réponse non authentique »).
-- Interface en **12 langues**, thème clair et sombre.
+- Interface en **13 langues**, thème clair et sombre.
 
 ## Installation
 

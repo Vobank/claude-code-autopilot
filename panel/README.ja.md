@@ -1,6 +1,6 @@
 # Autopilot Panel
 
-[English](README.md) | [Deutsch](README.de.md) | [Français](README.fr.md) | [Español](README.es.md) | [Português (Brasil)](README.pt-BR.md) | [**日本語**](README.ja.md) | [简体中文](README.zh-CN.md) | [한국어](README.ko.md) | [Polski](README.pl.md) | [Türkçe](README.tr.md) | [Русский](README.ru.md) | [Українська](README.uk.md)
+[English](README.md) | [Deutsch](README.de.md) | [Français](README.fr.md) | [Italiano](README.it.md) | [Español](README.es.md) | [Português (Brasil)](README.pt-BR.md) | [**日本語**](README.ja.md) | [简体中文](README.zh-CN.md) | [한국어](README.ko.md) | [Polski](README.pl.md) | [Türkçe](README.tr.md) | [Русский](README.ru.md) | [Українська](README.uk.md)
 
 [autopilot](../README.md) プラグイン用のライブパネルで、Claude Code がチャットの横に表示します。ターミナル、デスクトップアプリ、VS Code、Claude モバイルアプリ(Remote Control 経由)で使えます。
 
@@ -13,7 +13,7 @@
 - **Stop autopilot** ボタン(実行を所有するセッションのみ)。別ファイル `.claude/autopilot/stop`(`stop=1`)を書き込みます。セッションの次の停止時に Stop フックが実行をオフにし、現在のステップを終えてコミットし、要約します。編集の途中で打ち切られることはありません。
 - 実行が自動で停止したとき、または「Waiting for you」に項目が追加されたときの通知(Remote Control を接続していればスマートフォンに届きます)。
 
-autopilot がオンのプロジェクトでセッションを開始すると、パネルは自動で開きます。いつでも `/autopilot-panel` で開けます。ラベルは `autopilot.conf` の `lang=`(`en`, `ru`, `zh-CN`, `es`, `pt-BR`, `de`, `fr`, `ja`, `ko`, `tr`, `pl`, `uk`。別名 `zh`、`pt`。それ以外は `en`)に従います。
+autopilot がオンのプロジェクトでセッションを開始すると、パネルは自動で開きます。いつでも `/autopilot-panel` で開けます。ラベルは `autopilot.conf` の `lang=`(`en`, `ru`, `zh-CN`, `es`, `pt-BR`, `de`, `fr`, `it`, `ja`, `ko`, `tr`, `pl`, `uk`。別名 `zh`、`pt`。それ以外は `en`)に従います。
 
 ## インストール
 

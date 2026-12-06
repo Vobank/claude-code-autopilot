@@ -1,6 +1,8 @@
 # Autopilot for Claude Code
 
-[English](README.md) | [Deutsch](README.de.md) | [Français](README.fr.md) | [Español](README.es.md) | [Português (Brasil)](README.pt-BR.md) | [**日本語**](README.ja.md) | [简体中文](README.zh-CN.md) | [한국어](README.ko.md) | [Polski](README.pl.md) | [Türkçe](README.tr.md) | [Русский](README.ru.md) | [Українська](README.uk.md)
+[English](README.md) | [Deutsch](README.de.md) | [Français](README.fr.md) | [Italiano](README.it.md) | [Español](README.es.md) | [Português (Brasil)](README.pt-BR.md) | [**日本語**](README.ja.md) | [简体中文](README.zh-CN.md) | [한국어](README.ko.md) | [Polski](README.pl.md) | [Türkçe](README.tr.md) | [Русский](README.ru.md) | [Українська](README.uk.md)
+
+**ウェブサイト:** [vobank.github.io/vobank-site](https://vobank.github.io/vobank-site/ja/index.html) — Claude Code 向け Vobank プラグインをまとめて紹介
 
 **Claude Code を、あなたがオフにするまで働き続けるシニアエンジニアリングチームに変えます。** Autopilot はコードを書く前にアーキテクチャを設計し、検証済みの縦割りスライスで構築し、変更のたびに品質ゲートを実行し、独立したレビュアーに作業を徹底的に検証させ、20分で「完了!」と言うことなく何時間も作業を続けます。
 
@@ -81,7 +83,7 @@ enable autopilot for 1 hour
 | `weekly_free_days` | `7` | 週次ルールを適用しない曜日。1 = 月 … 7 = 日、スペース区切り。空 = なし |
 | `idle_limit` | `3` | autopilot が停止するまでの、進捗なしの停止試行回数。`0` で無効化 |
 | `stale_minutes` | `30` | 所有セッションがこの分数だけ無反応だと不在とみなされ、新たな「enable autopilot」で引き継げます。`0` = 引き継がない |
-| `lang` | `en` | パネルの表示言語（12 コード: `en` `ru` `zh-CN` `es` `pt-BR` `de` `fr` `ja` `ko` `tr` `pl` `uk`。別名 `zh`、`pt`）。ステータスラインは `en` と `ru` のみ |
+| `lang` | `en` | パネルの表示言語（13 コード: `en` `ru` `zh-CN` `es` `pt-BR` `de` `fr` `it` `ja` `ko` `tr` `pl` `uk`。別名 `zh`、`pt`）。ステータスラインは `en` と `ru` のみ |
 
 ## 安全性
 

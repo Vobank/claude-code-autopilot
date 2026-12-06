@@ -1,6 +1,6 @@
 # Autopilot Panel
 
-[English](README.md) | [Deutsch](README.de.md) | [Français](README.fr.md) | [Español](README.es.md) | [Português (Brasil)](README.pt-BR.md) | [日本語](README.ja.md) | [简体中文](README.zh-CN.md) | [한국어](README.ko.md) | [Polski](README.pl.md) | [Türkçe](README.tr.md) | [Русский](README.ru.md) | [**Українська**](README.uk.md)
+[English](README.md) | [Deutsch](README.de.md) | [Français](README.fr.md) | [Italiano](README.it.md) | [Español](README.es.md) | [Português (Brasil)](README.pt-BR.md) | [日本語](README.ja.md) | [简体中文](README.zh-CN.md) | [한국어](README.ko.md) | [Polski](README.pl.md) | [Türkçe](README.tr.md) | [Русский](README.ru.md) | [**Українська**](README.uk.md)
 
 Жива панель для плагіна [autopilot](../README.md), яку Claude Code малює поруч із чатом: у терміналі, настільному застосунку, VS Code і мобільному застосунку Claude (через Remote Control).
 
@@ -13,7 +13,7 @@
 - кнопку **Stop autopilot** (лише в сесії-власниці запуску): вона пише окремий файл `.claude/autopilot/stop` (`stop=1`). Під час наступної зупинки сесії Stop-хук вимикає запуск; він завершує поточний крок, робить коміт і підсумовує. Нічого не обривається посеред редагування;
 - сповіщення, коли запуск зупиняється сам або додає пункт у «Waiting for you» (із підключеним Remote Control воно доходить на телефон).
 
-Панель відкривається сама, коли стартує сесія в проєкті з увімкненим autopilot. Відкрийте її будь-коли командою `/autopilot-panel`. Підписи залежать від `lang=` в `autopilot.conf` (`en`, `ru`, `zh-CN`, `es`, `pt-BR`, `de`, `fr`, `ja`, `ko`, `tr`, `pl`, `uk`; синоніми `zh`, `pt`; інше дає `en`).
+Панель відкривається сама, коли стартує сесія в проєкті з увімкненим autopilot. Відкрийте її будь-коли командою `/autopilot-panel`. Підписи залежать від `lang=` в `autopilot.conf` (`en`, `ru`, `zh-CN`, `es`, `pt-BR`, `de`, `fr`, `it`, `ja`, `ko`, `tr`, `pl`, `uk`; синоніми `zh`, `pt`; інше дає `en`).
 
 ## Встановлення
 

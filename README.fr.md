@@ -1,6 +1,8 @@
 # Autopilot for Claude Code
 
-[English](README.md) | [Deutsch](README.de.md) | [**Français**](README.fr.md) | [Español](README.es.md) | [Português (Brasil)](README.pt-BR.md) | [日本語](README.ja.md) | [简体中文](README.zh-CN.md) | [한국어](README.ko.md) | [Polski](README.pl.md) | [Türkçe](README.tr.md) | [Русский](README.ru.md) | [Українська](README.uk.md)
+[English](README.md) | [Deutsch](README.de.md) | [**Français**](README.fr.md) | [Italiano](README.it.md) | [Español](README.es.md) | [Português (Brasil)](README.pt-BR.md) | [日本語](README.ja.md) | [简体中文](README.zh-CN.md) | [한국어](README.ko.md) | [Polski](README.pl.md) | [Türkçe](README.tr.md) | [Русский](README.ru.md) | [Українська](README.uk.md)
+
+**Site web :** [vobank.github.io/vobank-site](https://vobank.github.io/vobank-site/fr/index.html) — tous les plugins Vobank pour Claude Code au même endroit
 
 **Transformez Claude Code en une équipe d'ingénierie senior qui travaille jusqu'à ce que vous l'éteigniez.** Autopilot planifie l'architecture avant d'écrire du code, construit par tranches verticales vérifiées, exécute vos quality gates à chaque changement, fait appel à un relecteur indépendant qui démonte le travail et continue pendant des heures, sans un « Terminé ! » au bout de vingt minutes.
 
@@ -81,7 +83,7 @@ Fichier facultatif `~/.claude/autopilot.conf` (valeurs par défaut indiquées) :
 | `weekly_free_days` | `7` | Jours de la semaine sans règle hebdomadaire, 1 = lun … 7 = dim, séparés par des espaces ; vide = aucun |
 | `idle_limit` | `3` | Tentatives d'arrêt sans progrès avant qu'autopilot s'éteigne ; `0` désactive |
 | `stale_minutes` | `30` | Minutes de silence au bout desquelles la session propriétaire est considérée comme partie (un nouveau « enable autopilot » peut alors reprendre) ; `0` = jamais |
-| `lang` | `en` | Langue du panneau (12 codes : `en` `ru` `zh-CN` `es` `pt-BR` `de` `fr` `ja` `ko` `tr` `pl` `uk` ; alias `zh`, `pt`) ; la barre d’état seulement `en` ou `ru` |
+| `lang` | `en` | Langue du panneau (13 codes : `en` `ru` `zh-CN` `es` `pt-BR` `de` `fr` `it` `ja` `ko` `tr` `pl` `uk` ; alias `zh`, `pt`) ; la barre d’état seulement `en` ou `ru` |
 
 ## Sécurité
 

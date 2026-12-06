@@ -1,6 +1,6 @@
 # Autopilot Panel
 
-[English](README.md) | [Deutsch](README.de.md) | [Français](README.fr.md) | [Español](README.es.md) | [Português (Brasil)](README.pt-BR.md) | [日本語](README.ja.md) | [简体中文](README.zh-CN.md) | [**한국어**](README.ko.md) | [Polski](README.pl.md) | [Türkçe](README.tr.md) | [Русский](README.ru.md) | [Українська](README.uk.md)
+[English](README.md) | [Deutsch](README.de.md) | [Français](README.fr.md) | [Italiano](README.it.md) | [Español](README.es.md) | [Português (Brasil)](README.pt-BR.md) | [日本語](README.ja.md) | [简体中文](README.zh-CN.md) | [**한국어**](README.ko.md) | [Polski](README.pl.md) | [Türkçe](README.tr.md) | [Русский](README.ru.md) | [Українська](README.uk.md)
 
 [autopilot](../README.md) 플러그인을 위한 실시간 패널로, Claude Code가 채팅 옆에 그려 줍니다. 터미널, 데스크톱 앱, VS Code, Claude 모바일 앱(Remote Control 경유)에서 볼 수 있습니다.
 
@@ -13,7 +13,7 @@
 - **Stop autopilot** 버튼(실행을 소유한 세션에서만). 별도 파일 `.claude/autopilot/stop`(`stop=1`)을 기록합니다. 세션이 다음에 멈출 때 Stop 훅이 실행을 끄고, 현재 단계를 마친 뒤 커밋하고 요약합니다. 편집 도중에 끊기는 일은 없습니다.
 - 실행이 스스로 멈추거나 "Waiting for you"에 항목이 추가될 때의 알림(Remote Control이 연결되어 있으면 휴대폰으로 전달됩니다).
 
-autopilot이 켜진 프로젝트에서 세션이 시작되면 패널이 자동으로 열립니다. 언제든 `/autopilot-panel`로 열 수 있습니다. 레이블은 `autopilot.conf`의 `lang=`(`en`, `ru`, `zh-CN`, `es`, `pt-BR`, `de`, `fr`, `ja`, `ko`, `tr`, `pl`, `uk`; 별칭 `zh`, `pt`; 그 외 값은 `en`)를 따릅니다.
+autopilot이 켜진 프로젝트에서 세션이 시작되면 패널이 자동으로 열립니다. 언제든 `/autopilot-panel`로 열 수 있습니다. 레이블은 `autopilot.conf`의 `lang=`(`en`, `ru`, `zh-CN`, `es`, `pt-BR`, `de`, `fr`, `it`, `ja`, `ko`, `tr`, `pl`, `uk`; 별칭 `zh`, `pt`; 그 외 값은 `en`)를 따릅니다.
 
 ## 설치
 

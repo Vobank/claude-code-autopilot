@@ -1,6 +1,8 @@
 # Autopilot for Claude Code
 
-[English](README.md) | [**Deutsch**](README.de.md) | [Français](README.fr.md) | [Español](README.es.md) | [Português (Brasil)](README.pt-BR.md) | [日本語](README.ja.md) | [简体中文](README.zh-CN.md) | [한국어](README.ko.md) | [Polski](README.pl.md) | [Türkçe](README.tr.md) | [Русский](README.ru.md) | [Українська](README.uk.md)
+[English](README.md) | [**Deutsch**](README.de.md) | [Français](README.fr.md) | [Italiano](README.it.md) | [Español](README.es.md) | [Português (Brasil)](README.pt-BR.md) | [日本語](README.ja.md) | [简体中文](README.zh-CN.md) | [한국어](README.ko.md) | [Polski](README.pl.md) | [Türkçe](README.tr.md) | [Русский](README.ru.md) | [Українська](README.uk.md)
+
+**Website:** [vobank.github.io/vobank-site](https://vobank.github.io/vobank-site/de/index.html) — alle Vobank-Plugins für Claude Code an einem Ort
 
 **Mach aus Claude Code ein erfahrenes Engineering-Team, das arbeitet, bis du es abschaltest.** Autopilot plant die Architektur, bevor Code entsteht, baut in geprüften vertikalen Slices, lässt bei jeder Änderung deine Qualitäts-Gates laufen, holt einen unabhängigen Reviewer, der die Arbeit zerpflückt, und arbeitet stundenlang weiter, statt nach zwanzig Minuten „Fertig!“ zu melden.
 
@@ -89,7 +91,7 @@ Optionale Datei `~/.claude/autopilot.conf` (Standardwerte angegeben):
 | `weekly_free_days` | `7` | Wochentage ohne Wochenregel, 1 = Mo … 7 = So, durch Leerzeichen getrennt; leer = keine |
 | `idle_limit` | `3` | Stopp-Versuche ohne Fortschritt, bevor sich Autopilot abschaltet; `0` deaktiviert |
 | `stale_minutes` | `30` | Minuten, nach denen eine stille Besitzer-Sitzung als verschwunden gilt (dann darf ein neues „enable autopilot“ übernehmen); `0` = nie |
-| `lang` | `en` | Sprache des Panels (12 Codes: `en` `ru` `zh-CN` `es` `pt-BR` `de` `fr` `ja` `ko` `tr` `pl` `uk`; Aliasse `zh`, `pt`); die Statuszeile kennt nur `en` und `ru` |
+| `lang` | `en` | Sprache des Panels (13 Codes: `en` `ru` `zh-CN` `es` `pt-BR` `de` `fr` `it` `ja` `ko` `tr` `pl` `uk`; Aliasse `zh`, `pt`); die Statuszeile kennt nur `en` und `ru` |
 
 ## Sicherheit
 

@@ -1,6 +1,6 @@
 # Autopilot Panel
 
-[English](README.md) | [**Deutsch**](README.de.md) | [Français](README.fr.md) | [Español](README.es.md) | [Português (Brasil)](README.pt-BR.md) | [日本語](README.ja.md) | [简体中文](README.zh-CN.md) | [한국어](README.ko.md) | [Polski](README.pl.md) | [Türkçe](README.tr.md) | [Русский](README.ru.md) | [Українська](README.uk.md)
+[English](README.md) | [**Deutsch**](README.de.md) | [Français](README.fr.md) | [Italiano](README.it.md) | [Español](README.es.md) | [Português (Brasil)](README.pt-BR.md) | [日本語](README.ja.md) | [简体中文](README.zh-CN.md) | [한국어](README.ko.md) | [Polski](README.pl.md) | [Türkçe](README.tr.md) | [Русский](README.ru.md) | [Українська](README.uk.md)
 
 Ein Live-Panel für das Plugin [autopilot](../README.md), das Claude Code neben dem Chat zeichnet: im Terminal, in der Desktop-App, in VS Code und in der mobilen Claude-App (über Remote Control).
 
@@ -13,7 +13,7 @@ Es zeigt:
 - eine Schaltfläche **Stop autopilot** (nur in der Sitzung, die den Lauf besitzt): Sie schreibt die separate Datei `.claude/autopilot/stop` (`stop=1`). Beim nächsten Stopp der Sitzung schaltet der Stop-Hook den Lauf ab; der aktuelle Schritt wird beendet, committet und zusammengefasst. Nichts wird mitten in einer Änderung abgebrochen;
 - eine Benachrichtigung, wenn der Lauf von selbst endet oder einen Punkt unter „Waiting for you“ ergänzt (mit Remote Control erreicht sie dein Handy).
 
-Das Panel öffnet sich von selbst, wenn eine Sitzung in einem Projekt mit aktivem Autopilot startet. Jederzeit mit `/autopilot-panel` öffnen. Die Beschriftungen folgen `lang=` in `autopilot.conf` (`en`, `ru`, `zh-CN`, `es`, `pt-BR`, `de`, `fr`, `ja`, `ko`, `tr`, `pl`, `uk`; Aliase `zh`, `pt`; alles andere ergibt `en`).
+Das Panel öffnet sich von selbst, wenn eine Sitzung in einem Projekt mit aktivem Autopilot startet. Jederzeit mit `/autopilot-panel` öffnen. Die Beschriftungen folgen `lang=` in `autopilot.conf` (`en`, `ru`, `zh-CN`, `es`, `pt-BR`, `de`, `fr`, `it`, `ja`, `ko`, `tr`, `pl`, `uk`; Aliase `zh`, `pt`; alles andere ergibt `en`).
 
 ## Installation
 

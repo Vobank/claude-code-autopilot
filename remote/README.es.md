@@ -1,6 +1,6 @@
 # Autopilot Remote — la app de autopilot para el móvil
 
-[English](README.md) | [Deutsch](README.de.md) | [Français](README.fr.md) | [**Español**](README.es.md) | [Português (Brasil)](README.pt-BR.md) | [日本語](README.ja.md) | [简体中文](README.zh-CN.md) | [한국어](README.ko.md) | [Polski](README.pl.md) | [Türkçe](README.tr.md) | [Русский](README.ru.md) | [Українська](README.uk.md)
+[English](README.md) | [Deutsch](README.de.md) | [Français](README.fr.md) | [Italiano](README.it.md) | [**Español**](README.es.md) | [Português (Brasil)](README.pt-BR.md) | [日本語](README.ja.md) | [简体中文](README.zh-CN.md) | [한국어](README.ko.md) | [Polski](README.pl.md) | [Türkçe](README.tr.md) | [Русский](README.ru.md) | [Українська](README.uk.md)
 
 Mira qué está haciendo [autopilot](../README.md) y contrólalo desde el móvil: paso actual, avance, plazo, límites de la suscripción, lo que espera tu intervención, el registro completo, y además **envía una instrucción a Claude** o **detén la ejecución**.
 
@@ -8,7 +8,7 @@ Mira qué está haciendo [autopilot](../README.md) y contrólalo desde el móvil
 - **Sin nube, sin cuenta:** un pequeño servidor en tu ordenador (Python 3.9+, solo biblioteca estándar) sirve la app y responde únicamente a móviles emparejados.
 - **Consciente de la conexión:** si no se puede llegar al ordenador, la app conserva los últimos datos, indica cuándo se actualizaron por última vez, reintenta con pausas crecientes (el botón Reintentar lo hace al instante) y un mensaje enviado figura como «en cola» hasta que Claude lo recibe, y luego como «entregado».
 - Cada respuesta del ordenador también va firmada; una respuesta que no pasa la comprobación no se muestra («respuesta no auténtica»).
-- Interfaz en **12 idiomas**, tema claro y oscuro.
+- Interfaz en **13 idiomas**, tema claro y oscuro.
 
 ## Instalación
 

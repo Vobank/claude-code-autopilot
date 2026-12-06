@@ -1,6 +1,8 @@
 # Autopilot for Claude Code
 
-[English](README.md) | [Deutsch](README.de.md) | [Français](README.fr.md) | [Español](README.es.md) | [Português (Brasil)](README.pt-BR.md) | [日本語](README.ja.md) | [简体中文](README.zh-CN.md) | [한국어](README.ko.md) | [Polski](README.pl.md) | [**Türkçe**](README.tr.md) | [Русский](README.ru.md) | [Українська](README.uk.md)
+[English](README.md) | [Deutsch](README.de.md) | [Français](README.fr.md) | [Italiano](README.it.md) | [Español](README.es.md) | [Português (Brasil)](README.pt-BR.md) | [日本語](README.ja.md) | [简体中文](README.zh-CN.md) | [한국어](README.ko.md) | [Polski](README.pl.md) | [**Türkçe**](README.tr.md) | [Русский](README.ru.md) | [Українська](README.uk.md)
+
+**Web sitesi:** [vobank.github.io/vobank-site](https://vobank.github.io/vobank-site/tr/index.html) — Claude Code için tüm Vobank eklentileri tek yerde
 
 **Claude Code'u, siz kapatana kadar çalışan kıdemli bir mühendislik ekibine dönüştürün.** Autopilot kod yazmadan önce mimariyi planlar, doğrulanmış dikey dilimler hâlinde geliştirir, her değişiklikte kalite kapılarınızı (quality gates) çalıştırır, işi didik didik eden bağımsız bir gözden geçirici çağırır ve yirmi dakika sonra «Bitti!» demek yerine saatlerce çalışmayı sürdürür.
 
@@ -81,7 +83,7 @@ Her şey `.claude/autopilot/log.md` içinde tutulur; günlük bağlam sıkışt�
 | `weekly_free_days` | `7` | Haftalık kuralın uygulanmadığı günler, 1 = Pzt … 7 = Paz, boşlukla ayrılmış; boş = yok |
 | `idle_limit` | `3` | Autopilot kapanmadan önce ilerlemesiz durdurma denemesi sayısı; `0` kapatır |
 | `stale_minutes` | `30` | Sahip oturumun bu kadar dakika sessiz kalması onu yok sayar (yeni bir «enable autopilot» devralabilir); `0` = asla |
-| `lang` | `en` | Panel dili (12 kod: `en` `ru` `zh-CN` `es` `pt-BR` `de` `fr` `ja` `ko` `tr` `pl` `uk`; takma adlar `zh`, `pt`); durum satırı yalnızca `en` veya `ru` |
+| `lang` | `en` | Panel dili (13 kod: `en` `ru` `zh-CN` `es` `pt-BR` `de` `fr` `it` `ja` `ko` `tr` `pl` `uk`; takma adlar `zh`, `pt`); durum satırı yalnızca `en` veya `ru` |
 
 ## Güvenlik
 

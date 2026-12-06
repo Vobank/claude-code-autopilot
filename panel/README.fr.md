@@ -1,6 +1,6 @@
 # Autopilot Panel
 
-[English](README.md) | [Deutsch](README.de.md) | [**Français**](README.fr.md) | [Español](README.es.md) | [Português (Brasil)](README.pt-BR.md) | [日本語](README.ja.md) | [简体中文](README.zh-CN.md) | [한국어](README.ko.md) | [Polski](README.pl.md) | [Türkçe](README.tr.md) | [Русский](README.ru.md) | [Українська](README.uk.md)
+[English](README.md) | [Deutsch](README.de.md) | [**Français**](README.fr.md) | [Italiano](README.it.md) | [Español](README.es.md) | [Português (Brasil)](README.pt-BR.md) | [日本語](README.ja.md) | [简体中文](README.zh-CN.md) | [한국어](README.ko.md) | [Polski](README.pl.md) | [Türkçe](README.tr.md) | [Русский](README.ru.md) | [Українська](README.uk.md)
 
 Un panneau en direct pour le plugin [autopilot](../README.md), affiché par Claude Code à côté du chat : dans le terminal, l'application de bureau, VS Code et l'application mobile Claude (via Remote Control).
 
@@ -13,7 +13,7 @@ Il montre :
 - un bouton **Stop autopilot** (uniquement dans la session propriétaire) : il écrit un fichier séparé `.claude/autopilot/stop` (`stop=1`). À l'arrêt suivant de la session, le Stop hook éteint l'exécution ; elle termine l'étape en cours, fait un commit et résume. Rien n'est coupé en pleine modification ;
 - une notification quand l'exécution s'arrête d'elle-même ou ajoute un élément sous « Waiting for you » (avec Remote Control connecté, elle arrive sur votre téléphone).
 
-Le panneau s'ouvre tout seul au démarrage d'une session dans un projet où autopilot est actif. Ouvrez-le à tout moment avec `/autopilot-panel`. Les libellés suivent `lang=` dans `autopilot.conf` (`en`, `ru`, `zh-CN`, `es`, `pt-BR`, `de`, `fr`, `ja`, `ko`, `tr`, `pl`, `uk` ; alias `zh`, `pt` ; toute autre valeur donne `en`).
+Le panneau s'ouvre tout seul au démarrage d'une session dans un projet où autopilot est actif. Ouvrez-le à tout moment avec `/autopilot-panel`. Les libellés suivent `lang=` dans `autopilot.conf` (`en`, `ru`, `zh-CN`, `es`, `pt-BR`, `de`, `fr`, `it`, `ja`, `ko`, `tr`, `pl`, `uk` ; alias `zh`, `pt` ; toute autre valeur donne `en`).
 
 ## Installation
 

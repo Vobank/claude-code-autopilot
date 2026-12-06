@@ -1,6 +1,8 @@
 # Autopilot for Claude Code
 
-[English](README.md) | [Deutsch](README.de.md) | [Français](README.fr.md) | [Español](README.es.md) | [Português (Brasil)](README.pt-BR.md) | [日本語](README.ja.md) | [简体中文](README.zh-CN.md) | [한국어](README.ko.md) | [**Polski**](README.pl.md) | [Türkçe](README.tr.md) | [Русский](README.ru.md) | [Українська](README.uk.md)
+[English](README.md) | [Deutsch](README.de.md) | [Français](README.fr.md) | [Italiano](README.it.md) | [Español](README.es.md) | [Português (Brasil)](README.pt-BR.md) | [日本語](README.ja.md) | [简体中文](README.zh-CN.md) | [한국어](README.ko.md) | [**Polski**](README.pl.md) | [Türkçe](README.tr.md) | [Русский](README.ru.md) | [Українська](README.uk.md)
+
+**Strona:** [vobank.github.io/vobank-site](https://vobank.github.io/vobank-site/pl/index.html) — wszystkie wtyczki Vobank dla Claude Code w jednym miejscu
 
 **Zamień Claude Code w doświadczony zespół inżynierów, który pracuje, dopóki go nie wyłączysz.** Autopilot planuje architekturę przed napisaniem kodu, buduje w zweryfikowanych pionowych plasterkach, przy każdej zmianie uruchamia twoje quality gates, wzywa niezależnego recenzenta, który rozbiera pracę na części, i pracuje godzinami, bez „Gotowe!” po dwudziestu minutach.
 
@@ -81,7 +83,7 @@ Opcjonalny plik `~/.claude/autopilot.conf` (pokazano wartości domyślne):
 | `weekly_free_days` | `7` | Dni tygodnia bez reguły tygodniowej, 1 = pon … 7 = niedz., oddzielone spacjami; puste = brak |
 | `idle_limit` | `3` | Próby zatrzymania bez postępu, po których autopilot się wyłącza; `0` wyłącza |
 | `stale_minutes` | `30` | Minuty ciszy, po których sesja-właściciel uznawana jest za nieobecną (nowe „enable autopilot” może wtedy przejąć przebieg); `0` = nigdy |
-| `lang` | `en` | Język panelu (12 kodów: `en` `ru` `zh-CN` `es` `pt-BR` `de` `fr` `ja` `ko` `tr` `pl` `uk`; aliasy `zh`, `pt`); pasek stanu tylko `en` lub `ru` |
+| `lang` | `en` | Język panelu (13 kodów: `en` `ru` `zh-CN` `es` `pt-BR` `de` `fr` `it` `ja` `ko` `tr` `pl` `uk`; aliasy `zh`, `pt`); pasek stanu tylko `en` lub `ru` |
 
 ## Bezpieczeństwo
 

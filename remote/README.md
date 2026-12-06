@@ -3,7 +3,7 @@
 Watch what [autopilot](../README.md) is doing and steer it from your phone: current step, readiness, deadline,
 subscription limits, what waits for you, the full log — plus **send Claude an instruction** or **stop the run**.
 
-[**English**](README.md) | [Deutsch](README.de.md) | [Français](README.fr.md) | [Español](README.es.md) | [Português (Brasil)](README.pt-BR.md) | [日本語](README.ja.md) | [简体中文](README.zh-CN.md) | [한국어](README.ko.md) | [Polski](README.pl.md) | [Türkçe](README.tr.md) | [Русский](README.ru.md) | [Українська](README.uk.md)
+[**English**](README.md) | [Deutsch](README.de.md) | [Français](README.fr.md) | [Italiano](README.it.md) | [Español](README.es.md) | [Português (Brasil)](README.pt-BR.md) | [日本語](README.ja.md) | [简体中文](README.zh-CN.md) | [한국어](README.ko.md) | [Polski](README.pl.md) | [Türkçe](README.tr.md) | [Русский](README.ru.md) | [Українська](README.uk.md)
 
 <p align="center"><img src="docs/screenshots/phone-en-dark.png" alt="The autopilot phone app: limits, the running project's goal, readiness, current step and last result, an instruction box and a Stop button" width="320"></p>
 <p align="center"><sub>The app on a phone (dark theme, demo project).</sub></p>
@@ -33,7 +33,7 @@ Summary below, details in [docs/security.md](docs/security.md).
 - **Offline-aware:** when the computer cannot be reached the app keeps the last data, says when it was last updated,
   retries with growing pauses (a Retry button tries at once), and a message you sent shows "queued" until Claude has it, then "delivered".
 - Every reply from the computer is signed too; a reply that fails the check is not shown ("reply not authentic").
-- Interface in **12 languages** (English, Russian, Chinese, Spanish, Portuguese, German, French, Japanese, Korean,
+- Interface in **13 languages** (English, Russian, Chinese, Spanish, Portuguese, German, French, Italian, Japanese, Korean,
   Turkish, Polish, Ukrainian; picked from the phone's language), light and dark theme.
 
 Without Claude Code plugins: `python3 remote/server/autopilot_remote.py --project /path/to/project`

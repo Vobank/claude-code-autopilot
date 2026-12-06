@@ -1,6 +1,6 @@
 # Autopilot Remote — autopilot のスマホアプリ
 
-[English](README.md) | [Deutsch](README.de.md) | [Français](README.fr.md) | [Español](README.es.md) | [Português (Brasil)](README.pt-BR.md) | [**日本語**](README.ja.md) | [简体中文](README.zh-CN.md) | [한국어](README.ko.md) | [Polski](README.pl.md) | [Türkçe](README.tr.md) | [Русский](README.ru.md) | [Українська](README.uk.md)
+[English](README.md) | [Deutsch](README.de.md) | [Français](README.fr.md) | [Italiano](README.it.md) | [Español](README.es.md) | [Português (Brasil)](README.pt-BR.md) | [**日本語**](README.ja.md) | [简体中文](README.zh-CN.md) | [한국어](README.ko.md) | [Polski](README.pl.md) | [Türkçe](README.tr.md) | [Русский](README.ru.md) | [Українська](README.uk.md)
 
 [autopilot](../README.md) が何をしているかをスマホで確認し、操作できます。現在のステップ、進捗、期限、サブスクリプションの上限、あなた待ちの項目、完全なログに加えて、**Claude への指示の送信**や**実行の停止**もできます。
 
@@ -8,7 +8,7 @@
 - **クラウドもアカウントも不要：** パソコン上の小さなサーバー（Python 3.9+、標準ライブラリのみ）がアプリを配信し、ペアリング済みのスマホにだけ応答します。
 - **オフライン対応：** パソコンに接続できないときは、最後のデータを保持し、最終更新時刻を表示し、間隔を延ばしながら再試行します（「再試行」ボタンで即時）。送ったメッセージは Claude が受け取るまで「送信待ち」、受け取ると「配信済み」と表示されます。
 - パソコンからの返信にも署名が付きます。検証に失敗した返信は表示されません（「返信が正規のものではありません」）。
-- **12 言語**の UI、ライトとダークのテーマ。
+- **13 言語**の UI、ライトとダークのテーマ。
 
 ## インストール
 

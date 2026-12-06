@@ -1,6 +1,8 @@
 # Autopilot for Claude Code
 
-[English](README.md) | [Deutsch](README.de.md) | [Français](README.fr.md) | [Español](README.es.md) | [Português (Brasil)](README.pt-BR.md) | [日本語](README.ja.md) | [**简体中文**](README.zh-CN.md) | [한국어](README.ko.md) | [Polski](README.pl.md) | [Türkçe](README.tr.md) | [Русский](README.ru.md) | [Українська](README.uk.md)
+[English](README.md) | [Deutsch](README.de.md) | [Français](README.fr.md) | [Italiano](README.it.md) | [Español](README.es.md) | [Português (Brasil)](README.pt-BR.md) | [日本語](README.ja.md) | [**简体中文**](README.zh-CN.md) | [한국어](README.ko.md) | [Polski](README.pl.md) | [Türkçe](README.tr.md) | [Русский](README.ru.md) | [Українська](README.uk.md)
+
+**网站:** [vobank.github.io/vobank-site](https://vobank.github.io/vobank-site/zh-CN/index.html) — Vobank 全部 Claude Code 插件一览
 
 **让 Claude Code 变成一支资深工程团队,一直工作到你把它关掉。** Autopilot 在写代码之前先规划架构,以经过验证的垂直切片逐步构建,在每次改动时运行你的质量门禁(quality gates),请独立的评审者对成果挑刺,并持续工作数小时,而不是二十分钟后就喊“完成!”。
 
@@ -81,7 +83,7 @@ enable autopilot for 1 hour
 | `weekly_free_days` | `7` | 不适用每周规则的星期,1 = 周一 … 7 = 周日,用空格分隔;留空 = 无 |
 | `idle_limit` | `3` | autopilot 关闭之前允许的无进展停止尝试次数;`0` 表示禁用 |
 | `stale_minutes` | `30` | 所属会话静默超过这么多分钟即视为已消失(新的“enable autopilot”可以接管);`0` = 永不 |
-| `lang` | `en` | 面板标签语言（12 种：`en` `ru` `zh-CN` `es` `pt-BR` `de` `fr` `ja` `ko` `tr` `pl` `uk`；`zh`、`pt` 为别名）；状态栏只有 `en` 和 `ru` |
+| `lang` | `en` | 面板标签语言（13 种：`en` `ru` `zh-CN` `es` `pt-BR` `de` `fr` `it` `ja` `ko` `tr` `pl` `uk`；`zh`、`pt` 为别名）；状态栏只有 `en` 和 `ru` |
 
 ## 安全
 

@@ -1,6 +1,8 @@
 # Autopilot for Claude Code
 
-[English](README.md) | [Deutsch](README.de.md) | [Français](README.fr.md) | [Español](README.es.md) | [Português (Brasil)](README.pt-BR.md) | [日本語](README.ja.md) | [简体中文](README.zh-CN.md) | [**한국어**](README.ko.md) | [Polski](README.pl.md) | [Türkçe](README.tr.md) | [Русский](README.ru.md) | [Українська](README.uk.md)
+[English](README.md) | [Deutsch](README.de.md) | [Français](README.fr.md) | [Italiano](README.it.md) | [Español](README.es.md) | [Português (Brasil)](README.pt-BR.md) | [日本語](README.ja.md) | [简体中文](README.zh-CN.md) | [**한국어**](README.ko.md) | [Polski](README.pl.md) | [Türkçe](README.tr.md) | [Русский](README.ru.md) | [Українська](README.uk.md)
+
+**웹사이트:** [vobank.github.io/vobank-site](https://vobank.github.io/vobank-site/ko/index.html) — Claude Code용 Vobank 플러그인을 한곳에서
 
 **Claude Code를 끌 때까지 일하는 시니어 엔지니어링 팀으로 바꿔 보세요.** Autopilot은 코드를 쓰기 전에 아키텍처를 설계하고, 검증된 수직 슬라이스 단위로 구축하며, 모든 변경마다 품질 게이트를 실행하고, 독립적인 리뷰어를 불러 작업을 철저히 점검하게 하고, 20분 만에 "완료!"라고 하지 않고 몇 시간이고 계속 일합니다.
 
@@ -81,7 +83,7 @@ enable autopilot for 1 hour
 | `weekly_free_days` | `7` | 주간 규칙을 적용하지 않는 요일. 1 = 월 … 7 = 일, 공백으로 구분. 비어 있으면 없음 |
 | `idle_limit` | `3` | autopilot이 꺼지기 전까지 진행 없이 허용되는 정지 시도 횟수. `0`이면 비활성화 |
 | `stale_minutes` | `30` | 소유 세션이 이 시간(분) 동안 무응답이면 사라진 것으로 간주되어, 새로운 "enable autopilot"이 인계받을 수 있습니다. `0` = 인계 없음 |
-| `lang` | `en` | 패널 언어(12개 코드: `en` `ru` `zh-CN` `es` `pt-BR` `de` `fr` `ja` `ko` `tr` `pl` `uk`; 별칭 `zh`, `pt`); 상태 표시줄은 `en`, `ru`만 |
+| `lang` | `en` | 패널 언어(13개 코드: `en` `ru` `zh-CN` `es` `pt-BR` `de` `fr` `it` `ja` `ko` `tr` `pl` `uk`; 별칭 `zh`, `pt`); 상태 표시줄은 `en`, `ru`만 |
 
 ## 안전
 

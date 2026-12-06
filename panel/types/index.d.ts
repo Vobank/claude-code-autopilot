@@ -30,7 +30,7 @@ export type Snapshot = {
   weeklyOff: 'free-day' | 'resets-soon' | 'unlocked' | null
   /** The config file exists but cannot be read safely: threshold buttons are disabled. */
   isConfLocked: boolean
-  lang: 'en' | 'ru' | 'zh-CN' | 'es' | 'pt-BR' | 'de' | 'fr' | 'ja' | 'ko' | 'tr' | 'pl' | 'uk'
+  lang: 'en' | 'ru' | 'zh-CN' | 'es' | 'pt-BR' | 'de' | 'fr' | 'it' | 'ja' | 'ko' | 'tr' | 'pl' | 'uk'
   goal: string | null
   /** The first open plan item: what the run works on next. */
   next: string | null
