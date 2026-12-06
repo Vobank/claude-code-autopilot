@@ -200,12 +200,12 @@ LOCK=""
 # The lock is a folder holding an owner file with this process's token. A lock older than 60 s is stale: a waiter moves
 # it aside under its own name (a rename: only one waiter gets it) and deletes it. save writes only while the owner file
 # still holds our token (held): a writer whose lock was taken over writes nothing, and record loads again and redoes it.
-lock() {   # mkdir lock around load-modify-save; 60 s of retries (six runs stopping at once on a slow machine took over 10 s)
+lock() {   # mkdir lock around load-modify-save; 75 s of retries (six runs stopping at once on a slow machine took over 10 s)
   local i=0 tok="$$.$RANDOM$RANDOM" side="$store.lock.stale.$$"
   mkdir -p "$(dirname "$store")" 2>/dev/null || return 1
   while ! mkdir "$store.lock" 2>/dev/null; do
     i=$((i + 1))
-    if [ "$i" -ge 600 ]; then return 1; fi
+    if [ "$i" -ge 750 ]; then return 1; fi   # 75 s: past the 60 s stale age, so a crashed owner's lock is broken in time
     if [ $((i % 10)) = 0 ] && [ -n "$(find "$store.lock" -maxdepth 0 -mmin +1 2>/dev/null)" ] && mv "$store.lock" "$side" 2>/dev/null; then
       rm -rf "$side"   # if a fresh lock replaced the stale one just before the move, its owner's held fails and it redoes its change
     fi
@@ -272,6 +272,8 @@ cmd_record() {
   for attempt in 1 2 3; do   # again when save finds the lock taken over (rc 3): load the store again, redo the change
   new=0; dropped=0
   lock || { echo "lessons: store is locked, nothing recorded"; return 0; }
+  # again under the lock: two records of the same run at once must not both count it (the marker is written under it too)
+  if [ -f "$marker" ] && [ ! -L "$marker" ] && grep -Fxq -- "$rid" "$marker" 2>/dev/null; then unlock; echo "lessons: run $rid already recorded"; return 0; fi
   load
   # tests only: the first N attempts lose their lock after loading, as if another process broke it and finished
   if [ "${AUTOPILOT_TEST:-}" = 1 ] && [ "$attempt" -le "${AUTOPILOT_TEST_LESSONS_STEAL:-0}" ] 2>/dev/null; then rm -rf "$store.lock"; fi
@@ -312,10 +314,10 @@ cmd_record() {
     LINES[${#LINES[@]}]="$(mkline "$id" "$stk" "$cls" "$txt" "$ts" "$ts" 0 0 0 0 pending)"; new=$((new + 1))
   done < <(printf '%s\n' "$seg" | grep -E -i '^[-*[:space:]]*(Урок|Lesson):' | head -40)
   rc=0; save || rc=$?
+  [ "$rc" = 0 ] && printf '%s\n' "$rid" >> "$marker" 2>/dev/null   # under the lock, like the check above
   unlock
   [ "$rc" = 3 ] && continue
   if [ "$rc" = 0 ]; then
-    printf '%s\n' "$rid" >> "$marker" 2>/dev/null
     echo "lessons: $new new pending (approve with: autopilot-lessons.sh pending / approve <id>), $dropped dropped, $(printf '%s' "$applied" | wc -w | tr -d ' ') applied judged=$judged -> $store"
   else
     echo "lessons: cannot write $store"

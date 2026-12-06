@@ -323,6 +323,11 @@ mkproj s2 package.json; printf 'Lesson: [docs] A lesson that waits for a fresh l
 ( sleep 2; rm -f "$ST.lock/owner"; rmdir "$ST.lock" ) & lpid=$!
 "$LS" record "$LT/s2" > "$LT/s2.out" 2>&1; wait "$lpid"
 [ "$(wc -l < "$ST" | tr -d ' ')" = 1 ] && grep -q '1 new pending' "$LT/s2.out" && ok "a fresh lock of another owner is waited for, not broken" || bad "fresh lock" "$(cat "$LT/s2.out")"
+# the same run recorded three times at once: counted once (the per-run marker is checked and written under the lock)
+rm -f "$ST"; mkproj s5 package.json; printf 'Lesson: [docs] A lesson of a run that is recorded three times at once\n' | newrun s5 65
+for k in 1 2 3; do "$LS" record "$LT/s5" > "$LT/s5.$k.out" 2>&1 & done; wait
+[ "$(wc -l < "$ST" | tr -d ' ')" = 1 ] && [ "$(grep -c . "$LT/s5/.claude/autopilot/.lessons-recorded")" = 1 ] && [ "$(cat "$LT"/s5.?.out | grep -c 'already recorded')" = 2 ] \
+  && ok "the same run recorded three times at once is counted once" || bad "same run x3" "$(cat "$LT"/s5.?.out | tr '\n' ' ')"
 # a lock taken over between load and save: nothing is written, the record loads again and redoes it (once in the store)
 rm -f "$ST"; printf '{"id":"0000000000000001","stack":"node","class":"docs","text":"An earlier lesson that must survive","created":1,"last":1,"applied":0,"judged":0,"helped":0,"failed":0,"state":"pending"}\n' > "$ST"
 mkproj s3 package.json; printf 'Lesson: [docs] A lesson recorded after the lock was taken over once\n' | newrun s3 63

@@ -298,7 +298,9 @@ dlhit() {   # dlhit <command> -> 0 and R if a command word, or the first operand
   while [ "$n" -lt 600 ] && { IFS= read -r line || [ -n "$line" ]; }; do n=$((n + 1)); names="$names$line$nl"; done < "$fl"
   lower "$1"; c="${R//$nl/;}"; R=""; c="${c//[\"\']/}"; c=${c//[$segc]/;}   # quotes deleted, as in dlnames
   rest="$c;"
-  while [ -n "$rest" ] && [ "$k" -lt 100 ]; do
+  while [ -n "$rest" ]; do
+    # more than 100 parts after a download: ask (stopping quietly let 100 empty ";" hide a downloaded file behind them)
+    [ "$k" -ge 100 ] && { R="a command with very many parts after a download (too many to check)"; return 0; }
     k=$((k + 1)); seg="${rest%%;*}"; rest="${rest#*;}"; seg="${seg//,/ }"
     read -r -a ws <<< "$seg" || { R="a command that could not be split (no temporary space for the check)"; return 0; }   # fail closed
     cnt=${#ws[@]}; [ "$cnt" -gt 0 ] || continue
@@ -396,6 +398,9 @@ mark)
     mcp__arms__*|mcp__plugin_arms_arms__*) kind="screen text" ;;   # every arms tool: actions and wait return a screenshot by default
     mcp__computer-use__*|mcp__remote-devices__computer_*) kind="screen content" ;;
     Bash|PowerShell)   # only commands that fetch something from the network or from GitHub issues/PRs
+      # bash 3.2 parses a long command in quadratic time (a 60 KB one outlived the 10 s hook timeout = no record, fail
+      # open): there a command over 2 KB takes the cheap substring path below, over the command only (not its output)
+      if [ "$big" = 0 ] && [ "${BASH_VERSINFO[0]:-3}" -lt 4 ]; then jraw command; [ "${#R}" -gt 2048 ] && { big=1; full="$R"; }; R=""; fi
       if [ "$big" = 1 ]; then
         shopt -s nocasematch
         # shellcheck disable=SC2016

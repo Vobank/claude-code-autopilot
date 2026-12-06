@@ -16,6 +16,11 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions follo
   taken over three minutes on a macOS runner.
   If the split cannot be made (bash before 5.1 writes the here-string to a temporary file: a full disk), the command
   asks instead of passing unjudged.
+- Taint guard, marking (bash 3.2): a Bash command over 2 KB is no longer parsed when the session is marked; a cheap
+  substring test over the command decides (a curl/wget/URL anywhere in it marks the session). A 60 KB command had
+  outlived the 10 s hook timeout there, so nothing was marked.
+- Taint guard: a command with more than 100 parts after a download asks (100 empty `;` in front of a downloaded file
+  had let it run unchecked).
 - Stop hook and flag guard: a flag full of garbage (300 KB) no longer takes seconds on bash 3.2: the legacy deadline is
   cut to 64 characters before digits are taken from it.
 - Tests: portable to the BSD tools of macOS (`sed -i` through a helper, `ago` instead of `touch -d '3 minutes ago'`,
@@ -27,7 +32,9 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions follo
   name before it is deleted (one rename wins), and a save checks just before writing that the lock is still its own;
   a record whose lock was taken over loads the store again and redoes its change (up to 3 times; after a takeover the
   next attempt can wait up to 60 s), and `set` (approve/reject) says "another process took the store lock over; nothing
-  changed, run it again" instead of writing. This narrows the stale-lock race; it does not make the mkdir lock atomic with the
+  changed, run it again" instead of writing. Two records of the same run at
+  once count it once: the per-run marker is checked and written under the lock. A waiter now waits up to 75 s (was
+  60 s, the same as the stale age, so a crashed owner's lock could outlast it). This narrows the stale-lock race; it does not make the mkdir lock atomic with the
   check (the window between the check and the write remains, microseconds wide). The rare
   lost write seen once on Linux CI could not be reproduced (none in about 1,800 runs of six simultaneous records in Linux
   containers), so its cause is not confirmed; the concurrency test now prints which lessons the store holds when it fails.

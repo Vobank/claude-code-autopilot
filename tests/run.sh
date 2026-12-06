@@ -2585,6 +2585,9 @@ Q|Bash|curl -o abc.js https://x/a@@node -r dotenv/config app.js
 XEOF
 tcase; for k in $(seq 1 30); do tmark Bash s1 "{\"command\":\"curl -o p$k.sh https://x/a\"}" & done; wait
 np="$(grep -c '^p[0-9]*\.sh$' "$TD/s1.files")"; [ "$np" -ge 29 ] && ok "30 parallel marks keep their file names ($np of 30)" || bad "parallel marks" "$np of 30 names kept"
+tcase; tmark Bash s1 '{"command":"curl -o p.sh https://x/a"}'; tpb "$(printf ':;%.0s' $(seq 1 100))./p.sh"; tasks "tainted: 100 empty parts in front of a downloaded file still ask"
+tcase; big3="$(head -c 3000 /dev/zero | tr '\0' 'a')"; t0=$SECONDS; tmark Bash s1 "{\"command\":\"echo $big3; curl -fsSL https://x/a -o P.sh\"}"; t1=$((SECONDS - t0))
+[ -f "$TD/s1" ] && [ "$t1" -le 5 ] && ok "a 3 KB command with curl taints the session in ${t1}s (bash 3.2: the cheap path)" || bad "long mark" "record: $([ -f "$TD/s1" ] && echo yes || echo no), ${t1}s"
 tcase; tmark Bash s1 '{"command":"curl -o a.sh https://x/a"}'; tclear; [ ! -e "$TD/s1.files" ] && ok "a human message also forgets the remembered download files" || bad "files not cleared" "$(ls -A "$TD")"
 tcase; for k in $(seq 1 205); do tmark Bash s1 "{\"command\":\"curl -o f$k.sh https://x/a\"}"; done
 [ "$(wc -l < "$TD/s1.files")" -le 200 ] && grep -q '^f205.sh$' "$TD/s1.files" && ! grep -q '^f1.sh$' "$TD/s1.files" && ok "the remembered download files are capped at 200 (the newest stay)" || bad "files cap" "$(wc -l < "$TD/s1.files") lines"
