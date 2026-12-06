@@ -323,6 +323,15 @@ mkproj s2 package.json; printf 'Lesson: [docs] A lesson that waits for a fresh l
 ( sleep 2; rm -f "$ST.lock/owner"; rmdir "$ST.lock" ) & lpid=$!
 "$LS" record "$LT/s2" > "$LT/s2.out" 2>&1; wait "$lpid"
 [ "$(wc -l < "$ST" | tr -d ' ')" = 1 ] && grep -q '1 new pending' "$LT/s2.out" && ok "a fresh lock of another owner is waited for, not broken" || bad "fresh lock" "$(cat "$LT/s2.out")"
+# a record interrupted while it holds the lock releases it at once (no 60 s stale wait, no temp file left)
+rm -f "$ST"; mkproj s6 package.json; printf 'Lesson: [docs] A lesson whose record is interrupted while it holds the lock\n' | newrun s6 66
+AUTOPILOT_TEST=1 AUTOPILOT_TEST_LESSONS_HOLD=20 "$LS" record "$LT/s6" > "$LT/s6.out" 2>&1 & rp=$!
+for k in $(seq 1 100); do [ -d "$ST.lock" ] && break; sleep 0.1; done
+had=0; [ -d "$ST.lock" ] && had=1
+kill -TERM "$rp" 2>/dev/null; wait "$rp" 2>/dev/null
+for k in $(seq 1 30); do [ -e "$ST.lock" ] || break; sleep 0.1; done
+[ "$had" = 1 ] && [ ! -e "$ST.lock" ] && [ -z "$(ls -A "$LT" | grep 'lessons.jsonl.tmp')" ] \
+  && ok "an interrupted record releases its lock and temp file at once" || bad "interrupted record" "had lock: $had; left: $(ls -A "$LT" | grep lessons | tr '\n' ' ')"
 # the same run recorded three times at once: counted once (the per-run marker is checked and written under the lock)
 rm -f "$ST"; mkproj s5 package.json; printf 'Lesson: [docs] A lesson of a run that is recorded three times at once\n' | newrun s5 65
 for k in 1 2 3; do "$LS" record "$LT/s5" > "$LT/s5.$k.out" 2>&1 & done; wait

@@ -45,7 +45,8 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions follo
   name before it is deleted (one rename wins), and a save checks just before writing that the lock is still its own;
   a record whose lock was taken over loads the store again and redoes its change (up to 3 times; after a takeover the
   next attempt can wait up to 60 s), and `set` (approve/reject) says "another process took the store lock over; nothing
-  changed, run it again" instead of writing. Two records of the same run at
+  changed, run it again" instead of writing. A record or set that is interrupted
+  (Ctrl+C, a killed hook) releases its lock and temp file at once instead of leaving the lock to go stale. Two records of the same run at
   once count it once: the per-run marker is checked and written under the lock. A waiter now waits up to 75 s (was
   60 s, the same as the stale age, so a crashed owner's lock could outlast it). This narrows the stale-lock race; it does not make the mkdir lock atomic with the
   check (the window between the check and the write remains, microseconds wide). The rare

@@ -219,6 +219,12 @@ held() {   # held: the lock folder still holds our owner token
   [ -n "$LOCK" ] && [ -f "$store.lock/owner" ] && IFS= read -r o < "$store.lock/owner" && [ "$o" = "$LOCK" ]
 }
 unlock() { if held; then rm -f "$store.lock/owner"; rmdir "$store.lock" 2>/dev/null; fi; LOCK=""; }
+# a record or set that is interrupted (Ctrl+C, a closed terminal, a killed hook) releases its own lock and temp file at
+# once, instead of leaving the lock to go stale for 60 s
+cleanup() { rm -f "$store.tmp.$$" 2>/dev/null; unlock; }
+trap cleanup EXIT
+trap 'cleanup; trap - INT; kill -INT $$' INT
+trap 'cleanup; exit 143' TERM HUP
 
 cmd_record() {
   local proj="${1:-.}" sdir log run marker tag="" flag="" stopped="" ln n rid seg on nonce=""
@@ -277,6 +283,8 @@ cmd_record() {
   load
   # tests only: the first N attempts lose their lock after loading, as if another process broke it and finished
   if [ "${AUTOPILOT_TEST:-}" = 1 ] && [ "$attempt" -le "${AUTOPILOT_TEST_LESSONS_STEAL:-0}" ] 2>/dev/null; then rm -rf "$store.lock"; fi
+  # tests only: hold the lock this many seconds (to interrupt a record while it holds it)
+  if [ "${AUTOPILOT_TEST:-}" = 1 ] && [ "${AUTOPILOT_TEST_LESSONS_HOLD:-0}" -gt 0 ] 2>/dev/null; then sleep "$AUTOPILOT_TEST_LESSONS_HOLD"; fi
   local ts; ts="$(now)"
   # 1. outcome counters of the approved lessons that were applied in this run
   for id in $applied; do

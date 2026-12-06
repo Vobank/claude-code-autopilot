@@ -527,7 +527,8 @@ The status line and `--show` use the same conditions (presence and the other-con
 At Discover the skill reads the few most relevant lessons other projects on the same stack taught; at stop, the
 `Lesson:` lines the run wrote (a Russian log uses the Russian word) are saved to `~/.claude/autopilot/lessons.jsonl` (`AUTOPILOT_LESSONS_FILE` overrides the path; local only, mode 600),
 tagged with the stack and a failure class. Writers take a lock folder next to the store; one whose lock was taken over writes
-nothing and tries again (tests force that with `AUTOPILOT_TEST_LESSONS_STEAL=<n>`, honoured only with `AUTOPILOT_TEST=1`; do not set it yourself).
+nothing and tries again (tests force that with `AUTOPILOT_TEST_LESSONS_STEAL=<n>` and hold the lock with `AUTOPILOT_TEST_LESSONS_HOLD=<s>`, honoured only with
+`AUTOPILOT_TEST=1`; do not set them yourself). An interrupted writer releases its lock at once..
 
 - **Only this run's lines.** The skill appends `Run-start: <tag> <flag>` to the log at start (the tag and the
   6-character flag stamp of `.claude/autopilot/run`). Lessons, `Applied-lesson:` and `Review-found:` lines
