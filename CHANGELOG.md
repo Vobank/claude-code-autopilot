@@ -53,6 +53,12 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions follo
   lost write seen once on Linux CI could not be reproduced (none in about 1,800 runs of six simultaneous records in Linux
   containers), so its cause is not confirmed; the concurrency test now prints which lessons the store holds when it fails.
 
+### Fixed (phone app server)
+
+- A request refused with 401 (no or an old signature) now reads up to 64 KB of its body for half a second before the
+  connection closes: closing with unread data made Windows send a reset, so the phone saw a network error instead of
+  the 401 it learns its clock offset from. Unsigned clients still cannot hold a connection with a slow body.
+
 ### Added (Italian)
 
 - Italian everywhere: `README.it.md`, `panel/README.it.md`, `remote/README.it.md`; the panel's labels with `lang=it`

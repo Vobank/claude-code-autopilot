@@ -1339,12 +1339,24 @@ def make_handler(remote: Remote):
             return ok
 
         def _authorized(self, body_sha: str) -> bool:
-            """Judge the request from its headers; on failure answer and close without reading any body."""
+            """Judge the request from its headers; on failure answer, read at most 64 KiB of the body for half a second
+            (closing with unread data makes Windows send a reset, and the client never sees the 401), and close."""
             now = time.time()
             ok = self._judge(body_sha, now)
             if not ok:
                 self.close_connection = True
+                self._drain_rejected()
             return ok
+
+        def _drain_rejected(self) -> None:
+            raw = (self.headers.get("Content-Length") or "0").strip()
+            if not re.fullmatch(r"\d{1,5}", raw) or not 0 < int(raw) <= 65536:
+                return
+            try:
+                self.request.settimeout(0.5)   # bounded: an unsigned client cannot hold the slot any longer
+                self.rfile.read(int(raw))
+            except OSError:
+                pass
 
         def _judge(self, body_sha: str, now: float) -> bool:
             if remote.verify(self.command, self.path, self.headers, body_sha, now):
