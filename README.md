@@ -444,7 +444,7 @@ idle_limit=3
 # an owner session whose transcript is silent this long counts as gone, so a new explicit
 # "enable autopilot" may take the run over; 0 = never (read by the skill, not the hook)
 stale_minutes=30
-# label language: the panel takes en ru zh-CN es pt-BR de fr ja ko tr pl uk (aliases zh, pt); the status line only en or ru
+# label language: the panel takes en ru zh-CN es pt-BR de fr it ja ko tr pl uk (aliases zh, pt); the status line only en or ru
 lang=en
 # where autopilot works: branch = here, on an autopilot/... branch; worktree = in its own git worktree
 # next to the project (<project>-autopilot-<time>), so you can keep coding here meanwhile
@@ -526,7 +526,8 @@ The status line and `--show` use the same conditions (presence and the other-con
 
 At Discover the skill reads the few most relevant lessons other projects on the same stack taught; at stop, the
 `Lesson:` lines the run wrote (a Russian log uses the Russian word) are saved to `~/.claude/autopilot/lessons.jsonl` (`AUTOPILOT_LESSONS_FILE` overrides the path; local only, mode 600),
-tagged with the stack and a failure class.
+tagged with the stack and a failure class. Writers take a lock folder next to the store; one whose lock was taken over writes
+nothing and tries again (tests force that with `AUTOPILOT_TEST_LESSONS_STEAL=<n>`, honoured only with `AUTOPILOT_TEST=1`; do not set it yourself).
 
 - **Only this run's lines.** The skill appends `Run-start: <tag> <flag>` to the log at start (the tag and the
   6-character flag stamp of `.claude/autopilot/run`). Lessons, `Applied-lesson:` and `Review-found:` lines

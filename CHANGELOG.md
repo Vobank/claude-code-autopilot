@@ -26,7 +26,8 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions follo
 - The lessons store lock holds an owner token. A stale lock (older than 60 s) is moved aside under the waiter's own
   name before it is deleted (one rename wins), and a save checks just before writing that the lock is still its own;
   a record whose lock was taken over loads the store again and redoes its change (up to 3 times; after a takeover the
-  next attempt can wait up to 60 s). This narrows the stale-lock race; it does not make the mkdir lock atomic with the
+  next attempt can wait up to 60 s), and `set` (approve/reject) says "another process took the store lock over; nothing
+  changed, run it again" instead of writing. This narrows the stale-lock race; it does not make the mkdir lock atomic with the
   check (the window between the check and the write remains, microseconds wide). The rare
   lost write seen once on Linux CI could not be reproduced (none in about 1,800 runs of six simultaneous records in Linux
   containers), so its cause is not confirmed; the concurrency test now prints which lessons the store holds when it fails.

@@ -300,7 +300,8 @@ dlhit() {   # dlhit <command> -> 0 and R if a command word, or the first operand
   rest="$c;"
   while [ -n "$rest" ] && [ "$k" -lt 100 ]; do
     k=$((k + 1)); seg="${rest%%;*}"; rest="${rest#*;}"; seg="${seg//,/ }"
-    read -r -a ws <<< "$seg"; cnt=${#ws[@]}; [ "$cnt" -gt 0 ] || continue
+    read -r -a ws <<< "$seg" || { R="a command that could not be split (no temporary space for the check)"; return 0; }   # fail closed
+    cnt=${#ws[@]}; [ "$cnt" -gt 0 ] || continue
     i=0
     while [ "$i" -lt "$cnt" ]; do   # wrappers, options of the wrapper and variable assignments
       case "${ws[i]}" in
@@ -630,7 +631,7 @@ passive() {   # passive <command word, lowercase, path and .exe cut> <its argume
     sort) re=' -[a-z]*o| --o| --compress'; [[ $a =~ $re ]] && return 1; return 0 ;;   # -o writes a file, --compress-program runs one
     uniq|xxd)   # a second operand is an output file; xxd -r rebuilds a binary (and writes one)
       [ "$1" = xxd ] && { re=' (-[a-z]*r|--revert)'; [[ $a =~ $re ]] && return 1; }
-      read -r -a toks <<< "$2"
+      read -r -a toks <<< "$2" || return 1   # cannot split (no temporary space): not passive
       for t in "${toks[@]}"; do case "$t" in -*) ;; *) n=$((n + 1)) ;; esac; done
       [ "$n" -ge 2 ] && return 1; return 0 ;;
     # PowerShell cmdlets and aliases; a script block ({...}) or sub-expression in their arguments can run anything
@@ -746,7 +747,8 @@ pipehit() {   # pipehit <command> -> 0 and R if a pipe, process substitution, so
         isw=0
         case "$x" in sudo|env|doas|xargs|nohup|exec|time|busybox|stdbuf|nice|ionice|timeout|setsid|command|setarch|chroot|wsl|su|runuser|nsenter|unshare|flock|taskset|strace|watch|script) isw=1 ;; esac
         if [ "$isw" = 1 ]; then   # a wrapper: any later word that is a shell or interpreter runs it with the pipe as stdin
-          read -r -a toks <<< "$args"; n=0
+          read -r -a toks <<< "$args" || { R="a pipe into a wrapper whose words could not be split (no temporary space for the check)"; return 0; }
+          n=0
           for tk in "${toks[@]}"; do
             n=$((n + 1)); [ "$n" -gt 40 ] && break
             x="${tk//"$bs"/}"; x="${x##*/}"; x="${x%.exe}"; y="${tk//"$bs"//}"; y="${y##*/}"; y="${y%.exe}"
