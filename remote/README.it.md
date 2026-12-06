@@ -1,6 +1,6 @@
 # Autopilot Remote — l'app di autopilot per il telefono
 
-[English](README.md) | [Deutsch](README.de.md) | [Français](README.fr.md) | [**Italiano**](README.it.md) | [Español](README.es.md) | [Português (Brasil)](README.pt-BR.md) | [日本語](README.ja.md) | [简体中文](README.zh-CN.md) | [한국어](README.ko.md) | [Polski](README.pl.md) | [Türkçe](README.tr.md) | [Русский](README.ru.md) | [Українська](README.uk.md)
+[English](README.md) | [Deutsch](README.de.md) | [Français](README.fr.md) | [**Italiano**](README.it.md) | [Español](README.es.md) | [Polski](README.pl.md) | [Türkçe](README.tr.md) | [Русский](README.ru.md) | [Português (Brasil)](README.pt-BR.md) | [Українська](README.uk.md) | [日本語](README.ja.md) | [简体中文](README.zh-CN.md) | [한국어](README.ko.md)
 
 Guarda cosa sta facendo [autopilot](../README.md) in questo momento e controllalo dal telefono: passo corrente, avanzamento, scadenza, limiti dell'abbonamento, cosa aspetta te, il log completo, e inoltre **invia un'istruzione a Claude** o **ferma l'esecuzione**.
 

@@ -1,6 +1,6 @@
 # Autopilot Remote — autopilot 폰 앱
 
-[English](README.md) | [Deutsch](README.de.md) | [Français](README.fr.md) | [Italiano](README.it.md) | [Español](README.es.md) | [Português (Brasil)](README.pt-BR.md) | [日本語](README.ja.md) | [简体中文](README.zh-CN.md) | [**한국어**](README.ko.md) | [Polski](README.pl.md) | [Türkçe](README.tr.md) | [Русский](README.ru.md) | [Українська](README.uk.md)
+[English](README.md) | [Deutsch](README.de.md) | [Français](README.fr.md) | [Italiano](README.it.md) | [Español](README.es.md) | [Polski](README.pl.md) | [Türkçe](README.tr.md) | [Русский](README.ru.md) | [Português (Brasil)](README.pt-BR.md) | [Українська](README.uk.md) | [日本語](README.ja.md) | [简体中文](README.zh-CN.md) | [**한국어**](README.ko.md)
 
 [autopilot](../README.md)이 무엇을 하고 있는지 폰에서 보고 조종하세요. 현재 단계, 준비 상태, 마감 시간, 구독 한도, 사용자를 기다리는 항목, 전체 로그를 볼 수 있고, **Claude에게 지시를 보내거나** **실행을 중지**할 수도 있습니다.
 
