@@ -4,6 +4,12 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions follo
 
 ## [Unreleased]
 
+### Added (Arena)
+
+- `tools/arena.py` runs on a Claude subscription: a `CLAUDE_CODE_OAUTH_TOKEN` from `claude setup-token` is accepted
+  instead of an API key (costs are then estimates); `--conf KEY=VALUE` writes the run's own `autopilot.conf`
+  (used by Arena v7 to compare `lanes` values).
+
 ### Changed (docs: Arena)
 
 - README (en, ru): the Arena section links the published raw results (Vobank/autopilot-arena) and sums up what they
