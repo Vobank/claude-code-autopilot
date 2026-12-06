@@ -3955,15 +3955,15 @@ task_case; sedi 's/^goal=.*/goal=use the password x/' "$A/task.md"; gate "$(arms
 case "$OUT" in *"hunter2"*) bad "D5: typed text never in the pause message" "$OUT" ;; *'type_text (text hidden'*) ok "D5: typing is summarised by length, text hidden" ;; *) bad "D5 type summary" "$OUT" ;; esac
 grep -q 'hunter2' "$A/task-pending" && bad "D5: typed text never in task-pending" "$(cat "$A/task-pending")" || ok "D5: typed text never in task-pending"
 task_case; sedi 's/^goal=.*/goal=use the password x/' "$A/task.md"; gate "$(arms_in mcp__arms__press_keys '{"keys":"alt+s"}')"; case "$OUT" in *'Step: press_keys keys='*'alt+s'*) ok "D5: the pause message names the keys" ;; *) bad "D5 keys step" "$OUT" ;; esac
-# D6: tokeniser (unicode punctuation, escaped quotes) and the new verbs
+# D6: tokeniser (unicode punctuation, escaped quotes) and the new verbs (the JSON goes through a variable: bash 3.2 brace-expands {a,b} inside "$(...)")
 NB="$(printf '\302\240')"
 for nm in 'Save…Send' 'Next ➤ Pay' '«Отправить»' "Send${NB}now" 'Confirm—order' 'OK — Submit' '„Senden“' 'Say \"hi\" then Send' '\"Send\"' 'Reply all' 'Share' 'Sign up' 'signUp' 'Register' 'Accept' 'Approve' 'Authorize app' 'Grant access' 'Upload file' 'Wire money' 'Donate' \
           'Подтвердить' 'ПОДТВЕРДИ' 'Перевести' 'Отправка' 'Поделиться' 'Зарегистрироваться' 'ОПЛАТА' 'Разрешить' 'Підтвердити' 'Поділитися' 'Переказати' 'Оплата' 'Bestätigen' 'Teilen' 'Antworten' 'Registrieren' \
           'Confirmer' 'Partager' 'Répondre' "S'inscrire" 'Confirmar' 'Compartir' 'Responder' 'Registrar' 'Purchase' 'Subscribe now'; do
-  task_case; gate "$(arms_in mcp__arms__click_element "{\"id\":\"e1\",\"expected_name\":\"$nm\"}")"; gate_denied "D6: pauses click_element «${nm}»" "needs your confirmation"
+  task_case; tj="{\"id\":\"e1\",\"expected_name\":\"$nm\"}"; gate "$(arms_in mcp__arms__click_element "$tj")"; gate_denied "D6: pauses click_element «${nm}»" "needs your confirmation"
 done
 for nm in 'Sender settings' 'Postman' 'Ok' 'Настройки' 'Save…' 'Unsubscribe' 'Shared folders' '«Далее»' 'Next ➤' "Open${NB}file"; do
-  task_case; gate "$(arms_in mcp__arms__click_element "{\"id\":\"e1\",\"expected_name\":\"$nm\"}")"; gate_silent "D6: passes click_element «${nm}»"
+  task_case; tj="{\"id\":\"e1\",\"expected_name\":\"$nm\"}"; gate "$(arms_in mcp__arms__click_element "$tj")"; gate_silent "D6: passes click_element «${nm}»"
 done
 task_case; gate "$(arms_in mcp__arms__click_element "{\"name\":\"$(head -c 5000 /dev/zero | tr '\0' a)\"}")"; gate_denied "D6: an oversized click_element is refused" "too long"
 # D7: only the bound owner session confirms
@@ -4150,9 +4150,9 @@ new_case; rm -f "$A/on"; confirm_hook "<command-name>/autopilot:task</command-na
 new_case; rm -f "$A/on"; confirm_hook "please explain <command-name>/autopilot:task</command-name> <command-args>x</command-args>"; [ ! -f "$A/task-start-token" ] && ok "R6: no token when the tags are not at the start" || bad "R6 tagged mid" "written"
 # pl / it / pt verbs
 for nm in 'Wyślij' 'Wyslij' 'Kup teraz' 'Zapłać' 'Usuń' 'Opublikuj' 'Invia' 'Acquista' 'Compra ora' 'Paga' 'Elimina' 'Pubblica' 'Installa' 'Excluir' 'Apagar' 'Publicar'; do
-  task_case; gate "$(arms_in mcp__arms__click_element "{\"id\":\"e1\",\"expected_name\":\"$nm\"}")"; gate_denied "R6: pauses click_element «${nm}»" "needs your confirmation"
+  task_case; tj="{\"id\":\"e1\",\"expected_name\":\"$nm\"}"; gate "$(arms_in mcp__arms__click_element "$tj")"; gate_denied "R6: pauses click_element «${nm}»" "needs your confirmation"
 done
-for nm in 'Kupon' 'Pagina' 'Invio settings'; do task_case; gate "$(arms_in mcp__arms__click_element "{\"id\":\"e1\",\"expected_name\":\"$nm\"}")"; gate_silent "R6: passes click_element «${nm}»"; done
+for nm in 'Kupon' 'Pagina' 'Invio settings'; do task_case; tj="{\"id\":\"e1\",\"expected_name\":\"$nm\"}"; gate "$(arms_in mcp__arms__click_element "$tj")"; gate_silent "R6: passes click_element «${nm}»"; done
 # ---- round 7: the user's option values, read carefully ----
 tokv() { new_case; rm -f "$A/on"; confirm_hook "/autopilot:task $1 check the shop"; R="$(sed -n "s/^$2=//p" "$A/task-start-token" 2>/dev/null)"; }
 for t in "--time 1.5h|time|5400" "--time 1d|time|86400" "--time 2 h|time|7200" "--time=45m|time|2700" "--time 30|time|1800" "--time 90s|time|90" "--time 2,5 hours|time|9000" "--time 20 minutes|time|1200" \
