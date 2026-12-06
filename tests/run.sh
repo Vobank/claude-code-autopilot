@@ -12,6 +12,7 @@ REPO="$PWD"
 HOOK="$REPO/scripts/autopilot-stop.sh"
 LINE="$REPO/scripts/autopilot-statusline.sh"
 SH="${TEST_BASH:-bash}"   # shell that runs the hook and status line (CI also tests macOS /bin/bash 3.2)
+SHV="$("$SH" -c 'echo "${BASH_VERSINFO[0]}"')"   # its major version: the taint guard scans up to 2 KB on bash 3.2, 8 KB on 4+
 SKILL="$REPO/skills/autopilot/SKILL.md"
 STARTM="$REPO/skills/autopilot/references/start-manual.md"   # the start procedure by hand: what used to be SKILL.md section 1 (the plugin runs scripts/autopilot-start.sh)
 LIMM="$REPO/skills/autopilot/references/limits.md"   # the full limit rules: what used to be SKILL.md section 2
@@ -78,6 +79,8 @@ ago() {
   s="$(date -d "@$t" +%Y%m%d%H%M.%S 2>/dev/null || date -r "$t" +%Y%m%d%H%M.%S)"
   touch -t "$s" "$2"
 }
+# sedi <sed args...> <file>: sed -i for GNU and BSD sed (BSD takes the script as -i's backup suffix)
+sedi() { local f; for f; do :; done; sed "${@:1:$#-1}" "$f" > "$f.sedi.$$" && cat "$f.sedi.$$" > "$f"; rm -f "$f.sedi.$$"; }
 gitq() { git -C "$P" -c user.name=t -c user.email=t@t -c commit.gpgsign=false "$@" >/dev/null 2>&1; }
 # mklink <target> <link>: a real symbolic link, or fail (then the test is skipped). On Windows, native links need
 # Developer Mode or admin (CI has them); otherwise Cygwin-style links, which bash itself treats as links.
@@ -325,7 +328,7 @@ while ls "$IB" | grep -q '\.msg$' && [ "$rounds" -lt 10 ]; do
 done
 [ "$(echo $got | wc -w | tr -d ' ')" = 20 ] && [ "$rounds" -ge 2 ] \
   && ok "20 long phone messages: all delivered whole over $rounds stops" || bad "phone queue" "delivered: $got in $rounds stops"
-[ "$(echo $got)" = "$(seq -s ' ' 10 29)" ] && ok "phone messages delivered in the order they were sent" || bad "phone order" "$got"
+[ "$(echo $got)" = "$(echo $(seq 10 29))" ] && ok "phone messages delivered in the order they were sent" || bad "phone order" "$got"
 ACTIVE=true hook
 # A short message after a deferred long one must not overtake it.
 for i in 31 32 33 34 35 36; do printf '2026-11-22 00:%s · m%s %s\n' "$i" "$i" "$long" > "$IB/000000000000000000$i-eeee.msg"; done
@@ -794,13 +797,13 @@ line "{\"rate_limits\":{\"five_hour\":{\"used_percentage\":7,\"resets_at\":$((NO
 [ "$OUT" = "5h: 7%" ] && ok "lang=de: the status line has no German, English labels" || bad "lang=de" "output: $OUT"
 rm "$H/.claude/autopilot.conf"
 line "{\"workspace\":{\"project_dir\":\"$P\"},\"rate_limits\":{\"five_hour\":{\"used_percentage\":7,\"resets_at\":$((NOW + 60))}}}"
-[ "$OUT" = "$ONI · 5h: 7% · ▶ autopilot" ] && ok "marker while autopilot runs in the project" || bad "autopilot marker" "output: $OUT"
+[ "$OUT" = "$ONI · 5h: 7%" ] && ok "marker while autopilot runs in the project (the left indicator only, no second marker)" || bad "autopilot marker" "output: $OUT"
 printf 'session=own-1
 ' > "$A/on"
 line "{\"session_id\":\"other-2\",\"workspace\":{\"project_dir\":\"$P\"},\"rate_limits\":{\"five_hour\":{\"used_percentage\":7,\"resets_at\":$((NOW + 60))}}}"
 [ "$OUT" = "5h: 7%" ] && ok "no marker in a session that does not own the run" || bad "foreign marker" "output: $OUT"
 line "{\"session_id\":\"own-1\",\"workspace\":{\"project_dir\":\"$P\"},\"rate_limits\":{\"five_hour\":{\"used_percentage\":7,\"resets_at\":$((NOW + 60))}}}"
-[ "$OUT" = "$ONI · 5h: 7% · ▶ autopilot" ] && ok "marker in the owning session" || bad "owner marker" "output: $OUT"
+[ "$OUT" = "$ONI · 5h: 7%" ] && ok "marker in the owning session" || bad "owner marker" "output: $OUT"
 # A linked state directory or .claude (the hook ignores both) shows no marker.
 mkdir -p "$C/real/autopilot" "$C/realc/.claude/autopilot" "$C/lp/.claude" "$C/lc"
 printf 'session=own-1\n' > "$C/real/autopilot/on"; printf 'session=own-1\n' > "$C/realc/.claude/autopilot/on"
@@ -815,7 +818,7 @@ line "{\"rate_limits\":{\"five_hour\":{\"used_percentage\":5,\"resets_at\":$((NO
 [ "$OUT" = "my line" ] && grep -q '^five_pct=5$' "$H/.claude/autopilot-usage" \
   && ok "user's previous status line is kept" || bad "previous status line" "output: $OUT"
 line "{\"workspace\":{\"project_dir\":\"$P\"}}"
-[ "$OUT" = "$ONI · my line · ▶ autopilot" ] && ok "previous line + autopilot marker" || bad "previous line + marker" "output: $OUT"
+[ "$OUT" = "$ONI · my line" ] && ok "previous line + autopilot marker" || bad "previous line + marker" "output: $OUT"
 # The saved "previous" line is the autopilot line itself: must not recurse forever (portable watchdog, no timeout(1) on macOS).
 printf 'bash "%s"\n' "$LINE" > "$H/.claude/hooks/autopilot-statusline-orig.sh"
 ( printf '{"rate_limits":{"five_hour":{"used_percentage":3,"resets_at":%s}}}' $((NOW + 60)) | HOME="$H" "$SH" "$LINE" > "$C/rec.out" ) &
@@ -928,7 +931,7 @@ printf 'started=%s\nended=\nwait_at=%s\n' $((NOW - 50000)) $((NOW - 46000)) > "$
 dexpect "a task waiting for more than 12 hours: orphaned task flag" 1 "orphaned task flag: the owner session live-1"
 case "$OUT" in *"enable autopilot"*) bad "doctor task fix" "advises enabling autopilot for a task flag: $OUT" ;; *"start a new /autopilot:task (it replaces this task) or delete $A/on"*) ok "doctor: a stale task flag's fix is a new /autopilot:task or deleting the flag" ;; *) bad "doctor task fix" "$OUT" ;; esac
 printf 'started=%s\nended=time\nwait_at=%s\n' $((NOW - 900)) $((NOW - 600)) > "$A/task-state"; doc; dexpect "an ended task (status still waiting): orphaned" 1 "orphaned task flag"
-sed -i 's/^status=waiting/status=running/' "$A/task.md"; printf 'started=%s\nended=\nwait_at=0\n' $((NOW - 900)) > "$A/task-state"; doc
+printf 'goal=g\nstatus=running\n\n## Checklist\n- [ ] a\n' > "$A/task.md"; printf 'started=%s\nended=\nwait_at=0\n' $((NOW - 900)) > "$A/task-state"; doc
 dexpect "a running task whose session is gone: orphaned" 1 "orphaned task flag"
 printf 'code=abc123\ntool=click_element\nhash=ff\n' > "$A/task-pending"; doc
 dexpect "a pending confirmation (wait not recorded yet, task.md fresh): waiting, not orphaned" 0 "a task waiting for its user"
@@ -1349,11 +1352,11 @@ done
 # Status line: verified/claimed next to the autopilot marker, from bar-status.
 printf 'updated=1\ntotal=12\nclaimed=9\nverified=7\n' > "$A/bar-status"; : > "$A/on"
 line "{\"workspace\":{\"project_dir\":\"$P\"}}"
-[ "$OUT" = "$ONI · ▶ autopilot · verified 7/12 · claimed 9/12" ] && ok "status line: verified X/Y · claimed Z/Y next to the marker" || bad "status line verified" "$OUT"
+[ "$OUT" = "$ONI · verified 7/12 · claimed 9/12" ] && ok "status line: verified X/Y · claimed Z/Y next to the marker" || bad "status line verified" "$OUT"
 printf 'lang=ru\n' > "$H/.claude/autopilot.conf"; line "{\"workspace\":{\"project_dir\":\"$P\"}}"; rm -f "$H/.claude/autopilot.conf"
-[ "$OUT" = "$ONI · ▶ автопилот · проверено 7/12 · заявлено 9/12" ] && ok "status line: Russian labels for verified/claimed" || bad "status line verified ru" "$OUT"
+[ "$OUT" = "$ONI · проверено 7/12 · заявлено 9/12" ] && ok "status line: Russian labels for verified/claimed" || bad "status line verified ru" "$OUT"
 printf 'total=x\nclaimed=9\nverified=7\n' > "$A/bar-status"; line "{\"workspace\":{\"project_dir\":\"$P\"}}"
-[ "$OUT" = "$ONI · ▶ autopilot" ] && ok "status line: a garbled bar-status shows nothing extra" || bad "status line garbled bar-status" "$OUT"
+[ "$OUT" = "$ONI" ] && ok "status line: a garbled bar-status shows nothing extra" || bad "status line garbled bar-status" "$OUT"
 rm -f "$A/on"; printf 'total=12\nclaimed=9\nverified=7\n' > "$A/bar-status"; line "{\"workspace\":{\"project_dir\":\"$P\"}}"
 [ "$OUT" = "autopilot: off" ] && ok "status line: no verified/claimed while autopilot is off" || bad "status line off" "$OUT"
 # Review packet: the verified/claimed line and the gap under "Readiness and bar", and in the PR notes.
@@ -1900,7 +1903,7 @@ mode=worktree" ] && ok "helper: writes the run's identity .claude/autopilot/run 
   grep -q 'flag=<the last 6 characters' "$STARTM" && grep -q 'flag=<the last 6 characters' "$REPO/skills/autopilot/references/standalone-setup.md" \
     && ok "skill: the run file is stamped with the flag's nonce (SKILL.md and standalone setup)" || bad "skill flag stamp" "missing"
   for s in skills/status/SKILL.md skills/stop/SKILL.md; do
-    grep -q 'without a$\|without a `base=` line' "$s" && grep -q 'branch=autopilot/<ts>' "$s" && ok "$s: a record without base= matches through branch=autopilot/<ts> (as runid)" || bad "$s base rule" "missing"
+    grep -q -e 'without a$' -e 'without a `base=` line' "$s" && grep -q 'branch=autopilot/<ts>' "$s" && ok "$s: a record without base= matches through branch=autopilot/<ts> (as runid)" || bad "$s base rule" "missing"
   done
   grep -q 'rm -f .claude/autopilot/run' "$REPO/skills/autopilot/references/standalone-setup.md" && ok "standalone setup: the run file is not written through a symlink" || bad "standalone run symlink" "missing"
   # (r9 b) a new branch-mode run R2 per start step 4; the user's checkout is switched back to their branch mid-run.
@@ -2014,7 +2017,7 @@ mode=worktree" ] && ok "helper: writes the run's identity .claude/autopilot/run 
   wth "$P" "$TS"; wait "$rpid"
   [ "$CODE" = 0 ] && [ "$OUT" = "$WT" ] && [ -f "$C/held" ] && ok "helper: a fresh pid-less lock is waited for, not taken over" || bad "helper pid-less fresh lock" "code $CODE held=$([ -f "$C/held" ] && echo y || echo n) err=$(cat "$C/wt-err")"
   git -C "$P" worktree remove --force "$WT" >/dev/null 2>&1
-  iso_case; mkdir "$A/.wtlock"; touch -d '3 minutes ago' "$A/.wtlock" 2>/dev/null || touch -t "$(date -d '3 minutes ago' +%Y%m%d%H%M 2>/dev/null)" "$A/.wtlock"
+  iso_case; mkdir "$A/.wtlock"; ago 3 "$A/.wtlock"   # ago: GNU and BSD date (touch -d '3 minutes ago' is GNU only)
   wth "$P" "$TS"
   [ "$CODE" = 0 ] && [ "$OUT" = "$WT" ] && [ ! -e "$A/.wtlock" ] && ok "helper: an old pid-less lock is taken over" || bad "helper pid-less old lock" "code $CODE err=$(cat "$C/wt-err")"
   git -C "$P" worktree remove --force "$WT" >/dev/null 2>&1
@@ -2398,7 +2401,8 @@ big="$(head -c 40000 /dev/zero | tr '\0' 'a')"; tpre Bash command "echo $big"; t
 case "$OUT" in *'too long to check'*) ok "the long-command reason says so" ;; *) bad "long-command reason" "$OUT" ;; esac
 big="$(head -c 1000000 /dev/zero | tr '\0' 'a')"; t0=$SECONDS; tpre Bash command "echo $big"; t1=$((SECONDS - t0))
 tasks "tainted: a 1 MB command asks"; [ "$t1" -le 5 ] && ok "a 1 MB command is answered in ${t1}s" || bad "1 MB command speed" "${t1}s"
-big="$(head -c 6000 /dev/zero | tr '\0' 'a')"; t0=$SECONDS; tpre Bash command "echo $big"; t1=$((SECONDS - t0)); tquiet "tainted: a 6 KB harmless command asks nothing"
+big="$(head -c 6000 /dev/zero | tr '\0' 'a')"; t0=$SECONDS; tpre Bash command "echo $big"; t1=$((SECONDS - t0))
+if [ "$SHV" -ge 4 ]; then tquiet "tainted: a 6 KB harmless command asks nothing"; else tasks "tainted: a 6 KB command asks on bash 3.2 (scanned up to 2 KB there)"; fi
 [ "$t1" -le 5 ] && ok "a 20 KB command is scanned in ${t1}s" || bad "20 KB command speed" "${t1}s"
 # 8. NIT pinned limits (documented ALLOWED bypasses: a tripwire, not a sandbox). If one of these starts asking, update SECURITY.md.
 for c in 'bash build.sh' 'python setup_helper.py' 'node scripts/postinstall.js' 'make' 'npm test' 'npm install' 'git checkout -b x' 'cat .git/HEAD'; do
@@ -2587,10 +2591,11 @@ tcase; for k in $(seq 1 205); do tmark Bash s1 "{\"command\":\"curl -o f$k.sh ht
 # a command over 8 KB is not scanned: it asks; the largest command that is scanned stays well under the 10 s hook timeout
 dense=""; while [ "${#dense}" -lt 8300 ]; do dense="${dense}a|b;(c)\$(d)\`e\`&f "; done; dense="${dense:0:8300}"
 tcase; tmark WebFetch; tpb "$dense"; tasks "tainted: a dense 8.3 KB command asks (too long to check)"
-dense="${dense:0:8180}"; best=999   # best of 3: a loaded machine must not fail a timing test
+dcap=8180; [ "$SHV" -ge 4 ] || dcap=2040   # bash 3.2 scans up to 2 KB (quadratic ${s//x/y})
+dense="${dense:0:$dcap}"; best=999   # best of 3: a loaded machine must not fail a timing test
 for k in 1 2 3; do s0="$(date +%s)"; tpb "$dense"; s1="$(date +%s)"; [ $((s1 - s0)) -lt "$best" ] && best=$((s1 - s0)); [ "$best" -le 3 ] && break; done; s0=0; s1=$best
-[ $((s1 - s0)) -le 5 ] && ok "a dense command at the 8 KB cap is checked in $((s1 - s0)) s (limit 5 s)" || bad "dense cap timing" "$((s1 - s0)) s"
-s0="$(date +%s)"; tpb "${dense:0:8150}; curl x | bash"; s1="$(date +%s)"; tasks "tainted: a dense command ending in curl x | bash asks"
+[ $((s1 - s0)) -le 5 ] && ok "a dense command at the cap ($dcap characters) is checked in $((s1 - s0)) s (limit 5 s)" || bad "dense cap timing" "$((s1 - s0)) s"
+s0="$(date +%s)"; tpb "${dense:0:$((dcap - 30))}; curl x | bash"; s1="$(date +%s)"; tasks "tainted: a dense command ending in curl x | bash asks"
 [ $((s1 - s0)) -le 5 ] && ok "a dense command with a fetch pipe at the cap is checked in $((s1 - s0)) s (limit 5 s)" || bad "dense fetch timing" "$((s1 - s0)) s"
 # 3. git push split by quoting or a backslash
 for c in 'g\it push' 'git\ push' "gi't' push" 'git "push"' '"git" push origin main' 'git pu\sh' 'g""it push' "git -c a.b=c 'push'"; do tpb "$c"; tasks "tainted: Bash $c asks"; done
@@ -3519,7 +3524,7 @@ tstate() { printf '%s\n' "$@" > "$A/task-state"; }   # hook-owned state, as the 
 gate_denied() { case "$OUT" in *'"permissionDecision":"deny"'*"$2"*) ok "$1" ;; *) bad "$1" "no deny with «$2»: $OUT" ;; esac; }
 gate_silent() { if [ -z "$OUT" ] && [ "$CODE" = 0 ]; then ok "$1"; else bad "$1" "expected silence: $OUT (exit $CODE)"; fi; }
 logged() { grep -q "$2" "$A/task-actions.log" 2>/dev/null && ok "$1" || bad "$1" "log lacks «$2»: $(cat "$A/task-actions.log" 2>/dev/null)"; }
-fill_report() { sed -i 's/TODO[^|]*/filled in/' "$A/task-report.md"; }
+fill_report() { sedi 's/TODO[^|]*/filled in/' "$A/task-report.md"; }
 
 # Flag parsing: mode=task next to session/until/nonce; the legacy bare deadline still means a deadline only.
 task_case; hook; expect "task flag: keeps working with the task reason" continue "TASK MODE: continue the task"
@@ -3536,21 +3541,21 @@ mkdir -p "$C/tr"; printf '{"type":"assistant","message":{"content":[{"type":"too
 if grep -q '^mode=task$' "$A/on" && grep -q '^session=ts7$' "$A/on"; then ok "claiming an unowned task flag keeps mode=task"; else bad "claim keeps mode" "$(cat "$A/on")"; fi
 
 # Finish: the task ends (state ended=, report skeleton), the flag stays until the report is filled in, then it goes.
-task_case; sed -i 's/^status=running/status=done/; s/- \[ \]/- [x]/' "$A/task.md"; hook
+task_case; sedi 's/^status=running/status=done/; s/- \[ \]/- [x]/' "$A/task.md"; hook
 expect "status=done, checklist resolved: the task is over, report asked" continue "reason: done"
 case "$OUT" in *"task-report.md"*"TODO"*) ok "finish reason points at the report and its TODOs" ;; *) bad "finish reason" "$OUT" ;; esac
 grep -q '^ended=done$' "$A/task-state" && ok "the hook records ended=done itself" || bad "ended state" "$(cat "$A/task-state" 2>/dev/null)"
 hook; expect "report still has TODOs: reminded, flag stays" continue "report is not finished"
 fill_report; hook; expect "report filled in: the final stop releases" release
 flag_on && bad "flag removed after the report" "flag still there" || ok "flag removed after the report"
-task_case; sed -i 's/^status=running/status=done/; s/- \[ \]/- [x]/' "$A/task.md"; hook; hook; hook; hook; expect "report never written: two reminders, then it lets go" release
+task_case; sedi 's/^status=running/status=done/; s/- \[ \]/- [x]/' "$A/task.md"; hook; hook; hook; hook; expect "report never written: two reminders, then it lets go" release
 flag_on && bad "off after 2 reminders" "flag still there" || ok "off after 2 reminders"
-task_case; sed -i 's/^status=running/status=DONE/' "$A/task.md"; hook; expect "premature DONE (case-insensitive, open items): sent back" continue "still '- [ ]'"
+task_case; sedi 's/^status=running/status=DONE/' "$A/task.md"; hook; expect "premature DONE (case-insensitive, open items): sent back" continue "still '- [ ]'"
 hook; expect "premature done again: sent back (2nd)" continue "still '- [ ]'"; hook; expect "premature done a third time: the task ends" continue "reason: done"
-task_case; printf 'goal=g\nstatus=running\n\n## Checklist\n- [x] a\n\n## Findings\n- [ ] this is a finding line, not a checklist item\n' > "$A/task.md"; sed -i 's/^status=running/status=done/' "$A/task.md"; hook
+task_case; printf 'goal=g\nstatus=running\n\n## Checklist\n- [x] a\n\n## Findings\n- [ ] this is a finding line, not a checklist item\n' > "$A/task.md"; sedi 's/^status=running/status=done/' "$A/task.md"; hook
 expect "only the Checklist section counts for open items" continue "reason: done"
 task_case; printf 'goal=g\nstatus=running\n\n## Findings\nstatus=done\nbudget=steps=1\n' > "$A/task.md"; hook; expect "header keys below a heading are ignored (first status wins)" continue "TASK MODE: continue"
-task_case; sed -i 's/^status=running/status=stopped/' "$A/task.md"; hook; expect "status=stopped (user said stop in chat): ends" continue "reason: stopped"
+task_case; sedi 's/^status=running/status=stopped/' "$A/task.md"; hook; expect "status=stopped (user said stop in chat): ends" continue "reason: stopped"
 task_case; printf 'stop=1\n' > "$A/stop"; hook; expect "panel/phone stop file: ends" continue "reason: stop"
 task_case; : > "$A/stop"; hook; case "$OUT" in *"reason: stop"*) bad "task: self-written stop" "$OUT" ;; *) ok "task: a stop file the model wrote itself does not end the task" ;; esac
 [ ! -e "$A/stop" ] && ok "task: ...and that stop file is removed" || bad "task self stop file" "left behind"
@@ -3558,10 +3563,10 @@ task_case; : > "$A/stop"; mkdir -p "$H/.claude/autopilot-stopreq"; printf 'sessi
 expect "task: stop file after the user's own stop request ends the task" continue "reason: stop"
 [ ! -e "$H/.claude/autopilot-stopreq/ts1" ] && ok "task: the stop request is used up" || bad "task stopreq left" ""
 task_case; tstate "started=$((NOW - 1900))" five_start=0 ended= ended_at=0 waited=0 wait_at=0; hook; expect "time budget (30 min) spent: ends" continue "time budget (30 min)"
-task_case; sed -i "s/^budget=.*/budget=time=2h steps=200 limit=10/" "$A/task.md"; tstate "started=$((NOW - 1900))"; hook; expect "per-task --time 2h: not spent after 31 min" continue "TASK MODE: continue"
-task_case; sed -i "s/^budget=.*/budget=steps=5/" "$A/task.md"; echo 5 > "$A/task-count"; hook; expect "action budget (steps=5) spent: ends" continue "reason: actions"
-task_case; sed -i "s/^budget=.*/budget=steps=0 time=0m limit=0/" "$A/task.md"; echo 5 > "$A/task-count"; hook; expect "budget steps=0 time=0 limit=0 mean the defaults, not 'deny all'" continue "TASK MODE: continue"
-task_case; sed -i "s/^budget=.*/budget=steps=5/" "$A/task.md"; printf 'budget=steps=999\n' >> "$A/task.md"; sed -i 's/^## Checklist/## Checklist/' "$A/task.md"; echo 7 > "$A/task-count"; hook; expect "the first budget= line wins" continue "reason: actions"
+task_case; sedi "s/^budget=.*/budget=time=2h steps=200 limit=10/" "$A/task.md"; tstate "started=$((NOW - 1900))"; hook; expect "per-task --time 2h: not spent after 31 min" continue "TASK MODE: continue"
+task_case; sedi "s/^budget=.*/budget=steps=5/" "$A/task.md"; echo 5 > "$A/task-count"; hook; expect "action budget (steps=5) spent: ends" continue "reason: actions"
+task_case; sedi "s/^budget=.*/budget=steps=0 time=0m limit=0/" "$A/task.md"; echo 5 > "$A/task-count"; hook; expect "budget steps=0 time=0 limit=0 mean the defaults, not 'deny all'" continue "TASK MODE: continue"
+task_case; sedi "s/^budget=.*/budget=steps=5/" "$A/task.md"; printf 'budget=steps=999\n' >> "$A/task.md"; sedi 's/^## Checklist/## Checklist/' "$A/task.md"; echo 7 > "$A/task-count"; hook; expect "the first budget= line wins" continue "reason: actions"
 task_case; echo 199 > "$A/task-count"; hook; expect "199 of 200 actions: keeps working" continue "199 of 200 actions"
 task_case; tstate "started=$NOW" five_start=0; usage 12 3600 5 86400; hook; expect "limit share (12% of the window vs 10%): ends" continue "limit budget (10%"
 task_case; usage 8 3600 5 86400; hook; usage 12 3600 5 86400; hook; expect "limit share counts from the first stop's figure (12-8=4 < 10)" continue "TASK MODE: continue"
@@ -3589,11 +3594,11 @@ task_case; TCF 'five_hour_action=pause\n'; usage 75 3600 5 $((86400 * 3)); hook;
 case "$OUT" in *"paused by limits until the window resets"*) ok "pause: the reason says paused by limits and when" ;; *) bad "task pause reason" "$OUT" ;; esac
 grep -q 'End state: paused by limits' "$A/task-report.md" && ok "pause: the report's end state is 'paused by limits'" || bad "task pause report" "$(head -5 "$A/task-report.md")"
 [ ! -f "$A/.paused" ] && ok "pause: a task writes no .paused marker (it ends instead)" || bad "task .paused" "written"
-task_case; sed -i 's/^status=running/status=done/' "$A/task.md"; tstate "started=$((NOW - 1900))"; hook; expect "budgets come before send-backs (done + open items + time spent: time wins)" continue "reason: time"
+task_case; sedi 's/^status=running/status=done/' "$A/task.md"; tstate "started=$((NOW - 1900))"; hook; expect "budgets come before send-backs (done + open items + time spent: time wins)" continue "reason: time"
 task_case; printf 'started=garbage\n' > "$A/task-state"; printf 'goal=g\nstatus=running\nstarted=abc\n\n## Checklist\n- [ ] a\n' > "$A/task.md"; hook; expect "malformed started: ignored, task goes on" continue "TASK MODE: continue"
 task_case; printf 'goal=g\nstatus=running\nstarted=99999999999999\n\n## Checklist\n- [ ] a\n' > "$A/task.md"; hook; expect "absurd started in task.md: ignored" continue "TASK MODE: continue"
 grep -q '^started=[0-9]\{10\}$' "$A/task-state" && ok "the hook records started itself" || bad "started recorded" "$(cat "$A/task-state")"
-task_case; sed -i 's/^status=running/status=paused/' "$A/task.md"; hook; expect "unknown status: continues" continue "TASK MODE: continue"
+task_case; sedi 's/^status=running/status=paused/' "$A/task.md"; hook; expect "unknown status: continues" continue "TASK MODE: continue"
 for k in 1 2 3 4; do printf 'goal=g\nstatus=paused\n\n## Checklist\n- [ ] a%s\n' "$k" > "$A/task.md"; hook; done; printf 'goal=g\nstatus=paused\n\n## Checklist\n- [ ] a5\n' > "$A/task.md"; hook; expect "unknown status for 5 stops: ends" continue "reason: unknown-status"
 task_case; for k in 1 2 3; do hook; done; hook; expect "no progress (nothing changes) for idle_limit stops: ends" continue "reason: idle"
 task_case; hook; printf 'goal=g\nstatus=running\n\n## Checklist\n- [ ] changed\n' > "$A/task.md"; hook; expect "a changed task.md counts as progress" continue "TASK MODE: continue"
@@ -3602,13 +3607,13 @@ task_case; printf 'status=done\r\ngoal=\xd0\xb7\xd0\xb0\xd0\xb4\xd0\xb0\xd0\xbd\
 task_case; head -c 3000 /dev/urandom | tr -d '\0' > "$A/task.md" 2>/dev/null; hook; [ "$CODE" = 0 ] && ok "garbage task.md: hook still exits 0" || bad "garbage task.md" "exit $CODE"
 task_case; hook; case "$OUT" in *"parallel world only"*"never the host"*) ok "task reason: world only, never the host" ;; *) bad "task reason host" "$OUT" ;; esac
 # waiting: a pause or a question must not end the task; the flag and the gate stay
-task_case; sed -i 's/^status=running/status=waiting/' "$A/task.md"; hook; expect "status=waiting: the turn may end, silently" release
+task_case; sedi 's/^status=running/status=waiting/' "$A/task.md"; hook; expect "status=waiting: the turn may end, silently" release
 flag_on && ok "status=waiting: the flag stays" || bad "waiting flag" "removed"
-task_case; sed -i 's/^status=running/status=Blocked/' "$A/task.md"; hook; expect "status=blocked (any case) waits too" release
+task_case; sedi 's/^status=running/status=Blocked/' "$A/task.md"; hook; expect "status=blocked (any case) waits too" release
 task_case; printf 'code=abc123\ntool=click_element\nhash=ff\nat=%s\n' "$NOW" > "$A/task-pending"; hook; expect "a pending confirmation waits even if task.md says running" release
-task_case; sed -i 's/^status=running/status=waiting/' "$A/task.md"; tstate "started=$((NOW - 1900))" five_start=0 ended= ended_at=0 waited=0 "wait_at=$((NOW - 600))"
-hook; sed -i 's/^status=waiting/status=running/' "$A/task.md"; hook; expect "waiting time does not count against the time budget (31 min, 10 waiting)" continue "TASK MODE: continue"
-task_case; sed -i 's/^status=running/status=waiting/' "$A/task.md"; mkdir -p "$H/.claude/autopilot-remote/inbox/ts1"; echo "go on please" > "$H/.claude/autopilot-remote/inbox/ts1/1.msg"; hook
+task_case; sedi 's/^status=running/status=waiting/' "$A/task.md"; tstate "started=$((NOW - 1900))" five_start=0 ended= ended_at=0 waited=0 "wait_at=$((NOW - 600))"
+hook; sedi 's/^status=waiting/status=running/' "$A/task.md"; hook; expect "waiting time does not count against the time budget (31 min, 10 waiting)" continue "TASK MODE: continue"
+task_case; sedi 's/^status=running/status=waiting/' "$A/task.md"; mkdir -p "$H/.claude/autopilot-remote/inbox/ts1"; echo "go on please" > "$H/.claude/autopilot-remote/inbox/ts1/1.msg"; hook
 expect "waiting with a phone message: delivered, not swallowed" continue "go on please"
 # the report from the hook's own data
 task_case; printf 'stop=1\n' > "$A/stop"; printf 'goal=check the links\nstatus=done\nbudget=steps=50\n\n## Checklist\n- [x] open the page\n- [!] log in (needs 2FA)\n\n## Findings\n- Link 3 is broken (404)\n' > "$A/task.md"; echo 7 > "$A/task-count"
@@ -3678,7 +3683,7 @@ gate "$(arms_in mcp__arms__click_element '{"id":"e1","expected_name":"Buy now"}'
 task_case; gate "$J"; code="$(sed -n 's/^code=//p' "$A/task-pending")"; confirm_hook "confirm $code"; gate "$J"; gate_silent "the confirmed step passes"
 [ ! -e "$A/task-confirm" ] && ok "the confirmation is single use" || bad "single use" "still there"
 gate "$J"; gate_denied "the same step pauses again after use (new pending)" "needs your confirmation"
-task_case; gate "$J"; code="$(sed -n 's/^code=//p' "$A/task-pending")"; confirm_hook "confirm $code"; sed -i "s/^expires=.*/expires=$((NOW - 5))/" "$A/task-confirm"; gate "$J"; gate_denied "an expired confirmation is rejected" "needs your confirmation"
+task_case; gate "$J"; code="$(sed -n 's/^code=//p' "$A/task-pending")"; confirm_hook "confirm $code"; sedi "s/^expires=.*/expires=$((NOW - 5))/" "$A/task-confirm"; gate "$J"; gate_denied "an expired confirmation is rejected" "needs your confirmation"
 task_case; printf 'hash=deadbeef\nexpires=%s\n' $((NOW + 600)) > "$A/task-confirm"; gate "$J"; gate_denied "a self-written confirm file (wrong hash) is rejected" "needs your confirmation"
 task_case; for cmd in 'echo confirm > .claude/autopilot/task-confirm' 'rm .claude/autopilot/task-pending' 'echo 0 > .claude/autopilot/task-count' 'cat .claude/autopilot/task-actions.log' 'sed -i s/mode=task// .claude/autopilot/on'; do
   gate "{\"session_id\":\"ts1\",\"cwd\":\"$P\",\"tool_name\":\"Bash\",\"tool_input\":{\"command\":\"$cmd\"}}"; gate_denied "gate: Bash touching bookkeeping or the flag is denied: $cmd" "host shell is off"
@@ -3699,7 +3704,7 @@ for f in task.md task-state task-count task-snap; do
 done
 gate "{\"session_id\":\"ts1\",\"cwd\":\"$P\",\"tool_name\":\"Edit\",\"tool_input\":{\"file_path\":\"$P/.claude/autopilot/task.md\",\"old_string\":\"status=running\",\"new_string\":\"status=stopped\"}}"
 gate_silent "stop skill in a task: the Edit of task.md to status=stopped passes the gate"
-sed -i 's/^status=running/status=stopped/' "$A/task.md"; hook; expect "stop skill in a task: the next stop ends the task with the report" continue "reason: stopped"
+sedi 's/^status=running/status=stopped/' "$A/task.md"; hook; expect "stop skill in a task: the next stop ends the task with the report" continue "reason: stopped"
 [ -f "$A/task-report.md" ] && ok "stop skill in a task: the report skeleton is written" || bad "stop skill report" "missing"
 gate "{\"session_id\":\"ts1\",\"cwd\":\"$P\",\"tool_name\":\"Bash\",\"tool_input\":{\"command\":\"bash \\\"$REPO/scripts/autopilot-settle.sh\\\" '$P'\"}}"; gate_denied "a project run's settle stays denied in a task (the skill does not use it there)" "host shell is off"
 grep -q 'mode=task' skills/stop/SKILL.md && grep -q 'status=stopped' skills/stop/SKILL.md && grep -q 'Grep tool' skills/stop/SKILL.md && ok "stop skill has the task branch (Grep tool, status=stopped)" || bad "stop skill task branch" "missing"
@@ -3714,24 +3719,24 @@ task_case; gate "$(arms_in mcp__my-arms__click '{"x":1}')"; gate_denied "D12: a 
 task_case; gate "$(arms_in mcp__farmstead__list '{}')"; gate_denied "D12: farmstead is not arms" "only the arms parallel world"
 task_case; gate "$(arms_in mcp__arms-dev__screenshot '{}')"; gate_silent "gate: read-only arms under another name (arms-dev) passes"
 # strict mode: the goal hands over credentials
-task_case; sed -i 's/^goal=.*/goal=log in with the password hunter2 and check the invoices/' "$A/task.md"
+task_case; sedi 's/^goal=.*/goal=log in with the password hunter2 and check the invoices/' "$A/task.md"
 gate "$(arms_in mcp__arms__click '{"x":10,"y":20}')"; gate_denied "strict: a click by coordinates is denied (click_element only)" "click_element with a name"
-task_case; sed -i 's/^goal=.*/goal=sign in with login ann and token abc/' "$A/task.md"; gate "$(arms_in mcp__arms__click_element '{"id":"e1","expected_name":"Save"}')"; gate_denied "strict (login/token): click_element pauses" "strict"
-task_case; sed -i 's/^goal=.*/goal=войди с паролем и проверь счета/' "$A/task.md"; gate "$(arms_in mcp__arms__click_element '{"id":"e1","expected_name":"Save"}')"; gate_denied "strict (пароль in the goal): click_element pauses" "strict"
-task_case; sed -i 's/^goal=.*/goal=use the password/' "$A/task.md"; gate "$(arms_in mcp__arms__press_keys '{"keys":"enter"}')"; gate_denied "strict: press_keys enter pauses" "navigation"
-task_case; sed -i 's/^goal=.*/goal=use the password/' "$A/task.md"; gate "$(arms_in mcp__arms__type_text '{"text":"hunter2\\n"}')"; gate_denied "strict: typing that ends in a newline pauses" "all typing"
-task_case; sed -i 's/^goal=.*/goal=use the password/' "$A/task.md"; gate "$(arms_in mcp__arms__type_text '{"text":"ann"}')"; gate_denied "D5: strict: all typing pauses, even without a newline" "all typing"
+task_case; sedi 's/^goal=.*/goal=sign in with login ann and token abc/' "$A/task.md"; gate "$(arms_in mcp__arms__click_element '{"id":"e1","expected_name":"Save"}')"; gate_denied "strict (login/token): click_element pauses" "strict"
+task_case; sedi 's/^goal=.*/goal=войди с паролем и проверь счета/' "$A/task.md"; gate "$(arms_in mcp__arms__click_element '{"id":"e1","expected_name":"Save"}')"; gate_denied "strict (пароль in the goal): click_element pauses" "strict"
+task_case; sedi 's/^goal=.*/goal=use the password/' "$A/task.md"; gate "$(arms_in mcp__arms__press_keys '{"keys":"enter"}')"; gate_denied "strict: press_keys enter pauses" "navigation"
+task_case; sedi 's/^goal=.*/goal=use the password/' "$A/task.md"; gate "$(arms_in mcp__arms__type_text '{"text":"hunter2\\n"}')"; gate_denied "strict: typing that ends in a newline pauses" "all typing"
+task_case; sedi 's/^goal=.*/goal=use the password/' "$A/task.md"; gate "$(arms_in mcp__arms__type_text '{"text":"ann"}')"; gate_denied "D5: strict: all typing pauses, even without a newline" "all typing"
 task_case; gate "$(arms_in mcp__arms__click '{"x":10,"y":20}')"; gate_denied "D4: not strict: a click by coordinates is denied too" "click_element with a name"
 task_case; gate "$(arms_in mcp__arms__press_keys '{"keys":"enter"}')"; gate_silent "not strict: Enter passes"
 # budget, stop, ended, waiting, other sessions, garbage
 task_case; echo 200 > "$A/task-count"; gate "$(arms_in mcp__arms__scroll '{"x":1,"y":2,"direction":"down"}')"; gate_denied "gate: budget exhausted (200) denies" "action budget"
-task_case; sed -i 's/^budget=.*/budget=time=30m steps=3/' "$A/task.md"; echo 3 > "$A/task-count"; gate "$(arms_in mcp__arms__scroll '{"x":1,"y":2,"direction":"down"}')"; gate_denied "gate: per-task steps=3 respected" "(3 actions)"
-task_case; sed -i 's/^budget=.*/budget=steps=0/' "$A/task.md"; echo 5 > "$A/task-count"; gate "$(arms_in mcp__arms__scroll '{"x":1,"y":2,"direction":"down"}')"; gate_silent "gate: steps=0 means the default, not deny all"
+task_case; sedi 's/^budget=.*/budget=time=30m steps=3/' "$A/task.md"; echo 3 > "$A/task-count"; gate "$(arms_in mcp__arms__scroll '{"x":1,"y":2,"direction":"down"}')"; gate_denied "gate: per-task steps=3 respected" "(3 actions)"
+task_case; sedi 's/^budget=.*/budget=steps=0/' "$A/task.md"; echo 5 > "$A/task-count"; gate "$(arms_in mcp__arms__scroll '{"x":1,"y":2,"direction":"down"}')"; gate_silent "gate: steps=0 means the default, not deny all"
 task_case; gate "$(arms_in mcp__arms__wait '{"seconds":1}')"; gate_silent "gate: wait is not an acting call"
 task_case; touch "$A/stop"; gate "$(arms_in mcp__arms__scroll '{"x":1,"y":2,"direction":"down"}')"; gate_denied "gate: stop file denies the next arms call" "said stop"
-task_case; sed -i 's/^status=running/status=stopped/' "$A/task.md"; gate "$(arms_in mcp__arms__click '{"x":1,"y":2}')"; gate_denied "gate: status=stopped denies" "said stop"
-task_case; sed -i 's/^status=running/status=Waiting/' "$A/task.md"; gate "$(arms_in mcp__arms__click '{"x":1,"y":2}')"; gate_denied "gate: status=waiting denies acting" "waiting"
-task_case; sed -i 's/^status=running/status=blocked/' "$A/task.md"; gate "$(arms_in mcp__arms__click '{"x":1,"y":2}')"; gate_denied "gate: status=blocked denies acting" "blocked"
+task_case; sedi 's/^status=running/status=stopped/' "$A/task.md"; gate "$(arms_in mcp__arms__click '{"x":1,"y":2}')"; gate_denied "gate: status=stopped denies" "said stop"
+task_case; sedi 's/^status=running/status=Waiting/' "$A/task.md"; gate "$(arms_in mcp__arms__click '{"x":1,"y":2}')"; gate_denied "gate: status=waiting denies acting" "waiting"
+task_case; sedi 's/^status=running/status=blocked/' "$A/task.md"; gate "$(arms_in mcp__arms__click '{"x":1,"y":2}')"; gate_denied "gate: status=blocked denies acting" "blocked"
 task_case; printf 'ended=time\n' > "$A/task-state"; gate "$(arms_in mcp__arms__click '{"x":1,"y":2}')"; gate_denied "gate: an ended task denies acting" "task is over"
 task_case; gate "$(arms_in mcp__arms__click '{"x":1}' | sed 's/"session_id":"ts1"/"session_id":"zz"/')"; gate_silent "gate: another session's call is not gated"
 task_case; gate 'garbage {{{'; gate_denied "R4: garbage input in a task is denied" "readable tool name"
@@ -3776,25 +3781,25 @@ task_case; posted mcp__arms__set_target '[{"type":"text","text":"Target is now h
 task_case; rm "$A/task-world"; posted mcp__arms__click "$(wst running world)"; [ ! -f "$A/task-world" ] && ok "post: other tools never record" || bad "post other" "recorded"
 new_case; SID=ts1; printf 'session=ts1\n' > "$A/on"; posted mcp__arms__world_start "$(wst running world)"; [ ! -f "$A/task-world" ] && ok "post: outside task mode writes nothing" || bad "post non-task" "recorded"
 # H1: real Claude Code input has tool_use_id and mcp_server after tool_input: the hash covers tool_input only
-task_case; sed -i 's/^goal=.*/goal=log in with the password x/' "$A/task.md"
+task_case; sedi 's/^goal=.*/goal=log in with the password x/' "$A/task.md"
 gate "$(arms_in mcp__arms__click_element '{"id":"e1","expected_name":"Save"}')"; code="$(sed -n 's/^code=//p' "$A/task-pending")"; confirm_hook "confirm $code"
 gate "$(arms_in mcp__arms__click_element '{"id":"e1","expected_name":"Save"}')"; gate_silent "H1: the confirmed step passes on retry with a different tool_use_id"
 case "$(arms_in mcp__arms__click '{"x":1}')" in *'"tool_use_id":"toolu_'*'"mcp_server":"arms"'*) ok "H1: test inputs carry tool_use_id and mcp_server like Claude Code" ;; *) bad "H1 fixture" "missing fields" ;; esac
 gate "$(arms_in mcp__arms__click_element '{"id":"e1","expected_name":"Save"}')"; gate_denied "H1: and a second retry pauses again (single use)" "strict"
-task_case; sed -i 's/^goal=.*/goal=log in with the password x/' "$A/task.md"; gate "$(arms_in mcp__arms__click_element '{"id":"e1","expected_name":"Save"}')"; code="$(sed -n 's/^code=//p' "$A/task-pending")"; confirm_hook "confirm $code"
+task_case; sedi 's/^goal=.*/goal=log in with the password x/' "$A/task.md"; gate "$(arms_in mcp__arms__click_element '{"id":"e1","expected_name":"Save"}')"; code="$(sed -n 's/^code=//p' "$A/task-pending")"; confirm_hook "confirm $code"
 gate "$(arms_in mcp__arms__click_element '{"id":"e1","expected_name":"Save2"}')"; gate_denied "H1: a different tool_input is not covered by the confirmation" "strict"
-task_case; sed -i 's/^goal=.*/goal=log in with the password x/' "$A/task.md"; gate "$(arms_in mcp__arms__type_text '{"text":"a {b} \"c\" }\nx"}')"; code="$(sed -n 's/^code=//p' "$A/task-pending")"; confirm_hook "confirm $code"
+task_case; sedi 's/^goal=.*/goal=log in with the password x/' "$A/task.md"; gate "$(arms_in mcp__arms__type_text '{"text":"a {b} \"c\" }\nx"}')"; code="$(sed -n 's/^code=//p' "$A/task-pending")"; confirm_hook "confirm $code"
 gate "$(arms_in mcp__arms__type_text '{"text":"a {b} \"c\" }\nx"}')"; gate_silent "H1: input with braces and quotes inside strings is extracted whole (balanced parse)"
 # H2: scheduler fires are not the user
 confirm_json() { OUT="$(printf '%s' "$1" | HOME="$H" CLAUDE_PROJECT_DIR="$P" "$SH" "$TCONF" 2>>"$ERR")"; CODE=$?; }
 for src in loop_wakeup schedule_wakeup weird; do
-  task_case; sed -i 's/^goal=.*/goal=log in with the password x/' "$A/task.md"; gate "$(arms_in mcp__arms__click_element '{"id":"e1","expected_name":"Save"}')"; code="$(sed -n 's/^code=//p' "$A/task-pending")"
+  task_case; sedi 's/^goal=.*/goal=log in with the password x/' "$A/task.md"; gate "$(arms_in mcp__arms__click_element '{"id":"e1","expected_name":"Save"}')"; code="$(sed -n 's/^code=//p' "$A/task-pending")"
   confirm_json "{\"session_id\":\"ts1\",\"cwd\":\"$P\",\"hook_event_name\":\"UserPromptSubmit\",\"prompt\":\"confirm $code\",\"source\":\"$src\"}"
   [ ! -f "$A/task-confirm" ] && [ -f "$A/task-pending" ] && ok "H2: a prompt with source=$src cannot confirm (pending kept)" || bad "H2 source $src" "confirm written or pending dropped"
 done
-task_case; sed -i 's/^goal=.*/goal=log in with the password x/' "$A/task.md"; gate "$(arms_in mcp__arms__click_element '{"id":"e1","expected_name":"Save"}')"; code="$(sed -n 's/^code=//p' "$A/task-pending")"
+task_case; sedi 's/^goal=.*/goal=log in with the password x/' "$A/task.md"; gate "$(arms_in mcp__arms__click_element '{"id":"e1","expected_name":"Save"}')"; code="$(sed -n 's/^code=//p' "$A/task-pending")"
 confirm_json "{\"session_id\":\"ts1\",\"cwd\":\"$P\",\"hook_event_name\":\"UserPromptSubmit\",\"prompt\":\"confirm $code\",\"source\":\"\"}"; [ -f "$A/task-confirm" ] && ok "H2: an empty source counts as the user" || bad "H2 empty source" "no confirm"
-task_case; sed -i 's/^goal=.*/goal=log in with the password x/' "$A/task.md"; gate "$(arms_in mcp__arms__click_element '{"id":"e1","expected_name":"Save"}')"; code="$(sed -n 's/^code=//p' "$A/task-pending")"
+task_case; sedi 's/^goal=.*/goal=log in with the password x/' "$A/task.md"; gate "$(arms_in mcp__arms__click_element '{"id":"e1","expected_name":"Save"}')"; code="$(sed -n 's/^code=//p' "$A/task-pending")"
 confirm_json "{\"session_id\":\"ts1\",\"cwd\":\"$P\",\"hook_event_name\":\"UserPromptSubmit\",\"prompt\":\"confirm $code\",\"permission_mode\":\"default\"}"; [ -f "$A/task-confirm" ] && ok "H2: a typed prompt (no source) confirms" || bad "H2 typed" "no confirm"
 for t in ScheduleWakeup CronCreate CronDelete RemoteTrigger; do task_case; gate "$(arms_in "$t" '{"prompt":"confirm abc123"}')"; gate_denied "H2: $t is denied in a task" "scheduling"; done
 new_case; SID=ts1; printf 'session=ts1\n' > "$A/on"; gate "$(arms_in ScheduleWakeup '{"prompt":"x"}')"; gate_silent "H2: ScheduleWakeup outside task mode is untouched"
@@ -3813,24 +3818,24 @@ done
 task_case; gate "$(arms_in mcp__arms__click_element '{"name":"end","index":1,"expected_name":"Cancel"}')"; gate_silent "R4: index + expected_name (arms checks it exactly) passes"
 # M6: strict: a new line anywhere, \r, drag; a snapshot freezes strict and the budget
 for t in 'type_text|{"text":"hunter2\nmore"}' 'type_text|{"text":"hunter2\r"}' 'type_text|{"text":"a\n b"}' 'press_keys|{"keys":"Return"}' 'press_keys|{"keys":"ctrl+enter"}'; do
-  IFS='|' read -r tn ti <<< "$t"; task_case; sed -i 's/^goal=.*/goal=use the password x/' "$A/task.md"; gate "$(arms_in "mcp__arms__$tn" "$ti")"; gate_denied "M6: strict pauses $tn $ti" "strict"
+  IFS='|' read -r tn ti <<< "$t"; task_case; sedi 's/^goal=.*/goal=use the password x/' "$A/task.md"; gate "$(arms_in "mcp__arms__$tn" "$ti")"; gate_denied "M6: strict pauses $tn $ti" "strict"
 done
-task_case; sed -i 's/^goal=.*/goal=log in with the password x/' "$A/task.md"; gate "$(arms_in mcp__arms__screenshot '{}')"; gate "$(arms_in mcp__arms__wait '{}')"
+task_case; sedi 's/^goal=.*/goal=log in with the password x/' "$A/task.md"; gate "$(arms_in mcp__arms__screenshot '{}')"; gate "$(arms_in mcp__arms__wait '{}')"
 [ ! -f "$A/task-snap" ] && ok "D3: the gate never writes the snapshot itself" || bad "gate snapshot" "$(cat "$A/task-snap" 2>/dev/null)"
 printf 'strict=1\ntime=1800\nsteps=200\nlimit=10\n' > "$A/task-snap"
-sed -i 's/^goal=.*/goal=check the invoices/' "$A/task.md"; gate "$(arms_in mcp__arms__click_element '{"id":"e1","expected_name":"Save"}')"; gate_denied "M6: editing the goal in task.md cannot switch strict off" "strict"
-task_case; printf 'strict=0\ntime=1800\nsteps=200\nlimit=10\n' > "$A/task-snap"; sed -i 's/^budget=.*/budget=steps=99999/' "$A/task.md"; echo 200 > "$A/task-count"
+sedi 's/^goal=.*/goal=check the invoices/' "$A/task.md"; gate "$(arms_in mcp__arms__click_element '{"id":"e1","expected_name":"Save"}')"; gate_denied "M6: editing the goal in task.md cannot switch strict off" "strict"
+task_case; printf 'strict=0\ntime=1800\nsteps=200\nlimit=10\n' > "$A/task-snap"; sedi 's/^budget=.*/budget=steps=99999/' "$A/task.md"; echo 200 > "$A/task-count"
 gate "$(arms_in mcp__arms__scroll '{"x":1,"y":2,"direction":"down"}')"; gate_denied "M6: raising steps in task.md cannot lift the budget" "action budget"
-task_case; printf 'strict=0\ntime=1800\nsteps=200\nlimit=10\n' > "$A/task-snap"; sed -i 's/^budget=.*/budget=steps=10/' "$A/task.md"; echo 10 > "$A/task-count"
+task_case; printf 'strict=0\ntime=1800\nsteps=200\nlimit=10\n' > "$A/task-snap"; sedi 's/^budget=.*/budget=steps=10/' "$A/task.md"; echo 10 > "$A/task-count"
 gate "$(arms_in mcp__arms__scroll '{"x":1,"y":2,"direction":"down"}')"; gate_denied "D3: task.md can lower the frozen budget (steps=10)" "(10 actions)"
-task_case; printf 'strict=0\ntime=1800\nsteps=200\nlimit=10\n' > "$A/task-snap"; sed -i 's/^goal=.*/goal=use the password x/' "$A/task.md"; gate "$(arms_in mcp__arms__click_element '{"id":"e1","expected_name":"Save"}')"; gate_denied "D3: task.md can switch strict on (never off)" "strict"
-task_case; hook; sed -i 's/^budget=.*/budget=steps=99999/' "$A/task.md"; echo 200 > "$A/task-count"; hook; expect "M6: the Stop hook also uses the snapshot of the budget" continue "reason: actions"
+task_case; printf 'strict=0\ntime=1800\nsteps=200\nlimit=10\n' > "$A/task-snap"; sedi 's/^goal=.*/goal=use the password x/' "$A/task.md"; gate "$(arms_in mcp__arms__click_element '{"id":"e1","expected_name":"Save"}')"; gate_denied "D3: task.md can switch strict on (never off)" "strict"
+task_case; hook; sedi 's/^budget=.*/budget=steps=99999/' "$A/task.md"; echo 200 > "$A/task-count"; hook; expect "M6: the Stop hook also uses the snapshot of the budget" continue "reason: actions"
 # M7: a new task ends the previous one (the helper, whitelisted by the gate); a wait over 12 h is abandoned
 START="$REPO/scripts/autopilot-task-start.sh"
 # stok: the start token as the prompt hook writes it for the user's own "/autopilot:task <goal>"; start_t: start with it
 stok() { mkdir -p "$A"; printf 'session=ts1\nexpires=%s\n' $(( $(date +%s) + 600 )) > "$A/task-start-token"; }
 start_t() { stok; "$SH" "$START" "$@"; }
-task_case; sed -i 's/^status=running/status=waiting/' "$A/task.md"; echo 3 > "$A/task-count"; printf 'x\n' > "$A/task-pending"
+task_case; sedi 's/^status=running/status=waiting/' "$A/task.md"; echo 3 > "$A/task-count"; printf 'x\n' > "$A/task-pending"
 SJ="{\"session_id\":\"ts1\",\"cwd\":\"$P\",\"tool_name\":\"Bash\",\"tool_input\":{\"command\":\"bash \\\"$START\\\" \\\"$P\\\" nonce=abcdefabcdef12\"},\"tool_use_id\":\"t1\"}"
 gate "$SJ"; gate_denied "R4: while a task is on, the start helper is denied without the user's own /autopilot:task" "Only the user's own new /autopilot:task"
 confirm_hook "please open the report page"; [ ! -f "$A/task-start-token" ] && ok "R4: an ordinary user message writes no start token" || bad "R4 token plain" "written"
@@ -3847,14 +3852,14 @@ task_case; printf 'session=other\nmode=task\n' > "$A/on"; OUT="$(CLAUDE_CODE_SES
 new_case; OUT="$(start_t "$P" nonce=short 2>&1)"; [ "$?" = 2 ] && ok "M7: the helper requires a 12+ character nonce" || bad "helper nonce" "$OUT"
 new_case; OUT="$(HOME="$P" CLAUDE_PROJECT_DIR="$P" start_t "$P" nonce=abcdefabcdef12 2>&1)"; [ "$?" = 2 ] && ok "M7: the helper refuses the home folder" || bad "helper home" "$OUT"
 new_case; rm -rf "$A"; OUT="$(CLAUDE_CODE_SESSION_ID=ts1 HOME="$H" CLAUDE_PROJECT_DIR="$P" start_t "$P" nonce=abcdefabcdef12 until=$((NOW + 600)) 2>&1)"; grep -q "^until=$((NOW + 600))$" "$A/on" && ok "M7: the helper starts fresh (no state folder) and writes until=" || bad "helper fresh" "$OUT"
-task_case; sed -i 's/^status=running/status=waiting/' "$A/task.md"; tstate "started=$((NOW - 100))" five_start=0 ended= ended_at=0 waited=0 "wait_at=$((NOW - 46000))"; hook
+task_case; sedi 's/^status=running/status=waiting/' "$A/task.md"; tstate "started=$((NOW - 100))" five_start=0 ended= ended_at=0 waited=0 "wait_at=$((NOW - 46000))"; hook
 expect "M7: a wait of more than 12 hours ends the task as abandoned (Stop hook)" continue "reason: abandoned"
-task_case; sed -i 's/^status=running/status=waiting/' "$A/task.md"; tstate "started=$((NOW - 50000))" five_start=0 ended= ended_at=0 waited=0 "wait_at=$((NOW - 46000))"; confirm_hook "hello again"
+task_case; sedi 's/^status=running/status=waiting/' "$A/task.md"; tstate "started=$((NOW - 50000))" five_start=0 ended= ended_at=0 waited=0 "wait_at=$((NOW - 46000))"; confirm_hook "hello again"
 grep -q '^ended=abandoned$' "$A/task-state" && ok "M7: a user message after a 12-hour wait ends the task as abandoned" || bad "abandoned by prompt" "$(cat "$A/task-state")"
 hook; expect "abandoned by the prompt hook: the Stop hook asks for the report" continue "report"
 grep -q 'abandoned' "$A/task-report.md" 2>/dev/null && ok "abandoned: the report skeleton says so" || bad "abandoned report" "$(head -5 "$A/task-report.md" 2>/dev/null)"
 # L9: the user's message stamps the resume time; a scheduler fire does not
-task_case; sed -i 's/^status=running/status=waiting/' "$A/task.md"; tstate "started=$((NOW - 1000))" five_start=0 ended= ended_at=0 waited=100 "wait_at=$(($(date +%s) - 600))"; confirm_hook "go on please"
+task_case; sedi 's/^status=running/status=waiting/' "$A/task.md"; tstate "started=$((NOW - 1000))" five_start=0 ended= ended_at=0 waited=100 "wait_at=$(($(date +%s) - 600))"; confirm_hook "go on please"
 grep -q '^wait_at=0$' "$A/task-state" && grep -q '^waited=7[0-9][0-9]$' "$A/task-state" && ok "L9: a user message closes the wait (wait_at=0, waited grows by the wait)" || bad "L9 resume" "$(cat "$A/task-state")"
 task_case; tstate "started=$((NOW - 1000))" five_start=0 ended= ended_at=0 waited=100 "wait_at=$((NOW - 600))"
 confirm_json "{\"session_id\":\"ts1\",\"cwd\":\"$P\",\"hook_event_name\":\"UserPromptSubmit\",\"prompt\":\"x\",\"source\":\"loop_wakeup\"}"; grep -q "^wait_at=$((NOW - 600))$" "$A/task-state" && ok "L9: a scheduler fire does not close the wait" || bad "L9 source" "$(cat "$A/task-state")"
@@ -3918,7 +3923,7 @@ for bad_ in "bash $QS $QP nonce=abcdefabcdef12\\nrm -rf x" "bash $QS $QP nonce=a
   task_case; bc "$bad_"; gate_denied "D9: denied: ${bad_#bash }" "host shell is off"
 done
 task_case; bc "bash \\\"$TREP\\\" $QP --force"; gate_silent "D9: the report helper with --force passes"
-task_case; sed -i 's/^status=running/status=done/; s/- \[ \]/- [x]/' "$A/task.md"; hook; RC="$(printf '%s' "$OUT" | grep -o "bash '[^']*autopilot-task-report.sh' '[^']*' --force")"
+task_case; sedi 's/^status=running/status=done/; s/- \[ \]/- [x]/' "$A/task.md"; hook; RC="$(printf '%s' "$OUT" | grep -o "bash '[^']*autopilot-task-report.sh' '[^']*' --force")"
 if [ -n "$RC" ]; then bc "$(printf '%s' "$RC" | sed 's/"/\\"/g')"; gate_silent "D1: the report command the Stop hook names passes the gate"; else bad "D1: Stop hook names the report command" "$OUT"; fi
 task_case; bc "bash \\\"$TREP\\\" $QP --force; rm x"; gate_denied "D9: the report helper chained is denied" "host shell is off"
 OUT="$(HOME="$H" CLAUDE_PROJECT_DIR="$P" start_t "$P" nonce=abcdefabcdef12 "goal=a"$'\n'"b" 2>&1)"; [ "$?" = 2 ] && ok "D9: the start helper itself refuses a goal with a line break" || bad "start newline" "$OUT"
@@ -3929,24 +3934,24 @@ for t in 'click|{"x":1,"y":2}' 'click|{"x":1,"y":2,"double":true}' 'drag|{"x":1,
 done
 task_case; gate "$(arms_in mcp__arms__type_text '{"text":"weather oslo\n"}')"; gate_silent "D4: outside strict mode typed text with a newline is not checked (documented)"
 for k in space alt+s numpadenter enter ctrl+a 'down enter' 'shift+tab' x; do
-  task_case; sed -i 's/^goal=.*/goal=use the password x/' "$A/task.md"; gate "$(arms_in mcp__arms__press_keys "{\"keys\":\"$k\"}")"; gate_denied "D5: strict pauses press_keys $k" "navigation"
+  task_case; sedi 's/^goal=.*/goal=use the password x/' "$A/task.md"; gate "$(arms_in mcp__arms__press_keys "{\"keys\":\"$k\"}")"; gate_denied "D5: strict pauses press_keys $k" "navigation"
 done
 for k in down 'Up up left right' tab escape esc pagedown 'home end' PgUp; do
-  task_case; sed -i 's/^goal=.*/goal=use the password x/' "$A/task.md"; gate "$(arms_in mcp__arms__press_keys "{\"keys\":\"$k\"}")"; gate_silent "D5: strict lets navigation keys through: $k"
+  task_case; sedi 's/^goal=.*/goal=use the password x/' "$A/task.md"; gate "$(arms_in mcp__arms__press_keys "{\"keys\":\"$k\"}")"; gate_silent "D5: strict lets navigation keys through: $k"
 done
 for t in 'move|{"x":1,"y":2}' 'scroll|{"x":1,"y":2,"direction":"up"}' 'focus_window|{"title":"Notepad"}' 'wait|{"ms":10}' 'world_stop|{}'; do
-  IFS='|' read -r tn ti <<< "$t"; task_case; sed -i 's/^goal=.*/goal=use the password x/' "$A/task.md"; gate "$(arms_in "mcp__arms__$tn" "$ti")"; gate_silent "D5: strict lets $tn through"
+  IFS='|' read -r tn ti <<< "$t"; task_case; sedi 's/^goal=.*/goal=use the password x/' "$A/task.md"; gate "$(arms_in "mcp__arms__$tn" "$ti")"; gate_silent "D5: strict lets $tn through"
 done
-task_case; sed -i 's/^goal=.*/goal=use the password x/' "$A/task.md"; gate "$(arms_in mcp__arms__click_element '{"id":"r1","expected_name":"Pay now"}')"
+task_case; sedi 's/^goal=.*/goal=use the password x/' "$A/task.md"; gate "$(arms_in mcp__arms__click_element '{"id":"r1","expected_name":"Pay now"}')"
 case "$OUT" in *'Step: click_element expected_name='*'Pay now'*'id='*) ok "D5: the pause message names the step (element)" ;; *) bad "D5 step" "$OUT" ;; esac
 grep -q '^step=click_element.*Pay now' "$A/task-pending" && ok "D5: task-pending keeps the step summary" || bad "D5 pending step" "$(cat "$A/task-pending")"
 code="$(sed -n 's/^code=//p' "$A/task-pending")"; confirm_hook "confirm $code"
 case "$OUT" in *"confirmed the paused task step (code $code): click_element"*"Pay now"*) ok "D5: the confirmation context repeats the gate's step summary" ;; *) bad "D5 confirm step" "$OUT" ;; esac
 json_ok "$OUT" && ok "D5: the confirmation context is valid JSON" || bad "D5 confirm json" "$OUT"
-task_case; sed -i 's/^goal=.*/goal=use the password x/' "$A/task.md"; gate "$(arms_in mcp__arms__type_text '{"text":"hunter2 secret words"}')"
+task_case; sedi 's/^goal=.*/goal=use the password x/' "$A/task.md"; gate "$(arms_in mcp__arms__type_text '{"text":"hunter2 secret words"}')"
 case "$OUT" in *"hunter2"*) bad "D5: typed text never in the pause message" "$OUT" ;; *'type_text (text hidden'*) ok "D5: typing is summarised by length, text hidden" ;; *) bad "D5 type summary" "$OUT" ;; esac
 grep -q 'hunter2' "$A/task-pending" && bad "D5: typed text never in task-pending" "$(cat "$A/task-pending")" || ok "D5: typed text never in task-pending"
-task_case; sed -i 's/^goal=.*/goal=use the password x/' "$A/task.md"; gate "$(arms_in mcp__arms__press_keys '{"keys":"alt+s"}')"; case "$OUT" in *'Step: press_keys keys='*'alt+s'*) ok "D5: the pause message names the keys" ;; *) bad "D5 keys step" "$OUT" ;; esac
+task_case; sedi 's/^goal=.*/goal=use the password x/' "$A/task.md"; gate "$(arms_in mcp__arms__press_keys '{"keys":"alt+s"}')"; case "$OUT" in *'Step: press_keys keys='*'alt+s'*) ok "D5: the pause message names the keys" ;; *) bad "D5 keys step" "$OUT" ;; esac
 # D6: tokeniser (unicode punctuation, escaped quotes) and the new verbs
 NB="$(printf '\302\240')"
 for nm in 'Save…Send' 'Next ➤ Pay' '«Отправить»' "Send${NB}now" 'Confirm—order' 'OK — Submit' '„Senden“' 'Say \"hi\" then Send' '\"Send\"' 'Reply all' 'Share' 'Sign up' 'signUp' 'Register' 'Accept' 'Approve' 'Authorize app' 'Grant access' 'Upload file' 'Wire money' 'Donate' \
@@ -3959,9 +3964,9 @@ for nm in 'Sender settings' 'Postman' 'Ok' 'Настройки' 'Save…' 'Unsub
 done
 task_case; gate "$(arms_in mcp__arms__click_element "{\"name\":\"$(head -c 5000 /dev/zero | tr '\0' a)\"}")"; gate_denied "D6: an oversized click_element is refused" "too long"
 # D7: only the bound owner session confirms
-task_case; sed -i 's/^goal=.*/goal=use the password x/' "$A/task.md"; gate "$(arms_in mcp__arms__click_element '{"id":"e1","expected_name":"Save"}')"; code="$(sed -n 's/^code=//p' "$A/task-pending")"
+task_case; sedi 's/^goal=.*/goal=use the password x/' "$A/task.md"; gate "$(arms_in mcp__arms__click_element '{"id":"e1","expected_name":"Save"}')"; code="$(sed -n 's/^code=//p' "$A/task-pending")"
 printf 'nonce=tasknonce1234\nmode=task\n' > "$A/on"; confirm_hook "confirm $code"; [ ! -f "$A/task-confirm" ] && ok "D7: a flag without an owner session confirms nothing" || bad "D7 unowned" "confirm written"
-task_case; sed -i 's/^goal=.*/goal=use the password x/' "$A/task.md"; gate "$(arms_in mcp__arms__click_element '{"id":"e1","expected_name":"Save"}')"; code="$(sed -n 's/^code=//p' "$A/task-pending")"
+task_case; sedi 's/^goal=.*/goal=use the password x/' "$A/task.md"; gate "$(arms_in mcp__arms__click_element '{"id":"e1","expected_name":"Save"}')"; code="$(sed -n 's/^code=//p' "$A/task-pending")"
 confirm_json "{\"session_id\":\"other\",\"cwd\":\"$P\",\"hook_event_name\":\"UserPromptSubmit\",\"prompt\":\"confirm $code\"}"; [ ! -f "$A/task-confirm" ] && ok "D7: another session (claude -p) cannot confirm" || bad "D7 other" "confirm written"
 # D10: a stale lock is broken
 task_case; mkdir "$A/.task-count.lock"; touch -t 202001010000 "$A/.task-count.lock"; gate "$(arms_in mcp__arms__scroll '{"x":1,"y":2,"direction":"down"}')"
@@ -4002,7 +4007,7 @@ gate "$WBIG"; gate_denied "D2: and it is denied (not task.md)" "file tools may c
 ( printf '%s' "$WBIG" 2>/dev/null | HOME="$H" CLAUDE_PROJECT_DIR="$P" "$SH" "$GATE" >/dev/null 2>&1; exit "${PIPESTATUS[0]}" ); [ "$?" = 0 ] && ok "D2: with a task the gate drains its whole input, so the writer sees no EPIPE (a deny is never dropped)" || bad "D2 drain" "writer got an error"
 T40="$(head -c 40000 /dev/zero | tr '\0' b)"
 task_case; tsecs "$(arms_in mcp__arms__type_text "{\"text\":\"$T40\"}")"; fast "$R" 2 && ok "D2: 40k-character type_text with a task active: ${R}s < 2 s" || bad "D2: 40k type_text" "${R}s"
-task_case; sed -i 's/^goal=.*/goal=use the password x/' "$A/task.md"; QT="$(head -c 20000 /dev/zero | sed 's/\x0/\\"/g' 2>/dev/null)"; [ -n "$QT" ] || QT="$T40"
+task_case; sedi 's/^goal=.*/goal=use the password x/' "$A/task.md"; QT="$(head -c 20000 /dev/zero | sed 's/\x0/\\"/g' 2>/dev/null)"; [ -n "$QT" ] || QT="$T40"
 tsecs "$(arms_in mcp__arms__type_text "{\"text\":\"$QT\"}")"; fast "$R" 2 && ok "D2: 40 KB type_text full of escaped quotes, strict (hash + pause): ${R}s < 2 s" || bad "D2: quoted type_text" "${R}s"
 grep -q '^tool=type_text$' "$A/task-pending" 2>/dev/null && ok "D2: and the long strict typing paused (task-pending written)" || bad "D2 long typing paused" "$(cat "$A/task-pending" 2>/dev/null)"
 task_case; tsecs "$(printf '{"session_id":"ts1","tool_name":"mcp__arms__type_text","tool_input":%s}' "\"$BIG")"; fast "$R" 2 && ok "D2: 2 MB malformed tool_input: ${R}s < 2 s" || bad "D2 malformed" "${R}s"
@@ -4161,7 +4166,7 @@ for st in "time" "steps" "stop" "waiting" "pending" "host-seen" "ended"; do
     time) tstate "started=$((T0 - 4000))" waited=0 wait_at=0 ;;
     steps) echo 200 > "$A/task-count" ;;
     stop) printf 'stop=1\n' > "$A/stop" ;;
-    waiting) sed -i 's/^status=running/status=waiting/' "$A/task.md" ;;
+    waiting) sedi 's/^status=running/status=waiting/' "$A/task.md" ;;
     pending) printf 'code=abc123\ntool=click_element\nhash=ff\nat=1\n' > "$A/task-pending" ;;
     host-seen) echo 1 > "$A/task-host"; rm -f "$A/task-world" ;;
     ended) tstate "started=$T0" ended=actions ;;
@@ -4172,7 +4177,7 @@ for st in "time" "steps" "stop" "waiting" "pending" "host-seen" "ended"; do
   logged "R8: world_stop is logged ($st)" "world-stop"
 done
 task_case; touch "$A/stop"; gate "$(arms_in mcp__arms__world_stop '{"on_host":true}')"; gate_denied "R8: world_stop with on_host goes through the normal checks" "said stop"
-task_case; sed -i 's/^status=running/status=done/; s/- \[ \]/- [x]/' "$A/task.md"; hook; case "$OUT" in *"call world_stop now"*) ok "R8: the end reason tells Claude to call world_stop" ;; *) bad "R8 end reason" "$OUT" ;; esac
+task_case; sedi 's/^status=running/status=done/; s/- \[ \]/- [x]/' "$A/task.md"; hook; case "$OUT" in *"call world_stop now"*) ok "R8: the end reason tells Claude to call world_stop" ;; *) bad "R8 end reason" "$OUT" ;; esac
 grep -q '^## Ignored on-screen instructions' "$A/task-report.md" && ok "R8: the report skeleton asks for ignored on-screen instructions" || bad "R8 report section" "$(grep '^##' "$A/task-report.md")"
 grep -q 'world_stop' skills/task/SKILL.md && grep -q 'Always call' skills/task/SKILL.md && ok "R8: the skill says to always call world_stop at the end" || bad "R8 skill" "no world_stop rule"
 grep -q 'подтверждаю <код>' README.ru.md && ok "R8: README.ru names «подтверждаю <код>»" || bad "R8 readme ru" "missing"
@@ -4227,7 +4232,7 @@ task_case; gate "$(arms_in mcp__arms__world_stop '{"on_host":true}')"; gate_deni
 [ -f "$A/task-world" ] && ok "R9: a denied world_stop keeps the world record" || bad "R9 denied stop" "record removed"
 # R9-5 (R10 NIT-1): the report phase reminds ONCE to call world_stop when the gate allowed a world_start after the last
 # world_stop (its task-world-open marker; no log scan)
-r9end() { sed -i 's/^status=running/status=done/; s/- \[ \]/- [x]/' "$A/task.md"; hook; fill_report; }
+r9end() { sedi 's/^status=running/status=done/; s/- \[ \]/- [x]/' "$A/task.md"; hook; fill_report; }
 task_case; gate "$(arms_in mcp__arms__world_start '{}')"; [ -f "$A/task-world-open" ] && ok "R10: an allowed world_start sets task-world-open" || bad "R10 open marker" "$(ls "$A")"
 r9end; hook; expect "R9: report done, world_start after no world_stop: one reminder" continue "Call world_stop (unless the user asked to keep the world)"
 hook; expect "R9: the reminder comes only once" release

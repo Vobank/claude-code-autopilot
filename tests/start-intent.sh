@@ -370,9 +370,9 @@ expect "explicit stop while paused: still switched off" off "Stop was requested"
 # Status line: ● autopilot: on / autopilot: paused / autopilot: off, on the left
 sl() { OUT="$(printf '{"session_id":"%s","workspace":{"project_dir":"%s"},"rate_limits":{"five_hour":{"used_percentage":7,"resets_at":%s}}}' "$SID" "$P" $((NOW + 60)) | HOME="$H" "$SH" "$LINE")"; }
 new_case; SID=sl1; printf 'session=sl1\n' > "$A/on"; sl
-[ "$OUT" = $'\033[2;32m●\033[0m autopilot: on · 5h: 7% · ▶ autopilot' ] && ok "status line: on" || bad "status line on" "$OUT"
+[ "$OUT" = $'\033[2;32m●\033[0m autopilot: on · 5h: 7%' ] && ok "status line: on (one marker)" || bad "status line on" "$OUT"
 : > "$A/paused-user"; sl
-[ "$OUT" = "autopilot: paused · 5h: 7% · ▶ autopilot" ] && ok "status line: paused" || bad "status line paused" "$OUT"
+[ "$OUT" = "autopilot: paused · 5h: 7%" ] && ok "status line: paused (no ▶ marker contradicting it)" || bad "status line paused" "$OUT"
 rm -f "$A/on" "$A/paused-user"; sl
 [ "$OUT" = "autopilot: off · 5h: 7%" ] && ok "status line: off (a log, no flag)" || bad "status line off" "$OUT"
 rm -f "$A/log.md"; sl

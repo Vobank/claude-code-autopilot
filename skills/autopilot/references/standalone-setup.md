@@ -501,6 +501,7 @@ readflag() {
     case "$ln" in *=*) kv=1 ;; *) legacy="$legacy$ln" ;; esac
   done < "$flag"
   [ "$kv" = 1 ] || deadline="$legacy"
+  deadline="${deadline:0:64}"   # a deadline is a short number; ${s//...} on 4 KB of garbage is slow in bash 3.2 (quadratic)
   digits "${deadline%%[.,]*}"; deadline="$R"   # "1795.5" and a decimal comma ("1795,5") both mean 1795
   case "$owner" in ''|*[!A-Za-z0-9_-]*) owner="" ;; esac   # blank or a literal placeholder means "no owner"
   case "$nonce" in *[!A-Za-z0-9_-]*) nonce="" ;; esac
@@ -1310,7 +1311,7 @@ block "AUTOPILOT IS ON: the user has not switched it off, so do not end your tur
 ```bash
 #!/usr/bin/env bash
 # claude-code-autopilot v2.1.0 — status line: saves subscription-limit percentages for the autopilot hook
-# and shows the user's previous status line (if any) or the percentages, plus an "autopilot" marker while it runs
+# and shows the user's previous status line (if any) or the percentages, with "● autopilot: on" in front while it runs
 # (with "verified X/Y · claimed Z/Y" from .claude/autopilot/bar-status once the bar's checks have been run).
 # https://github.com/Vobank/claude-code-autopilot
 # Pure bash parsing (no sed/grep forks) — status lines refresh often and forks are slow on Windows.
@@ -1443,13 +1444,13 @@ if [ -f "$cfgdir/autopilot.conf" ] || [ -f "$cfgdir/vobank.conf" ]; then
   done < <(confcat)
 fi
 case "$lang" in ru|RU|Ru|rU) lang=ru ;; esac   # the panel matches case-insensitively too
-if [ "$lang" = ru ]; then l5="5ч"; lw="неделя"; lap="автопилот"; else l5="5h"; lw="week"; lap="autopilot"; fi
+if [ "$lang" = ru ]; then l5="5ч"; lw="неделя"; else l5="5h"; lw="week"; fi
 
 # Autopilot marker: the project directory has an active flag.
 str project_dir; proj="$R"; if [ -z "$proj" ]; then str current_dir; proj="$R"; fi
 # Shown only in the session that owns the run (or while the flag has no owner yet). A linked `.claude`, state
 # directory or flag is ignored, as the hook ignores it (a cloned repository could point it at another project).
-mark=""; ind=""   # ind: the left indicator "● autopilot: on" / "autopilot: paused" / "autopilot: off" (English, dim)
+mark=""; own=0; ind=""   # mark: extras on the right (verified/claimed, schedule rule); ind: the left indicator "● autopilot: on" / "autopilot: paused" / "autopilot: off" (English, dim)
 if [ -n "$proj" ] && [ -f "$proj/.claude/autopilot/on" ] && [ ! -L "$proj/.claude/autopilot/on" ] \
    && [ ! -L "$proj/.claude/autopilot" ] && [ ! -L "$proj/.claude" ]; then
   str session_id; me="$R"; owner=""; i=0
@@ -1460,12 +1461,12 @@ if [ -n "$proj" ] && [ -f "$proj/.claude/autopilot/on" ] && [ ! -L "$proj/.claud
   case "$owner" in *[!A-Za-z0-9_-]*) owner="" ;; esac
   # Mirror the hook: owned runs show only in the owner; an unowned flag only where no session id is known.
   if { [ -n "$owner" ] && [ "$owner" = "$me" ]; } || { [ -z "$owner" ] && [ -z "$me" ]; }; then
-    mark="▶ $lap"; ind="${esc}[2;32m●${esc}[0m autopilot: on"
+    own=1; ind="${esc}[2;32m●${esc}[0m autopilot: on"   # one marker only: the left indicator (a "▶ autopilot" on the right repeated it)
     [ -f "$proj/.claude/autopilot/paused-user" ] && [ ! -L "$proj/.claude/autopilot/paused-user" ] && ind="autopilot: paused"   # the user said a bare "stop"
   fi
   # Verified vs claimed bar criteria, from the last autopilot-verify-bar.sh run (header lines only, bounded).
   bs="$proj/.claude/autopilot/bar-status"
-  if [ -n "$mark" ] && [ -f "$bs" ] && [ ! -L "$bs" ]; then
+  if [ "$own" = 1 ] && [ -f "$bs" ] && [ ! -L "$bs" ]; then
     bt=""; bc=""; bv=""; i=0
     while [ "$i" -lt 8 ] && { IFS= read -r -n 256 ln || [ -n "$ln" ]; }; do
       i=$((i + 1)); ln="${ln%"$cr"}"
@@ -1473,7 +1474,7 @@ if [ -n "$proj" ] && [ -f "$proj/.claude/autopilot/on" ] && [ ! -L "$proj/.claud
     done < "$bs"
     case "$bt$bc$bv" in *[!0-9]*|'') ;; *)
       if [ -n "$bt" ] && [ -n "$bc" ] && [ -n "$bv" ] && [ "${#bt}" -le 4 ] && [ "$bt" -gt 0 ]; then
-        if [ "$lang" = ru ]; then mark="$mark · проверено $bv/$bt · заявлено $bc/$bt"; else mark="$mark · verified $bv/$bt · claimed $bc/$bt"; fi
+        if [ "$lang" = ru ]; then mark="проверено $bv/$bt · заявлено $bc/$bt"; else mark="verified $bv/$bt · claimed $bc/$bt"; fi
       fi ;;
     esac
   fi

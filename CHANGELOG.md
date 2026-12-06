@@ -4,6 +4,50 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions follo
 
 ## [Unreleased]
 
+### Fixed (macOS, bash 3.2: issue #2)
+
+- Taint guard: a JSON-escaped command was decoded wrongly by bash 3.2 (`${s//"$bs/"//}` ends the pattern at the `/`
+  inside the quotes), so a newline in a command turned into `"//n`. A command such as `ls` + newline + `curl …` then
+  did not mark the session as having read web content, and harmless multi-line commands (a commit message with blank
+  lines, a pipe continued on the next line) asked for confirmation.
+- Taint guard: much faster on bash 3.2. Lower-casing no longer starts `tr` on every call, and a command is split at
+  `;` and `|` once instead of piece by piece (`${rest#*;}`). bash 3.2 still replaces `${s//x/y}` in time quadratic in
+  the length, so there a command over 2 KB is not scanned and asks (8 KB on bash 4+, as before). An 8 KB command had
+  taken over three minutes on a macOS runner.
+  If the split cannot be made (bash before 5.1 writes the here-string to a temporary file: a full disk), the command
+  asks instead of passing unjudged.
+- Stop hook and flag guard: a flag full of garbage (300 KB) no longer takes seconds on bash 3.2: the legacy deadline is
+  cut to 64 characters before digits are taken from it.
+- Tests: portable to the BSD tools of macOS (`sed -i` through a helper, `ago` instead of `touch -d '3 minutes ago'`,
+  no `$` before `\|` in a basic regex, no `seq -s`).
+
+### Fixed (lessons: issue #3)
+
+- The lessons store lock holds an owner token. A stale lock (older than 60 s) is moved aside under the waiter's own
+  name before it is deleted (one rename wins), and a save checks just before writing that the lock is still its own;
+  a record whose lock was taken over loads the store again and redoes its change (up to 3 times; after a takeover the
+  next attempt can wait up to 60 s). This narrows the stale-lock race; it does not make the mkdir lock atomic with the
+  check (the window between the check and the write remains, microseconds wide). The rare
+  lost write seen once on Linux CI could not be reproduced (none in about 1,800 runs of six simultaneous records in Linux
+  containers), so its cause is not confirmed; the concurrency test now prints which lessons the store holds when it fails.
+
+### Added (Italian)
+
+- Italian everywhere: `README.it.md`, `panel/README.it.md`, `remote/README.it.md`; the panel's labels with `lang=it`
+  (the doctor accepts it); the phone app (web and Android) in 13 languages.
+
+### Changed (status line)
+
+- One marker while a run is on: the left `● autopilot: on` (or `autopilot: paused`). The `▶ autopilot` that followed
+  the percentages (`▶ автопилот` with `lang=ru`) repeated it, and during a pause contradicted it; it is gone. The
+  `verified X/Y · claimed Z/Y` counts stay on the right.
+
+### Changed (docs)
+
+- READMEs: the translations show no Russian phrases (the trigger table and the weekly-limit row listed the Russian
+  commands); the language list is ordered English, Deutsch, Français, Español, then the rest, and a line under it
+  links the Vobank website in the reader's language.
+
 ### Added (Arena)
 
 - `tools/arena.py` runs on a Claude subscription: a `CLAUDE_CODE_OAUTH_TOKEN` from `claude setup-token` is accepted

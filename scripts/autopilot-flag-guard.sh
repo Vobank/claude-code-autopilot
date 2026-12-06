@@ -420,6 +420,7 @@ while [ "$i" -lt 16 ] && { IFS= read -r -n 256 ln || [ -n "$ln" ]; }; do
   case "$ln" in *=*) kv=1 ;; *) legacy="$legacy$ln" ;; esac
 done < "$flag"
 [ "$kv" = 1 ] || until="$legacy"
+until="${until:0:64}"   # a deadline is a short number; ${s//...} on 4 KB of garbage is slow in bash 3.2 (quadratic)
 until="${until%%[.,]*}"; until="${until//[!0-9]/}"; until="${until:0:12}"
 if [ -n "$until" ]; then until="${until#"${until%%[!0]*}"}"; until="${until:-0}"; fi
 now="${EPOCHSECONDS:-}"; [ -n "$now" ] || now="$(date +%s)"

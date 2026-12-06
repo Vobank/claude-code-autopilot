@@ -444,6 +444,7 @@ readflag() {
     case "$ln" in *=*) kv=1 ;; *) legacy="$legacy$ln" ;; esac
   done < "$flag"
   [ "$kv" = 1 ] || deadline="$legacy"
+  deadline="${deadline:0:64}"   # a deadline is a short number; ${s//...} on 4 KB of garbage is slow in bash 3.2 (quadratic)
   digits "${deadline%%[.,]*}"; deadline="$R"   # "1795.5" and a decimal comma ("1795,5") both mean 1795
   case "$owner" in ''|*[!A-Za-z0-9_-]*) owner="" ;; esac   # blank or a literal placeholder means "no owner"
   case "$nonce" in *[!A-Za-z0-9_-]*) nonce="" ;; esac

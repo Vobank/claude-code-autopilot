@@ -38,8 +38,9 @@
 # pipe must be on a small allowlist of passive consumers (grep head jq sort ... Select-String ...), else it asks (the command
 # word is normalised: quotes, a leading path, .exe; unknown/computed/glob/unparseable = ask), and so do <( >( source eval iex
 # next to a fetch; without a fetch the old denylist of shells and wrappers after a pipe applies; quoted text is masked;
-# cd with computed/parent targets, archive extraction, PowerShell aliases (sc ac ni ...), commands over 8 KB or events
-# over 200 KB (check asks; mark: see above).
+# cd with computed/parent targets, archive extraction, PowerShell aliases (sc ac ni ...), commands over 8 KB (2 KB on
+# bash 3.2) or events over 200 KB, and a command that could not be split for want of temporary space (check asks;
+# mark: see above).
 # Fail-open: any error or missing session id means allow (except the oversize case of mark, which fails closed).
 # A heuristic tripwire against accidental or naive prompt injection, NOT a sandbox: an adversary who knows it gets around it.
 # Never blocks or denies by itself, never executes input, never touches the network. Always exits 0.
@@ -48,7 +49,7 @@
 # Compat: bash 3.2+ (macOS), GNU and BSD userlands, Git Bash on Windows.
 
 mode="${1:-}"
-cr=$'\r'; nl=$'\n'; tab=$'\t'; bom=$'\xef\xbb\xbf'; bs=$'\x5c'; q='"'; soh=$'\001'   # bs: one backslash; soh: a placeholder
+cr=$'\r'; nl=$'\n'; tab=$'\t'; bom=$'\xef\xbb\xbf'; bs=$'\x5c'; bsl="$bs/"; q='"'; soh=$'\001'   # bs: one backslash; bsl: backslash + slash; soh: a placeholder
 cfgdir="${CLAUDE_CONFIG_DIR:-$HOME/.claude}"
 # confcat: the effective autopilot.conf, one setting per line: autopilot.conf itself (a link is followed, as before),
 # then the [autopilot] section of the family profile <config>/vobank.conf as key=value lines for the known keys
@@ -159,15 +160,20 @@ jraw() {   # jraw <key> -> R: the first JSON string value of <key>, escapes kept
 jstr() {   # jstr <key> -> R: the JSON string value, unescaped (\n, \t, \r become spaces)
   local s; jraw "$1"; s="$R"
   case "$s" in *"$bs"*) ;; *) return ;; esac
-  s="${s//"$bs$bs"/$soh}"; s="${s//"$bs$q"/$q}"; s="${s//"$bs/"//}"
+  s="${s//"$bs$bs"/$soh}"; s="${s//"$bs$q"/$q}"; s="${s//"$bsl"//}"   # "$bsl", never "$bs/": bash 3.2 ends the pattern at a / even inside quotes
   # a newline separates commands (" ; "), or stays a real newline with nlkeep=1 (a command: a newline after | continues it)
   if [ "${nlkeep:-}" = 1 ]; then s="${s//"${bs}n"/$nl}"; else s="${s//"${bs}n"/ ; }"; fi
   s="${s//"${bs}t"/ }"; s="${s//"${bs}r"/ }"
   R="${s//$soh/$bs}"
 }
-lower() {   # lower <s> -> R (ASCII); bash 3.2 has no ${s,,}
-  if [ "${BASH_VERSINFO[0]:-3}" -ge 4 ]; then eval 'R="${1,,}"'
-  else R="$(printf '%s' "$1" | tr '[:upper:]' '[:lower:]')"; fi
+lower() {   # lower <s> -> R (ASCII); bash 3.2 has no ${s,,}, and a tr per call (a fork) made a long command take minutes on macOS
+  if [ "${BASH_VERSINFO[0]:-3}" -ge 4 ]; then eval 'R="${1,,}"'; return; fi
+  R="$1"
+  case "$R" in *[ABCDEFGHIJKLMNOPQRSTUVWXYZ]*) ;; *) return ;; esac
+  R="${R//A/a}"; R="${R//B/b}"; R="${R//C/c}"; R="${R//D/d}"; R="${R//E/e}"; R="${R//F/f}"; R="${R//G/g}"; R="${R//H/h}"
+  R="${R//I/i}"; R="${R//J/j}"; R="${R//K/k}"; R="${R//L/l}"; R="${R//M/m}"; R="${R//N/n}"; R="${R//O/o}"; R="${R//P/p}"
+  R="${R//Q/q}"; R="${R//R/r}"; R="${R//S/s}"; R="${R//T/t}"; R="${R//U/u}"; R="${R//V/v}"; R="${R//W/w}"; R="${R//X/x}"
+  R="${R//Y/y}"; R="${R//Z/z}"
 }
 clean() {   # clean <s> <max> -> R: control characters to spaces, cut to <max> characters
   R="${1//[[:cntrl:]]/ }"; R="${R:0:$2}"
@@ -706,12 +712,18 @@ pipehit() {   # pipehit <command> -> 0 and R if a pipe, process substitution, so
   if [ "$fetch" = 1 ]; then m="${m//||/|}"; else m="${m//||/;}"; fi   # after a fetch || is a pipe too (conservative)
   m="${m//&&/;}"; m="${m//|&/|}"; m="${m//>&/>@}"; m="${m//&>/@>}"; m="${m//&/;}"
   case "$m" in *"|"*) ;; *) return 1 ;; esac
-  rest="${m#*|}"; i=0
+  # The stages after the first |, split once (${rest#*|} per stage is quadratic in bash 3.2); a trailing | adds no stage,
+  # nothing after the only | is one empty stage
+  local stages
+  # read fails when the here-string cannot be made (bash < 5.1 writes it to $TMPDIR: a full disk): fail closed, ask
+  IFS='|' read -r -a stages <<< "${m#*|}" || { R="a pipe in a command that could not be split (no temporary space for the check)"; return 0; }
+  [ "${#stages[@]}" -gt 0 ] || stages=("")
+  i=0
   while :; do
     i=$((i + 1))
     if [ "$i" -gt 200 ]; then [ "$fetch" = 1 ] && { R="a command with very many pipes, in a command that fetches from the network"; return 0; }; R=""; return 1; fi
-    stage="${rest%%|*}"
-    case "$rest" in *"|"*) rest="${rest#*|}" ;; *) rest="" ;; esac
+    stage="${stages[i - 1]}"
+    if [ "$i" -lt "${#stages[@]}" ]; then rest=1; else rest=""; fi   # rest: another stage follows
     stage="${stage%%;*}"
     lead="${stage%%[![:space:]({]*}"; stage="${stage#"$lead"}"   # a stage may start with ( or {
     w="${stage%%[[:space:];&)<>]*}"; args="${stage#"$w"}"
@@ -756,8 +768,11 @@ cmdhit() {   # cmdhit <command> -> R: why this shell command is sensitive, "" if
   local up="a network upload (curl/wget/Invoke-WebRequest sending data)"
   local dl="a download into a file (curl -o/-O, wget, -OutFile, BITS)"
   # Too long to scan (a dense 32 KB command took 12-14 s here, past the 10 s hook timeout = fail open): ask instead.
-  # Above 8 KB every command asks, and so does any fetch word or pipe in it: nothing in it is judged.
-  if [ "${#c}" -gt 8192 ]; then R="a very long command (${#c} characters, too long to check)"; return; fi
+  # Above 8 KB every command asks, and so does any fetch word or pipe in it: nothing in it is judged. bash 3.2 (macOS's
+  # /bin/bash) replaces ${s//x/y} in time quadratic in the length (an 8 KB command took 24 s on Linux, minutes on macOS):
+  # there the cap is 2 KB.
+  local cap=8192; [ "${BASH_VERSINFO[0]:-3}" -ge 4 ] || cap=2048
+  if [ "${#c}" -gt "$cap" ]; then R="a very long command (${#c} characters, too long to check)"; return; fi
   # Pipes (and process substitution, source, eval) first, on the command as typed: a newline after | continues the pipe.
   pipehit "$c" && return
   lower "$c"; dlhit "$R" && return; R=""   # running or loading a file that an earlier download wrote
@@ -815,15 +830,19 @@ cmdhit() {   # cmdhit <command> -> R: why this shell command is sensitive, "" if
   # git\ push, gi't' push are git push.
   rest="${pn//[\"\']/}"; rest="${rest//&&/;}"; rest="${rest//||/;}"; rest="${rest//|/;}"; rest="${rest//&/;}"
   rest="${rest//\$(/;}"; rest="${rest//\`/;}"; rest="${rest//(/;}"; rest="${rest//)/;}"
-  while [ -n "$rest" ]; do
-    seg=" ${rest%%;*} "; case "$rest" in *";"*) rest="${rest#*;}" ;; *) rest="" ;; esac
+  # One split, not ${rest#*;} per segment: that is quadratic in bash 3.2 (an 8 KB command took minutes on macOS)
+  local segs sgi
+  IFS=';' read -r -a segs <<< "$rest" || { R="a command that could not be split into its parts (no temporary space for the check)"; return; }
+  for ((sgi = 0; sgi < ${#segs[@]}; sgi++)); do
+    seg=" ${segs[sgi]} "
     while [ "${seg/  /}" != "$seg" ]; do seg="${seg//  / }"; done
     githit "$seg" && return
   done
   rest="$c"; rest="${rest//&&/;}"; rest="${rest//||/;}"; rest="${rest//|/;}"; rest="${rest//&/;}"
   rest="${rest//\$(/;}"; rest="${rest//\`/;}"; rest="${rest//(/;}"; rest="${rest//)/;}"
-  while [ -n "$rest" ]; do
-    oseg=" ${rest%%;*} "; case "$rest" in *";"*) rest="${rest#*;}" ;; *) rest="" ;; esac
+  IFS=';' read -r -a segs <<< "$rest" || { R="a command that could not be split into its parts (no temporary space for the check)"; return; }
+  for ((sgi = 0; sgi < ${#segs[@]}; sgi++)); do
+    oseg=" ${segs[sgi]} "
     oseg="${oseg//\"/ }"; oseg="${oseg//\'/ }"
     while [ "${oseg/  /}" != "$oseg" ]; do oseg="${oseg//  / }"; done   # one space between words
     case "$oseg" in *[![:space:]]*) ;; *) continue ;; esac
