@@ -1,6 +1,6 @@
 # Autopilot for Claude Code
 
-[English](README.md) | [Русский](README.ru.md) | [简体中文](README.zh-CN.md) | [Español](README.es.md) | [Português (Brasil)](README.pt-BR.md) | [Deutsch](README.de.md) | [**Français**](README.fr.md) | [日本語](README.ja.md) | [한국어](README.ko.md) | [Türkçe](README.tr.md) | [Polski](README.pl.md) | [Українська](README.uk.md)
+[English](README.md) | [Deutsch](README.de.md) | [**Français**](README.fr.md) | [Español](README.es.md) | [Português (Brasil)](README.pt-BR.md) | [日本語](README.ja.md) | [简体中文](README.zh-CN.md) | [한국어](README.ko.md) | [Polski](README.pl.md) | [Türkçe](README.tr.md) | [Русский](README.ru.md) | [Українська](README.uk.md)
 
 **Transformez Claude Code en une équipe d'ingénierie senior qui travaille jusqu'à ce que vous l'éteigniez.** Autopilot planifie l'architecture avant d'écrire du code, construit par tranches verticales vérifiées, exécute vos quality gates à chaque changement, fait appel à un relecteur indépendant qui démonte le travail et continue pendant des heures, sans un « Terminé ! » au bout de vingt minutes.
 

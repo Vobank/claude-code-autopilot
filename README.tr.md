@@ -1,6 +1,6 @@
 # Autopilot for Claude Code
 
-[English](README.md) | [Русский](README.ru.md) | [简体中文](README.zh-CN.md) | [Español](README.es.md) | [Português (Brasil)](README.pt-BR.md) | [Deutsch](README.de.md) | [Français](README.fr.md) | [日本語](README.ja.md) | [한국어](README.ko.md) | [**Türkçe**](README.tr.md) | [Polski](README.pl.md) | [Українська](README.uk.md)
+[English](README.md) | [Deutsch](README.de.md) | [Français](README.fr.md) | [Español](README.es.md) | [Português (Brasil)](README.pt-BR.md) | [日本語](README.ja.md) | [简体中文](README.zh-CN.md) | [한국어](README.ko.md) | [Polski](README.pl.md) | [**Türkçe**](README.tr.md) | [Русский](README.ru.md) | [Українська](README.uk.md)
 
 **Claude Code'u, siz kapatana kadar çalışan kıdemli bir mühendislik ekibine dönüştürün.** Autopilot kod yazmadan önce mimariyi planlar, doğrulanmış dikey dilimler hâlinde geliştirir, her değişiklikte kalite kapılarınızı (quality gates) çalıştırır, işi didik didik eden bağımsız bir gözden geçirici çağırır ve yirmi dakika sonra «Bitti!» demek yerine saatlerce çalışmayı sürdürür.
 

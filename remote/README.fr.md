@@ -1,6 +1,6 @@
 # Autopilot Remote — l'application autopilot pour téléphone
 
-[English](README.md) | [Русский](README.ru.md) | [简体中文](README.zh-CN.md) | [Español](README.es.md) | [Português (Brasil)](README.pt-BR.md) | [Deutsch](README.de.md) | [**Français**](README.fr.md) | [日本語](README.ja.md) | [한국어](README.ko.md) | [Türkçe](README.tr.md) | [Polski](README.pl.md) | [Українська](README.uk.md)
+[English](README.md) | [Deutsch](README.de.md) | [**Français**](README.fr.md) | [Español](README.es.md) | [Português (Brasil)](README.pt-BR.md) | [日本語](README.ja.md) | [简体中文](README.zh-CN.md) | [한국어](README.ko.md) | [Polski](README.pl.md) | [Türkçe](README.tr.md) | [Русский](README.ru.md) | [Українська](README.uk.md)
 
 Suivez ce que fait [autopilot](../README.md) et pilotez-le depuis votre téléphone : étape en cours, avancement, échéance, limites d'abonnement, ce qui attend votre intervention, le journal complet, et en plus **envoyez une instruction à Claude** ou **arrêtez l'exécution**.
 

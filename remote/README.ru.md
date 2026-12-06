@@ -3,7 +3,7 @@
 Следите с телефона за тем, что делает [автопилот](../README.ru.md), и управляйте им: текущий шаг, готовность, срок,
 лимиты подписки, что ждёт вас, полный лог — а также **отправляйте Claude указание** или **останавливайте прогон**.
 
-[English](README.md) | [**Русский**](README.ru.md) | [简体中文](README.zh-CN.md) | [Español](README.es.md) | [Português (Brasil)](README.pt-BR.md) | [Deutsch](README.de.md) | [Français](README.fr.md) | [日本語](README.ja.md) | [한국어](README.ko.md) | [Türkçe](README.tr.md) | [Polski](README.pl.md) | [Українська](README.uk.md)
+[English](README.md) | [Deutsch](README.de.md) | [Français](README.fr.md) | [Español](README.es.md) | [Português (Brasil)](README.pt-BR.md) | [日本語](README.ja.md) | [简体中文](README.zh-CN.md) | [한국어](README.ko.md) | [Polski](README.pl.md) | [Türkçe](README.tr.md) | [**Русский**](README.ru.md) | [Українська](README.uk.md)
 
 <p align="center"><img src="docs/screenshots/phone-ru-light.png" alt="Приложение автопилота на телефоне: лимиты, цель проекта, готовность, текущий шаг и последний результат, поле для указания и кнопка «Остановить»" width="320"></p>
 <p align="center"><sub>Приложение на телефоне (светлая тема, демо-проект).</sub></p>

@@ -1,6 +1,6 @@
 # Autopilot for Claude Code
 
-[English](README.md) | [Русский](README.ru.md) | [简体中文](README.zh-CN.md) | [Español](README.es.md) | [Português (Brasil)](README.pt-BR.md) | [Deutsch](README.de.md) | [Français](README.fr.md) | [日本語](README.ja.md) | [**한국어**](README.ko.md) | [Türkçe](README.tr.md) | [Polski](README.pl.md) | [Українська](README.uk.md)
+[English](README.md) | [Deutsch](README.de.md) | [Français](README.fr.md) | [Español](README.es.md) | [Português (Brasil)](README.pt-BR.md) | [日本語](README.ja.md) | [简体中文](README.zh-CN.md) | [**한국어**](README.ko.md) | [Polski](README.pl.md) | [Türkçe](README.tr.md) | [Русский](README.ru.md) | [Українська](README.uk.md)
 
 **Claude Code를 끌 때까지 일하는 시니어 엔지니어링 팀으로 바꿔 보세요.** Autopilot은 코드를 쓰기 전에 아키텍처를 설계하고, 검증된 수직 슬라이스 단위로 구축하며, 모든 변경마다 품질 게이트를 실행하고, 독립적인 리뷰어를 불러 작업을 철저히 점검하게 하고, 20분 만에 "완료!"라고 하지 않고 몇 시간이고 계속 일합니다.
 

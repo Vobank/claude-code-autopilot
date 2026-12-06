@@ -1,6 +1,6 @@
 # Autopilot Panel
 
-[English](README.md) | [Русский](README.ru.md) | [**简体中文**](README.zh-CN.md) | [Español](README.es.md) | [Português (Brasil)](README.pt-BR.md) | [Deutsch](README.de.md) | [Français](README.fr.md) | [日本語](README.ja.md) | [한국어](README.ko.md) | [Türkçe](README.tr.md) | [Polski](README.pl.md) | [Українська](README.uk.md)
+[English](README.md) | [Deutsch](README.de.md) | [Français](README.fr.md) | [Español](README.es.md) | [Português (Brasil)](README.pt-BR.md) | [日本語](README.ja.md) | [**简体中文**](README.zh-CN.md) | [한국어](README.ko.md) | [Polski](README.pl.md) | [Türkçe](README.tr.md) | [Русский](README.ru.md) | [Українська](README.uk.md)
 
 [autopilot](../README.md) 插件的实时面板,由 Claude Code 绘制在聊天旁边:可用于终端、桌面应用、VS Code 和 Claude 移动应用(通过 Remote Control)。
 

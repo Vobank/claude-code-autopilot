@@ -1,6 +1,6 @@
 # Autopilot Remote — la app de autopilot para el móvil
 
-[English](README.md) | [Русский](README.ru.md) | [简体中文](README.zh-CN.md) | [**Español**](README.es.md) | [Português (Brasil)](README.pt-BR.md) | [Deutsch](README.de.md) | [Français](README.fr.md) | [日本語](README.ja.md) | [한국어](README.ko.md) | [Türkçe](README.tr.md) | [Polski](README.pl.md) | [Українська](README.uk.md)
+[English](README.md) | [Deutsch](README.de.md) | [Français](README.fr.md) | [**Español**](README.es.md) | [Português (Brasil)](README.pt-BR.md) | [日本語](README.ja.md) | [简体中文](README.zh-CN.md) | [한국어](README.ko.md) | [Polski](README.pl.md) | [Türkçe](README.tr.md) | [Русский](README.ru.md) | [Українська](README.uk.md)
 
 Mira qué está haciendo [autopilot](../README.md) y contrólalo desde el móvil: paso actual, avance, plazo, límites de la suscripción, lo que espera tu intervención, el registro completo, y además **envía una instrucción a Claude** o **detén la ejecución**.
 
