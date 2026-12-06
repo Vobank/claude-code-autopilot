@@ -133,7 +133,7 @@ while [ "$i" -lt 8 ] && { IFS= read -r -n 256 ln || [ -n "$ln" ]; }; do
   i=$((i + 1)); case "$ln" in code=*) code="${ln#code=}" ;; hash=*) hash="${ln#hash=}" ;; step=*) step="${ln#step=}" ;; esac
 done < "$pend"
 rm -f "$pend"
-step="${step:0:160}"; step="${step//[[:cntrl:]]/ }"; step="${step//\\/}"; step="${step//\"/\'}"   # JSON-safe
+sq="'"; step="${step:0:160}"; step="${step//[[:cntrl:]]/ }"; step="${step//\\/}"; step="${step//\"/$sq}"   # JSON-safe ($sq: bash 3.2 keeps the backslash of \' here)
 case "$code" in *[!0-9a-f]*|'') exit 0 ;; esac
 case "$hash" in *[!0-9a-f]*|'') exit 0 ;; esac
 shopt -s nocasematch

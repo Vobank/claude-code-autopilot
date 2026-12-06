@@ -308,7 +308,7 @@ mv -f "$tmp" "$pf" 2>/dev/null || { rm -f "$tmp"; exit 0; }
 
 msg="[autopilot] The user's own prompt looks like an explicit autopilot command (recognised by the plugin, not by you). If it is one, start autopilot now with the start steps of the autopilot skill. The user decided: a small, finite or already-finished-looking goal is NOT a reason to skip the start; a deadline is an upper bound, not a quota, and the one early exit is Convergence (section 6). Valid reasons not to start are only those the skill names (limits, model, no shell, another live session, foreign state) - or that the prompt was not a request to start autopilot now (it describes a feature or a bug, or quotes the phrase)."
 [ -n "$until" ] && msg="$msg Deadline from the command: write until=$until into the flag."
-qpf="${pf//\'/\'\\\'\'}"   # single-quoted for the shell command below ('  ->  '\'')
+sq="'"; sqe="'\\''"; qpf="${pf//$sq/$sqe}"   # single-quoted for the shell command below ('  ->  '\''); variables: bash 3.2 mangles \' in the replacement
 msg="$msg If you do not start, tell the user why in one line and record it in the Bash tool: echo declined >> '$qpf' (if you cannot run commands, just say so)."
 printf '%s\n' "$msg"
 exit 0

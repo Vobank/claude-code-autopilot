@@ -397,7 +397,7 @@ if [ ! -f "$flag" ]; then
     else
       printf 'session=%s\nat=%s\nuntil=%s\nroot=%s\nblocks=%s\n' "$sid" "$pat" "$puntil" "$proot" $((pblocks + 1)) > "$pf" 2>/dev/null
       dl=""; [ -n "$puntil" ] && dl=" The command set a deadline: write until=$puntil into the flag."
-      qpf="${pf//\'/\'\\\'\'}"   # single-quoted for the shell command below ('  ->  '\'')
+      sq="'"; sqe="'\\''"; qpf="${pf//$sq/$sqe}"   # single-quoted for the shell command below ('  ->  '\''); variables: bash 3.2 mangles \' in the replacement
       block "AUTOPILOT WAS NOT STARTED, but the user's own prompt looked like an explicit command to start it (recognised by the plugin's prompt hook, not by you). If it was one, do the start steps of the autopilot skill now, through the flag (section 1, steps 1-8).$dl A small, finite or already-finished-looking goal is not a reason to skip it: the user decided; a deadline is an upper bound, not a quota, and the one early exit is Convergence (section 6). Do not start only if the prompt was not a request to start autopilot now (it describes a feature or a bug, or quotes the phrase), or for a reason the skill names (limits of section 2, Fable/Mythos model, no shell, another live session owns the flag, foreign state in .claude/autopilot): then tell the user which one in one line and record that you declined, in the Bash tool: echo declined >> '$qpf'"
     fi
   fi

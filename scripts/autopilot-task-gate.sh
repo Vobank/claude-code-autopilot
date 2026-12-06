@@ -466,11 +466,11 @@ tk_words() {
         c2="${s:j:1}"; j=$((j + 1))
         case "$c2" in
           $'\x97'|$'\xb7') p=""; o="${o% } " ;;                         # × ÷
-          [$'\x80'-$'\x9e']) printf -v v '%d' "'$c2"; printf -v hx '%x' $((v + 32)); printf -v c2 "\\x$hx"; o="$o$c$c2"; p=l ;;
+          [$'\x80'-$'\x9e']) printf -v v '%d' "'$c2"; [ "$v" -lt 0 ] && v=$((v + 256)); printf -v hx '%x' $((v + 32)); printf -v c2 "\\x$hx"; o="$o$c$c2"; p=l ;;
           *) o="$o$c$c2"; p=l ;;
         esac ;;
       $'\xd0')
-        c2="${s:j:1}"; j=$((j + 1)); printf -v v '%d' "'$c2"
+        c2="${s:j:1}"; j=$((j + 1)); printf -v v '%d' "'$c2"; [ "$v" -lt 0 ] && v=$((v + 256))   # bash 3.2: a byte over 127 is negative
         if [ "$v" -ge 144 ] && [ "$v" -le 159 ]; then printf -v hx '%x' $((v + 32)); printf -v c2 "\\x$hx"; o="$o"$'\xd0'"$c2"   # А-П
         elif [ "$v" -ge 160 ] && [ "$v" -le 175 ]; then printf -v hx '%x' $((v - 32)); printf -v c2 "\\x$hx"; o="$o"$'\xd1'"$c2"  # Р-Я
         elif [ "$v" -ge 128 ] && [ "$v" -le 143 ]; then printf -v hx '%x' $((v + 16)); printf -v c2 "\\x$hx"; o="$o"$'\xd1'"$c2"  # Ѐ-Џ (Ё Є І Ї)

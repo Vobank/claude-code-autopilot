@@ -21,6 +21,12 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions follo
   outlived the 10 s hook timeout there, so nothing was marked.
 - Taint guard: a command with more than 100 parts after a download asks (100 empty `;` in front of a downloaded file
   had let it run unchecked).
+- Task mode on bash 3.2: a button named in Cyrillic (the Russian or Ukrainian words for send, buy, delete…) passed the task gate without the
+  user's confirmation. bash 3.2 reads a byte over 127 as a negative number, so the capital letter was never
+  lower-cased and the word did not match; codes are now taken modulo 256 (also in the lessons store's UTF-8 cut).
+- bash 3.2 keeps the backslash of `'` in a `${s//…/…}` replacement: the confirmation message of a paused task step
+  was invalid JSON, and a project path with a single quote was quoted wrongly in the shell command the Stop hook and
+  the start hook print. Both now use a variable for the quote.
 - Stop hook and flag guard: a flag full of garbage (300 KB) no longer takes seconds on bash 3.2: the legacy deadline is
   cut to 64 characters before digits are taken from it.
 - Tests: portable to the BSD tools of macOS (`sed -i` through a helper, `ago` instead of `touch -d '3 minutes ago'`,

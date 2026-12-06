@@ -90,7 +90,7 @@ redact() {   # stdin -> stdout, one line
 }
 
 # byte value of the last byte of a string (C locale)
-lastbyte() { local c="${1: -1}"; printf '%d' "'$c"; }
+lastbyte() { local c="${1: -1}" v; v="$(printf '%d' "'$c")"; [ "$v" -lt 0 ] && v=$((v + 256)); printf '%d' "$v"; }   # bash 3.2: a byte over 127 is negative
 
 utf8_trim() {   # utf8_trim <string> -> R: the string without an incomplete UTF-8 sequence at its end
   local s="$1" i b need cont=0
