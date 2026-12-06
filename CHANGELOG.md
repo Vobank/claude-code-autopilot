@@ -4,6 +4,12 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions follo
 
 ## [Unreleased]
 
+### Changed (docs: Arena)
+
+- README (en, ru): the Arena section links the published raw results (Vobank/autopilot-arena) and sums up what they
+  showed, including v7: 1, 3, 6 or 10 parallel helpers gave the same quality, and more helpers were slower and costlier
+  on a task of this size, so `lanes=3` stays the default.
+
 ### Changed (CI)
 
 - The macOS job left the push checks: macOS is not supported yet (issue #2), and its known failures marked every commit

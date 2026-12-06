@@ -339,7 +339,20 @@ The full method lives in [`skills/autopilot/references/`](skills/autopilot/refer
 
 <!-- ARENA:TABLE -->
 
-Arena is a benchmark of autopilot against plain Claude Code on 5 tasks; results will be published after the first full run: [arena/README.md](arena/README.md). Method and limitations: [docs/arena-report.md](docs/arena-report.md).
+Arena gives the same coding task to Claude Code with autopilot and without it, then scores the result with hidden tests
+and a blind judge ([arena/README.md](arena/README.md)). Every measured run is published unedited, failed ones included:
+[Vobank/autopilot-arena](https://github.com/Vobank/autopilot-arena) (transcripts, code, scores). The samples are small
+(fewer than 5 runs per variant): read them as directions, not proof. What they showed so far:
+
+- **Token cost (01.12).** The same hidden-test score cost 3–4× more tokens with autopilot on Sonnet, and 64–79% of
+  them were spent after the task was already solved. That is why autopilot now has the token-economy rules and
+  Convergence (stop when the reviews confirm the bar), measured again in v2–v5.
+- **Parallel helpers (v7, 05.12; minisql, Sonnet, 2 runs each).** `lanes` = 1, 3, 6 and 10 all scored 157–159 of 159
+  hidden tests and 8–9 of 10 from the blind judge. Whatever the cap, the model started 1–4 helpers, and the runs that
+  started more were the slowest and costliest (19–25 min against 10–15). On a task of this size more parallel helpers
+  do not pay, so the default stays `lanes=3` (range 1–6).
+
+Method and limitations: [docs/arena-report.md](docs/arena-report.md).
 
 ## Run receipt
 
