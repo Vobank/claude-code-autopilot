@@ -188,25 +188,37 @@ save() {   # save: writes LINES atomically; over MAXSTORE the oldest live lesson
     LINES=("${keep[@]+"${keep[@]}"}")
   fi
   tmp="$store.tmp.$$"
+  held || return 3   # the lock was taken over: write nothing (record loads again and redoes its change)
   : > "$tmp" || return 1
   chmod 600 "$tmp" 2>/dev/null
   for ((i = 0; i < ${#LINES[@]}; i++)); do printf '%s\n' "${LINES[$i]}" >> "$tmp"; done
+  held || { rm -f "$tmp"; return 3; }
   mv -f "$tmp" "$store" && chmod 600 "$store" 2>/dev/null
 }
 
 LOCK=""
-lock() {   # mkdir lock around load-modify-save; 60 s of retries (six runs stopping at once on a slow machine took over 10 s), a lock older than 60 s is stale
-  local i=0
+# The lock is a folder holding an owner file with this process's token. A lock older than 60 s is stale: a waiter moves
+# it aside under its own name (a rename: only one waiter gets it) and deletes it. save writes only while the owner file
+# still holds our token (held): a writer whose lock was taken over writes nothing, and record loads again and redoes it.
+lock() {   # mkdir lock around load-modify-save; 60 s of retries (six runs stopping at once on a slow machine took over 10 s)
+  local i=0 tok="$$.$RANDOM$RANDOM" side="$store.lock.stale.$$"
   mkdir -p "$(dirname "$store")" 2>/dev/null || return 1
   while ! mkdir "$store.lock" 2>/dev/null; do
     i=$((i + 1))
     if [ "$i" -ge 600 ]; then return 1; fi
-    if [ $((i % 10)) = 0 ] && [ -n "$(find "$store.lock" -maxdepth 0 -mmin +1 2>/dev/null)" ]; then rmdir "$store.lock" 2>/dev/null; fi
+    if [ $((i % 10)) = 0 ] && [ -n "$(find "$store.lock" -maxdepth 0 -mmin +1 2>/dev/null)" ] && mv "$store.lock" "$side" 2>/dev/null; then
+      rm -rf "$side"   # if a fresh lock replaced the stale one just before the move, its owner's held fails and it redoes its change
+    fi
     sleep 0.1 2>/dev/null || sleep 1
   done
-  LOCK=1
+  printf '%s\n' "$tok" > "$store.lock/owner" 2>/dev/null || { rmdir "$store.lock" 2>/dev/null; return 1; }
+  LOCK="$tok"
 }
-unlock() { [ -n "$LOCK" ] && rmdir "$store.lock" 2>/dev/null; LOCK=""; }
+held() {   # held: the lock folder still holds our owner token
+  local o=""
+  [ -n "$LOCK" ] && [ -f "$store.lock/owner" ] && IFS= read -r o < "$store.lock/owner" && [ "$o" = "$LOCK" ]
+}
+unlock() { if held; then rm -f "$store.lock/owner"; rmdir "$store.lock" 2>/dev/null; fi; LOCK=""; }
 
 cmd_record() {
   local proj="${1:-.}" sdir log run marker tag="" flag="" stopped="" ln n rid seg on nonce=""
@@ -256,8 +268,13 @@ cmd_record() {
     [ -n "$id" ] && [[ " $applied " != *" $id "* ]] && applied="$applied $id"
   done < <(printf '%s\n' "$seg" | grep -E -i '^[-*[:space:]]*Applied-lesson:' | head -50)
 
+  local attempt rc
+  for attempt in 1 2 3; do   # again when save finds the lock taken over (rc 3): load the store again, redo the change
+  new=0; dropped=0
   lock || { echo "lessons: store is locked, nothing recorded"; return 0; }
   load
+  # tests only: the first N attempts lose their lock after loading, as if another process broke it and finished
+  if [ "${AUTOPILOT_TEST:-}" = 1 ] && [ "$attempt" -le "${AUTOPILOT_TEST_LESSONS_STEAL:-0}" ] 2>/dev/null; then rm -rf "$store.lock"; fi
   local ts; ts="$(now)"
   # 1. outcome counters of the approved lessons that were applied in this run
   for id in $applied; do
@@ -294,13 +311,18 @@ cmd_record() {
     [ "$new" -ge "$MAXNEW" ] && { dropped=$((dropped + 1)); continue; }
     LINES[${#LINES[@]}]="$(mkline "$id" "$stk" "$cls" "$txt" "$ts" "$ts" 0 0 0 0 pending)"; new=$((new + 1))
   done < <(printf '%s\n' "$seg" | grep -E -i '^[-*[:space:]]*(Урок|Lesson):' | head -40)
-  if save; then
-    unlock
+  rc=0; save || rc=$?
+  unlock
+  [ "$rc" = 3 ] && continue
+  if [ "$rc" = 0 ]; then
     printf '%s\n' "$rid" >> "$marker" 2>/dev/null
     echo "lessons: $new new pending (approve with: autopilot-lessons.sh pending / approve <id>), $dropped dropped, $(printf '%s' "$applied" | wc -w | tr -d ' ') applied judged=$judged -> $store"
   else
-    unlock; echo "lessons: cannot write $store"
+    echo "lessons: cannot write $store"
   fi
+  return 0
+  done
+  echo "lessons: the store lock was taken over three times, nothing recorded"
 }
 
 cmd_select() {
@@ -363,7 +385,12 @@ cmd_set() {   # cmd_set <id> <from state> <to state>
     jget "$l" judged; local j="$R"; jget "$l" helped; local h="$R"; jget "$l" failed; local f="$R"
     LINES[$i]="$(mkline "$id" "$a" "$b" "$t" "$cr" "$la" "$ap" "$j" "$h" "$f" "$to")"; found=1
   done
-  if [ "$found" = 1 ] && save; then echo "lessons: $id -> $to"; else echo "lessons: no such id"; fi
+  local rc=0
+  if [ "$found" = 1 ]; then save || rc=$?; fi
+  if [ "$found" != 1 ]; then echo "lessons: no such id"
+  elif [ "$rc" = 0 ]; then echo "lessons: $id -> $to"
+  elif [ "$rc" = 3 ]; then echo "lessons: another process took the store lock over; nothing changed, run it again"
+  else echo "lessons: cannot write $store"; fi
   unlock
 }
 

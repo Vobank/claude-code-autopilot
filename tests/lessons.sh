@@ -7,6 +7,7 @@ if ! declare -F ok >/dev/null; then
   bad() { fails=$((fails + 1)); printf '  FAIL %s\n      %s\n' "$1" "$2"; }
   standalone=1
 fi
+declare -F sedi >/dev/null || sedi() { local f; for f; do :; done; sed "${@:1:$#-1}" "$f" > "$f.sedi.$$" && cat "$f.sedi.$$" > "$f"; rm -f "$f.sedi.$$"; }
 echo "lessons"
 LS="$REPO/scripts/autopilot-lessons.sh"
 LT="$ROOT/lessons-t"; mkdir -p "$LT/home"
@@ -22,7 +23,7 @@ newrun() {
   { printf 'Run-start: autopilot-start-20260101-%04d %s\n' "$2" "$flag"; cat; } > "$d/log.md"
 }
 # the real approve needs a terminal; tests flip the state in the store the way a person would
-force_approve() { sed -i "/\"id\":\"$1\"/s/\"state\":\"pending\"/\"state\":\"approved\"/" "$ST"; }
+force_approve() { sedi "/\"id\":\"$1\"/s/\"state\":\"pending\"/\"state\":\"approved\"/" "$ST"; }
 lessonid() { sed -n "s/.*\"id\":\"\([0-9a-f]*\)\",\"stack\":\"[a-z ]*\",\"class\":\"$1\".*/\1/p" "$ST" | head -1; }
 field() { "$LS" list | grep "^$1" | sed -n "s/.* $2=\([a-z0-9]*\).*/\1/p"; }   # field <id> <name>
 # put <id> <stack> <class> <text> <ageDays> <applied> <judged> <helped> <failed> <state>
@@ -119,7 +120,7 @@ rid="$(lessonid build)"; "$LS" reject "$rid" >/dev/null
 [ "${#tid}" = 16 ] && ok "lesson ids are 16 hex characters" || bad "id width" "$tid"
 "$LS" reject "$sid" | grep -q 'rejected' && [ "$(field "$sid" state)" = rejected ] && ok "reject revokes an approved lesson" || bad "revoke" "$("$LS" list | grep "^$sid")"
 "$LS" select "$LT/p1" 5 | grep -q "^$sid" && bad "revoked shown" "" || ok "a revoked lesson is no longer shown"
-sed -i "/\"id\":\"$sid\"/s/\"state\":\"rejected\"/\"state\":\"approved\"/" "$ST"
+sedi "/\"id\":\"$sid\"/s/\"state\":\"rejected\"/\"state\":\"approved\"/" "$ST"
 c0="$(wc -l < "$ST" | tr -d ' ')"
 newrun p1 2 <<'EOF'
 Lesson: [build] Check the relative path src/app.js before the build, do not rely on cwd
@@ -307,8 +308,31 @@ for k in 1 2 3 4 5 6; do
   printf 'Lesson: [docs] Concurrent lesson number %s from project %s about docs\n' "$k" "$k" | newrun "c$k" $((50 + k))
 done
 for k in 1 2 3 4 5 6; do "$LS" record "$LT/c$k" > "$LT/c$k.out" 2>&1 & done; wait
-[ "$(wc -l < "$ST" | tr -d ' ')" = 6 ] && ok "six simultaneous records lose no write" || bad "concurrency" "$(wc -l < "$ST") lines; $(for k in 1 2 3 4 5 6; do printf '[%s] %s ' "$k" "$(head -c 200 "$LT/c$k.out")"; done)"
+# on failure: what each record said, which lessons the store holds, and what is left next to it (issue #3)
+[ "$(wc -l < "$ST" | tr -d ' ')" = 6 ] && ok "six simultaneous records lose no write" || bad "concurrency" "$(wc -l < "$ST") lines; $(for k in 1 2 3 4 5 6; do printf '[%s] %s ' "$k" "$(head -c 200 "$LT/c$k.out")"; done); stored: $(sed -n 's/.*number \([0-9]\).*/\1/p' "$ST" | tr '\n' ' '); beside: $(ls -A "$LT" | grep -v '^c[0-9]' | tr '\n' ' ')"
 [ ! -e "$ST.lock" ] && ok "lock released" || bad "lock" "left behind"
+# a stale lock (an owner that died over a minute ago) is moved aside and deleted; the record then goes through
+rm -f "$ST"; mkdir "$ST.lock"; printf '99999.1\n' > "$ST.lock/owner"
+t="$(( $(date +%s) - 180 ))"; touch -t "$(date -d "@$t" +%Y%m%d%H%M.%S 2>/dev/null || date -r "$t" +%Y%m%d%H%M.%S)" "$ST.lock"
+mkproj s1 package.json; printf 'Lesson: [docs] A lesson recorded after a stale lock was broken\n' | newrun s1 61
+"$LS" record "$LT/s1" > "$LT/s1.out" 2>&1
+[ "$(wc -l < "$ST" | tr -d ' ')" = 1 ] && [ ! -e "$ST.lock" ] && [ -z "$(ls -A "$LT" | grep 'lock.stale')" ] && ok "a stale lock is broken: the record goes through, nothing left behind" || bad "stale lock" "$(cat "$LT/s1.out"); $(ls -A "$LT" | tr '\n' ' ')"
+# a lock someone else holds now (fresh, another owner) is waited for, never broken
+rm -f "$ST"; mkdir "$ST.lock"; printf '99999.2\n' > "$ST.lock/owner"
+mkproj s2 package.json; printf 'Lesson: [docs] A lesson that waits for a fresh lock to be released\n' | newrun s2 62
+( sleep 2; rm -f "$ST.lock/owner"; rmdir "$ST.lock" ) & lpid=$!
+"$LS" record "$LT/s2" > "$LT/s2.out" 2>&1; wait "$lpid"
+[ "$(wc -l < "$ST" | tr -d ' ')" = 1 ] && grep -q '1 new pending' "$LT/s2.out" && ok "a fresh lock of another owner is waited for, not broken" || bad "fresh lock" "$(cat "$LT/s2.out")"
+# a lock taken over between load and save: nothing is written, the record loads again and redoes it (once in the store)
+rm -f "$ST"; printf '{"id":"0000000000000001","stack":"node","class":"docs","text":"An earlier lesson that must survive","created":1,"last":1,"applied":0,"judged":0,"helped":0,"failed":0,"state":"pending"}\n' > "$ST"
+mkproj s3 package.json; printf 'Lesson: [docs] A lesson recorded after the lock was taken over once\n' | newrun s3 63
+AUTOPILOT_TEST=1 AUTOPILOT_TEST_LESSONS_STEAL=1 "$LS" record "$LT/s3" > "$LT/s3.out" 2>&1
+[ "$(wc -l < "$ST" | tr -d ' ')" = 2 ] && grep -q 'must survive' "$ST" && grep -q '1 new pending' "$LT/s3.out" && [ ! -e "$ST.lock" ] \
+  && ok "a lock taken over before the save: retried, the lesson stored once, nothing lost" || bad "takeover retry" "$(cat "$LT/s3.out"); $(wc -l < "$ST") lines"
+mkproj s4 package.json; printf 'Lesson: [docs] A lesson whose lock is taken over three times in a row\n' | newrun s4 64
+AUTOPILOT_TEST=1 AUTOPILOT_TEST_LESSONS_STEAL=3 "$LS" record "$LT/s4" > "$LT/s4.out" 2>&1
+[ "$(wc -l < "$ST" | tr -d ' ')" = 2 ] && grep -q 'taken over three times, nothing recorded' "$LT/s4.out" \
+  && ok "a lock taken over three times: nothing written, said so" || bad "takeover x3" "$(cat "$LT/s4.out"); $(wc -l < "$ST") lines"
 # the user's way in: skill and docs
 [ -f "$REPO/skills/lessons/SKILL.md" ] && grep -q '^name: lessons$' "$REPO/skills/lessons/SKILL.md" && grep -q 'disable-model-invocation: true' "$REPO/skills/lessons/SKILL.md" && grep -q 'Never run `approve` or `reject` yourself' "$REPO/skills/lessons/SKILL.md" && grep -q 'autopilot-lessons.sh" pending' "$REPO/skills/lessons/SKILL.md" && ok "/autopilot:lessons skill lists pending, never approves" || bad "lessons skill" "missing parts"
 grep -q 'never run' "$REPO/skills/autopilot/SKILL.md" && grep -q 'tell them to run the command' "$REPO/skills/autopilot/SKILL.md" && ok "autopilot skill: never approve, tell the user to run it" || bad "autopilot skill approve" "missing"
