@@ -64,7 +64,17 @@ fi
 cwd="$root"; re='"cwd"[[:space:]]*:[[:space:]]*"([^"]*)"'
 if [[ $h =~ $re ]] && [ -n "${BASH_REMATCH[1]}" ]; then cwd="${BASH_REMATCH[1]//"$bs$bs"/$sl}"; case "$cwd" in *"$bs"*) cwd="" ;; esac; fi
 key='"command"'; t="${h%%$key*}"; [ "$t" != "$h" ] || exit 0
-i=$(( ${#t} + ${#key} )); t="${input:i:lim+64}"; big=0; [ "${#input}" -gt $(( i + lim )) ] && big=1; input=""; h=""
+i=$(( ${#t} + ${#key} )); t="${input:i:lim+64}"; big=0; [ "${#input}" -gt $(( i + lim )) ] && big=1
+# Fail closed past what is parsed: an input cut at the cap (nothing after it was seen), or a command longer than the
+# parsed part whose rest names .claude, is refused (a flag removal hidden behind a long pad would pass unseen)
+toolong=""
+if [ "${#input}" -ge "$cap" ]; then toolong="over $((cap / 1024)) KB"
+elif [ "$big" = 1 ]; then case "${input:i+lim}" in *.[Cc][Ll][Aa][Uu][Dd][Ee]*) toolong="longer than $((lim / 1024)) KB and naming .claude past that" ;; esac; fi
+if [ -n "$toolong" ]; then
+  printf '{"hookSpecificOutput":{"hookEventName":"PreToolUse","permissionDecision":"deny","permissionDecisionReason":"%s"}}\n' "Autopilot flag guard: this command is too long to check ($toolong), and it could remove the autopilot flag unseen. Split it into shorter commands."
+  exit 0
+fi
+input=""; h=""
 i=0; for c in ws : ws "$dq"; do
   if [ "$c" = ws ]; then
     while [ "$i" -lt 64 ]; do case "${t:i:1}" in ' '|"$cr"|$'\n'|$'\t') i=$((i + 1)) ;; *) break ;; esac; done

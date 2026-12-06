@@ -5156,12 +5156,20 @@ gtime() {   # gtime -> GOUT (output), GMS (milliseconds; whole seconds without E
   if [ -n "${EPOCHREALTIME:-}" ]; then t1="${EPOCHREALTIME/[.,]/}"; GMS=$(( (t1 - t0) / 1000 )); else t1="$(( SECONDS * 1000000 ))"; GMS=$(( (t1 - t0) / 1000 - 1 )); fi
 }
 o=""
-gbig 'echo ' ' .claude/autopilot/on'; gtime; [ -z "$GOUT" ] && [ "$GMS" -lt 1000 ] || o="$o [no verb: ${GMS} ms $GOUT]"
-gbig 'rm -f .claude/autopilot/on; echo ' ''; gtime; case "$GOUT" in *'"deny"'*) [ "$GMS" -lt 1000 ] || o="$o [rm first: ${GMS} ms]" ;; *) o="$o [rm first not denied: $GOUT]" ;; esac
-gbig 'rm -f .claude/x ' '' "s/xxxx/'a' /g"; gtime; [ -z "$GOUT" ] && [ "$GMS" -lt 1000 ] || o="$o [quotes: ${GMS} ms $GOUT]"
-gbig 'echo ' '' 's/x\{20\}/rm -f .claude\/x a; /g'; gtime; [ -z "$GOUT" ] && [ "$GMS" -lt 1000 ] || o="$o [commands: ${GMS} ms $GOUT]"
+# over the 256 KB read cap nothing after it is seen: every such command is refused, at once
+for gb in "echo |  .claude/autopilot/on|" "rm -f .claude/autopilot/on; echo ||" "rm -f .claude/x ||s/xxxx/'a' /g" "echo ||s/x\{20\}/rm -f .claude\/x a; /g"; do
+  IFS='|' read -r g1 g2 g3 <<EOF2
+$gb
+EOF2
+  gbig "$g1" "$g2" "$g3"; gtime; case "$GOUT" in *'"deny"'*'too long to check'*) [ "$GMS" -lt 1000 ] || o="$o [$g1: ${GMS} ms]" ;; *) o="$o [$g1 not refused: ${GOUT:0:80}]" ;; esac
+done
 rm -f "$ROOT/gbig.json"
-[ -z "$o" ] && ok "guard: 0.9 MB commands are read through and decided in under a second" || bad "guard big input" "$o"
+[ -z "$o" ] && ok "guard: a 0.9 MB command (past the read cap) is refused as too long to check, in under a second" || bad "guard big input" "$o"
+# past the parsed 16 KB (4 KB on bash 3.2) but under the cap: a rest that names .claude is refused, a plain rest is not
+pad="$(head -c 20000 /dev/zero | tr '\0' ' ')"
+gbig "echo $pad; rm .claude/autopilot/on" '' 's/x*//'; gtime; case "$GOUT" in *'"deny"'*) ok "guard: a flag removal behind a 20 KB pad is refused" ;; *) bad "guard pad" "allowed: ${GOUT:0:80}" ;; esac
+gbig "echo $pad; ls" '' 's/x*//'; gtime; [ -z "$GOUT" ] && ok "guard: a 20 KB command whose rest does not name .claude passes" || bad "guard pad plain" "${GOUT:0:80}"
+rm -f "$ROOT/gbig.json"
 # NITs: closed stdin, until= read as the Stop hook reads it
 gerr="$(HOME="$ROOT/guard-home" CLAUDE_PROJECT_DIR="$gpm" "$SH" "$GUARD" <&- 2>&1)"; gcode=$?
 [ "$gcode" = 0 ] && [ -z "$gerr" ] && ok "guard: a closed stdin is silent (no read error)" || bad "guard closed stdin" "$gcode $gerr"

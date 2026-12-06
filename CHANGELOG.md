@@ -29,7 +29,9 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions follo
   the start hook print. Both now use a variable for the quote.
 - Stop hook and flag guard: a flag full of garbage (300 KB) no longer takes seconds on bash 3.2: the legacy deadline is
   cut to 64 characters before digits are taken from it.
-- Flag guard on bash 3.2: at most 4 KB of a command is parsed (16 KB on bash 4+, as before): 16 KB of short commands
+- Flag guard fails closed past what it parses: a command over the 256 KB read cap, or one longer than the parsed part
+  whose rest names `.claude`, is refused as too long to check (before, a flag removal behind a long pad passed
+  unseen). On bash 3.2 at most 4 KB of a command is parsed (16 KB on bash 4+, as before): 16 KB of short commands
   took 15 s there. The Stop hook also recognises a decline written as UTF-16 (from PowerShell) on bash 3.2, whose
   `read` stops at the first NUL byte.
 - A closed stdin no longer hangs the flag guard on bash 3.2 (the pipe of `$(head -c …)` took fd 0 and the reader
@@ -55,6 +57,11 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions follo
 - Italian everywhere: `README.it.md`, `panel/README.it.md`, `remote/README.it.md`; the panel's labels with `lang=it`
   (the doctor accepts it); the phone app (web and Android) in 13 languages.
 
+### Changed (CI)
+
+- `macos.yml` may run 180 minutes (bash 3.2 on the macOS runner is slow; the earlier runs also hung on the closed-stdin
+  test, fixed above).
+
 ### Changed (status line)
 
 - One marker while a run is on: the left `● autopilot: on` (or `autopilot: paused`). The `▶ autopilot` that followed
@@ -64,7 +71,8 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions follo
 ### Changed (docs)
 
 - READMEs: the translations show no Russian phrases (the trigger table and the weekly-limit row listed the Russian
-  commands); the language list is ordered English, Deutsch, Français, Italiano, Español, then the rest, and a line under it
+  commands); the language list is ordered English, Deutsch, Français, Italiano, Español, Polski, Türkçe, Русский,
+  Português (Brasil), Українська, 日本語, 简体中文, 한국어, and a line under it
   links the Vobank website in the reader's language.
 
 ### Added (Arena)
