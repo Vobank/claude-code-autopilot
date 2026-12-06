@@ -8,3 +8,6 @@ remote/android/.gradle/
 remote/android/build/
 remote/android/app/build/
 remote/android/local.properties
+
+# Visual Studio state (local)
+.vs/
