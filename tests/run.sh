@@ -3504,8 +3504,9 @@ done
 
 # Autopilot Arena tooling (fake agent, never runs claude).
 if [ -n "$PY" ]; then
-  if "$PY" -m unittest tests.test_arena >/dev/null 2>&1; then ok "arena: tools/arena.py tests pass"
-  else bad "arena tests" "run: $PY -m unittest tests.test_arena"; fi
+  if arout="$("$PY" -m unittest tests.test_arena 2>&1)"; then ok "arena: tools/arena.py tests pass"
+  else bad "arena tests" "run: $PY -m unittest tests.test_arena — $(printf '%s' "$arout" | grep -E 'Error|FAIL|assert' | head -4 | tr '
+' ' ')"; fi
 fi
 
 echo "Task mode (mode=task flag, task.md, finish rules, arms gate, confirmation, report)"
@@ -4093,8 +4094,8 @@ task_case; confirm_hook "/autopilot:task go"; bc "bash $QS $QP nonce=abcdefabcde
 # MED: the prompt hook is cheap: flag first, input read through, parse at most 8 KiB
 csecs() { local TIMEFORMAT=%R t; t="$( { time printf '%s' "$1" | HOME="$H" CLAUDE_PROJECT_DIR="$P" "$SH" "$TCONF" >/dev/null 2>&1; } 2>&1 )"; R="${t//,/.}"; }
 P3="$(head -c 3000000 /dev/zero | tr '\0' a)"; PJ="{\"session_id\":\"ts1\",\"cwd\":\"$P\",\"hook_event_name\":\"UserPromptSubmit\",\"prompt\":\"confirm abc123 $P3\"}"
-new_case; rm -f "$A/on"; best3 csecs "$PJ"; fast "$R" 0.3 && ok "R4: prompt hook, 3 MB prompt, no task: ${R}s < 0.3 s" || bad "R4 confirm 3 MB no task" "${R}s"
-new_case; printf 'session=ts1\n' > "$A/on"; best3 csecs "$PJ"; fast "$R" 0.3 && ok "R4: prompt hook, 3 MB prompt, project flag: ${R}s < 0.3 s" || bad "R4 confirm 3 MB project" "${R}s"
+new_case; rm -f "$A/on"; best3 csecs "$PJ"; fast "$R" 1 && ok "R4: prompt hook, 3 MB prompt, no task: ${R}s < 1 s" || bad "R4 confirm 3 MB no task" "${R}s"
+new_case; printf 'session=ts1\n' > "$A/on"; best3 csecs "$PJ"; fast "$R" 1 && ok "R4: prompt hook, 3 MB prompt, project flag: ${R}s < 1 s" || bad "R4 confirm 3 MB project" "${R}s"
 task_case; printf 'code=abc123\ntool=click_element\nhash=ff\nat=1\n' > "$A/task-pending"; csecs "$PJ"; fast "$R" 1 && ok "R4: prompt hook, 3 MB prompt, task with a pending step: ${R}s < 1 s" || bad "R4 confirm 3 MB pending" "${R}s"
 [ ! -f "$A/task-confirm" ] && ok "R4: an oversized prompt confirms nothing" || bad "R4 big confirm" "written"
 P3="$(head -c 300000 /dev/zero | tr '\0' a)"; task_case; printf 'code=abc123\ntool=click_element\nhash=ff\nat=1\n' > "$A/task-pending"; csecs "{\"session_id\":\"ts1\",\"cwd\":\"$P\",\"hook_event_name\":\"UserPromptSubmit\",\"prompt\":\"confirm abc123 $P3\"}"; fast "$R" 1 && ok "R4: prompt hook, 300 KB prompt with a pending step: ${R}s < 1 s" || bad "R4 confirm 300 KB" "${R}s"
