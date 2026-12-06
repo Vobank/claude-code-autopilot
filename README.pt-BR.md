@@ -31,7 +31,7 @@ Abra qualquer projeto no Claude Code e digite:
 enable autopilot for 1 hour
 ```
 
-(ru: `включи автопилот на 1 час`) Ele para sozinho após uma hora; para encerrar antes, diga `turn off autopilot` (um simples `stop` apenas pausa).
+Ele para sozinho após uma hora; para encerrar antes, diga `turn off autopilot` (um simples `stop` apenas pausa).
 
 Opcional: `/plugin install autopilot-panel@vobank` adiciona um painel ao vivo ao lado do chat (veja [panel/README.md](panel/README.md)); `/plugin install autopilot-remote@vobank` adiciona um pequeno servidor local e um app para acompanhar a execução e controlá-la pelo celular (veja [remote/README.md](remote/README.md)).
 
@@ -41,14 +41,14 @@ Opcional: `/plugin install autopilot-panel@vobank` adiciona um painel ao vivo ao
 
 | Diga | O que acontece |
 |---|---|
-| `enable autopilot` · `/autopilot:autopilot` · `включи автопилот` | Inicia. Se existir um log, continua de onde parou |
+| `enable autopilot` · `/autopilot:autopilot` | Inicia. Se existir um log, continua de onde parou |
 | `autopilot for 3 hours` · `autopilot until 8 am` | Inicia com prazo; o hook desliga na hora certa |
 | Esc → `how much is left?` · `/autopilot:status` | Prontidão em %, horas restantes como intervalo, principais blocos pendentes, o que espera por você, limites. O trabalho continua |
 | `turn off autopilot` · `/autopilot:stop` | Um simples `stop` apenas pausa (a próxima mensagem retoma). Salva, faz commit e resume: o que foi feito, decisões a revisar, o que espera por você |
 | `roll everything back` | Mostra o que seria perdido e, após sua confirmação, volta para a tag `autopilot-start-…`. Sua própria branch não é tocada |
 | `remove autopilot completely` | Remove o hook, restaura sua linha de status e apaga os arquivos |
 
-As frases de ativação permanecem em inglês (a variante russa `включи автопилот` também funciona). A palavra «autopilot» é obrigatória: frases sem ela («faça você mesmo») não o iniciam, para que ninguém dispare uma execução interminável sem querer. Troque o modo de permissões com Shift+Tab para o autopilot não ficar esperando aprovações.
+As frases de ativação permanecem em inglês. A palavra «autopilot» é obrigatória: frases sem ela («faça você mesmo») não o iniciam, para que ninguém dispare uma execução interminável sem querer. Troque o modo de permissões com Shift+Tab para o autopilot não ficar esperando aprovações.
 
 ## Como é uma execução
 
@@ -66,7 +66,7 @@ Tudo fica registrado em `.claude/autopilot/log.md`; o log sobrevive à compacta�
 | Situação | Comportamento |
 |---|---|
 | Limite de 5 horas ≥ 70 % | Não inicia. Se for ultrapassado durante o trabalho: conclui ou reverte a mudança atual, faz commit e informa quando o limite reinicia |
-| Limite semanal ≥ 70 % | Pergunta antes; só a resposta `yes-yes-yes` (`да-да-да`; maiúsculas, espaços e hífens não importam) libera, para uma execução |
+| Limite semanal ≥ 70 % | Pergunta antes; só a resposta `yes-yes-yes` (maiúsculas, espaços e hífens não importam) libera, para uma execução |
 | Domingo, ou o reinício semanal está a < 24 h | A regra semanal não se aplica |
 | Sem dados de limites (login com API key, primeiros segundos da sessão) | Regras de limites inativas; o autopilot avisa ao iniciar |
 

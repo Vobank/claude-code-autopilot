@@ -31,7 +31,7 @@ Otwórz dowolny projekt w Claude Code i wpisz:
 enable autopilot for 1 hour
 ```
 
-(ru: `включи автопилот на 1 час`) Po godzinie zatrzyma się sam; aby zakończyć wcześniej, powiedz `turn off autopilot` (samo `stop` tylko wstrzymuje).
+Po godzinie zatrzyma się sam; aby zakończyć wcześniej, powiedz `turn off autopilot` (samo `stop` tylko wstrzymuje).
 
 Opcjonalnie: `/plugin install autopilot-panel@vobank` dodaje panel na żywo obok czatu (zob. [panel/README.md](panel/README.md)); `/plugin install autopilot-remote@vobank` dodaje mały lokalny serwer i aplikację do śledzenia przebiegu i sterowania nim z telefonu (zob. [remote/README.md](remote/README.md)).
 
@@ -41,14 +41,14 @@ Opcjonalnie: `/plugin install autopilot-panel@vobank` dodaje panel na żywo obok
 
 | Powiedz | Co się dzieje |
 |---|---|
-| `enable autopilot` · `/autopilot:autopilot` · `включи автопилот` | Uruchamia. Jeśli istnieje log, kontynuuje od miejsca, w którym przerwał |
+| `enable autopilot` · `/autopilot:autopilot` | Uruchamia. Jeśli istnieje log, kontynuuje od miejsca, w którym przerwał |
 | `autopilot for 3 hours` · `autopilot until 8 am` | Uruchamia z terminem; hook wyłącza go na czas |
 | Esc → `how much is left?` · `/autopilot:status` | Gotowość w %, pozostały czas jako przedział, główne zostające bloki, co czeka na ciebie, limity. Praca trwa dalej |
 | `turn off autopilot` · `/autopilot:stop` | Samo `stop` tylko wstrzymuje (następna wiadomość wznawia). Zapisuje, robi commit i podsumowuje: co zrobiono, decyzje do przeglądu, co czeka na ciebie |
 | `roll everything back` | Pokazuje, co zostałoby utracone, i po twoim potwierdzeniu wraca do tagu `autopilot-start-…`. Twoja własna gałąź pozostaje nietknięta |
 | `remove autopilot completely` | Usuwa hook, przywraca twój pasek stanu i kasuje swoje pliki |
 
-Frazy wywołujące pozostają po angielsku (rosyjski wariant `включи автопилот` też działa). Słowo „autopilot” jest obowiązkowe: zdania bez niego („zrób to sam”) go nie uruchamiają, żeby nikt przypadkiem nie wywołał niekończącego się przebiegu. Przełącz tryb uprawnień klawiszami Shift+Tab, aby autopilot nie czekał na zatwierdzenia.
+Frazy wywołujące pozostają po angielsku. Słowo „autopilot” jest obowiązkowe: zdania bez niego („zrób to sam”) go nie uruchamiają, żeby nikt przypadkiem nie wywołał niekończącego się przebiegu. Przełącz tryb uprawnień klawiszami Shift+Tab, aby autopilot nie czekał na zatwierdzenia.
 
 ## Jak wygląda przebieg
 
@@ -66,7 +66,7 @@ Wszystko trafia do `.claude/autopilot/log.md`; log przetrwa kompaktowanie kontek
 | Sytuacja | Zachowanie |
 |---|---|
 | Limit 5-godzinny ≥ 70 % | Nie startuje. Jeśli zostanie przekroczony w trakcie pracy: kończy lub cofa bieżącą zmianę, robi commit i podaje czas resetu |
-| Limit tygodniowy ≥ 70 % | Najpierw pyta; tylko odpowiedź `yes-yes-yes` (`да-да-да`; wielkość liter, spacje i myślniki nie mają znaczenia) odblokowuje go na jeden przebieg |
+| Limit tygodniowy ≥ 70 % | Najpierw pyta; tylko odpowiedź `yes-yes-yes` (wielkość liter, spacje i myślniki nie mają znaczenia) odblokowuje go na jeden przebieg |
 | Niedziela lub do resetu tygodniowego < 24 h | Reguła tygodniowa nie obowiązuje |
 | Brak danych o limitach (logowanie kluczem API, pierwsze sekundy sesji) | Reguły limitów nieaktywne; autopilot informuje o tym na starcie |
 

@@ -173,7 +173,7 @@ agents, log): [docs/how-it-works.md](docs/how-it-works.md).
 
 | Say | What happens |
 |---|---|
-| `enable autopilot` · `/autopilot:autopilot` · `включи автопилот` | Starts. If a log exists, continues where it left off |
+| `enable autopilot` · `/autopilot:autopilot` | Starts. If a log exists, continues where it left off |
 | `autopilot for 3 hours` · `autopilot until 8 am` | Starts with a deadline; the hook switches it off on time |
 | Esc → `how much is left?` · `/autopilot:status` | Readiness %, hours left as a range, main remaining blocks, what waits for you, limits. Work continues |
 | `turn off autopilot` (the whole message) · `/autopilot:stop` (a bare `stop`, `wait`, `pause`, `enough` or `halt` only pauses: autopilot stays on, the next message resumes; only the session running autopilot pauses or resumes it) | Saves, commits, and summarises: what was done, decisions to review, what waits for you. Also writes a review packet, `.claude/autopilot/report.md`: goal, readiness, commits since the start tag with diff totals, tests, decisions, limits, wall time and a ready-to-paste PR description. Only you can stop a run: if the model decides on its own that it is done and writes the stop file, that does not count and the work goes on, with one checked exception: `converged`, accepted only after a recorded nits-only strict review of this run (Convergence). |
@@ -215,7 +215,7 @@ with the Windows Sandbox feature on; `ARMS_WORLD_URL` unset). The task gate acce
 launched itself; any other kind of world (a VM, another PC or a container reached through `ARMS_WORLD_URL`) is refused,
 and then the task waits and tells you so. Without arms and Windows Sandbox there is nothing a task can act in.
 
-Start it with `/autopilot:task <goal>`, or say "autopilot, task: <goal>" / «автопилот, задание: <цель>» (only an explicit
+Start it with `/autopilot:task <goal>`, or say "autopilot, task: <goal>" (only an explicit
 command starts it). Defaults: 30 minutes, 200 arms actions, 10 % of the 5-hour limit window; change them per task with
 `--time 45m`, `--steps-max 100`, `--budget 5%`.
 
@@ -263,7 +263,7 @@ the task runs:
 On top of that sits a best-effort tripwire, not a lock: a `click_element` on an element whose *name* holds an outward
 or irreversible verb (send, submit, reply, share, buy, pay, delete, post, confirm, sign up, install and more, also in
 German, French, Spanish, Portuguese, Italian, Polish, Russian and Ukrainian) is paused. With `--strict`, or when the goal text hands over sign-in
-details (password, passwd, passphrase, login/logon, token, credential, secret (anywhere in a word); the whole words log in, sign in, signin, pass, pwd, pin, api key, apikey, 2fa, mfa, otp, totp, one-time code, auth code, "code" next to a 4+ digit number; Russian пароль, логин, токен, учётная запись, код, вход, войди/войти, авторизуйся, пин/пин-код), it runs in **strict mode**: every `click_element`, all typing and every key except navigation (arrows, Home/End,
+details (password, passwd, passphrase, login/logon, token, credential, secret (anywhere in a word); the whole words log in, sign in, signin, pass, pwd, pin, api key, apikey, 2fa, mfa, otp, totp, one-time code, auth code, "code" next to a 4+ digit number; and the same words in Russian), it runs in **strict mode**: every `click_element`, all typing and every key except navigation (arrows, Home/End,
 PageUp/PageDown, Esc, Tab) is paused. Outside strict mode keys and typed text are **not** checked: typing a search and
 pressing Enter is ordinary. A pause stops the step, shows what it was (the element name or the keys; typed text only by
 length) and a code; only **your own message** `confirm <code>` lets that one step through (once, 10 minutes, the
@@ -415,7 +415,7 @@ checks never run from the Stop hook or the status line.
 | Situation | Behaviour |
 |---|---|
 | 5-hour limit ≥ 70% | Does not start. Crossed during work: finishes or reverts the current change, commits, tells you the reset time |
-| Weekly limit ≥ 70% | Asks first; only the reply `yes-yes-yes` (`да-да-да`; case, spaces and hyphens don't matter) unlocks it, for one run |
+| Weekly limit ≥ 70% | Asks first; only the reply `yes-yes-yes` (case, spaces and hyphens don't matter) unlocks it, for one run |
 | Sunday, or the weekly reset is < 24 h away | Weekly rule does not apply |
 | `five_hour_action=pause` | At the 5-hour threshold autopilot stays ON: one block "PAUSED until HH:MM", then silence until the window resets, unless you raise the threshold (a reset more than 5 h 10 min ahead gets the usual OFF instead) (`.claude/autopilot/.paused`); the weekly limit and `daily_budget` are checked first and still switch it off |
 | No limit data (API-key login, first seconds of a session) | Limit rules inactive; autopilot says so at start |
@@ -523,7 +523,7 @@ The status line and `--show` use the same conditions (presence and the other-con
 ## Lessons across projects
 
 At Discover the skill reads the few most relevant lessons other projects on the same stack taught; at stop, the
-`Lesson:` / `Урок:` lines the run wrote are saved to `~/.claude/autopilot/lessons.jsonl` (`AUTOPILOT_LESSONS_FILE` overrides the path; local only, mode 600),
+`Lesson:` lines the run wrote (a Russian log uses the Russian word) are saved to `~/.claude/autopilot/lessons.jsonl` (`AUTOPILOT_LESSONS_FILE` overrides the path; local only, mode 600),
 tagged with the stack and a failure class.
 
 - **Only this run's lines.** The skill appends `Run-start: <tag> <flag>` to the log at start (the tag and the

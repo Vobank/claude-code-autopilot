@@ -33,7 +33,7 @@ Aus einer Shell: `claude plugin marketplace add Vobank/claude-code-autopilot && 
 enable autopilot for 1 hour
 ```
 
-(ru: `включи автопилот на 1 час`) Nach einer Stunde stoppt er von selbst; um früher zu beenden, sage `turn off autopilot` (ein einfaches `stop` pausiert nur).
+Nach einer Stunde stoppt er von selbst; um früher zu beenden, sage `turn off autopilot` (ein einfaches `stop` pausiert nur).
 
 Optional: `/plugin install autopilot-panel@vobank` fügt ein Live-Panel neben dem Chat hinzu (siehe [panel/README.md](panel/README.md)); `/plugin install autopilot-remote@vobank` fügt einen kleinen lokalen Server und eine App hinzu, um den Lauf vom Handy aus zu beobachten und zu steuern (siehe [remote/README.md](remote/README.md)).
 
@@ -43,14 +43,14 @@ Optional: `/plugin install autopilot-panel@vobank` fügt ein Live-Panel neben de
 
 | Sagen | Was passiert |
 |---|---|
-| `enable autopilot` · `/autopilot:autopilot` · `включи автопилот` | Startet. Gibt es ein Log, wird dort weitergemacht, wo es aufgehört hat |
+| `enable autopilot` · `/autopilot:autopilot` | Startet. Gibt es ein Log, wird dort weitergemacht, wo es aufgehört hat |
 | `autopilot for 3 hours` · `autopilot until 8 am` | Startet mit Deadline; der Hook schaltet pünktlich ab |
 | Esc → `how much is left?` · `/autopilot:status` | Fortschritt in %, Restzeit als Spanne, größte offene Blöcke, was auf dich wartet, Limits. Die Arbeit läuft weiter |
 | `turn off autopilot` · `/autopilot:stop` | Ein einfaches `stop` pausiert nur (die nächste Nachricht setzt fort). Speichert, committet und fasst zusammen: Erledigtes, zu prüfende Entscheidungen, was auf dich wartet |
 | `roll everything back` | Zeigt, was verloren ginge, und setzt nach deiner Bestätigung auf das Tag `autopilot-start-…` zurück. Dein eigener Branch bleibt unberührt |
 | `remove autopilot completely` | Entfernt den Hook, stellt deine Statuszeile wieder her und löscht die Dateien |
 
-Die Auslösephrasen bleiben Englisch (die russische Variante `включи автопилот` funktioniert ebenfalls). Das Wort „autopilot“ ist zwingend: Formulierungen ohne dieses Wort („mach es selbst“) starten ihn nicht, damit niemand versehentlich einen endlosen Lauf auslöst. Mit Shift+Tab den Berechtigungsmodus wechseln, damit Autopilot nicht auf Freigaben wartet.
+Die Auslösephrasen bleiben Englisch. Das Wort „autopilot“ ist zwingend: Formulierungen ohne dieses Wort („mach es selbst“) starten ihn nicht, damit niemand versehentlich einen endlosen Lauf auslöst. Mit Shift+Tab den Berechtigungsmodus wechseln, damit Autopilot nicht auf Freigaben wartet.
 
 ## Wie ein Lauf aussieht
 
@@ -74,7 +74,7 @@ Arena ist ein Benchmark von Autopilot gegen reines Claude Code an 5 Aufgaben; di
 | Situation | Verhalten |
 |---|---|
 | 5-Stunden-Limit ≥ 70 % | Startet nicht. Wird es während der Arbeit überschritten: Autopilot beendet oder verwirft die aktuelle Änderung, committet und nennt die Reset-Zeit |
-| Wochenlimit ≥ 70 % | Fragt zuerst; nur die Antwort `yes-yes-yes` (`да-да-да`; Groß-/Kleinschreibung, Leerzeichen und Bindestriche egal) schaltet es für einen Lauf frei |
+| Wochenlimit ≥ 70 % | Fragt zuerst; nur die Antwort `yes-yes-yes` (Groß-/Kleinschreibung, Leerzeichen und Bindestriche egal) schaltet es für einen Lauf frei |
 | Sonntag oder Wochen-Reset in < 24 h | Wochenregel gilt nicht |
 | Keine Limit-Daten (API-Key-Login, erste Sekunden einer Sitzung) | Limit-Regeln inaktiv; Autopilot sagt das beim Start |
 

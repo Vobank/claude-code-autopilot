@@ -31,7 +31,7 @@ Ouvrez n'importe quel projet dans Claude Code et tapez :
 enable autopilot for 1 hour
 ```
 
-(ru: `включи автопилот на 1 час`) Il s'arrête de lui-même au bout d'une heure ; pour l'arrêter plus tôt, dites `turn off autopilot` (un simple `stop` ne fait que mettre en pause).
+Il s'arrête de lui-même au bout d'une heure ; pour l'arrêter plus tôt, dites `turn off autopilot` (un simple `stop` ne fait que mettre en pause).
 
 Facultatif : `/plugin install autopilot-panel@vobank` ajoute un panneau en direct à côté du chat (voir [panel/README.md](panel/README.md)) ; `/plugin install autopilot-remote@vobank` ajoute un petit serveur local et une application pour suivre l'exécution et la piloter depuis le téléphone (voir [remote/README.md](remote/README.md)).
 
@@ -41,14 +41,14 @@ Facultatif : `/plugin install autopilot-panel@vobank` ajoute un panneau en direc
 
 | Dites | Ce qui se passe |
 |---|---|
-| `enable autopilot` · `/autopilot:autopilot` · `включи автопилот` | Démarre. S'il existe un journal, reprend là où il s'était arrêté |
+| `enable autopilot` · `/autopilot:autopilot` | Démarre. S'il existe un journal, reprend là où il s'était arrêté |
 | `autopilot for 3 hours` · `autopilot until 8 am` | Démarre avec une échéance ; le hook l'arrête à l'heure |
 | Esc → `how much is left?` · `/autopilot:status` | Avancement en %, temps restant sous forme de fourchette, principaux blocs restants, ce qui attend votre intervention, limites. Le travail continue |
 | `turn off autopilot` · `/autopilot:stop` | Un simple `stop` ne fait que mettre en pause (le message suivant reprend). Enregistre, fait un commit et résume : ce qui a été fait, décisions à relire, ce qui attend votre intervention |
 | `roll everything back` | Montre ce qui serait perdu puis, après votre confirmation, revient au tag `autopilot-start-…`. Votre propre branche n'est pas touchée |
 | `remove autopilot completely` | Supprime le hook, rétablit votre barre d'état et efface ses fichiers |
 
-Les phrases de déclenchement restent en anglais (la variante russe `включи автопилот` fonctionne aussi). Le mot « autopilot » est obligatoire : les phrases qui ne le contiennent pas (« fais-le tout seul ») ne le démarrent pas, pour qu'on ne lance pas par accident une exécution sans fin. Changez de mode de permissions avec Maj+Tab afin qu'autopilot n'attende pas d'approbations.
+Les phrases de déclenchement restent en anglais. Le mot « autopilot » est obligatoire : les phrases qui ne le contiennent pas (« fais-le tout seul ») ne le démarrent pas, pour qu'on ne lance pas par accident une exécution sans fin. Changez de mode de permissions avec Maj+Tab afin qu'autopilot n'attende pas d'approbations.
 
 ## À quoi ressemble une exécution
 
@@ -66,7 +66,7 @@ Tout est consigné dans `.claude/autopilot/log.md` ; le journal survit à la com
 | Situation | Comportement |
 |---|---|
 | Limite de 5 heures ≥ 70 % | Ne démarre pas. Si elle est franchie en cours de travail : termine ou annule la modification en cours, fait un commit et indique l'heure de réinitialisation |
-| Limite hebdomadaire ≥ 70 % | Demande d'abord ; seule la réponse `yes-yes-yes` (`да-да-да` ; casse, espaces et tirets sans importance) la débloque, pour une exécution |
+| Limite hebdomadaire ≥ 70 % | Demande d'abord ; seule la réponse `yes-yes-yes` (casse, espaces et tirets sans importance) la débloque, pour une exécution |
 | Dimanche, ou réinitialisation hebdomadaire dans < 24 h | La règle hebdomadaire ne s'applique pas |
 | Pas de données de limites (connexion par clé API, premières secondes d'une session) | Règles de limites inactives ; autopilot le signale au démarrage |
 

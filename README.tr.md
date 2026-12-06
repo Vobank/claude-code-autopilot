@@ -31,7 +31,7 @@ Claude Code'da herhangi bir projeyi açın ve şunu yazın:
 enable autopilot for 1 hour
 ```
 
-(ru: `включи автопилот на 1 час`) Bir saat sonra kendiliğinden durur; daha erken bitirmek için `turn off autopilot` deyin (tek başına `stop` yalnızca duraklatır).
+Bir saat sonra kendiliğinden durur; daha erken bitirmek için `turn off autopilot` deyin (tek başına `stop` yalnızca duraklatır).
 
 İsteğe bağlı: `/plugin install autopilot-panel@vobank` sohbetin yanına canlı bir panel ekler (bkz. [panel/README.md](panel/README.md)); `/plugin install autopilot-remote@vobank` çalışmayı telefondan izlemek ve yönetmek için küçük bir yerel sunucu ile uygulama ekler (bkz. [remote/README.md](remote/README.md)).
 
@@ -41,14 +41,14 @@ enable autopilot for 1 hour
 
 | Söyleyin | Ne olur |
 |---|---|
-| `enable autopilot` · `/autopilot:autopilot` · `включи автопилот` | Başlatır. Bir günlük (log) varsa kaldığı yerden devam eder |
+| `enable autopilot` · `/autopilot:autopilot` | Başlatır. Bir günlük (log) varsa kaldığı yerden devam eder |
 | `autopilot for 3 hours` · `autopilot until 8 am` | Bitiş zamanıyla başlatır; hook zamanında kapatır |
 | Esc → `how much is left?` · `/autopilot:status` | Hazırlık yüzdesi, kalan süre aralık olarak, kalan ana bloklar, sizi bekleyenler, limitler. Çalışma sürer |
 | `turn off autopilot` · `/autopilot:stop` | Tek başına `stop` yalnızca duraklatır (sonraki mesaj devam ettirir). Kaydeder, commit atar ve özetler: yapılanlar, gözden geçirilecek kararlar, sizi bekleyenler |
 | `roll everything back` | Nelerin kaybolacağını gösterir, onayınızdan sonra `autopilot-start-…` etiketine döner. Kendi dalınıza dokunulmaz |
 | `remove autopilot completely` | Hook'u kaldırır, durum satırınızı geri yükler ve dosyalarını siler |
 
-Tetikleyici ifadeler İngilizce kalır (Rusça `включи автопилот` de çalışır). «autopilot» sözcüğü zorunludur: bu sözcüğü içermeyen ifadeler («kendin yap») onu başlatmaz; böylece kimse yanlışlıkla bitmeyen bir çalışma başlatamaz. Autopilot onay beklemesin diye izin modunu Shift+Tab ile değiştirin.
+Tetikleyici ifadeler İngilizce kalır. «autopilot» sözcüğü zorunludur: bu sözcüğü içermeyen ifadeler («kendin yap») onu başlatmaz; böylece kimse yanlışlıkla bitmeyen bir çalışma başlatamaz. Autopilot onay beklemesin diye izin modunu Shift+Tab ile değiştirin.
 
 ## Bir çalışma nasıl görünür
 
@@ -66,7 +66,7 @@ Her şey `.claude/autopilot/log.md` içinde tutulur; günlük bağlam sıkışt�
 | Durum | Davranış |
 |---|---|
 | 5 saatlik limit ≥ %70 | Başlamaz. Çalışırken aşılırsa: mevcut değişikliği bitirir veya geri alır, commit atar ve sıfırlanma zamanını söyler |
-| Haftalık limit ≥ %70 | Önce sorar; yalnızca `yes-yes-yes` (`да-да-да`; büyük/küçük harf, boşluk ve tire fark etmez) yanıtı bir çalışma için kilidi açar |
+| Haftalık limit ≥ %70 | Önce sorar; yalnızca `yes-yes-yes` (büyük/küçük harf, boşluk ve tire fark etmez) yanıtı bir çalışma için kilidi açar |
 | Pazar günü veya haftalık sıfırlanmaya < 24 saat var | Haftalık kural uygulanmaz |
 | Limit verisi yok (API anahtarı ile giriş, oturumun ilk saniyeleri) | Limit kuralları devre dışıdır; autopilot başlangıçta bunu söyler |
 
