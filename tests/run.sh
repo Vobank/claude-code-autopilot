@@ -4619,7 +4619,7 @@ rm -f "$PC/vobank.conf" "$PC/trial.conf"
 # of fresh-web and arms takes from the same text (checked side by side on 04.12)
 CCX() {   # CCX <name> <profile text, printf format> <expected sorted key=value lines, space-separated>
   local d="$C/ccx"; rm -rf "$d"; mkdir -p "$d"; printf "$2" > "$d/vobank.conf"
-  local got; got="$(bash -c 'eval "$(sed -n "/^confcat() {/,/^}/p" "$1")"; confcat "$2"' _ "$REPO/scripts/autopilot-stop.sh" "$d" | sort | tr '\n' ' ')"
+  local got; got="$(bash -c 'sp="/^confcat() {/,/^}/p"; eval "$(sed -n "$sp" "$1")"; confcat "$2"' _ "$REPO/scripts/autopilot-stop.sh" "$d" | sort | tr '\n' ' ')"
   [ "${got% }" = "$3" ] && ok "profile parity: $1" || bad "profile parity: $1" "got '${got% }', want '$3'"
 }
 CCX "an indented comment after a key" '[autopilot]\ntaint = on\n  # note\n' "taint=on"
@@ -4642,7 +4642,7 @@ case "$OUT" in *"vobank.conf [autopilot] taken key 2: taint=maybe is neither on 
 printf 'taint=off\n' > "$C/dprof/autopilot.conf"; OUT="$(CLAUDE_CONFIG_DIR="$C/dprof" bash "$REPO/scripts/autopilot-doctor.sh" --family 2>&1)"
 case "$OUT" in *"sets autopilot keys: schedule ("*) ok "doctor --family lists only the profile keys autopilot takes (taint: autopilot.conf wins)" ;; *) bad "doctor pap list" "$OUT" ;; esac
 mkdir -p "$C/ccx2"; head -c 300000 /dev/zero | tr '\0' a > "$C/ccx2/vobank.conf"
-t0=$(date +%s); got="$(bash -c 'eval "$(sed -n "/^confcat() {/,/^}/p" "$1")"; confcat "$2"' _ "$REPO/scripts/autopilot-stop.sh" "$C/ccx2")"; t1=$(date +%s)
+t0=$(date +%s); got="$(bash -c 'sp="/^confcat() {/,/^}/p"; eval "$(sed -n "$sp" "$1")"; confcat "$2"' _ "$REPO/scripts/autopilot-stop.sh" "$C/ccx2")"; t1=$(date +%s)
 [ -z "$got" ] && [ $((t1 - t0)) -le 2 ] && ok "profile: a huge one-line file is refused without reading it whole" || bad "huge profile" "got '$got' in $((t1 - t0)) s"
 ccref="$(sed -n '/^confcat() {/,/^}/p' "$REPO/scripts/autopilot-stop.sh")"; ccbad=""
 for f in start statusline taint report canary verify-bar doctor; do
