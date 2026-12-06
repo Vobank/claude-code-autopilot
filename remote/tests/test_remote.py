@@ -515,8 +515,24 @@ class Startup(unittest.TestCase):
             with socket.socket() as s:
                 s.bind(("127.0.0.1", 0))
                 port = s.getsockname()[1]
-            code, out, err = self.run_main(Path(d) / "cfg", "--local", "--project", str(proj), "--port", str(port),
-                                           timeout=15)   # a slow runner (macOS) starts Python in more than 4 s
+            # read the output as it comes and stop at the project name: a slow runner (macOS) takes over 10 s to start,
+            # a fast one is done in well under a second
+            env = dict(os.environ, CLAUDE_CONFIG_DIR=str(Path(d) / "cfg"))
+            env.pop("PYTHONIOENCODING", None)
+            env.pop("PYTHONUTF8", None)
+            proc = subprocess.Popen([sys.executable, str(HERE.parent / "server" / "autopilot_remote.py"), "--no-browser",
+                                     "--local", "--project", str(proj), "--port", str(port)],
+                                    stdout=subprocess.PIPE, stderr=subprocess.PIPE, env=env)
+            chunks = []
+            reader = threading.Thread(target=lambda: chunks.extend(iter(lambda: proc.stdout.read1(4096), b"")), daemon=True)
+            reader.start()
+            deadline = time.time() + 60
+            while time.time() < deadline and proc.poll() is None and "мой-сайт" not in b"".join(chunks).decode("utf-8", "replace"):
+                time.sleep(0.1)
+            proc.kill()
+            reader.join(5)
+            err = proc.stderr.read().decode("utf-8", "replace")
+            out = b"".join(chunks).decode("utf-8", "replace")
             self.assertNotIn("Traceback", err)
             self.assertIn("мой-сайт", out, "stderr: " + err)
 
