@@ -4,6 +4,11 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions follo
 
 ## [Unreleased]
 
+## [2.2.1] — 2026-12-07
+
+Released together: autopilot 2.2.1, autopilot-remote 0.3.1 (the Android app, `autopilot-remote-0.3.1.apk`, is attached to this
+release; it installs over 0.3.0). autopilot-panel stays 0.3.0.
+
 ### Changed (phone app look)
 
 - autopilot-remote: a warm Claude-like look with our own mark (no Anthropic logo or spark): ivory paper or warm
@@ -712,7 +717,8 @@ First version (distributed privately as a bare skill; never tagged on GitHub).
 - "How much is left" estimates corrected by actual pace; `autopilot-start-…` git tag as a rollback point.
 - Settings in `~/.claude/autopilot.conf`; tests on Linux, macOS and Windows (Git Bash); ShellCheck.
 
-[Unreleased]: https://github.com/Vobank/claude-code-autopilot/compare/v2.2.0...HEAD
+[Unreleased]: https://github.com/Vobank/claude-code-autopilot/compare/v2.2.1...HEAD
+[2.2.1]: https://github.com/Vobank/claude-code-autopilot/releases/tag/v2.2.1
 [2.2.0]: https://github.com/Vobank/claude-code-autopilot/releases/tag/v2.2.0
 [2.1.0]: https://github.com/Vobank/claude-code-autopilot/releases/tag/v2.1.0
 [2.0.0]: https://github.com/Vobank/claude-code-autopilot/releases/tag/v2.0.0

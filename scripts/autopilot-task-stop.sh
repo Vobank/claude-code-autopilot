@@ -1,4 +1,4 @@
-# claude-code-autopilot v2.2.0 — task mode branch of the Stop hook. SOURCED by autopilot-stop.sh (never run alone) when the
+# claude-code-autopilot v2.2.1 — task mode branch of the Stop hook. SOURCED by autopilot-stop.sh (never run alone) when the
 # shellcheck shell=bash
 # flag says mode=task, after ownership is settled and before the generic stop/deadline/limit rules; it always ends in
 # block or exit, so nothing of the project-mode logic applies to a task.

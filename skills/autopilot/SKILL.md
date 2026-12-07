@@ -5,7 +5,7 @@ description: Autopilot - works on the project non-stop until switched off, archi
 
 # Autopilot: build it like a senior team, keep going until the user switches it off
 
-Version 2.2.0 · https://github.com/Vobank/claude-code-autopilot
+Version 2.2.1 · https://github.com/Vobank/claude-code-autopilot
 
 Work without stopping or questions until the user switches it off, toward a finished professional product, verified for real,
 spending tokens wisely. At the bar, raise it while that adds real value; the one early exit is
