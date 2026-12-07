@@ -4,6 +4,15 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions follo
 
 ## [Unreleased]
 
+### Changed (phone app look)
+
+- autopilot-remote: a warm Claude-like look with our own mark (no Anthropic logo or spark): ivory paper or warm
+  charcoal, a clay accent on solid buttons and the readiness bar (no more indigo gradient), serif headings from the
+  system's own serif faces (nothing is downloaded, the app still works offline). Every text colour holds 4.5:1 on its
+  background in light and dark. The browser bar, the installed web app and the Android app's window follow it.
+- `remote/tools/screenshots.py` makes the README pictures from the real server and web app with a demo project in a
+  throwaway config folder (headless Chrome or Edge); `remote/docs/screenshots` are regenerated with it.
+
 ## [2.2.0] — 2026-12-07
 
 Released together: autopilot 2.2.0 (macOS supported, Italian added), autopilot-panel 0.3.0 (Italian labels),

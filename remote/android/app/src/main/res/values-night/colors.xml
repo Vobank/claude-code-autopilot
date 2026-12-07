@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Shown before the web app paints: the app's dark background (warm charcoal). -->
+    <color name="app_bg">#1f1e1d</color>
+</resources>

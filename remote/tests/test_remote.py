@@ -5,6 +5,7 @@ import hmac
 import http.client
 import json
 import os
+import re
 import secrets
 import shutil
 import socket
@@ -1658,8 +1659,11 @@ class WakeExtra(unittest.TestCase):
         self.assertTrue(plugins["wake"]["description"])
 
     def test_android_strings_in_every_language(self):
-        folders = [d for d in (self.MAIN / "res").iterdir() if d.name.startswith("values")]
+        # Language folders only: values, values-de, values-pt-rBR, values-b+zh+CN; not values-night (the dark theme).
+        lang_dir = re.compile(r"^values(-[a-z]{2}(-r[A-Z]{2})?|-b\+[a-z]{2}(\+[A-Za-z]+)*)?$")
+        folders = [d for d in (self.MAIN / "res").iterdir() if lang_dir.match(d.name)]
         self.assertEqual(len(folders), 13)
+        self.assertTrue((self.MAIN / "res" / "values-night" / "colors.xml").is_file())   # the night window colour
         for d in folders:
             text = (d / "strings.xml").read_text("utf-8")
             self.assertIn('name="wake_title"', text, d.name)
@@ -2064,3 +2068,43 @@ class SessionDocsAndStrings(unittest.TestCase):
     def test_every_readme_mentions_the_session_view(self):
         for f in sorted(HERE.parent.glob("README*.md")):
             self.assertIn("/api/session", f.read_text(encoding="utf-8"), f.name)
+
+
+class Palette(unittest.TestCase):
+    """The look: every text colour readable (WCAG AA, 4.5:1) on every surface, in light and dark."""
+    CSS = (HERE.parent / "web" / "style.css").read_text("utf-8")
+
+    @staticmethod
+    def lum(hexcol: str) -> float:
+        h = hexcol.lstrip("#")
+        def ch(c: float) -> float:
+            return c / 12.92 if c <= 0.03928 else ((c + 0.055) / 1.055) ** 2.4
+        r, g, b = (ch(int(h[i:i + 2], 16) / 255) for i in (0, 2, 4))
+        return 0.2126 * r + 0.7152 * g + 0.0722 * b
+
+    def ratio(self, a: str, b: str) -> float:
+        x, y = sorted((self.lum(a), self.lum(b)), reverse=True)
+        return (x + 0.05) / (y + 0.05)
+
+    def themes(self):
+        light = self.CSS[self.CSS.index(":root {"):self.CSS.index("@media (prefers-color-scheme: dark)")]
+        dark = self.CSS[self.CSS.index("@media (prefers-color-scheme: dark)"):]
+        dark = dark[:dark.index("\n}\n")]
+        for name, block in (("light", light), ("dark", dark)):
+            yield name, dict(re.findall(r"--([a-z-]+):\s*(#[0-9a-fA-F]{6})\b", block))
+
+    def test_text_colours_hold_aa_on_every_surface(self):
+        for name, v in self.themes():
+            for fg in ("text", "muted", "accent", "ok", "warn", "danger"):
+                for bg in ("bg", "card", "raised"):
+                    self.assertGreaterEqual(self.ratio(v[fg], v[bg]), 4.5, f"{name}: --{fg} on --{bg}")
+            self.assertGreaterEqual(self.ratio(v["accent-text"], v["accent"]), 4.5, f"{name}: button text")
+
+    def test_solid_buttons_and_serif_headings(self):
+        primary = self.CSS[self.CSS.index(".primary {"):]
+        primary = primary[:primary.index("}")]
+        self.assertIn("background: var(--accent); color: var(--accent-text)", primary)   # solid clay, no gradient
+        self.assertNotIn("gradient", primary)
+        for sel in ("h1 {", "h2 {", ".brand {"):
+            rule = self.CSS[self.CSS.index(sel):]
+            self.assertIn("font-family: var(--serif)", rule[:rule.index("}")], sel)
