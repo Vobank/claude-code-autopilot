@@ -5,7 +5,11 @@ import android.app.AlertDialog;
 import android.content.Intent;
 import android.content.SharedPreferences;
 import android.net.Uri;
+import android.os.Build;
 import android.os.Bundle;
+import android.view.View;
+import android.view.WindowInsets;
+import android.widget.FrameLayout;
 import android.webkit.WebResourceRequest;
 import android.webkit.WebSettings;
 import android.webkit.WebStorage;
@@ -39,11 +43,34 @@ public class MainActivity extends Activity {
     private WebView web;
     private boolean clearHistoryAfterLoad;   // set when switching computers: no way "back" to the old one
 
+    /**
+     * Android 15 draws every app edge to edge, under the status and navigation bars and the keyboard: keep the page
+     * clear of them. The window background (the app's own colour, light or dark) shows behind the bars. Older
+     * versions already lay the window out between the bars, so nothing changes there.
+     */
+    private View fitSystemBars(WebView page) {
+        FrameLayout box = new FrameLayout(this);
+        box.addView(page, new FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT,
+                FrameLayout.LayoutParams.MATCH_PARENT));
+        if (Build.VERSION.SDK_INT >= 35) padForBars(box);
+        return box;
+    }
+
+    @android.annotation.TargetApi(35)
+    private static void padForBars(View box) {
+        box.setOnApplyWindowInsetsListener((v, insets) -> {
+            android.graphics.Insets b = insets.getInsets(WindowInsets.Type.systemBars()
+                    | WindowInsets.Type.displayCutout() | WindowInsets.Type.ime());
+            v.setPadding(b.left, b.top, b.right, b.bottom);
+            return insets;
+        });
+    }
+
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
         web = new WebView(this);
-        setContentView(web);
+        setContentView(fitSystemBars(web));
         WebSettings s = web.getSettings();
         s.setJavaScriptEnabled(true);
         s.setDomStorageEnabled(true);           // the web app keeps its token in (app-private) localStorage

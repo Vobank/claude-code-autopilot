@@ -1,8 +1,10 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <style name="AppTheme" parent="@android:style/Theme.DeviceDefault.NoActionBar">
+    <!-- Light phones: an ivory window and bars with dark icons, like the web app's light theme. The light parent also
+         tells the WebView to use the page's light colours (prefers-color-scheme follows the theme). -->
+    <style name="AppTheme" parent="@android:style/Theme.DeviceDefault.Light.NoActionBar">
         <item name="android:windowBackground">@color/app_bg</item>
-        <item name="android:statusBarColor">#1f1e1d</item>
-        <item name="android:navigationBarColor">#1f1e1d</item>
+        <item name="android:statusBarColor">@color/app_bg</item>
+        <item name="android:windowLightStatusBar">true</item>
     </style>
 </resources>

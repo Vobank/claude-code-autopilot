@@ -8,8 +8,14 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions follo
 
 - autopilot-remote: a warm Claude-like look with our own mark (no Anthropic logo or spark): ivory paper or warm
   charcoal, a clay accent on solid buttons and the readiness bar (no more indigo gradient), serif headings from the
-  system's own serif faces (nothing is downloaded, the app still works offline). Every text colour holds 4.5:1 on its
-  background in light and dark. The browser bar, the installed web app and the Android app's window follow it.
+  system's own serif faces (nothing is downloaded, the app still works offline). Every text colour holds 4.5:1 (WCAG
+  AA) in light and dark, also on the soft tints under chips, badges and "working on" and on hovered buttons; field
+  outlines hold 3:1 (the `Palette` tests check all of it). Placeholders are no longer faded, and a settled decision
+  keeps its chip readable (a dashed edge instead of 75% opacity). Long button labels ("Остановить автопилот") wrap
+  instead of running past the edge. The Android app's own start page uses the same palette.
+- Android app: a light theme on light phones and a dark one on dark phones (window, status and navigation bars,
+  and the page itself, which follows the theme); on Android 15, which draws apps under the system bars, the page now
+  keeps clear of the status bar, the navigation bar and the keyboard.
 - `remote/tools/screenshots.py` makes the README pictures from the real server and web app with a demo project in a
   throwaway config folder (headless Chrome or Edge); `remote/docs/screenshots` are regenerated with it.
 

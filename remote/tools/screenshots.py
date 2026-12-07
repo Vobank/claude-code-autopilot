@@ -8,11 +8,14 @@ uses Roboto, else Arial, as on Android (a PC's own system font is not what a pho
 
     python -I remote/tools/screenshots.py [--browser PATH] [--out DIR]
 
-Needs Chrome, Chromium or Edge. The demo state is fixed, so the pictures only change when the app does.
+Needs Chrome, Chromium or Edge, and Pillow (to cut the picture to the phone's width). The demo project is fixed,
+but the page shows the clock (resets, "updated"), so every run makes slightly different pictures: commit them
+only when the app's look changed.
 """
 import argparse
 import json
 import os
+import re
 import shutil
 import socket
 import subprocess
@@ -28,6 +31,7 @@ html { width: 390px; overflow-x: hidden; }
 body { font-family: Roboto, Arial, sans-serif; }
 """
 WIDTH, HEIGHT, SCALE = 390, 1180, 2
+SERVER_SRC = REMOTE / "server" / "autopilot_remote.py"
 
 LOGS = {
     "en": """# Goal
@@ -77,6 +81,13 @@ def free_port() -> int:
         return s.getsockname()[1]
 
 
+def future_skew() -> int:
+    m = re.search(r"^FUTURE_SKEW = (\d+)", SERVER_SRC.read_text(encoding="utf-8"), re.M)
+    if not m:
+        sys.exit("FUTURE_SKEW not found in autopilot_remote.py")
+    return int(m.group(1))
+
+
 def find_browser(given: str) -> str:
     cands = [given] if given else [
         r"C:\Program Files\Google\Chrome\Application\chrome.exe",
@@ -123,8 +134,8 @@ def shoot(lang: str, scheme: str, browser: str, out: Path, tmp: Path) -> None:
                             "--local", "--no-browser"], env=env, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
     try:
         wait_port(port)
-        # A just-started server refuses signed requests for FUTURE_SKEW (10 s) against replays; let it pass.
-        time.sleep(12)
+        # A just-started server refuses signed requests for FUTURE_SKEW seconds (against replays): let it pass.
+        time.sleep(future_skew() + 2)
         token = json.loads((conf / "autopilot-remote.json").read_text(encoding="utf-8"))["token"]
         name = f"phone-{lang}-{scheme}.png"
         profile = tmp / f"profile-{lang}"
@@ -148,13 +159,14 @@ def shoot(lang: str, scheme: str, browser: str, out: Path, tmp: Path) -> None:
 
 def crop(png: Path) -> None:
     """Cut the picture to the phone's width (the window is wider than the 390 px page)."""
-    try:
-        from PIL import Image
-    except ImportError:
-        print("Pillow not installed: the picture keeps the window's width", file=sys.stderr)
-        return
+    from PIL import Image   # checked in main()
     with Image.open(png) as im:
+        if im.width < WIDTH * SCALE:
+            sys.exit(f"{png.name}: the browser made a {im.width} px picture, narrower than the phone's {WIDTH * SCALE}")
         im.crop((0, 0, WIDTH * SCALE, im.height)).save(png, optimize=True)
+    with Image.open(png) as im:
+        if im.size != (WIDTH * SCALE, HEIGHT * SCALE):
+            sys.exit(f"{png.name}: {im.size}, expected {(WIDTH * SCALE, HEIGHT * SCALE)}")
 
 
 def main() -> None:
@@ -162,6 +174,10 @@ def main() -> None:
     ap.add_argument("--browser", default="", help="path to Chrome, Chromium or Edge")
     ap.add_argument("--out", default=str(REMOTE / "docs" / "screenshots"), help="folder for the PNG files")
     a = ap.parse_args()
+    try:
+        import PIL  # noqa: F401
+    except ImportError:
+        sys.exit("Pillow is needed to cut the pictures to the phone's width: pip install pillow")
     browser = find_browser(a.browser)
     out = Path(a.out)
     out.mkdir(parents=True, exist_ok=True)

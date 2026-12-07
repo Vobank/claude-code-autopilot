@@ -2086,12 +2086,24 @@ class Palette(unittest.TestCase):
         x, y = sorted((self.lum(a), self.lum(b)), reverse=True)
         return (x + 0.05) / (y + 0.05)
 
-    def themes(self):
+    def blocks(self):
         light = self.CSS[self.CSS.index(":root {"):self.CSS.index("@media (prefers-color-scheme: dark)")]
         dark = self.CSS[self.CSS.index("@media (prefers-color-scheme: dark)"):]
-        dark = dark[:dark.index("\n}\n")]
-        for name, block in (("light", light), ("dark", dark)):
+        return (("light", light), ("dark", dark[:dark.index("\n}\n")]))
+
+    def themes(self):
+        for name, block in self.blocks():
             yield name, dict(re.findall(r"--([a-z-]+):\s*(#[0-9a-fA-F]{6})\b", block))
+
+    def softs(self):
+        """Per theme: tone -> alpha of its --<tone>-soft tint."""
+        for name, block in self.blocks():
+            yield name, {k: float(a) for k, a in re.findall(r"--([a-z]+)-soft:\s*rgba\([^)]*,\s*([0-9.]+)\)", block)}
+
+    @staticmethod
+    def over(fg: str, alpha: float, bg: str) -> str:
+        f, b = (tuple(int(c.lstrip("#")[i:i + 2], 16) for i in (0, 2, 4)) for c in (fg, bg))
+        return "#" + "".join("%02x" % round(f[i] * alpha + b[i] * (1 - alpha)) for i in range(3))
 
     def test_text_colours_hold_aa_on_every_surface(self):
         for name, v in self.themes():
@@ -2099,6 +2111,49 @@ class Palette(unittest.TestCase):
                 for bg in ("bg", "card", "raised"):
                     self.assertGreaterEqual(self.ratio(v[fg], v[bg]), 4.5, f"{name}: --{fg} on --{bg}")
             self.assertGreaterEqual(self.ratio(v["accent-text"], v["accent"]), 4.5, f"{name}: button text")
+
+    def test_soft_tints_and_hover_tints_keep_their_text_readable(self):
+        # Chips, badges, "working on", the session feed and the warn/danger buttons put small text on a tone's own
+        # soft tint laid over a card or a raised panel; hover deepens the tint (color-mix percent).
+        hover = [int(p) / 100 for p in re.findall(r"\.(?:warn|danger):hover \{ background: color-mix\(in srgb, var\(--\w+\) (\d+)%", self.CSS)]
+        self.assertEqual(len(hover), 2)
+        for (name, v), (_, soft) in zip(self.themes(), self.softs()):
+            self.assertEqual(set(soft), {"accent", "ok", "warn", "danger"}, name)
+            for tone, alpha in soft.items():
+                for surf in ("card", "raised"):
+                    tint = self.over(v[tone], alpha, v[surf])
+                    for fg in (tone, "muted", "text"):
+                        self.assertGreaterEqual(self.ratio(v[fg], tint), 4.5, f"{name}: --{fg} on {tone}-soft over --{surf}")
+            for tone in ("warn", "danger"):
+                for surf in ("card", "raised"):
+                    for a in hover:
+                        self.assertGreaterEqual(self.ratio(v[tone], self.over(v[tone], a, v[surf])), 4.5,
+                                                f"{name}: {tone} button hover over --{surf}")
+
+    def test_field_outlines_and_no_faded_text(self):
+        for name, v in self.themes():
+            for surf in ("bg", "card", "raised"):
+                self.assertGreaterEqual(self.ratio(v["field"], v[surf]), 3.0, f"{name}: field outline on --{surf}")
+        self.assertIn("border: 1px solid var(--field)", self.CSS[self.CSS.index("input, textarea {"):])
+        self.assertIn("input::placeholder, textarea::placeholder { color: var(--muted); opacity: 1; }", self.CSS)
+        settled = self.CSS[self.CSS.index(".decision.approved, .decision.vetoed {"):]
+        self.assertNotIn("opacity", settled[:settled.index("}")])   # a settled decision's chip stays readable
+
+    def test_android_and_its_start_page_use_the_same_palette(self):
+        main = HERE.parent / "android" / "app" / "src" / "main"
+        light, dark = (v for _, v in self.themes())
+        day = (main / "res" / "values" / "colors.xml").read_text("utf-8")
+        night = (main / "res" / "values-night" / "colors.xml").read_text("utf-8")
+        self.assertIn('<color name="app_bg">%s</color>' % light["bg"], day)
+        self.assertIn('<color name="app_bg">%s</color>' % dark["bg"], night)
+        self.assertIn("Theme.DeviceDefault.Light.NoActionBar", (main / "res" / "values" / "styles.xml").read_text("utf-8"))
+        self.assertIn("Theme.DeviceDefault.NoActionBar", (main / "res" / "values-night" / "styles.xml").read_text("utf-8"))
+        page = (main / "assets" / "local.html").read_text("utf-8")
+        page_dark = dict(re.findall(r"--([a-z-]+):(#[0-9a-fA-F]{6})", page[page.index(":root {"):page.index("@media")]))
+        page_light = dict(re.findall(r"--([a-z-]+):(#[0-9a-fA-F]{6})", page[page.index("@media"):page.index("</style>")]))
+        for key in ("bg", "card", "text", "muted", "accent", "accent-text", "danger"):
+            self.assertEqual(page_light[key].lower(), light[key].lower(), f"local.html light --{key}")
+            self.assertEqual(page_dark[key].lower(), dark[key].lower(), f"local.html dark --{key}")
 
     def test_solid_buttons_and_serif_headings(self):
         primary = self.CSS[self.CSS.index(".primary {"):]

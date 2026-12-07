@@ -1,11 +1,12 @@
 /* Autopilot Remote: one palette, defined once. 8-px spacing grid.
    Warm Claude-like look (ivory paper, clay accent, serif headings) with our own mark: no Anthropic logo or spark.
-   Every text colour holds 4.5:1 or more on --bg, --card and --raised, in light and dark. */
+   Every text colour holds 4.5:1 or more on --bg, --card and --raised and on its own soft tint (and hover tint) laid
+   over --card or --raised, in light and dark; field outlines hold 3:1. remote/tests (Palette) checks all of it. */
 :root {
   --bg: #faf9f5; --card: #ffffff; --raised: #f4f2eb; --text: #1f1e1d; --muted: #5e5c55; --line: #e6e2d6;
-  --accent: #b0502f; --accent-text: #ffffff; --accent-soft: rgba(176, 80, 47, .12);
-  --ok: #2f7a4b; --warn: #9a5800; --danger: #b3261e; --bar: #ebe7dc;
-  --ok-soft: rgba(47, 122, 75, .12); --warn-soft: rgba(154, 88, 0, .13); --danger-soft: rgba(179, 38, 30, .10);
+  --accent: #a14526; --accent-text: #ffffff; --accent-soft: rgba(161, 69, 38, .10);
+  --ok: #28683f; --warn: #8a4f00; --danger: #a8231b; --bar: #ebe7dc; --field: #8c8679;
+  --ok-soft: rgba(40, 104, 63, .10); --warn-soft: rgba(138, 79, 0, .10); --danger-soft: rgba(168, 35, 27, .10);
   --shadow: 0 1px 2px rgba(31, 30, 29, .04), 0 4px 16px rgba(31, 30, 29, .05);
   --serif: ui-serif, "Iowan Old Style", "Palatino Linotype", Palatino, Georgia, "Noto Serif", "Times New Roman", serif;
   --r-s: 8px; --r-m: 12px; --r-l: 20px;
@@ -15,10 +16,10 @@
 }
 @media (prefers-color-scheme: dark) {
   :root {
-    --bg: #1f1e1d; --card: #2a2927; --raised: #32312e; --text: #f2f0e9; --muted: #aca89d; --line: #3d3b37;
-    --accent: #e08a6b; --accent-text: #1f1e1d; --accent-soft: rgba(224, 138, 107, .16);
-    --ok: #6cc08b; --warn: #e3a34c; --danger: #f08c7a; --bar: #3a3835;
-    --ok-soft: rgba(108, 192, 139, .15); --warn-soft: rgba(227, 163, 76, .15); --danger-soft: rgba(240, 140, 122, .14);
+    --bg: #1f1e1d; --card: #2a2927; --raised: #32312e; --text: #f2f0e9; --muted: #b8b4a9; --line: #3d3b37;
+    --accent: #eca58c; --accent-text: #1f1e1d; --accent-soft: rgba(236, 165, 140, .14);
+    --ok: #7ccb98; --warn: #e8ae5f; --danger: #f49a8a; --bar: #3a3835; --field: #86827a;
+    --ok-soft: rgba(124, 203, 152, .14); --warn-soft: rgba(232, 174, 95, .14); --danger-soft: rgba(244, 154, 138, .14);
     --shadow: 0 0 0 1px rgba(255, 255, 255, .02), 0 8px 24px rgba(0, 0, 0, .30);
   }
 }
@@ -57,10 +58,10 @@ h2 { font-family: var(--serif); font-weight: 600; font-size: 21px; letter-spacin
 .steps { padding-left: 20px; margin: var(--s1) 0 var(--s2); }
 .steps li { margin-bottom: 4px; }
 input, textarea {
-  width: 100%; font: inherit; color: var(--text); background: var(--raised); border: 1px solid var(--line);
+  width: 100%; font: inherit; color: var(--text); background: var(--raised); border: 1px solid var(--field);
   border-radius: var(--r-m); padding: 12px 14px; resize: vertical; transition: border-color .15s, box-shadow .15s;
 }
-input::placeholder, textarea::placeholder { color: var(--muted); opacity: .8; }
+input::placeholder, textarea::placeholder { color: var(--muted); opacity: 1; }
 input:focus, textarea:focus { outline: none; border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-soft); }
 button:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 button {
@@ -82,8 +83,8 @@ button:disabled { opacity: .5; cursor: default; }
 .primary:hover:not(:disabled) { box-shadow: 0 4px 14px var(--accent-soft); }
 .danger { background: var(--danger-soft); color: var(--danger); border-color: color-mix(in srgb, var(--danger) 30%, transparent); }
 .warn { background: var(--warn-soft); color: var(--warn); border-color: color-mix(in srgb, var(--warn) 30%, transparent); }
-.warn:hover { background: color-mix(in srgb, var(--warn) 18%, transparent); }
-.danger:hover { background: color-mix(in srgb, var(--danger) 18%, transparent); }
+.warn:hover { background: color-mix(in srgb, var(--warn) 14%, transparent); }
+.danger:hover { background: color-mix(in srgb, var(--danger) 14%, transparent); }
 .ghost { background: var(--raised); color: var(--text); border-color: var(--line); }
 .ghost:hover { background: var(--bar); }
 
@@ -141,14 +142,14 @@ button:disabled { opacity: .5; cursor: default; }
 /* composer */
 .send {
   margin: var(--s2); display: grid; gap: var(--s1); padding: 12px; border-radius: var(--r-l);
-  background: var(--raised); border: 1px solid var(--line); transition: border-color .15s, box-shadow .15s;
+  background: var(--raised); border: 1px solid var(--field); transition: border-color .15s, box-shadow .15s;
 }
 .send:focus-within { border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-soft); }
 .send textarea { background: transparent; border: 0; padding: 4px 2px; box-shadow: none !important; resize: none; min-height: 56px; }
 .send textarea:focus { box-shadow: none; }
 .send .row .primary { border-radius: 999px; padding-left: 20px; padding-right: 20px; }
 .actions { display: flex; gap: var(--s1); margin: var(--s2); flex-wrap: wrap; }
-.actions button { flex: 1; }
+.actions button { flex: 1 1 auto; min-width: 0; overflow-wrap: anywhere; padding-left: 10px; padding-right: 10px; }
 .dlist { display: grid; gap: 10px; margin-bottom: 12px; }
 
 /* log + dialogs */
@@ -191,7 +192,8 @@ code.link { display: block; overflow-wrap: anywhere; font-size: 12px; background
 
 /* decisions */
 .decision { border: 1px solid var(--line); border-radius: var(--r-m); padding: 12px; background: var(--card); }
-.decision.approved, .decision.vetoed { opacity: .75; }
+/* A settled decision steps back without fading its text: no card fill, a dashed edge. */
+.decision.approved, .decision.vetoed { background: transparent; border-style: dashed; }
 .dtop { display: flex; justify-content: space-between; align-items: center; gap: var(--s1); }
 .did { font-size: 13px; color: var(--muted); }
 .chip { font-size: 11px; font-weight: 700; padding: 3px 9px; border-radius: 999px; background: var(--bar); color: var(--muted); text-transform: uppercase; letter-spacing: .04em; }
