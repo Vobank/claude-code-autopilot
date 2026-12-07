@@ -2108,3 +2108,13 @@ class Palette(unittest.TestCase):
         for sel in ("h1 {", "h2 {", ".brand {"):
             rule = self.CSS[self.CSS.index(sel):]
             self.assertIn("font-family: var(--serif)", rule[:rule.index("}")], sel)
+
+    def test_no_old_indigo_left_in_any_screen(self):
+        old = ("#4f46e5", "#7c3aed", "#7c83ff", "#a78bfa", "#6f93ff", "#3b6cf6", "#0f1115", "#f6f7f9")
+        main = HERE.parent / "android" / "app" / "src" / "main"
+        files = [HERE.parent / "web" / n for n in ("style.css", "index.html", "pair.html", "manifest.webmanifest")]
+        files += [main / "assets" / "local.html", main / "res" / "values" / "styles.xml"]
+        for f in files:
+            text = f.read_text("utf-8").lower()
+            for c in old:
+                self.assertNotIn(c, text, f"{f.name} still has {c}")
