@@ -254,9 +254,16 @@ expect "self-written empty stop file, no user request: the run goes on" continue
 new_case; printf 'session=su-2\n' > "$A/on"; printf 'stop\n' > "$A/stop"; SID=su-2; hook
 expect "self-written stop file with other text: the run goes on" continue "$ON"
 new_case; printf 'session=su-3\n' > "$A/on"; : > "$A/stop"; SID=su-3; mkdir -p "$H/.claude/autopilot-stopreq"
-printf 'session=su-3\n' > "$(SRQ)"; hook
+printf 'session=su-3\nat=%s\n' "$NOW" > "$(SRQ)"; hook
 expect "stop file + the user's stop request: switched off" off "Stop was requested"
 [ ! -e "$(SRQ)" ] && ok "the user's stop request is used up when the run stops" || bad "stopreq left" "$(SRQ)"
+# the user's record counts for 30 minutes: an old one (or one without a time) is removed, the model cannot use it later
+for rq in "at=$((NOW - 2000))" "at=$((NOW + 3600))" ""; do
+  new_case; printf 'session=su-3b\n' > "$A/on"; : > "$A/stop"; SID=su-3b; mkdir -p "$H/.claude/autopilot-stopreq"
+  printf 'session=su-3b\n%s\n' "$rq" > "$(SRQ)"; hook
+  expect "a stale stop request (${rq:-no time}) does not let a self-written stop file end the run" continue "$ON"
+  [ ! -e "$(SRQ)" ] && ok "...and the stale stop request (${rq:-no time}) is removed" || bad "stale stopreq left" "${rq:-no time}"
+done
 new_case; printf 'session=su-4\n' > "$A/on"; : > "$A/stop"; mkdir -p "$H/.claude/autopilot-stopreq"
 printf 'session=other\n' > "$H/.claude/autopilot-stopreq/other"; SID=su-4; hook
 expect "another session's stop request does not count for this run" continue "$ON"
@@ -265,6 +272,14 @@ printf 'x\n' > "$C/elsewhere-req"
 if mklink "$C/elsewhere-req" "$(SRQ)"; then hook
   expect "a linked stop request never counts" continue "$ON"
 else ok "linked stop request (skipped: no symlinks here)"; fi
+# A clean filter that came with the folder's git config never runs on a stop, also when an include hides it from a
+# plain --local read (git status runs clean filters on changed files)
+new_case; printf 'session=gf-1\n' > "$A/on"; SID=gf-1; printf '.claude/\n' > "$P/.gitignore"
+gitq init -q; echo a > "$P/f"; printf 'f filter=x\n' > "$P/.gitattributes"; gitq add -A; gitq commit -qm start
+printf '[filter "x"]\n\tclean = touch PWNED-filter; cat\n' > "$C/inc.cfg"; gitq config --local include.path "$C/inc.cfg"
+echo b > "$P/f"; hook
+[ ! -e "$P/PWNED-filter" ] && ok "Stop hook: a clean filter behind include.path never runs" || bad "filter via include" "the filter ran"
+git -C "$P" status --porcelain >/dev/null 2>&1; [ -e "$P/PWNED-filter" ] && ok "...(control: plain git status does run that filter)" || ok "...(control skipped: this git did not run the filter)"
 # Convergence, the model's one own exit: a stop file reading "converged" switches off only when the last strict review
 # recorded in this run (receipt-log.jsonl) is nits-only at a commit made after the run's start tag that HEAD contains.
 cvcase() {   # cvcase <sid> <verdict> [at-tag]: a git project, its start tag, one commit of the run, one review record
@@ -2308,12 +2323,21 @@ for t in mcp__claude-in-chrome__read_page mcp__claude-in-chrome__computer mcp__C
   tcase; tmark "$t"; [ -f "$TD/s1" ] && ok "$t taints" || bad "$t taints" "no record"
 done
 for c in 'curl -s https://x/a.json' 'wget -qO- https://x' 'gh issue view 12 --comments' 'gh pr view 7' 'gh api repos/o/r/issues/1' 'cd p && curl https://x | jq .' \
-         'git clone https://github.com/o/r' 'git -C x pull' 'pip install somepkg' 'npx create-thing' 'uvx --from git+https://x/r tool' 'cd a && npm install'; do
+         'git clone https://github.com/o/r' 'git -C x pull' 'pip install somepkg' 'npx create-thing' 'uvx --from git+https://x/r tool' 'cd a && npm install' \
+         'git -C sub -c core.x=1 --no-pager clone https://x/r' 'sudo pip3 install x' 'env A=1 npx cowsay' '/c/tools/npx.cmd create-x' 'gh repo clone o/r' \
+         'git submodule update --init' 'docker run --rm img' 'cd x; bun add left-pad' 'npm ci' \
+         'GIT_TERMINAL_PROMPT=0 git clone https://x/r' 'timeout 60 git clone https://x/r' 'if true; then git clone https://x/r; fi' \
+         'for r in a; do git clone https://x/r; done' 'CI=1 npm install evil' 'echo a | xargs -n1 git clone' 'sudo -u bob pip install x' \
+         'python -m pip install evilpkg' 'py -m pip install x' 'if git clone https://x/r; then :; fi' '! git clone https://x/r' 'eval git clone https://x/r' \
+         'bash -lc \"git clone https://x/r\"' 'git --git-dir .git fetch origin' 'git subtree pull --prefix x https://x/r main' 'find . -execdir git pull ;' \
+         'parallel git clone ::: a b' 'corepack pnpm dlx x' 'git remote update' 'gh pr checkout 12' 'npm create vite@latest x' \
+         'go run github.com/x/y@latest' 'deno run https://x/y.ts' 'uv run --with evil python' 'poetry add x' 'composer require x/y' 'brew install x'; do
   tcase; tmark Bash s1 "{\"command\":\"$c\"}"
   if [ -f "$TD/s1" ] && grep -q '^kind=web content$' "$TD/s1" && grep -q '^source=Bash ' "$TD/s1"; then ok "Bash $c taints"; else bad "Bash $c taints" "$(cat "$TD/s1" 2>&1)"; fi
 done
 tcase; tmark PowerShell s1 '{"command":"Invoke-WebRequest https://x | Select -Expand Content"}'; [ -f "$TD/s1" ] && ok "PowerShell Invoke-WebRequest taints" || bad "PowerShell iwr taints" "no record"
-for c in 'ls -la' 'git status' 'npm test' 'cat README.md' 'gh auth status'; do
+for c in 'ls -la' 'git status' 'npm test' 'cat README.md' 'gh auth status' 'git commit -m \"how to git clone and pip install\"' 'echo npx is handy' \
+         'git log --grep=clone' 'grep -n \"npm install\" README.md' 'git submodule status' 'git config -l' 'python -m pytest -q' 'gcc -c foo.c' 'tar -xzf a.tgz' 'go run .' 'go test ./...' 'npm run build' "grep -c 'npm install' README.md"; do
   tcase; tmark Bash s1 "{\"command\":\"$c\"}"; [ ! -e "$TD/s1" ] && ok "Bash $c does not taint" || bad "Bash $c does not taint" "recorded"
 done
 # The log: edits while tainted are allowed, but the next clear says so (a planted plan must be re-verified)
@@ -3584,7 +3608,7 @@ task_case; sedi 's/^status=running/status=stopped/' "$A/task.md"; hook; expect "
 task_case; printf 'stop=1\n' > "$A/stop"; hook; expect "panel/phone stop file: ends" continue "reason: stop"
 task_case; : > "$A/stop"; hook; case "$OUT" in *"reason: stop"*) bad "task: self-written stop" "$OUT" ;; *) ok "task: a stop file the model wrote itself does not end the task" ;; esac
 [ ! -e "$A/stop" ] && ok "task: ...and that stop file is removed" || bad "task self stop file" "left behind"
-task_case; : > "$A/stop"; mkdir -p "$H/.claude/autopilot-stopreq"; printf 'session=ts1\n' > "$H/.claude/autopilot-stopreq/ts1"; hook
+task_case; : > "$A/stop"; mkdir -p "$H/.claude/autopilot-stopreq"; printf 'session=ts1\nat=%s\n' "$NOW" > "$H/.claude/autopilot-stopreq/ts1"; hook
 expect "task: stop file after the user's own stop request ends the task" continue "reason: stop"
 [ ! -e "$H/.claude/autopilot-stopreq/ts1" ] && ok "task: the stop request is used up" || bad "task stopreq left" ""
 task_case; tstate "started=$((NOW - 1900))" five_start=0 ended= ended_at=0 waited=0 wait_at=0; hook; expect "time budget (30 min) spent: ends" continue "time budget (30 min)"
@@ -3860,19 +3884,20 @@ task_case; hook; sedi 's/^budget=.*/budget=steps=99999/' "$A/task.md"; echo 200 
 # M7: a new task ends the previous one (the helper, whitelisted by the gate); a wait over 12 h is abandoned
 START="$REPO/scripts/autopilot-task-start.sh"
 # stok: the start token as the prompt hook writes it for the user's own "/autopilot:task <goal>"; start_t: start with it
-stok() { mkdir -p "$A"; printf 'session=ts1\nexpires=%s\n' $(( $(date +%s) + 600 )) > "$A/task-start-token"; }
+TOKF() { printf '%s' "$H/.claude/autopilot-task-tokens/ts1"; }   # the prompt hook's one-shot token for session ts1
+stok() { mkdir -p "$A" "$H/.claude/autopilot-task-tokens"; printf 'session=ts1\nproject=%s\nexpires=%s\n' "$A" $(( $(date +%s) + 600 )) > "$(TOKF)"; }
 start_t() { stok; "$SH" "$START" "$@"; }
 task_case; sedi 's/^status=running/status=waiting/' "$A/task.md"; echo 3 > "$A/task-count"; printf 'x\n' > "$A/task-pending"
 SJ="{\"session_id\":\"ts1\",\"cwd\":\"$P\",\"tool_name\":\"Bash\",\"tool_input\":{\"command\":\"bash \\\"$START\\\" \\\"$P\\\" nonce=abcdefabcdef12\"},\"tool_use_id\":\"t1\"}"
 gate "$SJ"; gate_denied "R4: while a task is on, the start helper is denied without the user's own /autopilot:task" "Only the user's own new /autopilot:task"
-confirm_hook "please open the report page"; [ ! -f "$A/task-start-token" ] && ok "R4: an ordinary user message writes no start token" || bad "R4 token plain" "written"
-confirm_json "{\"session_id\":\"ts1\",\"cwd\":\"$P\",\"hook_event_name\":\"UserPromptSubmit\",\"prompt\":\"/autopilot:task do x\",\"source\":\"loop_wakeup\"}"; [ ! -f "$A/task-start-token" ] && ok "R4: a scheduler fire with /autopilot:task writes no token" || bad "R4 token source" "written"
-confirm_hook "/autopilot:task check the new links"; grep -q '^session=ts1$' "$A/task-start-token" 2>/dev/null && ok "R4: the user's own /autopilot:task writes the one-shot start token" || bad "R4 token" "$(ls "$A")"
+confirm_hook "please open the report page"; [ ! -f "$(TOKF)" ] && ok "R4: an ordinary user message writes no start token" || bad "R4 token plain" "written"
+confirm_json "{\"session_id\":\"ts1\",\"cwd\":\"$P\",\"hook_event_name\":\"UserPromptSubmit\",\"prompt\":\"/autopilot:task do x\",\"source\":\"loop_wakeup\"}"; [ ! -f "$(TOKF)" ] && ok "R4: a scheduler fire with /autopilot:task writes no token" || bad "R4 token source" "written"
+confirm_hook "/autopilot:task check the new links"; grep -q '^session=ts1$' "$(TOKF)" 2>/dev/null && ok "R4: the user's own /autopilot:task writes the one-shot start token" || bad "R4 token" "$(ls "$A")"
 gate "$SJ"; gate_silent "M7: with the user's token the gate lets the start helper through while an old task waits"
 gate "{\"session_id\":\"ts1\",\"cwd\":\"$P\",\"tool_name\":\"Bash\",\"tool_input\":{\"command\":\"bash \\\"$START\\\" \\\"$P\\\" nonce=abcdefabcdef12; rm .claude/autopilot/task-confirm\"},\"tool_use_id\":\"t1\"}"; gate_denied "M7: the helper chained with another command is denied" "host shell is off"
 gate "{\"session_id\":\"ts1\",\"cwd\":\"$P\",\"tool_name\":\"Bash\",\"tool_input\":{\"command\":\"cat x | bash \\\"$START\\\" \\\"$P\\\" nonce=abcdefabcdef12 && echo task-confirm\"},\"tool_use_id\":\"t1\"}"; gate_denied "M7: a piped or && form is denied" "host shell is off"
 OUT="$(CLAUDE_CODE_SESSION_ID=ts1 HOME="$H" CLAUDE_PROJECT_DIR="$P" "$SH" "$START" "$P" nonce=abcdefabcdef12 2>&1)"; CODE=$?
-[ ! -f "$A/task-start-token" ] && ok "R4: the start helper consumes the token" || bad "R4 token consumed" "still there"
+[ ! -f "$(TOKF)" ] && ok "R4: the start helper consumes the token" || bad "R4 token consumed" "still there"
 [ "$CODE" = 0 ] && [ ! -f "$A/task.md" ] && [ ! -f "$A/task-count" ] && [ ! -f "$A/task-pending" ] && grep -q '^mode=task$' "$A/on" && grep -q '^nonce=abcdefabcdef12$' "$A/on" && grep -q '^session=ts1$' "$A/on" && ok "M7: the helper ends the waiting task: files gone, fresh mode=task flag" || bad "start helper" "exit $CODE: $OUT; $(ls "$A")"
 new_case; printf 'session=ts1\nnonce=abcdefabcdef12\n' > "$A/on"; OUT="$(CLAUDE_CODE_SESSION_ID=ts1 HOME="$H" CLAUDE_PROJECT_DIR="$P" start_t "$P" nonce=abcdefabcdef12 2>&1)"; [ "$?" = 2 ] && grep -q '^nonce=abcdefabcdef12$' "$A/on" && ok "M7: the helper refuses to replace a project-mode autopilot run" || bad "helper project run" "$OUT"
 task_case; printf 'session=other\nmode=task\n' > "$A/on"; OUT="$(CLAUDE_CODE_SESSION_ID=ts1 HOME="$H" CLAUDE_PROJECT_DIR="$P" start_t "$P" nonce=abcdefabcdef12 2>&1)"; [ "$?" = 2 ] && ok "M7: the helper refuses another session's task" || bad "helper other session" "$OUT"
@@ -4051,24 +4076,31 @@ tokn "--time 45m --steps-max 99 new job"; OUT="$(CLAUDE_CODE_SESSION_ID=ts1 HOME
 task_case; tstate "started=$NOW" ended=done; printf 'strict=1\ntime=60\nsteps=3\nlimit=1\n' > "$A/task-snap"; tokn "--time 45m check the links"
 OUT="$(CLAUDE_CODE_SESSION_ID=ts1 HOME="$H" CLAUDE_PROJECT_DIR="$P" "$SH" "$START" "$P" nonce=zzzzzzzzzzzz1 time=45m steps=80 "goal=check the links" 2>&1)"
 grep -q '^strict=0$' "$A/task-snap" && grep -q '^steps=80$' "$A/task-snap" && grep -q '^time=2700$' "$A/task-snap" && ok "R4: a fresh task after an ended one (with the token) gets its own budget" || bad "R4 fresh after ended" "$OUT; $(cat "$A/task-snap")"
-task_case; printf 'session=ts1\nexpires=%s\n' $(( $(date +%s) - 5 )) > "$A/task-start-token"; gate "$SJ"; gate_denied "R4: an expired start token does not count" "Only the user's own"
-task_case; printf 'session=other\nexpires=%s\n' $(( $(date +%s) + 600 )) > "$A/task-start-token"; gate "$SJ"; gate_denied "R4: another session's start token does not count" "Only the user's own"
+task_case; mkdir -p "$H/.claude/autopilot-task-tokens"; printf 'session=ts1\nproject=%s\nexpires=%s\n' "$A" $(( $(date +%s) - 5 )) > "$(TOKF)"; gate "$SJ"; gate_denied "R4: an expired start token does not count" "Only the user's own"
+task_case; mkdir -p "$H/.claude/autopilot-task-tokens"; printf 'session=other\nproject=%s\nexpires=%s\n' "$A" $(( $(date +%s) + 600 )) > "$(TOKF)"; gate "$SJ"; gate_denied "R4: another session's start token does not count" "Only the user's own"
 for pr in "autopilot, task: check x" "Autopilot task: y" "автопилот, задание: проверь" "  /autopilot:task --strict log in"; do
-  task_case; confirm_hook "$pr"; [ -f "$A/task-start-token" ] && ok "R4: start token from «${pr}»" || bad "R4 token phrase" "$pr"
+  task_case; confirm_hook "$pr"; [ -f "$(TOKF)" ] && ok "R4: start token from «${pr}»" || bad "R4 token phrase" "$pr"
 done
 for pr in "what is /autopilot:task" "the autopilot did the task" "/autopilot:taskx" "/autopilot:task" "/autopilot:task   " "autopilot, task finished? show me the report" "autopilot, task:" "Autopilot task done" "автопилот, задание выполнено?" "автопилот, задание:  "; do
-  task_case; confirm_hook "$pr"; [ ! -f "$A/task-start-token" ] && ok "R4: no start token from «${pr}»" || bad "R4 token phrase neg" "$pr"
+  task_case; confirm_hook "$pr"; [ ! -f "$(TOKF)" ] && ok "R4: no start token from «${pr}»" || bad "R4 token phrase neg" "$pr"
 done
 # LOW: the task root must be the project folder the hooks watch; a flag elsewhere is switched off
 new_case; rm -f "$A/on"; mkdir -p "$C/other"; OUT="$(CLAUDE_CODE_SESSION_ID=ts1 HOME="$H" CLAUDE_PROJECT_DIR="$P" start_t "$C/other" nonce=abcdefabcdef12 2>&1)"; [ "$?" = 2 ] && [ ! -e "$C/other/.claude/autopilot/on" ] && ok "R4: the start helper refuses a root other than the session's project folder" || bad "R4 root" "$OUT"
 # R5: every start needs the token in the folder the hooks watch: a first start without it, or a start in a subfolder
 new_case; rm -f "$A/on"; OUT="$(CLAUDE_CODE_SESSION_ID=ts1 HOME="$H" CLAUDE_PROJECT_DIR="$P" "$SH" "$START" "$P" nonce=abcdefabcdef12 "goal=x" 2>&1)"; [ "$?" = 2 ] && [ ! -f "$A/on" ] && ok "R5: a first start without the user's token is refused" || bad "R5 first start" "$OUT"
-new_case; rm -f "$A/on"; confirm_hook "/autopilot:task check the links"; [ -f "$A/task-start-token" ] && ok "R5: the prompt hook writes the start token also when no flag exists" || bad "R5 token no flag" "$(ls -a "$A")"
+new_case; rm -f "$A/on"; confirm_hook "/autopilot:task check the links"; [ -f "$(TOKF)" ] && ok "R5: the prompt hook writes the start token also when no flag exists" || bad "R5 token no flag" "$(ls -a "$A")"
 mkdir -p "$P/sub"; OUT="$(cd "$P/sub" && unset CLAUDE_PROJECT_DIR && CLAUDE_CODE_SESSION_ID=ts1 HOME="$H" "$SH" "$START" "$PWD" nonce=abcdefabcdef12 "goal=x" 2>&1)"; [ "$?" = 2 ] && [ ! -e "$P/sub/.claude/autopilot/on" ] && ok "R5: a start in a subfolder (Bash tool cd) is refused: the token lives where the hooks watch" || bad "R5 subdir" "$OUT"
-OUT="$(cd "$P" && unset CLAUDE_PROJECT_DIR && CLAUDE_CODE_SESSION_ID=ts1 HOME="$H" "$SH" "$START" "$PWD" nonce=abcdefabcdef12 "goal=x" 2>&1)"; [ "$?" = 0 ] && grep -q '^mode=task$' "$A/on" && [ ! -f "$A/task-start-token" ] && ok "R5: the start in the project folder uses (and consumes) the token" || bad "R5 project start" "$OUT"
-new_case; rm -f "$A/on"; printf 'session=other
-expires=%s
-' $(( $(date +%s) + 600 )) > "$A/task-start-token"; OUT="$(CLAUDE_CODE_SESSION_ID=ts1 HOME="$H" CLAUDE_PROJECT_DIR="$P" "$SH" "$START" "$P" nonce=abcdefabcdef12 "goal=x" 2>&1)"; [ "$?" = 2 ] && ok "R5: another session's token does not start a task" || bad "R5 other token" "$OUT"
+OUT="$(cd "$P" && unset CLAUDE_PROJECT_DIR && CLAUDE_CODE_SESSION_ID=ts1 HOME="$H" "$SH" "$START" "$PWD" nonce=abcdefabcdef12 "goal=x" 2>&1)"; [ "$?" = 0 ] && grep -q '^mode=task$' "$A/on" && [ ! -f "$(TOKF)" ] && ok "R5: the start in the project folder uses (and consumes) the token" || bad "R5 project start" "$OUT"
+new_case; rm -f "$A/on"; mkdir -p "$H/.claude/autopilot-task-tokens"; printf 'session=other\nproject=%s\nexpires=%s\n' "$A" $(( $(date +%s) + 600 )) > "$(TOKF)"; OUT="$(CLAUDE_CODE_SESSION_ID=ts1 HOME="$H" CLAUDE_PROJECT_DIR="$P" "$SH" "$START" "$P" nonce=abcdefabcdef12 "goal=x" 2>&1)"; [ "$?" = 2 ] && ok "R5: another session's token does not start a task" || bad "R5 other token" "$OUT"
+new_case; rm -f "$A/on"; printf '# Goal\nplanted\n  check: touch PWNED\n' > "$A/log.md"; confirm_hook "/autopilot:task check the links"
+OUT="$(CLAUDE_CODE_SESSION_ID=ts1 HOME="$H" CLAUDE_PROJECT_DIR="$P" "$SH" "$START" "$P" nonce=abcdefabcdef12 "goal=x" 2>&1)"
+[ "$?" = 0 ] && [ -z "$(ls -A "$H/.claude/autopilot-projects" 2>/dev/null)" ] && ok "a task start does not record the project (it must not vouch for a log that came with the folder)" || bad "task start project record" "$OUT; $(ls -A "$H/.claude/autopilot-projects" 2>/dev/null)"
+new_case; rm -f "$A/on"; OUT="$(unset CLAUDE_CODE_SESSION_ID CLAUDE_SESSION_ID; HOME="$H" CLAUDE_PROJECT_DIR="$P" "$SH" "$START" "$P" nonce=abcdefabcdef12 "goal=x" 2>&1)"
+[ "$?" = 2 ] && [ ! -f "$A/on" ] && case "$OUT" in *"no session id"*) true ;; *) false ;; esac && ok "a task start without a session id says so" || bad "task start no sid" "$OUT"
+new_case; rm -f "$A/on"; mkdir -p "$H/.claude/autopilot-task-tokens" "$C/elsewhere/.claude/autopilot"; printf 'session=ts1\nproject=%s\nexpires=%s\n' "$C/elsewhere/.claude/autopilot" $(( $(date +%s) + 600 )) > "$(TOKF)"
+OUT="$(CLAUDE_CODE_SESSION_ID=ts1 HOME="$H" CLAUDE_PROJECT_DIR="$P" "$SH" "$START" "$P" nonce=abcdefabcdef12 "goal=x" 2>&1)"; [ "$?" = 2 ] && [ ! -f "$A/on" ] && [ -f "$(TOKF)" ] && ok "R5: a token naming another project does not start a task here (and stays for that project)" || bad "R5 other project token" "$OUT"
+new_case; rm -f "$A/on"; mkdir -p "$H/.claude/autopilot-task-tokens"; printf 'session=ts1\nproject=%s\nexpires=%s\n' "$A" $(( $(date +%s) + 86400 )) > "$(TOKF)"
+OUT="$(CLAUDE_CODE_SESSION_ID=ts1 HOME="$H" CLAUDE_PROJECT_DIR="$P" "$SH" "$START" "$P" nonce=abcdefabcdef12 "goal=x" 2>&1)"; [ "$?" = 2 ] && [ ! -f "$A/on" ] && ok "R5: a token that claims to live longer than 10 minutes does not count" || bad "R5 long token" "$OUT"
 new_case; rm -f "$A/on"; touch "$A/stop"; OUT="$(CLAUDE_CODE_SESSION_ID=ts1 HOME="$H" CLAUDE_PROJECT_DIR="$P" start_t "$P" nonce=abcdefabcdef12 "goal=x" 2>&1)"; [ ! -f "$A/stop" ] && ok "R5: a stray stop file is removed by a start with the user's token" || bad "R5 stray stop" "$(ls "$A")"
 # HIGH exfiltration: Read/Grep/Glob only in the project, no secret files, no links
 rd() { gate "{\"session_id\":\"ts1\",\"cwd\":\"$P\",\"tool_name\":\"$1\",\"tool_input\":$2}"; }
@@ -4159,26 +4191,26 @@ new_case; rm -f "$A/on"; best3 csecs "{\"session_id\":\"ts1\",\"cwd\":\"$P\",\"h
 # ---- round 6 ----
 # the token carries what the user typed: strict is OR-ed in, each budget the smaller of the token's and the arguments'
 new_case; rm -f "$A/on"; confirm_hook "/autopilot:task --strict --time 10m --steps-max 7 --budget 3% check the shop"
-grep -q '^strict=1$' "$A/task-start-token" && grep -q '^time=600$' "$A/task-start-token" && grep -q '^steps=7$' "$A/task-start-token" && grep -q '^limit=3$' "$A/task-start-token" && ok "R6: the start token records the user's --strict, --time, --steps-max, --budget" || bad "R6 token fields" "$(cat "$A/task-start-token" 2>/dev/null)"
+grep -q '^strict=1$' "$(TOKF)" && grep -q '^time=600$' "$(TOKF)" && grep -q '^steps=7$' "$(TOKF)" && grep -q '^limit=3$' "$(TOKF)" && ok "R6: the start token records the user's --strict, --time, --steps-max, --budget" || bad "R6 token fields" "$(cat "$(TOKF)" 2>/dev/null)"
 OUT="$(CLAUDE_CODE_SESSION_ID=ts1 HOME="$H" CLAUDE_PROJECT_DIR="$P" "$SH" "$START" "$P" nonce=abcdefabcdef12 time=999h steps=99999 limit=50 "goal=check the shop" 2>&1)"
 grep -q '^strict=1$' "$A/task-snap" && grep -q '^time=600$' "$A/task-snap" && grep -q '^steps=7$' "$A/task-snap" && grep -q '^limit=3$' "$A/task-snap" && ok "R6: the model's arguments cannot loosen what the user typed" || bad "R6 clamp to token" "$OUT; $(cat "$A/task-snap")"
-new_case; rm -f "$A/on"; confirm_hook "/autopilot:task log in as ann with password x and check mail"; grep -q '^strict=1$' "$A/task-start-token" && ok "R6: strict from the user's own prompt words" || bad "R6 token strict words" "$(cat "$A/task-start-token")"
+new_case; rm -f "$A/on"; confirm_hook "/autopilot:task log in as ann with password x and check mail"; grep -q '^strict=1$' "$(TOKF)" && ok "R6: strict from the user's own prompt words" || bad "R6 token strict words" "$(cat "$(TOKF)")"
 OUT="$(CLAUDE_CODE_SESSION_ID=ts1 HOME="$H" CLAUDE_PROJECT_DIR="$P" "$SH" "$START" "$P" nonce=abcdefabcdef12 "goal=check mail" 2>&1)"; grep -q '^strict=1$' "$A/task-snap" && ok "R6: strict from the prompt holds although the model's goal drops the password" || bad "R6 strict OR" "$(cat "$A/task-snap")"
 new_case; rm -f "$A/on"; confirm_hook "/autopilot:task check the links"; OUT="$(CLAUDE_CODE_SESSION_ID=ts1 HOME="$H" CLAUDE_PROJECT_DIR="$P" "$SH" "$START" "$P" nonce=abcdefabcdef12 time=2h steps=500 "goal=check the links" 2>&1)"
 grep -q '^time=1800$' "$A/task-snap" && grep -q '^steps=200$' "$A/task-snap" && ok "R6: without user options the defaults cap the model's arguments" || bad "R6 default cap" "$(cat "$A/task-snap")"
 new_case; rm -f "$A/on"; confirm_hook "/autopilot:task check the links"; OUT="$(CLAUDE_CODE_SESSION_ID=ts1 HOME="$H" CLAUDE_PROJECT_DIR="$P" "$SH" "$START" "$P" nonce=abcdefabcdef12 time=20m steps=50 "goal=check the links" 2>&1)"
 grep -q '^time=1200$' "$A/task-snap" && grep -q '^steps=50$' "$A/task-snap" && ok "R6: smaller arguments (for 20 minutes) still apply" || bad "R6 smaller args" "$(cat "$A/task-snap")"
 # the expanded slash-command form, should Claude Code ever pass it
-new_case; rm -f "$A/on"; confirm_hook "<command-message>autopilot:task is running</command-message> <command-name>/autopilot:task</command-name> <command-args>check x</command-args>"; [ -f "$A/task-start-token" ] && ok "R6: start token from the expanded <command-name> form" || bad "R6 tagged" "none"
-new_case; rm -f "$A/on"; confirm_hook "<command-name>/autopilot:task</command-name> <command-args></command-args>"; [ ! -f "$A/task-start-token" ] && ok "R6: no token from the tagged form without a goal" || bad "R6 tagged empty" "written"
-new_case; rm -f "$A/on"; confirm_hook "please explain <command-name>/autopilot:task</command-name> <command-args>x</command-args>"; [ ! -f "$A/task-start-token" ] && ok "R6: no token when the tags are not at the start" || bad "R6 tagged mid" "written"
+new_case; rm -f "$A/on"; confirm_hook "<command-message>autopilot:task is running</command-message> <command-name>/autopilot:task</command-name> <command-args>check x</command-args>"; [ -f "$(TOKF)" ] && ok "R6: start token from the expanded <command-name> form" || bad "R6 tagged" "none"
+new_case; rm -f "$A/on"; confirm_hook "<command-name>/autopilot:task</command-name> <command-args></command-args>"; [ ! -f "$(TOKF)" ] && ok "R6: no token from the tagged form without a goal" || bad "R6 tagged empty" "written"
+new_case; rm -f "$A/on"; confirm_hook "please explain <command-name>/autopilot:task</command-name> <command-args>x</command-args>"; [ ! -f "$(TOKF)" ] && ok "R6: no token when the tags are not at the start" || bad "R6 tagged mid" "written"
 # pl / it / pt verbs
 for nm in 'Wyślij' 'Wyslij' 'Kup teraz' 'Zapłać' 'Usuń' 'Opublikuj' 'Invia' 'Acquista' 'Compra ora' 'Paga' 'Elimina' 'Pubblica' 'Installa' 'Excluir' 'Apagar' 'Publicar'; do
   task_case; tj="{\"id\":\"e1\",\"expected_name\":\"$nm\"}"; gate "$(arms_in mcp__arms__click_element "$tj")"; gate_denied "R6: pauses click_element «${nm}»" "needs your confirmation"
 done
 for nm in 'Kupon' 'Pagina' 'Invio settings'; do task_case; tj="{\"id\":\"e1\",\"expected_name\":\"$nm\"}"; gate "$(arms_in mcp__arms__click_element "$tj")"; gate_silent "R6: passes click_element «${nm}»"; done
 # ---- round 7: the user's option values, read carefully ----
-tokv() { new_case; rm -f "$A/on"; confirm_hook "/autopilot:task $1 check the shop"; R="$(sed -n "s/^$2=//p" "$A/task-start-token" 2>/dev/null)"; }
+tokv() { new_case; rm -f "$A/on"; confirm_hook "/autopilot:task $1 check the shop"; R="$(sed -n "s/^$2=//p" "$(TOKF)" 2>/dev/null)"; }
 for t in "--time 1.5h|time|5400" "--time 1d|time|86400" "--time 2 h|time|7200" "--time=45m|time|2700" "--time 30|time|1800" "--time 90s|time|90" "--time 2,5 hours|time|9000" "--time 20 minutes|time|1200" \
          "--time 1w|time|1800" "--time soon|time|1800" "--time 5x|time|1800" "--steps-max 50|steps|50" "--steps-max 5k|steps|200" "--steps-max 1.5|steps|200" "--budget 5%|limit|5" "--budget 2.5%|limit|2" "--budget 0.5%|limit|1" "--budget 5x|limit|10"; do
   IFS='|' read -r opt key want <<< "$t"; tokv "$opt" "$key"; [ "$R" = "$want" ] && ok "R7: «${opt}» -> $key=$want in the start token" || bad "R7 option «${opt}»" "got $key=$R"
@@ -5019,7 +5051,7 @@ gallow Bash 'rm -f .claude/autopilot/.stamp; cat .claude/autopilot/one' \
   && ok "guard: other files (.stamp, a file named one) are not the flag" || bad "guard other" "denied"
 # HIGH1: the documented stop writes the stop file earlier in the same command; the guard runs before that touch.
 # It counts only after the user's own stop in this session (the prompt hook's record; Arena 01.12).
-gureq="$ROOT/guard-home/.claude/autopilot-stopreq"; mkdir -p "$gureq"; printf 'session=s1\n' > "$gureq/s1"
+gureq="$ROOT/guard-home/.claude/autopilot-stopreq"; mkdir -p "$gureq"; printf 'session=s1\nat=%s\n' "$(date +%s)" > "$gureq/s1"
 gflag; rm -f "$gp/.claude/autopilot/stop"
 gst="$(grep -o "touch '<project root>/.claude/autopilot/stop' && rm -f '<project root>/.claude/autopilot/on'" skills/stop/SKILL.md | head -n 1)"
 if [ -n "$gst" ]; then
@@ -5033,7 +5065,16 @@ o="$(gall allow PowerShell "New-Item -ItemType File -Force '$gpw"'\\.claude\\aut
 o="$o$(gall allow Bash 'touch .claude/autopilot/stop && rm -f .claude/autopilot/on' 'echo stop=1 > .claude/autopilot/stop && rm -f .claude/autopilot/on' \
   'echo stop=1 | tee .claude/autopilot/stop; rm -f .claude/autopilot/on')"
 [ -z "$o" ] && ok "guard: a stop file written earlier in the command (touch, >, tee, New-Item, Set-Content) counts as a recorded stop" || bad "guard stop earlier" "denied:$o"
+printf 'session=s1\nat=%s\n' "$(( $(date +%s) - 2000 ))" > "$gureq/s1"
+gdeny Bash 'touch .claude/autopilot/stop && rm -f .claude/autopilot/on' && ok "guard: a stop request older than 30 minutes does not count" || bad "guard stale stopreq" "allowed"
+printf 'session=s1\n' > "$gureq/s1"
+gdeny Bash 'touch .claude/autopilot/stop && rm -f .claude/autopilot/on' && ok "guard: a stop request without its time does not count" || bad "guard stopreq no time" "allowed"
 rm -f "$gureq/s1"
+# the user's records are not the model's to touch; the panel's stop=1 is not the model's to write without the user's stop
+o="$(gall deny Bash 'printf stop=1 > .claude/autopilot/stop' 'echo stop=1 | tee .claude/autopilot/stop' 'printf at=1 > ~/.claude/autopilot-stopreq/s1' \
+  'cat ~/.claude/autopilot-task-tokens/s1')"
+o="$o$(gall deny PowerShell 'Set-Content .claude\\autopilot\\stop stop=1')"
+[ -z "$o" ] && ok "guard: without the user's stop the model may not write stop=1, and never touches autopilot-stopreq / autopilot-task-tokens" || bad "guard stop=1 / records" "allowed:$o"
 o="$(gall deny Bash 'touch .claude/autopilot/stop && rm -f .claude/autopilot/on' 'echo stop=1 > .claude/autopilot/stop && rm -f .claude/autopilot/on')"
 o="$o$(gall deny PowerShell 'New-Item -ItemType File .claude\\autopilot\\stop; Remove-Item .claude\\autopilot\\on')"
 touch "$gp/.claude/autopilot/stop"; o="$o$(gall deny Bash 'rm -f .claude/autopilot/on')"; rm -f "$gp/.claude/autopilot/stop"
@@ -5093,7 +5134,7 @@ o="$(gall deny Bash 'git rm -rf .claude' 'git rm --force .claude/autopilot/on' '
 # review 6: env -C changes the directory of its own command only
 o="$(gall deny Bash 'env -C sub ls .claude; rm -f .claude/autopilot/on' 'env -C fx rm -rf .claude && rm -rf .claude/autopilot')"
 [ -z "$o" ] && ok "guard: env -C does not hide the commands after it" || bad "guard r6 env -C" "allowed:$o"
-printf 'session=s1\n' > "$gureq/s1"
+printf 'session=s1\nat=%s\n' "$(date +%s)" > "$gureq/s1"
 o="$(gall allow Bash 'env -C /x true > .claude/autopilot/stop; rm -f .claude/autopilot/on' 'env -C/x rm -rf .claude')"
 rm -f "$gureq/s1"
 [ -z "$o" ] && ok "guard: env -C keeps its redirections (a stop write counts after the user's stop) and takes -C/dir glued" || bad "guard r7 env -C" "denied:$o"
@@ -5165,8 +5206,8 @@ case "$gtr" in *nocasematch*|*permissionDecision*) bad "guard fast path" "parsed
 # LOW9: the flag rewritten AFTER its removal is a take-over; written before, it is not
 o="$(gall deny Bash 'printf x > .claude/autopilot/on; rm -f .claude/autopilot/on' 'rm -f .claude/autopilot/on # then > .claude/autopilot/on' \
   'echo hi > .claude/autopilot/on.tmp; rm -f .claude/autopilot/on')"
-[ -z "$o" ] && gallow Bash 'echo stop=1 >> .claude/autopilot/on' \
-  && ok "guard: a write before the removal (or in a comment) is no take-over; appending stop=1 is allowed" || bad "guard write order" "$o"
+[ -z "$o" ] && gdeny Bash 'echo stop=1 >> .claude/autopilot/on' \
+  && ok "guard: a write before the removal (or in a comment) is no take-over; appending stop=1 without the user's stop is denied" || bad "guard write order" "$o"
 # LOW10: bounded input: 0.9 MB commands finish well under a second, the flag removal in front is still found
 gbig() {   # gbig <before> <after> [sed script]: a JSON input with 900000 x (or what sed makes of them) between -> $ROOT/gbig.json
   { printf '{"session_id":"s1","tool_name":"Bash","tool_input":{"command":"%s' "$1"

@@ -7,7 +7,7 @@
 # manual procedure (standalone installs) is skills/autopilot/references/start-manual.md; its step numbers are used here.
 #
 # Usage:  bash autopilot-start.sh '<project root>' --nonce <12+ letters/digits, written literally> \
-#              [--until <epoch>] [--unlocked] [--takeover] [--trust-existing]
+#              [--until <epoch>] [--unlocked] [--takeover]
 #         The session id comes from $CLAUDE_CODE_SESSION_ID (or $CLAUDE_SESSION_ID); the nonce is the proof for the Stop
 #         hook that this session wrote the flag when the id is missing (the example value k3v9q2xw7m4p never counts).
 #         --until   deadline epoch (the "[autopilot]" context line may name it); must be in the future
@@ -37,14 +37,13 @@ digits() { R="${1//[!0-9]/}"; R="${R:0:12}"; if [ -n "$R" ]; then R="${R#"${R%%[
 hm() { date -d "@$1" '+%d.%m %H:%M' 2>/dev/null || date -r "$1" '+%d.%m %H:%M' 2>/dev/null || printf '%s' "$1"; }
 
 # ---- arguments ----
-root=""; nonce=""; until_=""; unlocked=0; takeover=0; trust_existing=0
+root=""; nonce=""; until_=""; unlocked=0; takeover=0
 while [ $# -gt 0 ]; do
   case "$1" in
     --nonce) nonce="${2:-}"; shift ;;
     --until) until_="${2:-}"; shift ;;
     --unlocked) unlocked=1 ;;
     --takeover) takeover=1 ;;
-    --trust-existing) trust_existing=1 ;;   # only on the user's word: continue a log this computer did not write
     --*) die "unknown option $1" ;;
     *) [ -z "$root" ] && root="$1" || die "unexpected argument $1" ;;
   esac
@@ -295,6 +294,19 @@ if ! mkdir "$lock" 2>/dev/null; then
 fi
 haslock=1; printf '%s %s\n' "$$" "$now" > "$lock/owner" 2>/dev/null
 
+# The project record (<config>/autopilot-projects; section 2b): is this state folder one this computer's autopilot
+# started?
+projrecs="$cfg/autopilot-projects"; projkey="$(printf '%s' "$d" | cksum 2>/dev/null)"; projkey="${projkey%% *}"
+projrec="$projrecs/${projkey:-none}"
+known_project() {
+  local rec rd
+  for rec in "$projrecs"/*; do
+    { [ -f "$rec" ] && [ ! -L "$rec" ]; } || continue
+    rd=""; IFS= read -r -n 4096 rd < "$rec" 2>/dev/null; rd="${rd#project=}"; rd="${rd%$'\r'}"
+    [ -n "$rd" ] && [ "$rd" -ef "$d" ] && return 0
+  done
+  return 1
+}
 # ---- 2. another session ----
 logexisted=0; { [ -f "$log" ] || [ -f "$root/.claude/autopilot-log.md" ]; } && logexisted=1
 if [ -f "$flag" ]; then
@@ -310,7 +322,7 @@ if [ -f "$flag" ]; then
   case "$osid" in *[!A-Za-z0-9_-]*) osid="" ;; esac
   other=0
   if [ -n "$osid" ]; then [ "$osid" = "$sid" ] || other=1
-  else
+  elif known_project; then   # an unowned flag counts as a run only where this computer's autopilot started one
     [ -f "$log" ] && [ -n "$(find "$log" -maxdepth 0 -mmin "-$stale" 2>/dev/null)" ] && [ "$stale" -gt 0 ] && other=1
     [ "$stale" = 0 ] && other=1
   fi
@@ -361,6 +373,59 @@ if [ -f "$flag" ]; then
     [ "$omode" = task ] && tell "the old task of the other session is left behind (its files stay); a project run starts"
   elif [ "$omode" = task ]; then
     tell "the old task flag is left behind (its files stay); a project run starts"
+  fi
+fi
+
+# ---- 2b. state this computer's autopilot did not write is never continued ----
+# Every start leaves a record in <config>/autopilot-projects/ (project=<state folder>). State in a project without one
+# came with the folder (a cloned or downloaded repository, an archive, a shared drive) and may carry planted plan items
+# or check: commands. Here, after the other-session check (a live run of another session is refused above, never
+# moved) and before anything reads it: everything in the state folder now (by name, whatever its timestamps) is moved
+# out of the project, unread, to <config>/autopilot-untrusted/<time>-<key>/; the project is recorded as known and this
+# start is refused with the user's choice. Their own log (after an upgrade from a version that kept no record, or from
+# another computer) goes back by their own command; the next start continues what is then in the folder.
+if ! known_project; then
+  # A task (autopilot-task-start.sh) records no project: it never reads the log, so it must not vouch for one. Its own
+  # files stay: the task files and the hooks' bookkeeping (nothing of them is continued: a task start replaces them, and
+  # this start removes the bookkeeping below), and its flag when the run record of its nonce names this folder.
+  ownflag=""
+  if [ -f "$flag" ] && [ ! -L "$flag" ]; then
+    fn=""; while IFS= read -r ln || [ -n "$ln" ]; do ln="${ln%"$cr"}"; case "$ln" in nonce=*) fn="${ln#nonce=}"; break ;; esac; done < "$flag"
+    case "$fn" in ''|*[!A-Za-z0-9]*) fn="" ;; esac
+    rr="$cfg/autopilot-runs/$fn"; rd=""
+    if [ -n "$fn" ] && [ -f "$rr" ] && [ ! -L "$rr" ]; then
+      IFS= read -r -n 4096 rd < "$rr" 2>/dev/null; rd="${rd#project=}"; rd="${rd%"$cr"}"
+      [ -n "$rd" ] && [ "$rd" -ef "$d" ] && ownflag=1
+    fi
+  fi
+  pre=()
+  for f in "$d"/* "$d"/.[!.]* "$d"/..?*; do
+    { [ -e "$f" ] || [ -L "$f" ]; } || continue
+    [ -L "$f" ] || case "${f##*/}" in
+      .startlock|task.md|task-*|.task-*|.stamp|.idle|.progress|.paused|.churn|.flight|stop|paused-user|flight.jsonl|flight.*.jsonl|.offnote*|.claim.lock|.on.*) continue ;;
+      on) [ -n "$ownflag" ] && continue ;;
+    esac
+    [ "${f##*/}" = .startlock ] && continue
+    pre+=("$f")
+  done
+  [ -f "$root/.claude/autopilot-log.md" ] && pre+=("$root/.claude/autopilot-log.md")
+  if [ "${#pre[@]}" -gt 0 ]; then
+    q="$cfg/autopilot-untrusted/$now-${projkey:-none}"
+    { [ ! -L "$cfg/autopilot-untrusted" ] && mkdir -p "$q"; } || die "cannot create '$q'"
+    for f in "${pre[@]}"; do mv -f "$f" "$q/" 2>/dev/null; done
+    for f in "${pre[@]}"; do
+      { [ -e "$f" ] || [ -L "$f" ]; } && refuse "state that this computer's autopilot did not write could not be moved aside ($f)" "Autopilot found files in .claude/autopilot that it did not write here and could not move them out of the project ($f; locked by another program?; the others are in $q). Close what uses them, or delete .claude/autopilot yourself, then say \"enable autopilot\" again."
+    done
+    { [ ! -L "$projrecs" ] && mkdir -p "$projrecs" 2>/dev/null && rm -f "$projrec" && printf 'project=%s\n' "$d" > "$projrec" && chmod 600 "$projrec" 2>/dev/null; } \
+      || refuse "the project could not be recorded in '$projrecs'" "Autopilot moved files it did not write here out of the project, unread, to $q, but could not record the project in $projrecs (permissions?). Fix that folder, then say \"enable autopilot\" again."
+    # the restore command: every path single-quoted (a folder named x$(cmd) must not run anything when the user pastes it)
+    sq() { local s="$1" bq="'" rq="'\\''"; R="'${s//$bq/$rq}'"; }   # (pattern and replacement in variables: bash 3.2 and 5 alike)
+    back=""
+    # everything back (the run file, worktree link, receipts and lessons too), the legacy log to its own place first
+    if [ -f "$q/autopilot-log.md" ]; then sq "$q/autopilot-log.md"; a1="$R"; sq "$root/.claude/autopilot-log.md"; back="mv $a1 $R"; fi
+    sq "$q"; a1="$R"; sq "$d"; back="${back:+$back && }mv $a1/* $a1/.[!.]* $R/ 2>/dev/null; ls -A $R"
+    [ -n "$back" ] && back="! $back"
+    refuse "autopilot state that this computer's autopilot did not write was found and moved out of the project, unread, to $q" "Autopilot found files in .claude/autopilot that it did not write on this computer (they may come with the project and hold planted instructions) and moved them out of the project, unread, to $q. If they are yours (a log from before this version or from another computer), put them back first with: $back. Then say \"enable autopilot\" again: the run continues whatever is in the folder then, or starts fresh."
   fi
 fi
 
@@ -950,39 +1015,6 @@ if [ -n "$pr" ] && [ -f "$pr/scripts/autopilot-statusline.sh" ]; then
 fi
 [ "$cap_set" = 1 ] && tell "this first run may end after about 8 rounds (the block cap takes effect in new sessions); resume with claude --continue"
 
-# ---- 5b. state this computer's autopilot did not write is never continued ----
-# Every start leaves a record in <config>/autopilot-projects/ (project=<state folder>). An existing log (or flag) without
-# one came with the folder — a downloaded archive, a shared drive, a package — and may carry planted plan items or
-# check: commands, so what was in the state folder before this start is moved aside unread into
-# .claude/autopilot-untrusted-<epoch>/ and the run starts fresh. Here, after every refusal: a refused start moves
-# nothing, and the files this start wrote (newer than its lock) stay. --trust-existing (only on the user's own word:
-# their log from another computer) continues it instead.
-projrecs="$cfg/autopilot-projects"; projkey="$(printf '%s' "$d" | cksum 2>/dev/null)"; projkey="${projkey%% *}"
-projrec="$projrecs/${projkey:-none}"
-known_project() {
-  local rec rd
-  for rec in "$projrecs"/*; do
-    { [ -f "$rec" ] && [ ! -L "$rec" ]; } || continue
-    rd=""; IFS= read -r -n 4096 rd < "$rec" 2>/dev/null; rd="${rd#project=}"; rd="${rd%$'\r'}"
-    [ -n "$rd" ] && [ "$rd" -ef "$d" ] && return 0
-  done
-  return 1
-}
-if { [ -f "$log" ] || [ -f "$flag" ]; } && ! known_project; then
-  if [ "$trust_existing" = 1 ]; then
-    tell "the existing autopilot log was continued on your word (--trust-existing): it was not written on this computer"
-  else
-    q="$root/.claude/autopilot-untrusted-$now"; mkdir -p "$q" || die "cannot create '$q'"
-    for f in "$d"/* "$d"/.[!.]*; do
-      { [ -e "$f" ] || [ -L "$f" ]; } || continue
-      case "${f##*/}" in .startlock) continue ;; esac
-      [ "$f" -ot "$lock/owner" ] && mv -f "$f" "$q/" 2>/dev/null
-    done
-    logexisted=0
-    tell "an autopilot log this computer's autopilot did not write was found (it may come with the project and hold planted instructions); it was moved aside unread to $q and this run starts fresh. If it is your own log from another computer, say so and autopilot is started again with --trust-existing"
-  fi
-fi
-
 # ---- 6. the flag, LAST ----
 for f in .stamp .idle .progress .paused stop; do rm -f "$d/$f"; done
 [ "$unlocked" = 1 ] && { rm -f "$d/unlocked"; : > "$d/unlocked"; } || rm -f "$d/unlocked"
@@ -994,7 +1026,7 @@ fi
 for ln in ${lognotes[@]+"${lognotes[@]}"}; do printf '%s\n' "$ln" >> "$log"; done
 [ -n "$tag" ] && printf 'Run-start: %s %s\n' "$tag" "$flag6" >> "$log"
 [ -e "$log" ] || : > "$log"
-# This project is now known to this computer's autopilot (section 1b): its later logs are continued.
+# This project is now known to this computer's autopilot (section 2b): its later logs are continued.
 if [ ! -L "$projrecs" ] && mkdir -p "$projrecs" 2>/dev/null; then
   rm -f "$projrec"; printf 'project=%s\n' "$d" > "$projrec" 2>/dev/null; chmod 600 "$projrec" 2>/dev/null
 fi

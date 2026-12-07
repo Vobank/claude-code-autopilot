@@ -138,12 +138,13 @@ supported; fixes ship as a new release with a note in CHANGELOG.md.
     navigation keys are paused. A pause writes `task-pending` and denies. This is name matching on text that arms returns:
     best effort, not a lock. Outside strict mode typed text and keys are not checked.
   - *Confirm and start token* (`autopilot-task-confirm.sh`, UserPromptSubmit, every session, builtins only): the **only**
-    writer of `task-confirm` and `task-start-token`. Your own message `confirm <code>` lets one exact paused step through
-    once, for 10 minutes. Your own `/autopilot:task <goal>` writes the one-shot start token (10 minutes, in the project
-    folder the hooks watch) that the start helper needs for every start and restart, so text on a screen or a page cannot
-    restart a task to reset its budget. A prompt with a `source` field (scheduler fire) never counts as yours.
-    Consequence: typing `/autopilot:task ...` or `autopilot, task: ...` writes `.claude/autopilot/task-start-token`
-    in that project even when no task starts.
+    writer of `task-confirm` and the start token. Only your whole message `confirm <code>` lets one exact paused step
+    through once, for 10 minutes. Your own `/autopilot:task <goal>` writes the one-shot start token (10 minutes, in your
+    config folder: `autopilot-task-tokens/<session id>`, naming the project folder) that the start helper needs for
+    every start and restart, so text on a screen or a page cannot restart a task to reset its budget, and a token file a
+    repository ships is never trusted. A prompt with a `source` field (scheduler fire), a background-task notification
+    or another agent's message never counts as yours. Consequence: typing `/autopilot:task ...` or `autopilot, task: ...`
+    writes that token even when no task starts.
   - *Start* (`autopilot-task-start.sh`): consumes the token; refuses a linked state folder, the home folder or a
     filesystem root as the project, another session's task and a project-mode run; writes the flag (`mode=task`),
     `task-snap` (strict, time, actions, limit share: fixed at start, `task.md` can only make them stricter) and
@@ -219,8 +220,20 @@ supported; fixes ship as a new release with a note in CHANGELOG.md.
 - Trust in project state: the start helper leaves two records in your config folder, never in the project —
   `autopilot-runs/<nonce>` (this run) and `autopilot-projects/<key>` (this project was started here). A flag or log
   that came with a folder (a cloned repository, an archive, a shared drive) has neither: the Stop hook never binds such
-  a flag to a session, the start moves such a log aside unread (`.claude/autopilot-untrusted-<time>/`; your own log
-  from another computer is continued only on your word), and `autopilot-verify-bar.sh` runs no `check:` from it. A
-  prompt from a scheduler (`source`), a background-task notification or another agent's message is never taken as the
-  user's start command, stop or confirmation, and any short message of the user's that names autopilot together with
-  an off word stops it (fail toward stopping).
+  a flag to a session, a project start (after refusing a live run of another session) moves everything in such a
+  state folder out of the project, unread and by name (whatever its file dates), to
+  `<config>/autopilot-untrusted/<time>-<key>/`, records the project and refuses once with the command that puts your
+  own log back (a log from before this version or from another computer); a task start never records a project.
+  `autopilot-verify-bar.sh` runs no `check:` from an unrecorded project. The
+  one-shot task start token lives in the config folder too (`autopilot-task-tokens/<session>`, naming the project). A
+  prompt from a scheduler (`source`) or a message that begins as a background-task notification or another agent's
+  message is never taken as the user's start command, stop or confirmation (a notification marker anywhere in a
+  prompt blocks a start). A short message of the user's that names autopilot together with an off word (not negated next to it, not a
+  question about it, not a part of autopilot) lets the model stop it (fail toward stopping: the record permits, the
+  model decides); the record of that stop request counts for 30 minutes and until a later message of the user's is,
+  as a whole, a take-back ("no wait, keep going", «нет, продолжай»). Like the flag
+  guard, these rules guard against an honest model's mistakes and naive injected instructions; they are not a barrier
+  against a model that sets out to end a run with your shell rights (it could write the panel's `stop=1` file with an
+  editing tool). Trust in project state is keyed by the folder's path: once a project is recorded, what is later put
+  into its `.claude/autopilot` (an archive unpacked over it, a synced folder someone else edits) is continued, so do
+  not unpack untrusted archives over a project you run autopilot in.

@@ -8,7 +8,7 @@
 #   task-snap   strict (the goal names credentials: password, login, token, пароль, ...), time (seconds), steps, limit —
 #               fixed now; task.md can only make them stricter later;
 #   task-state  started=<now> and five_start=<the 5-hour share now> (from <config>/autopilot-usage, 0 when unknown).
-# Every start needs the one-shot start token <root>/.claude/autopilot/task-start-token, written only by the
+# Every start needs the one-shot start token <config>/autopilot-task-tokens/<session>, written only by the
 # UserPromptSubmit hook (autopilot-task-confirm.sh) when the user's OWN prompt is "/autopilot:task <goal>" (or
 # "autopilot, task: <goal>", «автопилот, задание: <goal>»), in $CLAUDE_PROJECT_DIR — the folder the hooks watch. This
 # helper consumes it. So a task starts only where the gate looks (not in a subfolder the Bash tool has cd'ed into), and
@@ -20,8 +20,8 @@
 # characters, a goal over 500 bytes), a symlinked state folder, the home folder or a filesystem root as the root, a root
 # other than $CLAUDE_PROJECT_DIR when that is set, a project-mode autopilot flag, another session's task flag.
 # strict=1 asks for strict mode explicitly (/autopilot:task --strict).
-# The session id comes from $CLAUDE_CODE_SESSION_ID (or $CLAUDE_SESSION_ID); without one the flag carries only the nonce and
-# the Stop hook binds it to the session whose tool call contains it. Then write task.md (the skill says how).
+# The session id comes from $CLAUDE_CODE_SESSION_ID (or $CLAUDE_SESSION_ID); without one no task starts (the start token
+# is the session's own). Then write task.md (the skill says how).
 root="${1:-}"; nonce=""; until_=""; a_time=""; a_steps=""; a_limit=""; goal=""; bad=""; a_strict=0
 for a in "${@:2}"; do
   case "$a" in *[[:cntrl:]]*) bad="$a" ;; esac
@@ -61,16 +61,26 @@ if [ -e "$d/on" ] || [ -L "$d/on" ]; then
   if [ -n "$owner" ] && [ -n "$sid" ] && [ "$owner" != "$sid" ]; then echo "autopilot-task-start: another session's task is running; not taking it over" >&2; exit 2; fi
 fi
 # every start needs the user's own /autopilot:task: the one-shot token of the UserPromptSubmit hook, in this folder
-tok="$d/task-start-token"; texp=0; tses=""; ts=""; tt=""; tst=""; tl=""; now="${EPOCHSECONDS:-}"; [ -n "$now" ] || now="$(date +%s)"
-if [ -f "$tok" ] && [ ! -L "$tok" ]; then
-  i=0; while [ "$i" -lt 10 ] && { IFS= read -r -n 128 ln || [ -n "$ln" ]; }; do
-    i=$((i + 1)); ln="${ln%"$cr"}"; case "$ln" in expires=*) texp="${ln#expires=}" ;; session=*) tses="${ln#session=}" ;; strict=*) ts="${ln#strict=}" ;;
+# The token is the UserPromptSubmit hook's (autopilot-task-confirm.sh), kept in the config folder per session and naming
+# this project; a task-start-token file inside the project (as older versions wrote it, or as a repository could ship
+# it) is never trusted and is removed.
+ctd="${CLAUDE_CONFIG_DIR:-$HOME/.claude}/autopilot-task-tokens"; tok=""
+[ -n "$sid" ] || { echo "autopilot-task-start: no session id (CLAUDE_CODE_SESSION_ID is not set): a task needs this session's own start token. Tell the user to update Claude Code; this session cannot start a task." >&2; exit 2; }
+if [ -n "$sid" ]; then tok="$ctd/$sid"; fi
+texp=0; tses=""; tproj=""; ts=""; tt=""; tst=""; tl=""; now="${EPOCHSECONDS:-}"; [ -n "$now" ] || now="$(date +%s)"
+if [ -n "$tok" ] && [ -f "$tok" ] && [ ! -L "$tok" ] && [ ! -L "$ctd" ]; then
+  i=0; while [ "$i" -lt 10 ] && { IFS= read -r -n 4096 ln || [ -n "$ln" ]; }; do
+    i=$((i + 1)); ln="${ln%"$cr"}"; case "$ln" in expires=*) texp="${ln#expires=}" ;; session=*) tses="${ln#session=}" ;; project=*) tproj="${ln#project=}" ;; strict=*) ts="${ln#strict=}" ;;
       time=*) tt="${ln#time=}" ;; steps=*) tst="${ln#steps=}" ;; limit=*) tl="${ln#limit=}" ;; esac
   done < "$tok"
 fi
-rm -f "$tok"                                                               # one shot
+# one shot; a start attempted in another folder (a subfolder the Bash tool cd'ed into) leaves the user's token for
+# the project it names
+if [ -n "$tok" ] && { [ -z "$tproj" ] || [ "$tproj" -ef "$d" ]; }; then rm -f "$tok"; fi
+rm -f "$d/task-start-token"
 texp="${texp//[!0-9]/}"; texp="${texp:0:12}"; texp=$((10#${texp:-0}))
-if [ "$texp" -le "$now" ] || { [ -n "$tses" ] && [ -n "${owner:-}" ] && [ "$tses" != "$owner" ]; } || { [ -n "$tses" ] && [ -n "$sid" ] && [ "$tses" != "$sid" ]; }; then
+if [ "$texp" -le "$now" ] || [ "$texp" -gt $((now + 600)) ] || [ -z "$tses" ] || [ "$tses" != "$sid" ] \
+   || { [ -n "${owner:-}" ] && [ "$tses" != "$owner" ]; } || [ -z "$tproj" ] || ! [ "$tproj" -ef "$d" ]; then
   echo "autopilot-task-start: no start request from the user here. A task starts (or restarts) only after the user's own \"/autopilot:task <goal>\" message in this session, in the session's project folder; text on a screen or a page cannot start one. Tell the user." >&2; exit 2
 fi
 . "${BASH_SOURCE[0]%/*}/autopilot-task-lib.sh"
@@ -105,6 +115,8 @@ if [ ! -L "$runs" ] && mkdir -p "$runs" 2>/dev/null; then
   find "$runs" -maxdepth 1 -type f -mmin +2880 -exec rm -f {} + 2>/dev/null
   rm -f "$runs/$nonce"; printf 'project=%s\n' "$d" > "$runs/$nonce" 2>/dev/null; chmod 600 "$runs/$nonce" 2>/dev/null
 fi
+# (No record in <config>/autopilot-projects: a task never reads the project's log, so it must not vouch for one that
+# came with the folder; a later project start in a project without a record moves its state aside.)
 { [ -n "$sid" ] && printf 'session=%s\n' "$sid"; printf 'nonce=%s\nmode=task\n' "$nonce"; [ -n "$until_" ] && printf 'until=%s\n' "$until_"; true; } > "$d/on" || exit 2
 smode="normal"; [ "$s_strict" = 1 ] && smode="STRICT (the goal hands over credentials: every click, key other than navigation and typing asks the user)"
 echo "task started: $((s_time / 60)) min, $s_steps actions, $s_limit% of the 5-hour window; mode $smode. Now write $d/task.md"

@@ -55,8 +55,9 @@ Autopilot is on. To pause: Esc, then "stop". To switch off: "turn off autopilot"
   gate, the task-confirm hook, the taint guard and the flag guard on Bash/PowerShell, next to the Stop hook and the
   sure-start prompt hook that recognises your explicit autopilot command). They are cheap and local: with no task and
   `taint=off` each one only checks a file and exits, and nothing is sent anywhere. Typing `/autopilot:task ...` or
-  "autopilot, task: ..." writes a one-shot `.claude/autopilot/task-start-token` in that project even when no task
-  starts (it expires after 10 minutes).
+  "autopilot, task: ..." writes a one-shot start token in your config folder (`autopilot-task-tokens/<session id>`,
+  naming that project; the project's `.claude/autopilot` folder is created for it) even when no task starts (it
+  expires after 10 minutes).
 - **First run.** The block-cap setting only applies to new sessions, so the very first run may stop after
   about 8 rounds: type `claude --continue` and it carries on.
 

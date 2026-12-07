@@ -1041,6 +1041,13 @@ fivecap() {   # fivecap <five reset epoch>: sets lim5
 # session (the prompt hook's record <config>/autopilot-stopreq/<session id>) counts: stopreq=1. Any other stop file
 # was written by the model on its own and is removed. Only the owner session gets here; project runs and tasks alike.
 ureqf="$cfgdir/autopilot-stopreq/$sid"
+# The record counts for 30 minutes (at= is when the user wrote it): an old record, left by a message long ago, is
+# removed instead of letting the model end a later run whenever it likes.
+if [ -n "$sid" ] && [ -f "$ureqf" ] && [ ! -L "$ureqf" ]; then
+  ua=""; while IFS= read -r -n 64 ln || [ -n "$ln" ]; do case "$ln" in at=*) ua="${ln#at=}" ;; esac; done < "$ureqf"
+  digits "$ua"; ua="$R"
+  if [ -z "$ua" ] || [ $((now - ua)) -gt 1800 ] || [ $((ua - now)) -gt 60 ]; then rm -f "$ureqf" 2>/dev/null; fi
+fi
 # Convergence (SKILL section 6) is the model's one own exit, and it is checked here, not taken on its word: a stop file
 # reading "converged" counts only when the last strict review recorded in this run (autopilot-receipt.py review, in
 # receipt-log.jsonl) says exactly "nits only", at HEAD, a commit made in this run (after the run's start tag). The record
@@ -1217,10 +1224,12 @@ if top="$(git_ -C "$groot" rev-parse --show-toplevel 2>/dev/null)" && [ -n "$top
   # `git status` runs a repository's clean filters (filter.<x>.clean/process) on changed files: a .git/config that came
   # with a downloaded folder could run its own command on every stop. With such a filter in the local config, progress
   # is not measured through git (the log still counts).
-  if [ -n "$top" ] && git_ -C "$groot" config --local --get-regexp '^filter\..*\.(clean|process)$' >/dev/null 2>&1; then top=""; fi
+  # Includes are followed (include.path / includeIf would hide a filter from a plain --local read), and the worktree's
+  # own config counts too; submodules (their own configs) are never entered by the status below.
+  if [ -n "$top" ] && { git_ -C "$groot" config --local --includes --get-regexp '^filter\..*\.(clean|process)$' >/dev/null 2>&1        || git_ -C "$groot" config --worktree --includes --get-regexp '^filter\..*\.(clean|process)$' >/dev/null 2>&1; }; then top=""; fi
 fi
 if [ -n "$top" ] && st="$(mktemp "$d/.status.XXXXXX" 2>/dev/null)"; then
-  git_ --no-optional-locks -C "$groot" status --porcelain=v2 --branch -z --untracked-files=all \
+  git_ --no-optional-locks -C "$groot" status --porcelain=v2 --branch -z --untracked-files=all --ignore-submodules=all \
     -- . ':(exclude).claude/autopilot' > "$st" 2>/dev/null
   gitst="git $(cksum < "$st")"; skip=0; n=0
   { IFS= read -r -d '' fhead || :; } < "$st"   # the flight recorder's HEAD: "# branch.oid <sha>", builtins only
@@ -1316,7 +1325,7 @@ if [ "$idle" = 0 ] && [ -n "$gitst" ] && [ -n "$rtag" ] && [ ! -L "$d/.churn" ];
   echo "$cn $clast $rtag" > "$d/.churn" 2>/dev/null
 fi
 
-block "AUTOPILOT IS ON: the user has not switched it off, so do not end your turn. They asked to switch it off ('turn off autopilot' / «выключи автопилот» / /autopilot:stop, or a message of theirs naming autopilot with an off word) → section 9 of the autopilot skill (a bare stop/стоп only pauses: end the answer); a question → answer from the log and go on. Otherwise: the most valuable unfinished item in $logref (empty plan: strict review), build it, verify it for real against the quality gates, log it, commit only your files (rules forgotten after a compaction: reopen the autopilot skill). No questions, no reports, never say 'done' — the one exit is the Convergence rule of section 6 (write 'converged' to the stop file; the hook checks the recorded review). $flagref$convnote$wtnote$wtfix$limnote$dbnote$burnnote$churnnote"
+block "AUTOPILOT IS ON: the user has not switched it off, so do not end your turn. They asked to switch it off ('turn off autopilot' / «выключи автопилот» / /autopilot:stop, or a message of theirs asking to switch autopilot off; if the hook refuses your stop, ask them to type /autopilot:stop) → section 9 of the autopilot skill (a bare stop/стоп only pauses: end the answer); a question → answer from the log and go on. Otherwise: the most valuable unfinished item in $logref (empty plan: strict review), build it, verify it for real against the quality gates, log it, commit only your files (rules forgotten after a compaction: reopen the autopilot skill). No questions, no reports, never say 'done' — the one exit is the Convergence rule of section 6 (write 'converged' to the stop file; the hook checks the recorded review). $flagref$convnote$wtnote$wtfix$limnote$dbnote$burnnote$churnnote"
 ```
 <!-- end: scripts/autopilot-stop.sh -->
 

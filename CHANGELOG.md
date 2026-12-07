@@ -10,18 +10,45 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions follo
   outside the project (`<config>/autopilot-runs/<nonce>`); the Stop hook binds an unowned flag to a session only with
   that record for this very folder (the nonce in a transcript is no longer enough), and the task gate and the taint
   guard ignore an unowned task flag without it. The standalone (no plugin) start writes the same record.
-- A log that came with a folder is not continued: every start leaves `<config>/autopilot-projects/<key>`; a log or flag
-  without it is moved aside unread to `.claude/autopilot-untrusted-<time>/` (`--trust-existing` continues your own log
-  from another computer, on your word), and `autopilot-verify-bar.sh` runs no `check:` of a project not started here.
+- A log that came with a folder is not continued: every project start leaves `<config>/autopilot-projects/<key>`. In a
+  project without it, once the other-session check has passed (a live run of another session is refused, never moved),
+  everything in `.claude/autopilot` but task files and hook bookkeeping is moved out of the project, unread and by name (whatever its file dates: macOS
+  keeps them to the second), to `<config>/autopilot-untrusted/<time>-<key>/`; the project is recorded and this start is
+  refused with the command that puts it all back. The next start continues whatever is then in the folder, or starts
+  fresh. `--trust-existing` is gone. **Upgrading:** 2.2.1 and older left no such record, so the first start in a
+  project you ran before does this once. A task start does not record the project (a task never reads the log, so it
+  must not vouch for one). `autopilot-verify-bar.sh` runs no `check:` of a project not started here.
 - Not the user, not a command: a scheduler fire (`source`), a background-task notification or another agent's message
   never records a start command, never clears the taint guard and never confirms a paused task step; a task step is
-  confirmed only by a whole message `confirm <code>`.
-- Fail toward stopping: any short message of the user's that names autopilot with an off word ("stop the autopilot now
-  please", «автопилот, хватит») is a stop request, not only the exact phrases; questions, "don't stop" and start
-  commands are not. The Stop hook no longer asks the model to have the user repeat the exact phrase.
-- `git status` is skipped when the repository's local config defines a clean filter (it would run on status).
-- Taint guard: cloning or pulling a repository and installing or running packages (`git clone/pull/fetch`, `pip`,
-  `npx`, `uvx`, `npm install`, `go install`, `cargo install`, ...) count as reading outside content.
+  confirmed only by a whole message `confirm <code>`. The one-shot task start token moved from the project
+  (`.claude/autopilot/task-start-token`, which a repository could ship) to `<config>/autopilot-task-tokens/<session>`,
+  naming the project; a start attempted in another folder leaves it for that project.
+- Fail toward stopping: a short message of the user's that names autopilot together with an off word is a stop
+  request, not only the exact phrases ("great work, stop autopilot, I'm going to sleep", "can you stop autopilot
+  please?", «выключи уже этот автопилот», «пора выключать автопилот»). The record only permits the model to switch
+  off; the model still reads the message and decides, so an unneeded record ("autopilot, stop asking questions")
+  costs little, while a missed stop would keep a run going that the user wants ended. Not when the off word is
+  negated next to autopilot ("don't stop autopilot", "never, ever stop the autopilot", «не выключай автопилот»), the
+  sentence with it is a question rather than a request ("autopilot off? no, keep it on", "how do I turn off
+  autopilot?"), the words name a part of autopilot (`autopilot-stop.sh`, "the autopilot stop hook", "the autopilot
+  server", «стоп-хук»), it tells how («как выключить автопилот»), the first sentence is a start command, it is a
+  quote ("> stop autopilot"), another session's run is on, or the message begins as a notification or an agent's
+  message (also after spaces or new lines). "pause autopilot" and «приостанови автопилот» pause. Phone apostrophes
+  (’) are read as '. The user's stop record counts for 30 minutes (Stop hook and flag guard) and until a later
+  message of theirs that is, as a whole, a take-back ("no wait, keep going", "don't stop", «нет, продолжай»); other
+  replies while the model switches off ("wait, push the branch first") leave it. The flag guard denies commands that
+  touch the user's records (`autopilot-stopreq`, `autopilot-task-tokens`) and the model's own writes of the panel's
+  `stop=1` (stop file or flag) without the user's stop. The Stop hook no longer asks the model to have the user repeat
+  the exact phrase; if it refuses a stop, the model asks the user to type `/autopilot:stop`.
+- `git status` is skipped when the repository's local or worktree config defines a clean filter, also behind
+  `include.path` / `includeIf` (it would run on status); submodules are not entered.
+- Taint guard: cloning or pulling a repository and installing or running packages (`git clone/pull/fetch`,
+  `git subtree pull`, `gh repo clone`, `pip`, `python -m pip`, `pipx`, `npx`, `uvx`, `npm install/ci`, `bun add`,
+  `docker run/pull`, `go install`, `go run x@v`, `cargo install`, `gh pr checkout`, `npm create/init`, `deno run`,
+  `uv run --with`, `poetry add`, `composer require`, `brew install`, ...) count as reading outside content wherever a command starts:
+  after `sudo`/`env`/`timeout`/`xargs` and `VAR=value`, after `then`/`do`/`if`/`!`/`eval`, inside `bash -c`/`sh -lc` and
+  `find -exec`, through a path or as `.cmd`/`.exe`, and with git's own options (`git -C dir -c k=v clone`); the words
+  inside a commit message or a grep pattern do not.
 - CI: every action pinned to a commit SHA; the Android build has read-only permissions and only a separate job may
   attach the APK to a release; a release APK without the release key fails instead of falling back to a debug key;
   the signing secrets are passed by name, the release tag through the environment.

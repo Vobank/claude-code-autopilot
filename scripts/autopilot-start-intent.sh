@@ -95,11 +95,15 @@ re='^((\\.|[^"\\])*)'; [[ $rest =~ $re ]]; p="${BASH_REMATCH[1]}"
 pwhole=""; [ "${rest:${#BASH_REMATCH[0]}:1}" = '"' ] && pwhole=1   # the whole prompt was read (it ends within 700 bytes)
 # Not the user: a scheduler fire (Claude Code adds "source"), a background-task notification, another agent's or
 # session's message. Such a prompt never starts autopilot and never counts as the user's stop.
-notuser=""
-re='"source"[[:space:]]*:[[:space:]]*[^[:space:]]'; [[ $hd =~ $re ]] && notuser=1
-case "$hd" in *'<agent-message'*|*'<task-notification'*|*'"prompt":"Another Claude session'*|*'[SYSTEM NOTIFICATION'*) notuser=1 ;; esac
+notuser=""; notstart=""
+re='"source"[[:space:]]*:[[:space:]]*[^[:space:]]'; [[ $input =~ $re ]] && { notuser=1; notstart=1; }   # anywhere in the input
+# a notification or an agent's message: for a start, anywhere in it (fail safe); for the user's stop, only when the
+# message begins with one, below (a user who pastes such text later in the message still stops autopilot)
+case "$hd" in *'<agent-message'*|*'<task-notification'*|*'"prompt":"Another Claude session'*|*'[SYSTEM NOTIFICATION'*) notstart=1 ;; esac
 p="${p//\\r\\n/. }"; p="${p//\\n/. }"; p="${p//\\r/ }"; p="${p//\\t/ }"; p="${p//\\\"/\"}"; p="${p//\\\\/\\}"
 p="${p#"${p%%[![:space:].]*}"}"; p="${p:0:300}"   # (a leading new line became ". ")
+# (checked after the leading spaces and new lines are gone: " <task-notification>" is one too)
+case "$p" in '<task-notification'*|'<agent-message'*|'Another Claude session'*|'[SYSTEM NOTIFICATION'*) notuser=1 ;; esac
 p="${p//für/fuer}"; p="${p//Für/Fuer}"; p="${p//FÜR/FUER}"   # German "für" without a non-ASCII regex
 # typographic signs as ASCII (smart punctuation on phones, Russian quotes): … « » “ ” „ — – ‑ and a no-break space
 p="${p//…/...}"; p="${p//«/\"}"; p="${p//»/\"}"; p="${p//“/\"}"; p="${p//”/\"}"; p="${p//„/\"}"
@@ -151,6 +155,20 @@ asks() {   # asks <text>: does the argument end with "?" ("/autopilot status?", 
 # «спасибо»). Not a question ("turn off autopilot?"), and a bare "stop"/«стоп» only pauses. Recorded per session in <config>/autopilot-stopreq/<session id>; the flag guard and the
 # Stop hook honour a stop file written by the model only with this record (the panel's and phone's stop=1 need none).
 sd="$cfg/autopilot-stopreq"
+# A later message of the user's own that is, as a whole, a take-back ("no wait, keep going", "don't stop",
+# «нет, продолжай», «не выключай») withdraws an earlier stop request: the model may not use it any more. Any other
+# message leaves it: replies while the model is switching off ("wait, push the branch first", "continue with the
+# summary") are not a take-back. A stop below writes it again.
+if [ -z "$notuser" ] && { [ -f "$sd/$sid" ] || [ -L "$sd/$sid" ]; }; then
+  sq_="'"; x="${p//$'\xe2\x80\x99'/$sq_}"; x="${x%"${x##*[![:space:][:punct:]]}"}"; wk=""
+  kp='(keep[[:space:]]+(going|working|it[[:space:]]+on)|go[[:space:]]+on|carry[[:space:]]+on|resume|continue|don.?t[[:space:]]+stop|do[[:space:]]+not[[:space:]]+stop|(i[[:space:]]+)?changed[[:space:]]+my[[:space:]]+mind|just[[:space:]]+kidding)'
+  re="^((no|sorry|oh|ok|okay|wait|actually)[[:space:],!.-]+)*${kp}([[:space:],!.-]+(${kp}|please|then|autopilot|working|going|it))*\$"
+  shopt -s nocasematch; [[ $x =~ $re ]] && wk=1; shopt -u nocasematch
+  rk='(продолжай|Продолжай|ПРОДОЛЖАЙ|работай[[:space:]]+дальше|Работай[[:space:]]+дальше|не[[:space:]]+выключай|Не[[:space:]]+выключай|не[[:space:]]+останавливай(ся)?|Не[[:space:]]+останавливай(ся)?|не[[:space:]]+отключай|Не[[:space:]]+отключай|я[[:space:]]+передумал|Я[[:space:]]+передумал|передумал|Передумал|шучу|Шучу)'
+  re="^((нет|Нет|НЕТ|стой|Стой|ой|Ой|подожди|Подожди)[[:space:],!.-]+)*${rk}([[:space:],!.-]+(${rk}|работать|дальше|пожалуйста|автопилот|автопилота))*\$"
+  [[ $x =~ $re ]] && wk=1
+  [ -n "$wk" ] && rm -f "$sd/$sid" 2>/dev/null
+fi
 stopreq() {
   [ -L "$sd" ] && return 0
   mkdir -p "$sd" 2>/dev/null || return 0
@@ -208,26 +226,72 @@ case "$w" in   # explicit: the phrase names the autopilot (Cyrillic: lower case,
   стоп|Стоп|СТОП|стой|Стой|СТОЙ|хватит|Хватит|ХВАТИТ|пауза|Пауза|ПАУЗА|подожди|Подожди|ПОДОЖДИ) pause ;;
 esac
 case "$p" in "<command-"*"<command-name>/autopilot:stop</command-name>"*|"<command-"*"<command-name>autopilot:stop</command-name>"*) stopreq; miss ;; esac
-# Fail toward stopping: a short message of the user's own that names autopilot together with an off word ("stop the
-# autopilot now please", "I want you to stop autopilot", «автопилот, хватит, выключайся») is a stop request too, not
-# only the exact phrases above. Not when it is a question, says not to ("don't stop autopilot", «не выключай»), is a
-# start command, or is not the user (a scheduler fire, a notification or another agent's message).
-if [ -z "$isq" ] && [ -z "$notuser" ] && [ -n "$pwhole" ] && [ "${#p}" -le 200 ]; then
-  nm=""; case "$p" in *[Aa]utopilot*|*AUTOPILOT*|*автопилот*|*Автопилот*|*АВТОПИЛОТ*) nm=1 ;; esac
-  off=""; neg=""; st=""
-  reoff='(^|[^[:alnum:]_])(stop|disable|deactivate|kill|halt|quit|cancel|(turn|switch|shut)[[:space:]]+(it[[:space:]]+)?(off|down)|off)([^[:alnum:]_]|$)'
-  reneg='(^|[^[:alnum:]_])(don.?t|dont|do[[:space:]]+not|never|keep)([^[:alnum:]_]|$)'
-  rest_='(^|[^[:alnum:]_/])(enable|start|turn[[:space:]]+on|switch[[:space:]]+on|resume|continue)([^[:alnum:]_]|$)'
-  restsl='^/(autopilot:)?autopilot([[:space:]]|$)'
+# Fail toward stopping: beyond the exact phrases above, a short message of the user's own that names autopilot together
+# with an off word is a stop request ("great work, stop autopilot, I'm going to sleep", «выключи уже этот автопилот»,
+# «пора выключать автопилот», "autopilot, enough"). The record only PERMITS the model to switch off (the flag guard and
+# the Stop hook honour its stop file with it); the model still reads the message and decides, so an unneeded record
+# ("autopilot, stop asking questions") costs little, while a missed stop keeps a run going that the user wants ended.
+# Not when the off word is negated next to autopilot ("don't stop autopilot", "never, ever stop the autopilot", «не
+# выключай автопилот»), the sentence with it is a question rather than a request ("autopilot off? no, keep it on",
+# "how do I turn off autopilot?"; "can you stop autopilot please?" counts), the words name a part of autopilot
+# (autopilot-stop.sh, "the autopilot stop hook", "the autopilot server", «стоп-хук», «сервер автопилота»), it tells how
+# («как выключить автопилот»), the first sentence is a start command, it asks for a pause ("pause autopilot",
+# «приостанови автопилот»: that pauses), it is a quote ("> stop autopilot"), the message is not the user's (a scheduler
+# fire, a notification, another agent) or no run of this session is on.
+if [ -z "$notuser" ] && [ -n "$pwhole" ] && ownrun; then
+  sq_="'"; ps_="${p//$'\xe2\x80\x99'/$sq_}"; ps_="${ps_//$'\xe2\x80\x98'/$sq_}"   # phone apostrophes ’ ‘ as ' (variable: bash 3.2 too)
+  # parts of autopilot are not autopilot: take them out first
+  ap='(the[[:space:]]+|your[[:space:]]+|this[[:space:]]+)?autopilot'
+  repart="${ap}([-.][[:alnum:]_][[:alnum:]_.-]*|[[:space:]]+(stop[[:space:]]+)?(hook|hooks|server|panel|script|scripts|code|repo|repository|tests?|command|commands|button|app|file|log|flag|feature|function|config|settings?|docs?|readme))([^[:alnum:]_]|\$)"
+  y="$ps_"; i=0
   shopt -s nocasematch
-  [[ $p =~ $reoff ]] && off=1
-  [[ $p =~ $reneg ]] && neg=1
-  { [[ $p =~ $rest_ ]] || [[ $p =~ $restsl ]]; } && st=1
+  while [ "$i" -lt 8 ] && [[ $y =~ $repart ]]; do y="${y/"${BASH_REMATCH[0]}"/ }"; i=$((i + 1)); done
   shopt -u nocasematch
-  case "$p" in *выключ*|*Выключ*|*ВЫКЛЮЧ*|*останов*|*Останов*|*ОСТАНОВ*|*отключ*|*Отключ*|*ОТКЛЮЧ*|*стоп*|*Стоп*|*СТОП*|*хватит*|*Хватит*|*ХВАТИТ*) off=1 ;; esac
-  case " $p" in *" не "*|*" Не "*|*" НЕ "*|*" не"[[:space:],]*|*"Не "*) neg=1 ;; esac
-  case " $p" in *" включи"*|*" Включи"*|*" ВКЛЮЧИ"*|*" запусти"*|*" Запусти"*|*" ЗАПУСТИ"*) st=1 ;; esac
-  [ -n "$nm" ] && [ -n "$off" ] && [ -z "$neg" ] && [ -z "$st" ] && { stopreq; miss; }
+  for n in стоп-хук Стоп-хук "сервер автопилот" "Сервер автопилот" "панель автопилот" "Панель автопилот" "хук автопилот" "Хук автопилот"; do y="${y//"$n"/ }"; done
+  nm=""; case "$y" in *[Aa]utopilot*|*AUTOPILOT*|*автопилот*|*Автопилот*|*АВТОПИЛОТ*) nm=1 ;; esac
+  if [ -n "$nm" ]; then
+    off=""; neg=""; st=""; pz=""
+    ov='(stop|disable|deactivate|disengage|terminate|abort|kill|halt|quit|cancel|end|exit|(turn|switch)[[:space:]]+(it[[:space:]]+)?off|shut[[:space:]]+(it[[:space:]]+)?down)'
+    reoff="(^|[^[:alnum:]_])(${ov}|off|enough|shut[[:space:]]+${ap}[[:space:]]+down)([^[:alnum:]_]|\$)"
+    # the negation reaches autopilot: "don't stop (the) autopilot", "don't let the autopilot stop", "never, ever stop it"
+    rn='(don.?t|dont|do[[:space:]]+not|never|nobody|no[[:space:]]+one|no[[:space:]]+need[[:space:]]+to|under[[:space:]]+no|no[[:space:]]+circumstances|mustn.?t|must[[:space:]]+not|shouldn.?t|should[[:space:]]+not|won.?t|can.?t|cannot|not)'
+    reneg="(^|[^[:alnum:]_])${rn},?([[:space:]]+[[:alpha:]]+){0,5}[[:space:]]+(${ov}[[:space:]]+${ap}|${ap}([[:space:]]+[[:alpha:]]+){0,1}[[:space:]]+(stop|end|quit|halt))"
+    rest_="(^|[^[:alnum:]_/])(enable|start|turn[[:space:]]+on|switch[[:space:]]+on|resume)[[:space:]]+${ap}([^[:alnum:]_]|\$)|^/(autopilot:)?autopilot([[:space:]]|\$)"
+    rpz="(^|[^[:alnum:]_])pause[[:space:]]+${ap}"
+    rpol="^((hey|ok|okay|so|claude|please)[[:space:],]+)*(((can|could|would|will)[[:space:]]+you)([[:space:]]+please)?[[:space:]]+(${ov}|shut)|please[[:space:]]+${ov})"
+    re='^(([^.!?;]|\.[^[:space:].!?;])*)'; [[ $y =~ $re ]]; s1="${BASH_REMATCH[1]}"   # the first sentence
+    shopt -s nocasematch
+    [[ $y =~ $reneg ]] && neg=1
+    [[ $s1 =~ $rest_ ]] && st=1
+    [[ $y =~ $rpz ]] && pz=1
+    shopt -u nocasematch
+    # each sentence: one with an off word that is not a question (or is a polite request) makes it a stop
+    rest2="$y"; k=0
+    while [ -n "$rest2" ] && [ "$k" -lt 6 ] && [ -z "$off" ]; do
+      k=$((k + 1)); re='^(([^.!?;]|\.[^[:space:].!?;])*)(.?)'; [[ $rest2 =~ $re ]] || break
+      c="${BASH_REMATCH[1]}"; t="${BASH_REMATCH[3]}"; rest2="${rest2:${#BASH_REMATCH[0]}}"; rest2="${rest2#"${rest2%%[![:space:].!?;]*}"}"
+      c="${c#"${c%%[![:space:]]*}"}"; [ -n "$c" ] || continue
+      ho=""; po=""
+      shopt -s nocasematch; [[ $c =~ $reoff ]] && ho=1; [[ $c =~ $rpol ]] && po=1; shopt -u nocasematch
+      case "$c" in *выключ*|*Выключ*|*ВЫКЛЮЧ*|*отключ*|*Отключ*|*ОТКЛЮЧ*|*останов*|*Останов*|*ОСТАНОВ*|*выруб*|*Выруб*|*ВЫРУБ*|*стоп*|*Стоп*|*СТОП*|*хватит*|*Хватит*|*ХВАТИТ*|*прекрат*|*Прекрат*|*прекращ*|*Прекращ*|*заверш*|*Заверш*|*законч*|*Законч*) ho=1 ;; esac
+      case "$c" in можешь*|Можешь*|сможешь*|Сможешь*|можно*|Можно*|пожалуйста*|Пожалуйста*) po=1 ;; esac
+      [ -n "$ho" ] || continue
+      { [ "$t" = "?" ] && [ -z "$po" ]; } && continue
+      off=1
+    done
+    # Russian negation that reaches autopilot: «не выключай автопилот», «не надо автопилот выключать»; how-to: «как выключить»
+    rrn='(не|Не|НЕ|нельзя|Нельзя|никто|Никто)'
+    rrs='(выключ|Выключ|отключ|Отключ|останов|Останов|останав|Останав|выруб|Выруб|прекрат|прекращ|заверш|законч)'
+    rrw='(автопилот|Автопилот|АВТОПИЛОТ)'
+    rreneg="(^|[[:space:],])${rrn}[[:space:]]+([^[:space:]]+[[:space:]]+){0,2}(${rrs}[^[:space:]]*[[:space:]]+([^[:space:]]+[[:space:]]+){0,1}${rrw}|${rrw}[^[:space:]]*[[:space:]]+([^[:space:]]+[[:space:]]+){0,1}${rrs})"
+    [[ $y =~ $rreneg ]] && neg=1
+    case "$y" in *"как выключ"*|*"Как выключ"*|*"как отключ"*|*"Как отключ"*|*"как останов"*|*"Как останов"*) neg=1 ;; esac
+    case " $s1" in *" включи автопилот"*|*" Включи автопилот"*|*" запусти автопилот"*|*" Запусти автопилот"*) st=1 ;; esac
+    case "$ps_" in *приостанов*|*Приостанов*|*ПРИОСТАНОВ*|*"на паузу"*|*"На паузу"*) pz=1 ;; esac
+    case "$ps_" in ">"*) st=1 ;; esac   # a quote ("> stop autopilot") is no request
+    if [ -n "$pz" ] && [ -z "$neg" ] && [ -z "$st" ]; then pause; fi
+    [ -n "$off" ] && [ -z "$neg" ] && [ -z "$st" ] && { stopreq; miss; }
+  fi
 fi
 # 1. the slash command, typed or expanded by Claude Code (a new line after it became ". ")
 shopt -s nocasematch
@@ -293,7 +357,7 @@ if [ "$hit" = 0 ]; then
   fi
 fi
 [ "$hit" = 1 ] || miss
-[ -z "$notuser" ] || miss   # a scheduler fire or a notification is not the user's own start command
+[ -z "$notstart" ] || miss   # a scheduler fire or a notification is not the user's own start command
 
 # Deadline: only right after the command
 now="${EPOCHSECONDS:-}"; [ -n "$now" ] || now="$(date +%s)"

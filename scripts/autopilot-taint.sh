@@ -419,7 +419,7 @@ mark)
       # inside a commit message, a grep pattern or a package name
       # Backslashes, quotes and ^ are dropped first (\curl, "curl", c""url all run curl)
       m2="${R//[\"\'^]/}"; m2="${m2//"$bs"/}"
-      wrap='(env|sudo|doas|xargs|exec|nohup|time|command|timeout|nice|ionice|busybox|stdbuf|setsid)'
+      wrap='(env|sudo|doas|xargs|exec|nohup|time|command|timeout|nice|ionice|busybox|stdbuf|setsid|parallel|corepack)'
       warg='(-[ug][[:space:]]+[^[:space:];&|]+|-[^[:space:]]*|[0-9][0-9a-z.]*|[a-z_][a-z0-9_]*=[^[:space:]]*)'
       rc='(^|[;&|(`{]|[[:space:]](then|do|else|elif)|\$\([[:space:]]*(which|command[[:space:]]+-v))[[:space:]]*('"$wrap([[:space:]]+$warg)*"'[[:space:]]+)?([^[:space:];&|]*/)?(curl|wget)(\.exe)?([[:space:]]|$|\))'
       # an interpreter's inline code (-c/-e/-command) that fetches
@@ -427,10 +427,16 @@ mark)
       rw='curl|wget|urllib|requests|fetch|httpx|http\.client|net/http|invoke-webrequest|invoke-restmethod|webclient|(^|[^[:alnum:]])(iwr|irm)([^[:alnum:]]|$)'
       # other ways a command brings outside content in: cloning or pulling a repository, installing or running a
       # package straight from a registry or a URL (its files, README and install scripts are someone else's text)
-      rf='(^|[;&|(`{]|[[:space:]])(git[[:space:]]+([^[:space:];&|]+[[:space:]]+){0,3}(clone|fetch|pull|submodule)|pip[0-9.]*[[:space:]]+(download|install)|uv[[:space:]]+(pip[[:space:]]+install|add|tool[[:space:]]+(run|install))|npx|uvx|bunx|pnpm[[:space:]]+dlx|npm[[:space:]]+(exec|install|i|add)|yarn[[:space:]]+(add|dlx)|go[[:space:]]+(get|install)|cargo[[:space:]]+install|gem[[:space:]]+install)([[:space:]]|$)'
+      # A command word: the start of a simple command (after ; & | ( { ` !, the keywords then/do/else/elif/if/while/
+      # until/eval/exec, an interpreter's -c/-lc with its code: bash -lc "git clone x", or find's -exec/-execdir), after VAR=value assignments and the same wrappers as curl above (sudo -u x,
+      # env A=1, timeout 60, xargs -n1, ...), with an optional path and .exe/.cmd; for git the subcommand is the first
+      # word after its options (-C dir, -c key=value): text in a commit message is not one.
+      rfs='((^|[;&|(`{!])[[:space:]]*((then|do|else|elif|if|while|until|eval|exec|time)[[:space:]]+)*|(^|[[:space:]/])(sh|bash|zsh|dash|ksh)(\.exe)?([[:space:]]+-[a-z]+)*[[:space:]]+-[a-z]*c[[:space:]]+|[[:space:]](-exec|-execdir)[[:space:]]+)([A-Za-z_][A-Za-z0-9_]*=[^[:space:]]*[[:space:]]+)*('"$wrap([[:space:]]+$warg)*"'[[:space:]]+)?([^[:space:];&|]*/)?'
+      rft='(git(\.exe)?([[:space:]]+(-[Cc][[:space:]]+[^[:space:];&|]+|--(git-dir|work-tree|namespace|exec-path|config-env)[[:space:]]+[^[:space:];&|]+|--?[a-z][a-z-]*(=[^[:space:];&|]*)?))*[[:space:]]+(clone|fetch|pull|submodule[[:space:]]+(update|add|init|sync)|subtree[[:space:]]+(add|pull|fetch)|remote[[:space:]]+update)|gh(\.exe)?[[:space:]]+(repo[[:space:]]+clone|pr[[:space:]]+checkout)|hg[[:space:]]+clone|svn[[:space:]]+(checkout|co|export)|pip[0-9.]*(\.exe)?[[:space:]]+(download|install)|(python[0-9.]*|py)(\.exe)?([[:space:]]+-[A-Za-z]+)*[[:space:]]+-m[[:space:]]+pip[0-9.]*[[:space:]]+(download|install)|pipx[[:space:]]+(install|run)|uv(\.exe)?[[:space:]]+(pip[[:space:]]+install|add|sync|tool[[:space:]]+(run|install)|run[[:space:]]+--with)|(npx|uvx|bunx|pnpx)(\.cmd|\.exe)?|pnpm[[:space:]]+(dlx|install|i|add)|npm(\.cmd)?[[:space:]]+(exec|install|i|ci|add|create|init)|yarn[[:space:]]+(add|dlx|install)|bun[[:space:]]+(add|install|i|x)|go[[:space:]]+(get|install|run[[:space:]]+[^[:space:];&|]*@[^[:space:];&|]*)|deno[[:space:]]+(run|install|add)|poetry[[:space:]]+(add|install)|composer[[:space:]]+(require|install|create-project)|brew[[:space:]]+(install|tap)|cargo[[:space:]]+install|gem[[:space:]]+install|docker[[:space:]]+(pull|run)|podman[[:space:]]+(pull|run))([[:space:]]|$|;|&|\|)'
+      rf="${rfs}${rft}"
       case " $m2 " in
         *invoke-webrequest*|*invoke-restmethod*|*" iwr "*|*" irm "*|*webclient*|*bitstransfer*|*bitsadmin*|*"certutil"*"urlcache"*) kind="web content" ;;
-        *) if [[ $m2 =~ $rc ]] || [[ " $m2 " =~ $re ]] || [[ " $m2 " =~ $rf ]] || { [[ " $m2 " =~ $ri ]] && [[ $m2 =~ $rw ]]; }; then kind="web content"; else exit 0; fi ;;
+        *) if [[ $m2 =~ $rc ]] || [[ " $m2 " =~ $re ]] || [[ $m2 =~ $rf ]] || { [[ " $m2 " =~ $ri ]] && [[ $m2 =~ $rw ]]; }; then kind="web content"; else exit 0; fi ;;
       esac
       fi ;;
 

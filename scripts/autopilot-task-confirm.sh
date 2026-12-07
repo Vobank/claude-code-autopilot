@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
-# claude-code-autopilot v2.2.1 — UserPromptSubmit hook of task mode: the ONLY writer of task-confirm and task-start-token.
+# claude-code-autopilot v2.2.1 — UserPromptSubmit hook of task mode: the ONLY writer of task-confirm and of the start token
+# <config>/autopilot-task-tokens/<session>.
 # Input: hook JSON on stdin. A message counts as the USER's only when it has no `source` field: Claude Code adds `source`
 # (loop_wakeup, schedule_wakeup, ...) when the prompt is a scheduler fire (ScheduleWakeup, CronCreate, /loop), which the
 # model can arrange; any `source` is therefore treated as NOT the user (the gate also denies those scheduling tools).
@@ -11,7 +12,7 @@
 # 1. Resume stamp: a real user message closes the open wait in the hook-owned task-state (wait_at -> waited), so the
 #    waiting time is not counted against the budget; a wait of more than 12 hours ends the task as "abandoned".
 # 0. Start token (with or without a task): the user's own prompt "/autopilot:task <goal>" (or "autopilot, task: <goal>",
-#    «автопилот, задание: <goal>», with the colon and a goal) writes <state>/task-start-token (session, 10 minutes) in the
+#    «автопилот, задание: <goal>», with the colon and a goal) writes <config>/autopilot-task-tokens/<session> (project, 10 minutes) for the
 #    folder the hooks watch. The start helper needs it for every start (it consumes it); while a task flag exists the gate
 #    also lets the start helper through only with it.
 # 2. A paused step (the gate wrote <state>/task-pending: code, tool, hash, time, step) is resolved by this message:
@@ -23,13 +24,14 @@
 # Non-interactive prompts: UserPromptSubmit carries no field that tells a typed prompt from `claude -p` or an SDK prompt
 # (only `source` for scheduler fires). A second session (claude -p, a subagent) has another session id and is ignored;
 # within the task the model cannot start one: the gate denies the shell, Agent and the scheduling tools.
-# Reads/writes only <project>/.claude/autopilot/{on,task-state,task-pending,task-confirm,task-start-token}. Builtins only.
+# Reads/writes only <project>/.claude/autopilot/{on,task-state,task-pending,task-confirm} and the start token
+# <config>/autopilot-task-tokens/<session>. Builtins only.
 cr=$'\r'; nl=$'\n'; bom=$'\xef\xbb\xbf'
 LC_ALL=C
 # shellcheck disable=SC2034  # x only receives the drained input
 drain() { [ -t 0 ] && return 0; local x; if [ "${BASH_VERSINFO[0]:-3}" -ge 4 ]; then while IFS= read -r -N 262144 x; do :; done; else cat >/dev/null 2>&1; fi; }
 root="${CLAUDE_PROJECT_DIR:-$PWD}"; root="${root//\\//}"     # Windows backslashes become /
-d="$root/.claude/autopilot"; flag="$d/on"; pend="$d/task-pending"; conf="$d/task-confirm"; tks="$d/task-state"; tok="$d/task-start-token"
+d="$root/.claude/autopilot"; flag="$d/on"; pend="$d/task-pending"; conf="$d/task-confirm"; tks="$d/task-state"; tok="$d/task-start-token"   # (older versions' in-project token: removed, never written)
 { [ -L "$d" ] || [ -L "$root/.claude" ] || [ -L "$flag" ]; } && { drain; exit 0; }
 owner=""; fmode=""; i=0
 if [ -f "$flag" ]; then
@@ -61,8 +63,9 @@ re='"prompt"[[:space:]]*:[[:space:]]*"((\\.|[^"\\])*)"'; prompt=""; [[ $hd =~ $r
 
 # 0. start token, with or without a task: the user's own command that starts a task, with a goal after it
 #    (/autopilot:task <goal>, "autopilot, task: <goal>", «автопилот, задание: <goal>»; a question about a task is none).
-#    It lands in ${CLAUDE_PROJECT_DIR}/.claude/autopilot — the folder the hooks watch — and the start helper requires it
-#    there (first start too), so a task can only ever start where the gate looks, and only from the user's own prompt.
+#    It lands in <config>/autopilot-task-tokens/<session> naming ${CLAUDE_PROJECT_DIR}/.claude/autopilot — the folder the
+#    hooks watch (created here, so the start helper can compare it) — and the start helper requires it for that folder
+#    (first start too), so a task can only ever start where the gate looks, and only from the user's own prompt.
 p0="${prompt#"${prompt%%[![:space:]]*}"}"; p0="${p0:0:120}"
 shopt -s nocasematch
 sre='^(/autopilot:task[[:space:]]+[^[:space:]]|autopilot[[:space:],]*task[[:space:]]*:[[:space:]]*[^[:space:]])'
@@ -96,8 +99,11 @@ if [ "$st" = 1 ]; then
   [[ $ut =~ $re ]] && { tk_digits "${BASH_REMATCH[1]}"; ulim="${R:-0}"; [ "$ulim" -gt 0 ] || ulim=1; }
   shopt -u nocasematch
   [ -d "$d" ] || mkdir -p "$d" 2>/dev/null
-  if [ -d "$d" ] && [ ! -L "$d" ] && [ ! -L "$root/.claude" ]; then
-    rm -f "$tok"; printf 'session=%s\nexpires=%s\nstrict=%s\ntime=%s\nsteps=%s\nlimit=%s\n' "$sid" $((now + 600)) "$ustr" "$utime" "$usteps" "$ulim" > "$tok" 2>/dev/null
+  # the token lives in the config folder, per session and naming this project (a file inside the project could have
+  # come with the repository): autopilot-task-start.sh accepts only this one
+  ctd="${CLAUDE_CONFIG_DIR:-$HOME/.claude}/autopilot-task-tokens"; ctok="$ctd/$sid"
+  if [ -n "$sid" ] && [ -d "$d" ] && [ ! -L "$d" ] && [ ! -L "$root/.claude" ] && [ ! -L "$ctd" ] && mkdir -p "$ctd" 2>/dev/null; then
+    rm -f "$tok" "$ctok"; printf 'session=%s\nproject=%s\nexpires=%s\nstrict=%s\ntime=%s\nsteps=%s\nlimit=%s\n' "$sid" "$d" $((now + 600)) "$ustr" "$utime" "$usteps" "$ulim" > "$ctok" 2>/dev/null
   fi
 fi
 [ "$fmode" = task ] || exit 0
@@ -140,7 +146,7 @@ case "$hash" in *[!0-9a-f]*|'') exit 0 ;; esac
 shopt -s nocasematch
 # The whole message must be the confirmation ("confirm <code>", optional punctuation and a trailing new line): a code
 # quoted inside a longer text (a pasted page, a report) never confirms a step.
-cre="^[[:space:]]*confirm[[:space:]]+$code[[:space:].!]*(\\\\n)*[[:space:]]*\$"; okc=0; [[ $prompt =~ $cre ]] && okc=1
+cre="^[[:space:]]*confirm[[:space:]]+${code}[[:space:].!]*(\\\\n)*[[:space:]]*\$"; okc=0; [[ $prompt =~ $cre ]] && okc=1
 pc="${prompt#"${prompt%%[![:space:]]*}"}"; pc="${pc%\\n}"; pc="${pc%"${pc##*[![:space:].!]}"}"
 case "$pc" in "подтверждаю $code"|"Подтверждаю $code"|"ПОДТВЕРЖДАЮ $code") okc=1 ;; esac
 if [ "$okc" = 1 ]; then

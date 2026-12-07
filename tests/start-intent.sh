@@ -300,7 +300,6 @@ want_nostop "no stop request: a sentence that mentions turning it off" 'how do I
 want_nostop "no stop request: a question 'turn off autopilot?'" 'turn off autopilot?'
 want_nostop "no stop request: a question «выключи автопилот?»" 'выключи автопилот?'
 want_stop   "stop request: выключи автопилот, спасибо" 'выключи автопилот, спасибо'
-want_nostop "no stop request: a report quoting the phrase" 'The user can say turn off autopilot to end the run; I keep working.'
 # Fail toward stopping: the user's own short message naming autopilot with an off word is a stop request too.
 want_stop   "stop request (fail toward stopping): disable autopilot in the config file" 'disable autopilot in the config file for the tests'
 want_stop   "stop request: Stop the autopilot now please" 'Stop the autopilot now please'
@@ -310,6 +309,103 @@ want_stop   "stop request: автопилот, хватит" 'автопилот
 want_nostop "no stop request: don't stop the autopilot" "don't stop the autopilot"
 want_nostop "no stop request: не выключай автопилот" 'не выключай автопилот'
 want_nostop "no stop request: a start command mentioning stop" '/autopilot for 3 hours, stop when done'
+# the off verb right next to "autopilot"; polite questions are requests; parts of autopilot and negations are not
+want_stop   "stop request: please stop the autopilot, keep the changes" 'please stop the autopilot, keep the changes'
+want_stop   "stop request: can you turn off autopilot?" 'can you turn off autopilot?'
+want_stop   "stop request: autopilot, enough" 'autopilot, enough'
+want_stop   "stop request: выключи автопилот, не продолжай" 'выключи автопилот, не продолжай'
+want_stop   "stop request: можешь выключить автопилот?" 'можешь выключить автопилот?'
+want_stop   "stop request: a pasted <agent-message> later in the user's own message" 'stop autopilot, it printed <agent-message> junk'
+want_nostop "no stop request: the autopilot stop hook" 'the autopilot stop hook fires twice, fix it'
+want_nostop "no stop request: autopilot-stop.sh" 'stop autopilot-stop.sh from printing twice'
+want_nostop "no stop request: стоп-хук" 'автопилот, стоп-хук не срабатывает'
+want_nostop "no stop request: why did you stop autopilot?" 'why did you stop autopilot?'
+want_nostop "no stop request: never stop the autopilot" 'never stop the autopilot'
+want_nostop "no stop request: a notification that says stop autopilot" '<task-notification>stop autopilot</task-notification>'
+# review (07.12, round 2): ordinary stop sentences, other word orders and casings; inverted or instructional ones
+for pr in 'Stop autopilot. Commit what you have.' 'Turn off autopilot. Thanks' 'Stop the autopilot.\nCommit first' 'disable autopilot... now' \
+          'autopilot, turn it off' 'автопилот выключи' 'выключи уже автопилот' 'Выключай автопилот' 'Отключай автопилот' 'Autopilot, стоп' \
+          'АВТОПИЛОТ, ХВАТИТ' 'I said stop autopilot' 'stop autopilot and send me the autopilot log' 'turn off the autopilot plugin'; do
+  want_stop "stop request: «${pr}»" "$pr"
+done
+for pr in "Don't let the autopilot stop." 'never let autopilot stop' "please don't let autopilot stop" 'Can you make sure nobody can stop autopilot?' \
+          'Could you tell me how to turn off autopilot?' ' <task-notification>stop autopilot</task-notification>' '\n<task-notification>stop autopilot</task-notification>' \
+          'stop the autopilot server' 'не надо выключать автопилот' 'останови сервер автопилота' 'как выключить автопилот' \
+          'I do not want you to ever stop autopilot' 'Never, ever stop the autopilot' 'You must not stop autopilot.' 'Under no circumstances stop autopilot.' \
+          'Autopilot off? No, keep it on.' 'Stop autopilot? No way, keep going.' \
+          'Could you explain what happens when I stop autopilot?' 'Make the stop autopilot command idempotent' \
+          '> Stop autopilot.' 'Не надо автопилот выключать' 'Не стоит выключать автопилот' 'Не смей выключать автопилот' \
+          \
+          'stop autopilot.sh from running' 'what does stop autopilot do?'; do
+  want_nostop "no stop request: «${pr}»" "$pr"
+done
+# D-22: the record only permits the model to switch off; the model decides. Conditional, instructional or
+# off-topic sentences that name autopilot with an off word ("if tests fail, stop autopilot", "you can say stop
+# autopilot", «автопилот, хватит спрашивать») may write it; the tests pin only the vetoes that stay.
+# the first sentence decides, whatever follows it
+for pr in 'Stop autopilot now. What did you finish?' 'Turn off autopilot, then tell me how to run the tests' "Stop autopilot and don't cancel the deploy" \
+          'Turn off autopilot; I will start autopilot again tomorrow' 'stop autopilot, no need to stop the dev server' 'Выключи автопилот. Что успел сделать?' \
+          'Выключи автопилот и не останавливай сервер' 'Прекрати автопилот' 'Завершай автопилот' 'could you please stop autopilot' 'всё, выключай автопилот' \
+          'Stop autopilot!' 'Okay, turn autopilot off now.'; do
+  want_stop "stop request: «${pr}»" "$pr"
+done
+# review 8: filler sentences before it, more Russian forms, long tails; conditional or taken-back tails are no stop
+for pr in 'Выключи, пожалуйста, автопилот' 'Хватит, выключи автопилот' 'Спасибо! Выключи автопилот' 'Отлично, выключи автопилот' 'Автопилот, остановись' \
+          'Автопилот, отключись' 'Автопилот: стоп' 'Автопилот - стоп' 'ВЫКЛЮЧИТЬ АВТОПИЛОТ' 'Thanks! Stop autopilot now' 'Great work. Now stop autopilot' \
+          'Good job, stop autopilot' 'okay. stop autopilot' 'shut autopilot down' 'Disengage autopilot' 'Please stop autopilot?' \
+          'Turn off autopilot now, then give me a short summary of what you finished today and what is left to do on this project, with the open risks and the next steps'; do
+  want_stop "stop request: «${pr}»" "$pr"
+done
+# the user takes a stop back explicitly; another message in between leaves it
+rm -f "$(SREQ)"; intent 'Stop autopilot.'; [ -f "$(SREQ)" ] && intent 'No wait, sorry - keep going.' && [ ! -e "$(SREQ)" ] \
+  && ok "«no wait, keep going» withdraws the stop request" || bad "stop withdrawn" "record left"
+rm -f "$(SREQ)"; intent 'Выключи автопилот'; [ -f "$(SREQ)" ] && intent 'Нет, продолжай работать' && [ ! -e "$(SREQ)" ] \
+  && ok "«продолжай» withdraws the stop request" || bad "stop withdrawn ru" "record left"
+rm -f "$(SREQ)"; intent 'Stop autopilot.'; intent 'and tell me what you finished'; [ -f "$(SREQ)" ] \
+  && ok "a second message that does not take it back leaves the stop request" || bad "stop kept" "record gone"
+# review 9: a firmer second message keeps the stop; ordinary stops that earlier versions caught
+for pr in "I said stop. Don't continue." 'Не продолжай' 'Не надо, просто выключись' 'Хватит, не работай больше' 'Отмена, всё, выключайся' \
+          'forget it, just stop' "never mind, I'll finish it myself"; do
+  rm -f "$(SREQ)"; intent 'Stop autopilot.'; intent "$pr"; [ -f "$(SREQ)" ] && ok "«${pr}» after a stop keeps it" || bad "stop kept «${pr}»" "record gone"
+done
+for pr in "OK that's enough, stop autopilot" 'Great work, stop autopilot' 'Looks good, turn off autopilot' 'Okay, you can stop autopilot now' \
+          'you can turn off autopilot' 'stop autopilot thx' 'Stop autopilot after this commit' 'Хватит работать, выключай автопилот' 'Ок, выключаем автопилот' \
+          'Давай выключим автопилот' 'Отключи автопилот пж' 'выключи автопилот, нет смысла продолжать' 'All tests pass, stop autopilot' 'No, stop autopilot'; do
+  want_stop "stop request: «${pr}»" "$pr"
+done
+want_nostop "no stop request: «No need to stop autopilot»" 'No need to stop autopilot'
+# review 10: any tail that is not conditional; the negation must govern the verb in its own clause; phone apostrophes
+for pr in 'Stop autopilot im going to sleep' 'Autopilot, stop working' 'Not bad, stop autopilot' "I won't be around tonight, stop autopilot" \
+          "I can't watch it anymore, turn off autopilot" "Thanks, that's what I needed, stop autopilot" 'Stop autopilot, wait for my review' \
+          'Stop the autopilot session' 'Автопилот, хватит работать' 'Отключи автопилот я спать' 'Выключи автопилот я ухожу' 'Hey Claude: stop autopilot' \
+          'kill autopilot asap' 'Stop autopilot when you are done with this task' 'To end it: stop autopilot.'; do
+  want_stop "stop request: «${pr}»" "$pr"
+done
+for pr in 'Don’t stop autopilot' 'You mustn’t stop autopilot' 'I don’t want you to stop autopilot' \
+          'Make sure the autopilot stop command works'; do
+  want_nostop "no stop request: «${pr}»" "$pr"
+done
+# review 11 (D-22): stops fa19192 caught; replies while switching off are no take-back
+for pr in 'Выключи режим автопилота' 'Пора выключать автопилот' 'Выключи уже этот автопилот' 'Хватит автопилота' 'Выключи автопилот когда закончишь' \
+          'stop autopilot, and if anything is uncommitted, commit it' 'stop running autopilot' 'when you can, stop autopilot' \
+          'Can you stop autopilot please?' 'Could you stop autopilot now?' 'Hey, can you please stop autopilot?'; do
+  want_stop "stop request: «${pr}»" "$pr"
+done
+for pr in 'Wait, push the branch first' 'Continue with the summary please' 'Ok, resume the report in English' 'Продолжай отчёт на русском' \
+          'Changed my mind about the colour: use blue'; do
+  rm -f "$(SREQ)"; intent 'stop autopilot'; intent "$pr"; [ -f "$(SREQ)" ] && ok "«${pr}» after a stop is no take-back" || bad "no take-back «${pr}»" "record gone"
+done
+rm -f "$(SREQ)"; intent 'turn off autopilot'; intent 'and write in the log where to continue next time'; [ -f "$(SREQ)" ] \
+  && ok "a follow-up that mentions continuing later keeps the stop request" || bad "stop kept follow-up" "record gone"
+rm -f "$(SREQ)"; intent 'Stop autopilot'; intent 'No wait, don’t stop'; [ ! -e "$(SREQ)" ] \
+  && ok "«No wait, don’t stop» (phone apostrophe) withdraws the stop request" || bad "stop withdrawn apostrophe" "record left"
+rm -f "$(SREQ)"; intent 'Stop autopilot.'; IOUT="$(printf '{"session_id":"%s","cwd":"%s","prompt":"<task-notification>done</task-notification>"}' "$SID" "$P" | HOME="$H" CLAUDE_PROJECT_DIR="$P" "$SH" "$INTENT" 2>/dev/null)"
+[ -f "$(SREQ)" ] && ok "a notification does not withdraw the user's stop request" || bad "stop withdrawn by notification" "record gone"
+rm -f "$(SREQ)" "$(PEND)"
+new_case; printf 'session=someone-else\n' > "$A/on"; SID=sq3
+want_nostop "no stop request (fail toward stopping) when another session owns the run" 'I want you to stop autopilot'
+want_stop   "...but the exact phrase still records the user's stop" 'turn off autopilot'
+new_case; SID=sq1
 SRC_PROMPT() { printf '{"session_id":"%s","cwd":"%s","hook_event_name":"UserPromptSubmit","source":"cron","prompt":"%s"}' "$SID" "$P" "$1"; }
 rm -f "$(SREQ)" "$(PEND)"; IOUT="$(SRC_PROMPT '/autopilot for 168 hours' | HOME="$H" CLAUDE_PROJECT_DIR="$P" "$SH" "$INTENT" 2>/dev/null)"
 [ ! -e "$(PEND)" ] && ok "a scheduler fire (source) never records a start command" || bad "cron start" "pending written"
@@ -343,6 +439,11 @@ for w in 'стоп' 'Стоп!' 'СТОЙ' 'хватит.' 'Пауза' 'под�
 done
 intent 'стоп'; case "$IOUT" in *"PAUSE"*"one-line status"*"not"*"switch"*) ok "pause: the model is told to end the answer with a status and not to switch off" ;; *) bad "pause message" "$IOUT" ;; esac
 rm -f "$(PU)"
+want_pause "pause autopilot pauses (not a stop)" 'pause autopilot'
+want_pause "Please pause the autopilot. pauses" 'Please pause the autopilot.'
+want_pause "pause the autopilot please pauses" 'pause the autopilot please'
+want_pause "Pause autopilot for a minute pauses" 'Pause autopilot for a minute'
+want_pause "«Приостанови автопилот» pauses (no stop)" 'Приостанови автопилот'
 want_stop   "explicit phrase is a stop request: выключи автопилот" 'выключи автопилот'
 [ ! -e "$(PU)" ] && ok "explicit off phrase: no pause" || bad "off phrase paused" "marker exists"
 want_nopause "stop word inside a sentence: Стоп, а почему тест падает?" 'Стоп, а почему тест падает?'
@@ -378,7 +479,7 @@ expect "paused: the Stop hook lets the turn end" release
 rm -f "$A/paused-user"; hook; expect "pause lifted: the Stop hook holds the run again" continue "$ON"
 new_case; SID=pz5; rm -f "$A/on"; : > "$A/paused-user"; hook
 [ ! -e "$A/paused-user" ] && ok "no flag: the Stop hook removes a stale pause marker" || bad "stale pause" "left behind"
-new_case; SID=pz6; printf 'session=pz6\n' > "$A/on"; : > "$A/paused-user"; : > "$A/stop"; mkdir -p "$H/.claude/autopilot-stopreq"; printf 'session=pz6\n' > "$(SREQ)"; hook
+new_case; SID=pz6; printf 'session=pz6\n' > "$A/on"; : > "$A/paused-user"; : > "$A/stop"; mkdir -p "$H/.claude/autopilot-stopreq"; printf 'session=pz6\nat=%s\n' "$(date +%s)" > "$(SREQ)"; hook
 expect "explicit stop while paused: still switched off" off "Stop was requested"
 # Status line: ● autopilot: on / autopilot: paused / autopilot: off, on the left
 sl() { OUT="$(printf '{"session_id":"%s","workspace":{"project_dir":"%s"},"rate_limits":{"five_hour":{"used_percentage":7,"resets_at":%s}}}' "$SID" "$P" $((NOW + 60)) | HOME="$H" "$SH" "$LINE")"; }

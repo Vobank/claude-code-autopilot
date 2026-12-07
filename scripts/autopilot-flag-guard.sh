@@ -58,7 +58,11 @@ ps=0; re='"tool_name"[[:space:]]*:[[:space:]]*"PowerShell"'; [[ $h =~ $re ]] && 
 ureq=0; re='"session_id"[[:space:]]*:[[:space:]]*"([A-Za-z0-9_-]{1,128})"'
 if [[ $h =~ $re ]]; then
   urf="${CLAUDE_CONFIG_DIR:-$HOME/.claude}/autopilot-stopreq/${BASH_REMATCH[1]}"
-  [ -f "$urf" ] && [ ! -L "$urf" ] && ureq=1
+  if [ -f "$urf" ] && [ ! -L "$urf" ]; then   # the user's record counts for 30 minutes (at=), as in the Stop hook
+    ua=""; while IFS= read -r -n 64 ln || [ -n "$ln" ]; do case "$ln" in at=*) ua="${ln#at=}" ;; esac; done < "$urf"
+    ua="${ua//[!0-9]/}"; ua="${ua:0:12}"; un="${EPOCHSECONDS:-}"; [ -n "$un" ] || un="$(date +%s)"
+    [ -n "$ua" ] && [ $((un - 10#$ua)) -le 1800 ] && [ $((10#$ua - un)) -le 60 ] && ureq=1
+  fi
 fi
 # the shell's directory: the input's "cwd" (absent or empty: the project root; an escape left in it: unknown)
 cwd="$root"; re='"cwd"[[:space:]]*:[[:space:]]*"([^"]*)"'
@@ -92,6 +96,24 @@ join() { local IFS=; J="${OUT[*]}"; }  # OUT -> J
 jn="${bs}n"; t="${bs}r$jn"; cmd=${cmd//"$t"/$jn}
 if [ "$ps" = 1 ]; then cmd=${cmd//"$bt$jn"/ }; else cmd=${cmd//"$B$jn"/ }; fi   # line continuations
 cmd=${cmd//"$jn"/$N}; cmd=${cmd//"${bs}r"/ }; cmd=${cmd//"${bs}t"/ }; cmd=${cmd//"$bs$sl"/$sl}; cmd=${cmd//$Q/$dq}
+# The user's own records (the prompt hook writes them: stop requests, task start tokens) are never the model's to
+# touch, and the panel's and phone app's stop=1 is never the model's to write unless the user asked to stop. A
+# tripwire against mistakes and naive instructions like the rest of this guard, not a barrier (SECURITY.md).
+gdeny() { printf '{"hookSpecificOutput":{"hookEventName":"PreToolUse","permissionDecision":"deny","permissionDecisionReason":"%s"}}\n' "$1"; exit 0; }
+shopt -s nocasematch
+case "$cmd" in *autopilot-stopreq*|*autopilot-task-tokens*)
+  gdeny "Autopilot flag guard: autopilot-stopreq and autopilot-task-tokens hold the user's own stop and task requests; only the prompt hook writes them. Leave them alone." ;;
+esac
+if [ "$ureq" != 1 ]; then
+  case "$cmd" in *stop=1*)
+    case "$cmd" in *.claude*|*autopilot*)
+      case "$cmd" in *">"*|*tee*|*set-content*|*add-content*|*out-file*|*new-item*|*cp\ *|*copy*|*mv\ *|*move*)
+        gdeny "Autopilot flag guard: stop=1 is the panel's and phone app's stop; you may not write it yourself. A run ends when the user switches it off. If you believe it should end, say so to the user and keep working." ;;
+      esac ;;
+    esac ;;
+  esac
+fi
+shopt -u nocasematch
 shopt -s nocasematch
 re='(^|[^A-Za-z0-9_.-])(rm|unlink|rmdir|rd|del|erase|ri|remove-item|mv|move|mi|move-item|rename-item|ren|rni|find|git)([^A-Za-z0-9_-]|$)'
 [[ $cmd =~ $re ]] || exit 0
