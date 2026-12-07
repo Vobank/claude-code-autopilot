@@ -42,6 +42,12 @@ public class MainActivity extends Activity {
 
     private WebView web;
     private boolean clearHistoryAfterLoad;   // set when switching computers: no way "back" to the old one
+    // A pairing or wake link whose confirmation is on screen. A light/dark switch recreates the activity: the link is
+    // kept in the saved state and its question asked again, instead of the dialog silently disappearing.
+    private Uri pendingLink;
+    private AlertDialog question;
+    private static final String STATE_PENDING = "pendingLink";
+    private static final String STATE_CLEAR_HISTORY = "clearHistoryAfterLoad";
 
     /**
      * Android 15 draws every app edge to edge, under the status and navigation bars and the keyboard: keep the page
@@ -86,6 +92,22 @@ public class MainActivity extends Activity {
             loadHome();
             handleIntent(getIntent());
         }
+        if (savedInstanceState != null) {
+            clearHistoryAfterLoad = savedInstanceState.getBoolean(STATE_CLEAR_HISTORY, false);
+            Uri pending = savedInstanceState.getParcelable(STATE_PENDING);
+            if (pending != null && !handlePairing(pending)) {
+                handleWakePairing(pending);
+            }
+        }
+    }
+
+    @Override
+    protected void onDestroy() {
+        if (question != null) {
+            question.dismiss();   // no leaked window when the activity is recreated (light/dark switch)
+        }
+        web.destroy();
+        super.onDestroy();
     }
 
     @Override
@@ -108,6 +130,10 @@ public class MainActivity extends Activity {
     protected void onSaveInstanceState(Bundle outState) {
         super.onSaveInstanceState(outState);
         web.saveState(outState);
+        outState.putBoolean(STATE_CLEAR_HISTORY, clearHistoryAfterLoad);
+        if (pendingLink != null) {
+            outState.putParcelable(STATE_PENDING, pendingLink);
+        }
     }
 
     @Override
@@ -161,10 +187,12 @@ public class MainActivity extends Activity {
         String message = current == null || current.equals(origin)
                 ? getString(R.string.wake_message, origin)   // the full origin: the user sees http or https
                 : getString(R.string.wake_replace_message, current, origin);
-        new AlertDialog.Builder(this)
+        pendingLink = uri;
+        question = new AlertDialog.Builder(this)
                 .setTitle(R.string.wake_title)
                 .setMessage(message)
                 .setPositiveButton(R.string.switch_yes, (d, w) -> {
+                    pendingLink = null;
                     prefs().edit().putString(KEY_WAKE_URL, origin).putString(KEY_WAKE_TOKEN, token).apply();
                     if (prefs().getString(KEY_ORIGIN, null) != null) {
                         loadHome();   // keep the app page (and any draft) when a computer is paired
@@ -172,7 +200,7 @@ public class MainActivity extends Activity {
                         loadOffline();
                     }
                 })
-                .setNegativeButton(R.string.switch_no, (d, w) -> d.dismiss())
+                .setNegativeButton(R.string.switch_no, (d, w) -> { pendingLink = null; d.dismiss(); })
                 .setCancelable(false)
                 .show();
         return true;
@@ -226,11 +254,12 @@ public class MainActivity extends Activity {
         String message = current == null || current.equals(origin)
                 ? getString(R.string.pair_message, Pairing.hostOf(origin))
                 : getString(R.string.switch_message, Pairing.hostOf(origin), Pairing.hostOf(current));
-        new AlertDialog.Builder(this)
+        pendingLink = uri;
+        question = new AlertDialog.Builder(this)
                 .setTitle(current == null || current.equals(origin) ? R.string.pair_title : R.string.switch_title)
                 .setMessage(message)
-                .setPositiveButton(R.string.switch_yes, (d, w) -> pairWith(origin, token))
-                .setNegativeButton(R.string.switch_no, (d, w) -> d.dismiss())   // keep the page (and any draft)
+                .setPositiveButton(R.string.switch_yes, (d, w) -> { pendingLink = null; pairWith(origin, token); })
+                .setNegativeButton(R.string.switch_no, (d, w) -> { pendingLink = null; d.dismiss(); })   // keep the page (and any draft)
                 .setCancelable(false)
                 .show();
         return true;
