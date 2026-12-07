@@ -5,16 +5,17 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <style>
   /* The same warm look as the web app (remote/web/style.css): ivory or warm charcoal, clay accent, serif headings. */
-  :root { --bg:#1f1e1d; --card:#2a2927; --text:#f2f0e9; --muted:#b8b4a9; --line:#3d3b37; --accent:#eca58c; --accent-text:#1f1e1d; --danger:#f49a8a;
+  :root { --bg:#1f1e1d; --card:#2a2927; --text:#f2f0e9; --muted:#b8b4a9; --line:#3d3b37; --accent:#eca58c; --accent-text:#1f1e1d; --danger:#f49a8a; --field:#86827a;
           --serif: ui-serif, "Noto Serif", Georgia, serif; color-scheme: light dark; }
-  @media (prefers-color-scheme: light) { :root { --bg:#faf9f5; --card:#ffffff; --text:#1f1e1d; --muted:#5e5c55; --line:#e6e2d6; --accent:#a14526; --accent-text:#ffffff; --danger:#a8231b; } }
+  @media (prefers-color-scheme: light) { :root { --bg:#faf9f5; --card:#ffffff; --text:#1f1e1d; --muted:#5e5c55; --line:#e6e2d6; --accent:#a14526; --accent-text:#ffffff; --danger:#a8231b; --field:#8c8679; } }
   * { box-sizing: border-box; }
   body { margin:0; background:var(--bg); color:var(--text); font:15px/1.5 system-ui, Roboto, sans-serif; padding:24px 16px; }
   .card { background:var(--card); border:1px solid var(--line); border-radius:14px; padding:18px; max-width:560px; margin:0 auto; }
   h1 { font-family:var(--serif); font-weight:600; font-size:22px; margin:0 0 10px; }
   p, li { color:var(--muted); }
   ol { padding-left:20px; }
-  input { width:100%; font:inherit; color:var(--text); background:var(--bg); border:1px solid var(--line); border-radius:10px; padding:11px 12px; margin:6px 0 10px; }
+  input { width:100%; font:inherit; color:var(--text); background:var(--bg); border:1px solid var(--field); border-radius:10px; padding:11px 12px; margin:6px 0 10px; }
+  input::placeholder { color:var(--muted); opacity:1; }
   a.btn, button { display:block; width:100%; text-align:center; font:inherit; font-weight:600; border-radius:10px; padding:12px; margin-top:8px;
                   background:var(--accent); color:var(--accent-text); border:0; text-decoration:none; }
   a.ghost { background:transparent; color:var(--text); border:1px solid var(--line); }

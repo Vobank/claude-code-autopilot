@@ -14,8 +14,10 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions follo
   keeps its chip readable (a dashed edge instead of 75% opacity). Long button labels ("Остановить автопилот") wrap
   instead of running past the edge. The Android app's own start page uses the same palette.
 - Android app: a light theme on light phones and a dark one on dark phones (window, status and navigation bars,
-  and the page itself, which follows the theme); on Android 15, which draws apps under the system bars, the page now
-  keeps clear of the status bar, the navigation bar and the keyboard.
+  and the page itself, which follows the theme on Android 10 and later; on older versions the page follows the
+  WebView's own setting); switching the phone between light and dark while the app is open now redraws all of it.
+  On Android 15, which draws apps under the system bars, the page now keeps clear of the status bar, the navigation
+  bar and the keyboard. The installed web app's splash is ivory (a web manifest cannot follow the phone's theme).
 - `remote/tools/screenshots.py` makes the README pictures from the real server and web app with a demo project in a
   throwaway config folder (headless Chrome or Edge); `remote/docs/screenshots` are regenerated with it.
 

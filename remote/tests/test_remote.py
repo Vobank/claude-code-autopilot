@@ -2151,9 +2151,33 @@ class Palette(unittest.TestCase):
         page = (main / "assets" / "local.html").read_text("utf-8")
         page_dark = dict(re.findall(r"--([a-z-]+):(#[0-9a-fA-F]{6})", page[page.index(":root {"):page.index("@media")]))
         page_light = dict(re.findall(r"--([a-z-]+):(#[0-9a-fA-F]{6})", page[page.index("@media"):page.index("</style>")]))
-        for key in ("bg", "card", "text", "muted", "accent", "accent-text", "danger"):
+        for key in ("bg", "card", "text", "muted", "accent", "accent-text", "danger", "field"):
             self.assertEqual(page_light[key].lower(), light[key].lower(), f"local.html light --{key}")
             self.assertEqual(page_dark[key].lower(), dark[key].lower(), f"local.html dark --{key}")
+        self.assertIn("border:1px solid var(--field)", page)
+        self.assertIn("input::placeholder { color:var(--muted); opacity:1; }", page)
+
+    def test_android_bars_follow_the_theme(self):
+        res = HERE.parent / "android" / "app" / "src" / "main" / "res"
+        day = (res / "values" / "styles.xml").read_text("utf-8")
+        v27 = (res / "values-v27" / "styles.xml").read_text("utf-8")
+        night = (res / "values-night" / "styles.xml").read_text("utf-8")
+        self.assertIn('<item name="android:windowLightStatusBar">true</item>', day)        # dark icons on ivory
+        self.assertNotIn("navigationBarColor", day)                                         # API 24-26: system default
+        self.assertIn('<item name="android:windowLightStatusBar">true</item>', v27)
+        self.assertIn('<item name="android:windowLightNavigationBar">true</item>', v27)
+        self.assertIn('<item name="android:navigationBarColor">@color/app_bg</item>', v27)
+        self.assertNotIn("windowLight", night)                                              # light icons on charcoal
+        manifest = (HERE.parent / "android" / "app" / "src" / "main" / "AndroidManifest.xml").read_text("utf-8")
+        self.assertNotIn("uiMode", manifest)   # a light/dark switch recreates the activity: bars and page change together
+
+    def test_other_surfaces_keep_text_readable(self):
+        for (name, v), (_, soft) in zip(self.themes(), self.softs()):
+            for fg in ("text", "muted"):
+                self.assertGreaterEqual(self.ratio(v[fg], v["bar"]), 4.5, f"{name}: --{fg} on --bar (chips, ghost hover)")
+            self.assertGreaterEqual(self.ratio(v["bg"], v["text"]), 4.5, f"{name}: toast")
+            banner = self.over(v["danger"], soft["danger"], v["card"])
+            self.assertGreaterEqual(self.ratio(v["accent"], banner), 4.5, f"{name}: link in the offline banner")
 
     def test_solid_buttons_and_serif_headings(self):
         primary = self.CSS[self.CSS.index(".primary {"):]
