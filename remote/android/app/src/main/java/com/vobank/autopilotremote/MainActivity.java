@@ -88,16 +88,39 @@ public class MainActivity extends Activity {
         s.setSupportMultipleWindows(false);
         s.setMixedContentMode(WebSettings.MIXED_CONTENT_NEVER_ALLOW);
         web.setWebViewClient(new Client());
-        if (savedInstanceState == null || web.restoreState(savedInstanceState) == null) {
+        if (savedInstanceState == null) {
             loadHome();
             handleIntent(getIntent());
-        }
-        if (savedInstanceState != null) {
-            clearHistoryAfterLoad = savedInstanceState.getBoolean(STATE_CLEAR_HISTORY, false);
-            Uri pending = savedInstanceState.getParcelable(STATE_PENDING);
-            if (pending != null && !handlePairing(pending)) {
-                handleWakePairing(pending);
+        } else {
+            // Recreated (a light/dark switch): never handle the launch intent again (getIntent() is the original
+            // link once more); only a question that was still on screen is asked again.
+            if (web.restoreState(savedInstanceState) == null) {
+                loadHome();
             }
+            clearHistoryAfterLoad = savedInstanceState.getBoolean(STATE_CLEAR_HISTORY, false);
+            String pending = savedInstanceState.getString(STATE_PENDING);
+            if (pending != null) {
+                Uri link = Uri.parse(pending);
+                if (!handlePairing(link)) {
+                    handleWakePairing(link);
+                }
+            }
+        }
+    }
+
+    /** Shows one confirmation at a time and remembers its link until a button answers it. */
+    private void ask(Uri link, AlertDialog.Builder dialog) {
+        if (question != null) {
+            question.dismiss();   // a newer link replaces an unanswered question
+        }
+        pendingLink = link;
+        question = dialog.setCancelable(false).show();
+    }
+
+    /** Called by a dialog button: the question for this link is answered. */
+    private void answered(Uri link) {
+        if (pendingLink == link) {
+            pendingLink = null;
         }
     }
 
@@ -105,6 +128,9 @@ public class MainActivity extends Activity {
     protected void onDestroy() {
         if (question != null) {
             question.dismiss();   // no leaked window when the activity is recreated (light/dark switch)
+        }
+        if (web.getParent() instanceof android.view.ViewGroup) {
+            ((android.view.ViewGroup) web.getParent()).removeView(web);
         }
         web.destroy();
         super.onDestroy();
@@ -132,7 +158,7 @@ public class MainActivity extends Activity {
         web.saveState(outState);
         outState.putBoolean(STATE_CLEAR_HISTORY, clearHistoryAfterLoad);
         if (pendingLink != null) {
-            outState.putParcelable(STATE_PENDING, pendingLink);
+            outState.putString(STATE_PENDING, pendingLink.toString());
         }
     }
 
@@ -187,12 +213,11 @@ public class MainActivity extends Activity {
         String message = current == null || current.equals(origin)
                 ? getString(R.string.wake_message, origin)   // the full origin: the user sees http or https
                 : getString(R.string.wake_replace_message, current, origin);
-        pendingLink = uri;
-        question = new AlertDialog.Builder(this)
+        ask(uri, new AlertDialog.Builder(this)
                 .setTitle(R.string.wake_title)
                 .setMessage(message)
                 .setPositiveButton(R.string.switch_yes, (d, w) -> {
-                    pendingLink = null;
+                    answered(uri);
                     prefs().edit().putString(KEY_WAKE_URL, origin).putString(KEY_WAKE_TOKEN, token).apply();
                     if (prefs().getString(KEY_ORIGIN, null) != null) {
                         loadHome();   // keep the app page (and any draft) when a computer is paired
@@ -200,9 +225,7 @@ public class MainActivity extends Activity {
                         loadOffline();
                     }
                 })
-                .setNegativeButton(R.string.switch_no, (d, w) -> { pendingLink = null; d.dismiss(); })
-                .setCancelable(false)
-                .show();
+                .setNegativeButton(R.string.switch_no, (d, w) -> { answered(uri); d.dismiss(); }));
         return true;
     }
 
@@ -254,14 +277,11 @@ public class MainActivity extends Activity {
         String message = current == null || current.equals(origin)
                 ? getString(R.string.pair_message, Pairing.hostOf(origin))
                 : getString(R.string.switch_message, Pairing.hostOf(origin), Pairing.hostOf(current));
-        pendingLink = uri;
-        question = new AlertDialog.Builder(this)
+        ask(uri, new AlertDialog.Builder(this)
                 .setTitle(current == null || current.equals(origin) ? R.string.pair_title : R.string.switch_title)
                 .setMessage(message)
-                .setPositiveButton(R.string.switch_yes, (d, w) -> { pendingLink = null; pairWith(origin, token); })
-                .setNegativeButton(R.string.switch_no, (d, w) -> { pendingLink = null; d.dismiss(); })   // keep the page (and any draft)
-                .setCancelable(false)
-                .show();
+                .setPositiveButton(R.string.switch_yes, (d, w) -> { answered(uri); pairWith(origin, token); })
+                .setNegativeButton(R.string.switch_no, (d, w) -> { answered(uri); d.dismiss(); }));   // keep the page (and any draft)
         return true;
     }
 
