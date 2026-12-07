@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# claude-code-autopilot v2.1.0 — taint guard: confirm sensitive actions after the session read untrusted content.
+# claude-code-autopilot v2.2.0 — taint guard: confirm sensitive actions after the session read untrusted content.
 # https://github.com/Vobank/claude-code-autopilot
 #
 # Opt-in: does nothing unless <config>/autopilot.conf says taint=on, or, where it does not set taint, the [autopilot]

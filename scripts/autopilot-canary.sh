@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# claude-code-autopilot v2.1.0 — reviewer canary: measures whether a strict review would have caught real bugs.
+# claude-code-autopilot v2.2.0 — reviewer canary: measures whether a strict review would have caught real bugs.
 # https://github.com/Vobank/claude-code-autopilot
 #
 # A canary round (skills/autopilot/references/review.md) plants 1–2 known bugs into a throwaway copy of the run's

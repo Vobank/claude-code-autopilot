@@ -39,7 +39,7 @@ Nach einer Stunde stoppt er von selbst; um früher zu beenden, sage `turn off au
 
 Optional: `/plugin install autopilot-panel@vobank` fügt ein Live-Panel neben dem Chat hinzu (siehe [panel/README.md](panel/README.md)); `/plugin install autopilot-remote@vobank` fügt einen kleinen lokalen Server und eine App hinzu, um den Lauf vom Handy aus zu beobachten und zu steuern (siehe [remote/README.md](remote/README.md)).
 
-**Voraussetzungen:** Claude Code; bash (unter macOS/Linux eingebaut, unter Windows [Git for Windows](https://git-scm.com/download/win)); git ist optional (Rollback-Punkt). Die Limit-Regeln brauchen ein claude.ai-Pro/Max-Login, nur dann meldet Claude Code die Limit-Auslastung. macOS: unterstützt ab der nächsten Version (mit /bin/bash 3.2, [#2](https://github.com/Vobank/claude-code-autopilot/issues/2)).
+**Voraussetzungen:** Claude Code; bash (unter macOS/Linux eingebaut, unter Windows [Git for Windows](https://git-scm.com/download/win)); git ist optional (Rollback-Punkt). Die Limit-Regeln brauchen ein claude.ai-Pro/Max-Login, nur dann meldet Claude Code die Limit-Auslastung. macOS: unterstützt ab Version 2.2.0 (mit /bin/bash 3.2, [#2](https://github.com/Vobank/claude-code-autopilot/issues/2)).
 
 ## Benutzung
 

@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# claude-code-autopilot v2.1.0 — start (or restart) a task: one of the two commands the task gate lets through (the shell is
+# claude-code-autopilot v2.2.0 — start (or restart) a task: one of the two commands the task gate lets through (the shell is
 # otherwise off during a task). Usage, exactly as the task skill emits it (one line, no other command around it):
 #   bash "<plugin>/scripts/autopilot-task-start.sh" "<project root>" nonce=<12+ letters/digits> [time=30m] [steps=200] \
 #        [limit=10] [until=<epoch>] goal='<the goal in one line, without single quotes>'

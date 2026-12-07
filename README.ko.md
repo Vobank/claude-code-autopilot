@@ -37,7 +37,7 @@ enable autopilot for 1 hour
 
 선택 사항: `/plugin install autopilot-panel@vobank`는 채팅 옆에 실시간 패널을 추가합니다([panel/README.md](panel/README.md) 참조). `/plugin install autopilot-remote@vobank`는 휴대폰에서 실행을 확인하고 제어할 수 있는 작은 로컬 서버와 앱을 추가합니다([remote/README.md](remote/README.md) 참조).
 
-**요구 사항:** Claude Code, bash(macOS/Linux에는 기본 포함, Windows는 [Git for Windows](https://git-scm.com/download/win)). git은 선택 사항입니다(롤백 지점). 한도 규칙에는 claude.ai Pro/Max 로그인이 필요하며, 그래야만 Claude Code가 한도 사용량을 알려 줍니다. macOS: 다음 버전부터 지원(/bin/bash 3.2, [#2](https://github.com/Vobank/claude-code-autopilot/issues/2)).
+**요구 사항:** Claude Code, bash(macOS/Linux에는 기본 포함, Windows는 [Git for Windows](https://git-scm.com/download/win)). git은 선택 사항입니다(롤백 지점). 한도 규칙에는 claude.ai Pro/Max 로그인이 필요하며, 그래야만 Claude Code가 한도 사용량을 알려 줍니다. macOS: 2.2.0 버전부터 지원(/bin/bash 3.2, [#2](https://github.com/Vobank/claude-code-autopilot/issues/2)).
 
 ## 사용법
 

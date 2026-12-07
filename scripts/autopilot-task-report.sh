@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# claude-code-autopilot v2.1.0 — skeleton of a task report.
+# claude-code-autopilot v2.2.0 — skeleton of a task report.
 # Usage: bash autopilot-task-report.sh [project root] [--force]
 # Reads <root>/.claude/autopilot/{task-state,task-count,task-actions.log} (written by the hooks, not by the model: the end
 # state, the times, the action counts come from there) and task.md (goal, checklist, findings: what the model wrote), and
