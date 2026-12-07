@@ -2,11 +2,12 @@
 
 Runs a copy of autopilot_remote.py and the web app against a throwaway config folder and a demo project (nothing
 of yours is read or changed), pairs a headless Chrome or Edge through the normal `#pair=` link and saves two
-phone-sized pictures: English in the dark theme and Russian in the light one. The copy's stylesheet gets two lines a
+phone-sized pictures: English in the dark theme and Russian in the light one. With --gif it also makes
+phone-demo.gif: four staged steps of a demo run (readiness 30% to 100%), English, dark. The copy's stylesheet gets two lines a
 phone would not need: the page is 390 px wide (headless Chrome will not make a window that narrow) and the body text
 uses Roboto, else Arial, as on Android (a PC's own system font is not what a phone shows).
 
-    python -I remote/tools/screenshots.py [--browser PATH] [--out DIR]
+    python -I remote/tools/screenshots.py [--browser PATH] [--out DIR] [--gif]
 
 Needs Chrome, Chromium or Edge, and Pillow (to cut the picture to the phone's width). The demo project is fixed,
 but the page shows the clock (resets, "updated"), so every run makes slightly different pictures: commit them
@@ -168,7 +169,7 @@ GIF_STEPS = [
     (30, "API docs skeleton and the PDF template", "Project scaffold: tests, CI and one-command install"),
     (55, "PDF export matching the template", "API docs skeleton and the PDF template"),
     (72, "Email delivery: retry with backoff and a dead-letter folder (medium)", "PDF export: 14 tests, matches the template pixel for pixel"),
-    (100, "Final strict review: nits only, converged", "Email delivery: retries, dead letters, 9 tests"),
+    (100, "Release notes and the last strict review", "Email delivery: retries, dead letters, 9 tests"),
 ]
 
 
@@ -177,9 +178,14 @@ def gif(browser: str, out: Path, tmp: Path) -> Path:
     from PIL import Image
     steps = []
     for pct, nxt, done in GIF_STEPS:
-        log = LOGS["en"].replace("- [ ] Email delivery: retry with backoff and a dead-letter folder (medium)", "- [ ] " + nxt)
-        log = log.replace("- [x] PDF export: 14 tests, matches the template pixel for pixel", "- [x] " + done)
-        log = log.replace("Readiness: 72% (13 of 18 criteria verified)", f"Readiness: {pct}% ({round(18 * pct / 100)} of 18 criteria verified)")
+        log = LOGS["en"]
+        for old, new in (("- [ ] Email delivery: retry with backoff and a dead-letter folder (medium)", "- [ ] " + nxt),
+                         ("- [x] PDF export: 14 tests, matches the template pixel for pixel", "- [x] " + done),
+                         ("Readiness: 72% (13 of 18 criteria verified)",
+                          f"Readiness: {pct}% ({round(18 * pct / 100)} of 18 criteria verified)")):
+            if old not in log:
+                sys.exit(f"the demo log changed: {old!r} is not in LOGS['en'] any more; update GIF_STEPS")
+            log = log.replace(old, new)
         steps.append((log, f"gif-{pct}.png"))
     work = tmp / "gif"   # its own folder: the README pictures used tmp/en already
     work.mkdir()
@@ -187,7 +193,8 @@ def gif(browser: str, out: Path, tmp: Path) -> Path:
     frames = []
     for _, name in steps:
         with Image.open(work / name) as im:
-            small = im.crop((0, 0, im.width, 1400)).resize((390, 700), Image.LANCZOS)
+            top = 700 * SCALE   # the upper 700 px of the page: limits, readiness, current step, last done
+            small = im.crop((0, 0, im.width, top)).resize((WIDTH, 700), Image.LANCZOS)
             frames.append(small.convert("P", palette=Image.ADAPTIVE, colors=128))
     path = out / "phone-demo.gif"
     frames[0].save(path, save_all=True, append_images=frames[1:], duration=[1600, 1600, 1600, 3000], loop=0, optimize=True)

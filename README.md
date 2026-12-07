@@ -28,7 +28,7 @@ Autopilot is on. To pause: Esc, then "stop". To switch off: "turn off autopilot"
 ```
 
 <p align="center"><img src="remote/docs/screenshots/phone-demo.gif" alt="The autopilot phone app during a demo run: readiness climbs from 30% to 100% while the current step and the last finished item change" width="300"></p>
-<p align="center"><sub>Follow and steer the run from your phone (<a href="remote/README.md">phone app</a>, demo project).</sub></p>
+<p align="center"><sub>Follow the run from your phone; the <a href="remote/README.md">phone app</a> also sends instructions and stops it (staged demo project).</sub></p>
 
 > Two terms used below. **Bar** = the definition of finished: a written list of checkable criteria for
 > your project. **Stop hook** = a Claude Code hook that runs when Claude tries to end its turn; autopilot
