@@ -5,8 +5,8 @@ subscription limits, what waits for you, the full log — plus **send Claude an 
 
 [**English**](README.md) | [Deutsch](README.de.md) | [Français](README.fr.md) | [Italiano](README.it.md) | [Español](README.es.md) | [Polski](README.pl.md) | [Türkçe](README.tr.md) | [Русский](README.ru.md) | [Português (Brasil)](README.pt-BR.md) | [Українська](README.uk.md) | [日本語](README.ja.md) | [简体中文](README.zh-CN.md) | [한국어](README.ko.md)
 
-<p align="center"><img src="docs/screenshots/phone-en-dark.png" alt="The autopilot phone app: limits, the running project's goal, readiness, current step and last result, an instruction box and a Stop button" width="320"></p>
-<p align="center"><sub>The app on a phone (dark theme, demo project).</sub></p>
+<p align="center"><img src="docs/screenshots/phone-demo.gif" alt="A demo run on the phone: readiness climbs from 30% to 100% while the current step and the last finished item change" width="300"> <img src="docs/screenshots/phone-en-dark.png" alt="The autopilot phone app: limits, the running project's goal, readiness, current step and last result, an instruction box and a Stop button" width="320"></p>
+<p align="center"><sub>A demo run, then the app on a phone (dark theme, demo project).</sub></p>
 
 ## Quickstart
 

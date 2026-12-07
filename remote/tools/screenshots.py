@@ -112,12 +112,13 @@ def wait_port(port: int, secs: float = 30) -> None:
     sys.exit(f"the server did not open port {port}")
 
 
-def shoot(lang: str, scheme: str, browser: str, out: Path, tmp: Path) -> None:
+def shoot(lang: str, scheme: str, browser: str, out: Path, tmp: Path, steps=None) -> None:
+    """One picture per (log text, file name) in steps (default: the README picture), from one running server."""
+    steps = steps or [(LOGS[lang], f"phone-{lang}-{scheme}.png")]
     conf = tmp / f"conf-{lang}"
     proj = tmp / lang / "invoice-service"
     (proj / ".claude" / "autopilot").mkdir(parents=True)
     (proj / ".claude" / "autopilot" / "on").write_text("session=demo\n", encoding="utf-8")
-    (proj / ".claude" / "autopilot" / "log.md").write_text(LOGS[lang], encoding="utf-8")
     conf.mkdir()
     now = int(time.time())
     (conf / "autopilot-usage").write_text(
@@ -137,24 +138,61 @@ def shoot(lang: str, scheme: str, browser: str, out: Path, tmp: Path) -> None:
         # A just-started server refuses signed requests for FUTURE_SKEW seconds (against replays): let it pass.
         time.sleep(future_skew() + 2)
         token = json.loads((conf / "autopilot-remote.json").read_text(encoding="utf-8"))["token"]
-        name = f"phone-{lang}-{scheme}.png"
-        profile = tmp / f"profile-{lang}"
-        args = [browser, "--headless=new", "--disable-gpu", "--hide-scrollbars", "--no-first-run",
-                f"--user-data-dir={profile}", f"--lang={lang}", f"--accept-lang={lang}",
-                f"--window-size=520,{HEIGHT}", f"--force-device-scale-factor={SCALE}", "--virtual-time-budget=8000",
-                f"--blink-settings=preferredColorScheme={0 if scheme == 'dark' else 1}",
-                f"--screenshot={out / name}", f"http://127.0.0.1:{port}/#pair={token}"]
-        if scheme == "dark":
-            args.insert(1, "--force-dark-mode")
-        subprocess.run(args, check=True, timeout=120, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-        crop(out / name)
-        print("saved", out / name)
+        for i, (log, name) in enumerate(steps):
+            (proj / ".claude" / "autopilot" / "log.md").write_text(log, encoding="utf-8")
+            snap(browser, lang, scheme, port, token, tmp / f"profile-{lang}-{i}", out / name)
     finally:
         srv.terminate()
         try:
             srv.wait(10)
         except subprocess.TimeoutExpired:
             srv.kill()
+
+
+def snap(browser: str, lang: str, scheme: str, port: int, token: str, profile: Path, png: Path) -> None:
+    """Pair a fresh headless browser through the #pair= link and save the page as png (phone width)."""
+    args = [browser, "--headless=new", "--disable-gpu", "--hide-scrollbars", "--no-first-run",
+            f"--user-data-dir={profile}", f"--lang={lang}", f"--accept-lang={lang}",
+            f"--window-size=520,{HEIGHT}", f"--force-device-scale-factor={SCALE}", "--virtual-time-budget=8000",
+            f"--blink-settings=preferredColorScheme={0 if scheme == 'dark' else 1}",
+            f"--screenshot={png}", f"http://127.0.0.1:{port}/#pair={token}"]
+    if scheme == "dark":
+        args.insert(1, "--force-dark-mode")
+    subprocess.run(args, check=True, timeout=120, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    crop(png)
+    print("saved", png)
+
+
+# The demo GIF: the same run seen four times as it goes, from a plan item to a finished project.
+GIF_STEPS = [
+    (30, "API docs skeleton and the PDF template", "Project scaffold: tests, CI and one-command install"),
+    (55, "PDF export matching the template", "API docs skeleton and the PDF template"),
+    (72, "Email delivery: retry with backoff and a dead-letter folder (medium)", "PDF export: 14 tests, matches the template pixel for pixel"),
+    (100, "Final strict review: nits only, converged", "Email delivery: retries, dead letters, 9 tests"),
+]
+
+
+def gif(browser: str, out: Path, tmp: Path) -> Path:
+    """remote/docs/screenshots/phone-demo.gif: four stages of a demo run, English, dark theme."""
+    from PIL import Image
+    steps = []
+    for pct, nxt, done in GIF_STEPS:
+        log = LOGS["en"].replace("- [ ] Email delivery: retry with backoff and a dead-letter folder (medium)", "- [ ] " + nxt)
+        log = log.replace("- [x] PDF export: 14 tests, matches the template pixel for pixel", "- [x] " + done)
+        log = log.replace("Readiness: 72% (13 of 18 criteria verified)", f"Readiness: {pct}% ({round(18 * pct / 100)} of 18 criteria verified)")
+        steps.append((log, f"gif-{pct}.png"))
+    work = tmp / "gif"   # its own folder: the README pictures used tmp/en already
+    work.mkdir()
+    shoot("en", "dark", browser, work, work, steps)
+    frames = []
+    for _, name in steps:
+        with Image.open(work / name) as im:
+            small = im.crop((0, 0, im.width, 1400)).resize((390, 700), Image.LANCZOS)
+            frames.append(small.convert("P", palette=Image.ADAPTIVE, colors=128))
+    path = out / "phone-demo.gif"
+    frames[0].save(path, save_all=True, append_images=frames[1:], duration=[1600, 1600, 1600, 3000], loop=0, optimize=True)
+    print("saved", path)
+    return path
 
 
 def crop(png: Path) -> None:
@@ -173,6 +211,7 @@ def main() -> None:
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     ap.add_argument("--browser", default="", help="path to Chrome, Chromium or Edge")
     ap.add_argument("--out", default=str(REMOTE / "docs" / "screenshots"), help="folder for the PNG files")
+    ap.add_argument("--gif", action="store_true", help="also make phone-demo.gif (four stages of a demo run)")
     a = ap.parse_args()
     try:
         import PIL  # noqa: F401
@@ -185,6 +224,8 @@ def main() -> None:
     try:
         shoot("en", "dark", browser, out, tmp)
         shoot("ru", "light", browser, out, tmp)
+        if a.gif:
+            gif(browser, out, tmp)
     finally:
         shutil.rmtree(tmp, ignore_errors=True)
 

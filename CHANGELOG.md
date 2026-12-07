@@ -4,6 +4,11 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions follo
 
 ## [Unreleased]
 
+### Added (docs)
+
+- A demo GIF of the phone app at the top of the README and the phone app's README (`remote/tools/screenshots.py --gif`
+  makes it from the real server: four stages of a demo run).
+
 ## [2.2.1] — 2026-12-07
 
 Released together: autopilot 2.2.1, autopilot-remote 0.3.1 (the Android app, `autopilot-remote-0.3.1.apk`, is attached to this
