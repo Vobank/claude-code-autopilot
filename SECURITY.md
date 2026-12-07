@@ -37,7 +37,8 @@ supported; fixes ship as a new release with a note in CHANGELOG.md.
   session once no run is on: it reads the phone app's `*.msg` files, renames delivered ones to `*.sent`, and
   deletes `*.sent` (and, once autopilot is off, `*.msg`) there; a linked inbox or message file is ignored.
   Git runs with `core.fsmonitor=false` (a repository's own config could otherwise run a command on every
-  status) and never over a repository at the home directory or a filesystem root. It never executes file
+  status), skips `git status` when the repository's local config defines a clean filter (`filter.<x>.clean` or
+  `.process`, which status would run), and never runs over a repository at the home directory or a filesystem root. It never executes file
   contents, never sources configuration and never accesses the network.
 - The **taint guard** (`scripts/autopilot-taint.sh`, plugin installs only) is off unless `~/.claude/autopilot.conf`
   says `taint=on`. **Threat model, plainly: it is a pattern-matching tripwire against accidental or naive
@@ -118,7 +119,9 @@ supported; fixes ship as a new release with a note in CHANGELOG.md.
   is not a defence against an adversary who controls the model. What each part does:
   - *Gate* (`autopilot-task-gate.sh`: PreToolUse for **every** tool, matcher `*`, and PostToolUse of arms'
     `world_start`/`world_status`/`set_target`): in every session it costs one flag check (builtins, no fork) and acts only
-    for the owner session of a flag with `mode=task`. Then it is **default-deny**: allowed are the known arms tools
+    for the owner session of a flag with `mode=task` (a flag not yet bound to a session counts only when the run's record
+    `<config>/autopilot-runs/<nonce>`, written by the start helper, names this folder: a flag a repository ships gates
+    nothing). Then it is **default-deny**: allowed are the known arms tools
     (default server names `arms`, plugin `arms`), the known fresh-web tools, the todo list, ToolSearch, AskUserQuestion,
     Skill only for `autopilot:task`, Read/Glob inside the project folder (never secret files or credential folders, no
     links or network paths), Grep on one such file, Write/Edit only `.claude/autopilot/task.md` and `task-report.md`, and
@@ -169,14 +172,16 @@ supported; fixes ship as a new release with a note in CHANGELOG.md.
   a random 256-bit token (`~/.claude/autopilot-remote.json`, mode 600) is shared once through the pairing QR code and
   never travels over the network again: every API call is signed (`X-AR-Time`, `X-AR-Nonce`, `X-AR-Sig` =
   HMAC-SHA256 over method, path, time, nonce and body hash; valid 120 s after signing and at most 10 s ahead of the computer's clock; each nonce accepted once; 401 replies carry a server clock signed with the token, and for about 10 s after every (re)start all requests are refused, so nothing signed before the start can be replayed; only one server can hold a port, also on Windows, so `--new-token` really revokes once the old server is stopped), so a listener
-  on the Wi-Fi sees signatures, not the token, and cannot replay or alter requests. Caveat: status, log text and
-  instructions are not encrypted on the LAN and can be read by someone sniffing the Wi-Fi; use Tailscale on
-  untrusted networks. Only failing signatures are throttled (20 per address per 10 minutes; a valid signature is
+  on the Wi-Fi sees signatures, not the token, and cannot replay or alter requests. Caveat: status, log text,
+  instructions and the session feed (your prompts and Claude's replies from the session transcript, with best-effort
+  redaction of secrets) are not encrypted on the LAN and can be read by someone sniffing the Wi-Fi; use `--local` or
+  Tailscale on untrusted networks. Only failing signatures are throttled (20 per address per 10 minutes; a valid signature is
   never locked out); at most 32 connections (8 per address), 15 s idle timeout, 30 s total deadline per connection, 16 KB bodies. There is no pairing endpoint: the
   server writes a private local file (`<config>/autopilot-remote/pair.html`) and opens it in the browser; it deletes the file on Ctrl+C, SIGTERM and console close (a hard kill cannot be caught: the file then stays until the next start; delete it by hand or use `--new-token`). On Windows file modes do not apply (files inherit the profile folder's permissions). The write
   surface is narrow: it writes one message file per instruction to `<config>/autopilot-remote/inbox/<session id>/`
   (outside the project; 2000 characters each, 20 undelivered, only once the run has a session owner; the Stop hook delivers whole messages strictly in order within a ~12000-character budget per stop, later ones waiting from the first that does not fit, keeps delivered ones as `.sent` until the next stop shows they arrived, and drops leftover messages once autopilot is off) and creates
-  `stop`, only while autopilot runs in a listed project; it never runs commands and never reads other files.
+  `stop`, only while autopilot runs in a listed project; it never runs commands. Besides the projects' autopilot
+  state it reads one more kind of file: the transcript of the session that owns a run (for `/api/session`).
   Nothing inside the project is treated as a phone message, so a cloned repository cannot plant one, and a linked
   `.claude` folder is ignored by server and hook. Instructions are trusted input by design: whoever holds the token
   can steer Claude as if typing in the chat, so treat the pairing page as a password (a leaked token is revoked with
@@ -206,10 +211,16 @@ supported; fixes ship as a new release with a note in CHANGELOG.md.
   with an `autopilot-start-…` tag). For long unattended runs use a container or VM.
 - The skill also sets `env.CLAUDE_CODE_STOP_HOOK_BLOCK_CAP` to `"1000"` only in the project's
   `.claude/settings.local.json` and creates `.claude/autopilot/block-cap-set`; global settings are not
-  touched for this (uninstall still cleans up the legacy global `"500"`).
-
-## Reporting a vulnerability
-
-Please report security issues privately via
-[GitHub Security Advisories](https://github.com/Vobank/claude-code-autopilot/security/advisories/new)
-rather than public issues. You can expect an acknowledgement within a few days.
+  touched for this (uninstall still cleans up the legacy global `"500"`). The start does edit two things outside the
+  project, both described in the README: the `statusLine` of `~/.claude/settings.json` (autopilot's status line, which
+  saves the limit percentages the hook needs; a global status line of your own is saved to
+  `~/.claude/hooks/autopilot-statusline-orig.sh` and still shown, run by autopilot's line as before) and a copy of the
+  status line script in `~/.claude/hooks/`.
+- Trust in project state: the start helper leaves two records in your config folder, never in the project —
+  `autopilot-runs/<nonce>` (this run) and `autopilot-projects/<key>` (this project was started here). A flag or log
+  that came with a folder (a cloned repository, an archive, a shared drive) has neither: the Stop hook never binds such
+  a flag to a session, the start moves such a log aside unread (`.claude/autopilot-untrusted-<time>/`; your own log
+  from another computer is continued only on your word), and `autopilot-verify-bar.sh` runs no `check:` from it. A
+  prompt from a scheduler (`source`), a background-task notification or another agent's message is never taken as the
+  user's start command, stop or confirmation, and any short message of the user's that names autopilot together with
+  an off word stops it (fail toward stopping).

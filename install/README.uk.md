@@ -22,14 +22,14 @@
 
 ```bash
 # macOS, Linux, Git Bash
-curl -fsSLO https://raw.githubusercontent.com/Vobank/claude-code-autopilot/main/install/install.sh
+curl -fsSLO https://github.com/Vobank/claude-code-autopilot/releases/latest/download/install.sh
 less install.sh        # спершу прочитайте
 bash install.sh
 ```
 
 ```powershell
 # Windows PowerShell 5.1 або PowerShell 7
-Invoke-WebRequest https://raw.githubusercontent.com/Vobank/claude-code-autopilot/main/install/install.ps1 -OutFile install.ps1
+Invoke-WebRequest https://github.com/Vobank/claude-code-autopilot/releases/latest/download/install.ps1 -OutFile install.ps1
 notepad install.ps1    # спершу прочитайте
 powershell -ExecutionPolicy Bypass -File .\install.ps1
 ```
@@ -48,11 +48,11 @@ powershell -ExecutionPolicy Bypass -File .\install.ps1
 Однорядковий варіант (запускає скрипт з інтернету, а ви його не читаєте; використовуйте, лише якщо довіряєте джерелу):
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/Vobank/claude-code-autopilot/main/install/install.sh | bash -s -- --yes --dry-run
+curl -fsSL https://github.com/Vobank/claude-code-autopilot/releases/latest/download/install.sh | bash -s -- --yes --dry-run
 ```
 
 ```powershell
-& ([scriptblock]::Create((irm https://raw.githubusercontent.com/Vobank/claude-code-autopilot/main/install/install.ps1).TrimStart([char]0xFEFF))) --dry-run
+& ([scriptblock]::Create((irm https://github.com/Vobank/claude-code-autopilot/releases/latest/download/install.ps1).TrimStart([char]0xFEFF))) --dry-run
 ```
 
 (`TrimStart` прибирає мітку порядку байтів (BOM), яку Windows PowerShell 5.1 лишає в завантаженому тексті. Обидва

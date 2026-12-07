@@ -1654,7 +1654,9 @@ class WakeExtra(unittest.TestCase):
 
     def test_marketplace_lists_wake_like_the_other_github_plugins(self):
         plugins = {p["name"]: p for p in json.loads((REPO / ".claude-plugin" / "marketplace.json").read_text("utf-8"))["plugins"]}
-        self.assertEqual(plugins["wake"]["source"], {"source": "github", "repo": "Vobank/vobank-wake"})
+        self.assertEqual(plugins["wake"]["source"], {"source": "github", "repo": "Vobank/vobank-wake", "ref": "v0.1.0"})
+        for name in ("fresh-web", "arms", "wake"):   # third-party code is pinned to a release tag, never the moving branch
+            self.assertRegex(plugins[name]["source"].get("ref", ""), r"^v[0-9]+\.[0-9]+\.[0-9]+$", name)
         self.assertEqual(set(plugins["wake"]["source"]), set(plugins["arms"]["source"]))
         self.assertTrue(plugins["wake"]["description"])
 

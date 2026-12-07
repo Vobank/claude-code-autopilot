@@ -170,7 +170,7 @@ switches autopilot off and sends you to section 9, step 2. No busywork.
 
 - **A bare "stop", "wait", "pause", "enough", "halt", «стоп», «стой», «хватит», «пауза», «подожди»** = PAUSE: end this answer with a
   one-line status; autopilot stays on (the prompt hook writes `.claude/autopilot/paused-user`) and the next message
-  resumes it. Only a whole message naming autopilot ("turn off autopilot", «выключи автопилот», `/autopilot:stop`) switches it
+  resumes it. A user message naming autopilot + an off word ("turn off autopilot", «выключи автопилот», `/autopilot:stop`) switches it
   off — section 9.
 - **"How much is left?"** or **"Roll everything back" / «откати всё»**: `references/user-requests.md` first.
 - **Another request** is not "stop": do it, adjust the plan, continue.

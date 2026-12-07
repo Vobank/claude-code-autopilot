@@ -99,6 +99,12 @@ if [ -f "$u" ] && [ ! -L "$u" ]; then
 fi
 printf 'strict=%s\ntime=%s\nsteps=%s\nlimit=%s\n' "$s_strict" "$s_time" "$s_steps" "$s_limit" > "$d/task-snap" || exit 2
 printf 'started=%s\nfive_start=%s\nended=\nended_at=0\nwaited=0\nwait_at=0\nsend_backs=0\nreport_reminders=0\nunknown=0\nprog=\nidle=0\n' "$now" "$five" > "$d/task-state" || exit 2
+# The run's record outside the project (see autopilot-start.sh): hooks trust an unowned flag only with it.
+runs="${CLAUDE_CONFIG_DIR:-$HOME/.claude}/autopilot-runs"
+if [ ! -L "$runs" ] && mkdir -p "$runs" 2>/dev/null; then
+  find "$runs" -maxdepth 1 -type f -mmin +2880 -exec rm -f {} + 2>/dev/null
+  rm -f "$runs/$nonce"; printf 'project=%s\n' "$d" > "$runs/$nonce" 2>/dev/null; chmod 600 "$runs/$nonce" 2>/dev/null
+fi
 { [ -n "$sid" ] && printf 'session=%s\n' "$sid"; printf 'nonce=%s\nmode=task\n' "$nonce"; [ -n "$until_" ] && printf 'until=%s\n' "$until_"; true; } > "$d/on" || exit 2
 smode="normal"; [ "$s_strict" = 1 ] && smode="STRICT (the goal hands over credentials: every click, key other than navigation and typing asks the user)"
 echo "task started: $((s_time / 60)) min, $s_steps actions, $s_limit% of the 5-hour window; mode $smode. Now write $d/task.md"

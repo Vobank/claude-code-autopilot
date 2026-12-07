@@ -50,6 +50,7 @@ case "$hd" in *'"prompt"'*) ;; *) exit 0 ;; esac
 flat="${input//$cr/}"; flat="${flat//$nl/ }"; input=""
 re='"source"[[:space:]]*:[[:space:]]*"[^"]'; [[ $flat =~ $re ]] && exit 0          # a scheduler fire, not the user
 re='"source"[[:space:]]*:[[:space:]]*[^"[:space:]]'; [[ $flat =~ $re ]] && exit 0   # a non-string source: unknown, not the user
+case "${flat:0:8192}" in *'<task-notification'*|*'<agent-message'*|*'"prompt":"Another Claude session'*|*'[SYSTEM NOTIFICATION'*) exit 0 ;; esac   # a notification or an agent's message, not the user
 hd="${flat:0:8192}"; flat=""
 re='"session_id"[[:space:]]*:[[:space:]]*"([^"]*)"'; sid=""; [[ $hd =~ $re ]] && sid="${BASH_REMATCH[1]}"
 case "$sid" in *[!A-Za-z0-9_-]*) sid="" ;; esac
@@ -137,8 +138,11 @@ sq="'"; step="${step:0:160}"; step="${step//[[:cntrl:]]/ }"; step="${step//\\/}"
 case "$code" in *[!0-9a-f]*|'') exit 0 ;; esac
 case "$hash" in *[!0-9a-f]*|'') exit 0 ;; esac
 shopt -s nocasematch
-cre="(^|[^[:alnum:]_])confirm[[:space:]]+$code([^[:alnum:]_]|\$)"; okc=0; [[ $prompt =~ $cre ]] && okc=1
-case "$prompt" in *"подтверждаю $code"*|*"Подтверждаю $code"*|*"ПОДТВЕРЖДАЮ $code"*) okc=1 ;; esac
+# The whole message must be the confirmation ("confirm <code>", optional punctuation and a trailing new line): a code
+# quoted inside a longer text (a pasted page, a report) never confirms a step.
+cre="^[[:space:]]*confirm[[:space:]]+$code[[:space:].!]*(\\\\n)*[[:space:]]*\$"; okc=0; [[ $prompt =~ $cre ]] && okc=1
+pc="${prompt#"${prompt%%[![:space:]]*}"}"; pc="${pc%\\n}"; pc="${pc%"${pc##*[![:space:].!]}"}"
+case "$pc" in "подтверждаю $code"|"Подтверждаю $code"|"ПОДТВЕРЖДАЮ $code") okc=1 ;; esac
 if [ "$okc" = 1 ]; then
   rm -f "$conf"; printf 'hash=%s\nexpires=%s\n' "$hash" $((now + 600)) > "$conf" 2>/dev/null
   printf '{"hookSpecificOutput":{"hookEventName":"UserPromptSubmit","additionalContext":"The user confirmed the paused task step (code %s): %s. Set status=running in task.md and repeat exactly that one step, with exactly the same input; nothing else is confirmed."}}\n' "$code" "${step:-the step the gate paused}"

@@ -16,9 +16,15 @@ on:
       release_tag:
         type: string
         required: true
+    secrets:
+      ANDROID_KEYSTORE_BASE64: {required: false}
+      ANDROID_KEYSTORE_PASSWORD: {required: false}
+      ANDROID_KEY_ALIAS: {required: false}
+      ANDROID_KEY_PASSWORD: {required: false}
 
+# Least privilege: building reads only; the one job that attaches the APK to a release may write.
 permissions:
-  contents: write
+  contents: read
 
 concurrency:
   group: android-${{ github.ref }}
@@ -32,26 +38,30 @@ jobs:
       run:
         working-directory: remote/android
     steps:
-      - uses: actions/checkout@v6
-      - uses: actions/setup-java@v5
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+      - uses: actions/setup-java@b6effb05e454b25005698d916606bdc6ffcbf961 # v5
         with:
           distribution: temurin
           java-version: '17'
-      - uses: android-actions/setup-android@v3
+      - uses: android-actions/setup-android@9fc6c4e9069bf8d3d10b2204b1fb8f6ef7065407 # v3
         with:
           packages: 'platforms;android-35 build-tools;35.0.0'
-      - uses: gradle/actions/setup-gradle@v5
+      - uses: gradle/actions/setup-gradle@0723195856401067f7a2779048b490ace7a47d7c # v5
         with:
           gradle-version: '8.10.2'
       - name: Signing key
         env:
           KEYSTORE_B64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          RELEASE_TAG: ${{ inputs.release_tag }}
         run: |
           if [ -n "$KEYSTORE_B64" ]; then
             printf '%s' "$KEYSTORE_B64" | base64 -d > "$RUNNER_TEMP/release.jks"
             echo "ANDROID_KEYSTORE_PATH=$RUNNER_TEMP/release.jks" >> "$GITHUB_ENV"
+          elif [ -n "$RELEASE_TAG" ]; then
+            # a released APK signed with a throwaway key could not update the installed app: never publish one
+            echo "::error::No signing secrets: a release APK must be signed with the release key."; exit 1
           else
-            echo "::warning::No signing secrets: the APK is signed with a debug key."
+            echo "::warning::No signing secrets: this test APK is signed with a debug key."
           fi
       - name: Version
         run: |
@@ -69,13 +79,27 @@ jobs:
           mkdir -p ../../dist
           cp app/build/outputs/apk/release/app-release.apk "../../dist/autopilot-remote-${APP_VERSION_NAME}.apk"
           (cd ../../dist && sha256sum "autopilot-remote-${APP_VERSION_NAME}.apk" > "autopilot-remote-${APP_VERSION_NAME}.apk.sha256")
-      - uses: actions/upload-artifact@v5
+      - uses: actions/upload-artifact@330a01c490aca151604b8cf639adc76d48f6c5d4 # v5
         with:
           name: autopilot-remote-apk
           path: dist/autopilot-remote-*.apk*
+
+  attach:
+    # Only for a release (called from release.yml): the one job with write access, it uploads the built APK.
+    needs: apk
+    if: inputs.release_tag != ''
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@634f93cb2916e3fdff6788551b99b062d0335ce0 # v5
+        with:
+          name: autopilot-remote-apk
+          path: dist
       - name: Attach to the release
-        if: inputs.release_tag != ''
-        working-directory: .
         env:
           GH_TOKEN: ${{ github.token }}
-        run: gh release upload "${{ inputs.release_tag }}" dist/autopilot-remote-*.apk dist/autopilot-remote-*.apk.sha256 --clobber
+          GH_REPO: ${{ github.repository }}
+          RELEASE_TAG: ${{ inputs.release_tag }}
+        run: gh release upload "$RELEASE_TAG" dist/autopilot-remote-*.apk dist/autopilot-remote-*.apk.sha256 --clobber

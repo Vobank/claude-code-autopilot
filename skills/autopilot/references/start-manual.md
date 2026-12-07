@@ -240,6 +240,9 @@ set, otherwise `~/.claude`.
      absolute project path, so a changed shell directory cannot misplace the flag. If
      `.claude/autopilot` itself is a symlink, tell the user and do not start. Example:
      `cd '<project root>' && rm -f .claude/autopilot/on && printf 'session=%s\nnonce=k3v9q2xw7m4p\n' "${CLAUDE_CODE_SESSION_ID:-${CLAUDE_SESSION_ID}}" > .claude/autopilot/on`
+   - Then record the run outside the project, with the same nonce (the hook binds a flag that has no session id only
+     when this record exists for this folder, so a flag a cloned repository ships is never claimed):
+     `mkdir -p "${CLAUDE_CONFIG_DIR:-$HOME/.claude}/autopilot-runs" && printf 'project=%s\n' '<project root>/.claude/autopilot' > "${CLAUDE_CONFIG_DIR:-$HOME/.claude}/autopilot-runs/k3v9q2xw7m4p"`
    - `until=<epoch seconds>` — only with a deadline ("autopilot for 3 hours", "until 8 am"), e.g.
      `until=$(( $(date +%s) + 3*3600 ))`. When it passes, the hook switches autopilot off.
      When the `[autopilot]` context line names `until=<epoch>`, use exactly that value.

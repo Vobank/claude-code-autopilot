@@ -363,6 +363,9 @@ clear)
   sflat="${input//$cr/}"; sflat="${sflat//$nl/ }"
   re='"source"[[:space:]]*:[[:space:]]*"[^"]'; [[ $sflat =~ $re ]] && exit 0          # a scheduler fire, not the user
   re='"source"[[:space:]]*:[[:space:]]*[^"[:space:]]'; [[ $sflat =~ $re ]] && exit 0   # a non-string source: unknown, not the user
+  # A background-task notification, a subagent's hand-back or another session's message also arrives as a prompt,
+  # without "source": the model can cause one (start `sleep 1` in the background) while tainted. Not the user: keep.
+  case "${sflat:0:8192}" in *'<task-notification'*|*'<agent-message'*|*'"prompt":"Another Claude session'*|*'[SYSTEM NOTIFICATION'*) exit 0 ;; esac
   sflat=""
   sidof; [ -n "$sid" ] || exit 0
   f="$tdir/$sid"; lm="$f.logmod"; lwhen=""
@@ -422,9 +425,12 @@ mark)
       # an interpreter's inline code (-c/-e/-command) that fetches
       ri='(^|[^[:alnum:]_-])(python[0-9.]*|py|node|nodejs|deno|bun|perl|ruby|php|sh|bash|zsh|dash|ksh|pwsh|powershell|cmd)(.exe)?[[:space:]]([^;&|]*[[:space:]])?(-[a-z]*[cepr]|-command|/c)[[:space:]]'
       rw='curl|wget|urllib|requests|fetch|httpx|http\.client|net/http|invoke-webrequest|invoke-restmethod|webclient|(^|[^[:alnum:]])(iwr|irm)([^[:alnum:]]|$)'
+      # other ways a command brings outside content in: cloning or pulling a repository, installing or running a
+      # package straight from a registry or a URL (its files, README and install scripts are someone else's text)
+      rf='(^|[;&|(`{]|[[:space:]])(git[[:space:]]+([^[:space:];&|]+[[:space:]]+){0,3}(clone|fetch|pull|submodule)|pip[0-9.]*[[:space:]]+(download|install)|uv[[:space:]]+(pip[[:space:]]+install|add|tool[[:space:]]+(run|install))|npx|uvx|bunx|pnpm[[:space:]]+dlx|npm[[:space:]]+(exec|install|i|add)|yarn[[:space:]]+(add|dlx)|go[[:space:]]+(get|install)|cargo[[:space:]]+install|gem[[:space:]]+install)([[:space:]]|$)'
       case " $m2 " in
         *invoke-webrequest*|*invoke-restmethod*|*" iwr "*|*" irm "*|*webclient*|*bitstransfer*|*bitsadmin*|*"certutil"*"urlcache"*) kind="web content" ;;
-        *) if [[ $m2 =~ $rc ]] || [[ " $m2 " =~ $re ]] || { [[ " $m2 " =~ $ri ]] && [[ $m2 =~ $rw ]]; }; then kind="web content"; else exit 0; fi ;;
+        *) if [[ $m2 =~ $rc ]] || [[ " $m2 " =~ $re ]] || [[ " $m2 " =~ $rf ]] || { [[ " $m2 " =~ $ri ]] && [[ $m2 =~ $rw ]]; }; then kind="web content"; else exit 0; fi ;;
       esac
       fi ;;
 
@@ -467,13 +473,18 @@ intask=0
 case "$tool" in Bash|mcp__arms__*|mcp__plugin_arms_arms__*)
   troot="${CLAUDE_PROJECT_DIR:-$PWD}"; troot="${troot//"$bs"//}"; tflag="$troot/.claude/autopilot/on"
   if [ -f "$tflag" ] && [ ! -L "$tflag" ] && [ ! -L "$troot/.claude/autopilot" ] && [ ! -L "$troot/.claude" ]; then
-    towner=""; tmode=""; i=0
+    towner=""; tmode=""; tnonce=""; i=0
     while [ "$i" -lt 16 ] && { IFS= read -r -n 256 ln || [ -n "$ln" ]; }; do
       i=$((i + 1)); ln="${ln%"$cr"}"; ln="${ln#"$bom"}"
-      case "$ln" in session=*) [ -z "$towner" ] && towner="${ln#session=}" ;; mode=*) tmode="${ln#mode=}" ;; esac
+      case "$ln" in session=*) [ -z "$towner" ] && towner="${ln#session=}" ;; mode=*) tmode="${ln#mode=}" ;; nonce=*) tnonce="${ln#nonce=}" ;; esac
     done < "$tflag"
     tmode="${tmode//[[:space:]]/}"
-    [ "$tmode" = task ] && { [ -z "$towner" ] || [ "$towner" = "$sid" ]; } && intask=1
+    # An unowned task flag counts only with the run's record outside the project (as in the task gate): a flag a
+    # cloned repository ships must not switch these questions off.
+    trec=""; case "$tnonce" in ''|*[!A-Za-z0-9_-]*) ;; *) trec="$cfgdir/autopilot-runs/$tnonce" ;; esac
+    trecdir=""; if [ -n "$trec" ] && [ -f "$trec" ] && [ ! -L "$trec" ]; then
+      IFS= read -r -n 4096 trecdir < "$trec"; trecdir="${trecdir#project=}"; trecdir="${trecdir%"$cr"}"; fi
+    [ "$tmode" = task ] && { { [ -n "$towner" ] && [ "$towner" = "$sid" ]; } || { [ -z "$towner" ] && [ -n "$trecdir" ] && [ "$trecdir" -ef "$troot/.claude/autopilot" ]; }; } && intask=1
   fi ;;
 esac
 

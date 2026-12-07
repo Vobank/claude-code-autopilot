@@ -15,7 +15,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
-      - uses: actions/checkout@v6
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
       - name: Tests
         run: bash tests/run.sh
       - name: Tag matches plugin version
@@ -32,11 +32,21 @@ jobs:
       - name: Publish release
         env:
           GH_TOKEN: ${{ github.token }}
-        run: gh release create "$GITHUB_REF_NAME" dist/autopilot.zip dist/autopilot.zip.sha256 --title "$GITHUB_REF_NAME" --notes-file notes.md
+        run: |
+          # the installers too, so the README's releases/latest/download/install.* links always name a released copy
+          cp install/install.sh install/install.ps1 install/install.cmd dist/
+          (cd dist && sha256sum install.sh install.ps1 install.cmd > install.sha256)
+          gh release create "$GITHUB_REF_NAME" dist/autopilot.zip dist/autopilot.zip.sha256 dist/install.sh dist/install.ps1 dist/install.cmd dist/install.sha256 --title "$GITHUB_REF_NAME" --notes-file notes.md
 
   android:
     needs: release
     uses: ./.github/workflows/android.yml
+    permissions:
+      contents: write   # the called workflow's attach job uploads the APK; its build job keeps read only
     with:
       release_tag: ${{ github.ref_name }}
-    secrets: inherit
+    secrets:   # only the four signing secrets, by name
+      ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+      ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+      ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+      ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}

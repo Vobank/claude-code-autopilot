@@ -63,13 +63,13 @@
 Скачайте, прочитайте, затем запустите:
 
 ```bash
-curl -fsSLO https://raw.githubusercontent.com/Vobank/claude-code-autopilot/main/install/install.sh
+curl -fsSLO https://github.com/Vobank/claude-code-autopilot/releases/latest/download/install.sh
 # прочитайте install.sh, затем:
 bash install.sh
 ```
 
 ```powershell
-Invoke-WebRequest https://raw.githubusercontent.com/Vobank/claude-code-autopilot/main/install/install.ps1 -OutFile install.ps1
+Invoke-WebRequest https://github.com/Vobank/claude-code-autopilot/releases/latest/download/install.ps1 -OutFile install.ps1
 # прочитайте install.ps1, затем:
 powershell -ExecutionPolicy Bypass -File .\install.ps1
 ```

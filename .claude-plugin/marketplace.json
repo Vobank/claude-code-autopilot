@@ -45,7 +45,8 @@
       "name": "fresh-web",
       "source": {
         "source": "github",
-        "repo": "Vobank/fresh-web"
+        "repo": "Vobank/fresh-web",
+        "ref": "v0.1.0"
       },
       "description": "Keyless, current web access: search (web, news, tech), clean page and PDF reading, multi-source research with dated citations. Pure Python, no API keys.",
       "category": "productivity",
@@ -60,7 +61,8 @@
       "name": "arms",
       "source": {
         "source": "github",
-        "repo": "Vobank/claude-arms"
+        "repo": "Vobank/claude-arms",
+        "ref": "v0.1.0"
       },
       "description": "Hands and eyes on Windows: screenshots, mouse, keyboard and windows, in a parallel world (Windows Sandbox/VM) so you keep your own mouse; the real desktop only when you allow it.",
       "category": "productivity",
@@ -75,7 +77,8 @@
       "name": "wake",
       "source": {
         "source": "github",
-        "repo": "Vobank/vobank-wake"
+        "repo": "Vobank/vobank-wake",
+        "ref": "v0.1.0"
       },
       "description": "Turn your PC on from anywhere and go on working: Wake-on-LAN through your router or a tiny always-on relay, Remote Desktop only through Tailscale (never open to the internet), Visual Studio opens with your project when you sign in. Doctor, one-step setup with exact undo, signed requests. Pure Python standard library.",
       "category": "productivity",

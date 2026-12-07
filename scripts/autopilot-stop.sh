@@ -579,10 +579,19 @@ if [ -n "$sid" ] && [ "$owner" != "$sid" ]; then
   # Some transcript lines hold several content blocks (parallel tool calls, whole requests), so each line is
   # first cut at every structural "type":" marker: the match can then never run from one block into the next
   # (e.g. from a harmless Bash call into a sibling Grep whose pattern quotes the nonce).
-  if [ -n "$nonce" ] && [ -n "$tpath" ] && [ -f "$tpath" ] \
+  # The nonce in a transcript is not enough on its own: a cloned repository can ship a flag and get its nonce quoted
+  # by an innocent command. autopilot-start.sh also leaves a record of the run outside the project,
+  # <config>/autopilot-runs/<nonce> (project=<state folder>): only a flag with that record, for this very folder, is
+  # ever claimed. The record is used once.
+  runrec="$cfgdir/autopilot-runs/$nonce"; recdir=""
+  if [ -n "$nonce" ] && [ -f "$runrec" ] && [ ! -L "$runrec" ]; then
+    IFS= read -r -n 4096 recdir < "$runrec" 2>/dev/null; recdir="${recdir#project=}"; recdir="${recdir%"$cr"}"
+  fi
+  if [ -n "$recdir" ] && [ "$recdir" -ef "$d" ] && [ -n "$tpath" ] && [ -f "$tpath" ] \
      && awk '{ gsub(/"type":"/, "\n&"); print }' "$tpath" 2>/dev/null \
         | grep -qE "^\"type\":\"tool_use\",(\"id\":\"[^\"]*\",)?\"name\":\"(Bash|PowerShell|Write)\",.*([^A-Za-z0-9_-]|[\\\`]n)nonce=$nonce([^A-Za-z0-9_-]|\$)"; then
     claim
+    rm -f "$runrec" 2>/dev/null
   else
     exit 0
   fi
@@ -1148,6 +1157,10 @@ if top="$(git_ -C "$groot" rev-parse --show-toplevel 2>/dev/null)" && [ -n "$top
   case "$top" in /|/[A-Za-z]|/[A-Za-z]/|[A-Za-z]:|[A-Za-z]:/) top="" ;; esac   # a filesystem or drive root
   # -ef compares the directories themselves, so C:/Users/x, /c/Users/x and a /tmp mount all match.
   if [ -n "$top" ] && [ -n "${HOME:-}" ] && [ "$top" -ef "$HOME" ]; then top=""; fi
+  # `git status` runs a repository's clean filters (filter.<x>.clean/process) on changed files: a .git/config that came
+  # with a downloaded folder could run its own command on every stop. With such a filter in the local config, progress
+  # is not measured through git (the log still counts).
+  if [ -n "$top" ] && git_ -C "$groot" config --local --get-regexp '^filter\..*\.(clean|process)$' >/dev/null 2>&1; then top=""; fi
 fi
 if [ -n "$top" ] && st="$(mktemp "$d/.status.XXXXXX" 2>/dev/null)"; then
   git_ --no-optional-locks -C "$groot" status --porcelain=v2 --branch -z --untracked-files=all \
@@ -1246,4 +1259,4 @@ if [ "$idle" = 0 ] && [ -n "$gitst" ] && [ -n "$rtag" ] && [ ! -L "$d/.churn" ];
   echo "$cn $clast $rtag" > "$d/.churn" 2>/dev/null
 fi
 
-block "AUTOPILOT IS ON: the user has not switched it off, so do not end your turn. They wrote 'turn off autopilot' / «выключи автопилот» / /autopilot:stop as the whole message → section 9 of the autopilot skill (inside a longer message it does not count: ask them to send just the phrase) (a bare stop/стоп only pauses: end the answer); a question → answer from the log and go on. Otherwise: the most valuable unfinished item in $logref (empty plan: strict review), build it, verify it for real against the quality gates, log it, commit only your files (rules forgotten after a compaction: reopen the autopilot skill). No questions, no reports, never say 'done' — the one exit is the Convergence rule of section 6 (write 'converged' to the stop file; the hook checks the recorded review). $flagref$convnote$wtnote$wtfix$limnote$dbnote$burnnote$churnnote"
+block "AUTOPILOT IS ON: the user has not switched it off, so do not end your turn. They asked to switch it off ('turn off autopilot' / «выключи автопилот» / /autopilot:stop, or a message of theirs naming autopilot with an off word) → section 9 of the autopilot skill (a bare stop/стоп only pauses: end the answer); a question → answer from the log and go on. Otherwise: the most valuable unfinished item in $logref (empty plan: strict review), build it, verify it for real against the quality gates, log it, commit only your files (rules forgotten after a compaction: reopen the autopilot skill). No questions, no reports, never say 'done' — the one exit is the Convergence rule of section 6 (write 'converged' to the stop file; the hook checks the recorded review). $flagref$convnote$wtnote$wtfix$limnote$dbnote$burnnote$churnnote"

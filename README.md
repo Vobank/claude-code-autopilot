@@ -66,13 +66,13 @@ Autopilot is on. To pause: Esc, then "stop". To switch off: "turn off autopilot"
 Download it, read it, then run it:
 
 ```bash
-curl -fsSLO https://raw.githubusercontent.com/Vobank/claude-code-autopilot/main/install/install.sh
+curl -fsSLO https://github.com/Vobank/claude-code-autopilot/releases/latest/download/install.sh
 # read install.sh, then:
 bash install.sh
 ```
 
 ```powershell
-Invoke-WebRequest https://raw.githubusercontent.com/Vobank/claude-code-autopilot/main/install/install.ps1 -OutFile install.ps1
+Invoke-WebRequest https://github.com/Vobank/claude-code-autopilot/releases/latest/download/install.ps1 -OutFile install.ps1
 # read install.ps1, then:
 powershell -ExecutionPolicy Bypass -File .\install.ps1
 ```

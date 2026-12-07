@@ -22,14 +22,14 @@ Download, read, then run (recommended):
 
 ```bash
 # macOS, Linux, Git Bash
-curl -fsSLO https://raw.githubusercontent.com/Vobank/claude-code-autopilot/main/install/install.sh
+curl -fsSLO https://github.com/Vobank/claude-code-autopilot/releases/latest/download/install.sh
 less install.sh        # read it first
 bash install.sh
 ```
 
 ```powershell
 # Windows PowerShell 5.1 or PowerShell 7
-Invoke-WebRequest https://raw.githubusercontent.com/Vobank/claude-code-autopilot/main/install/install.ps1 -OutFile install.ps1
+Invoke-WebRequest https://github.com/Vobank/claude-code-autopilot/releases/latest/download/install.ps1 -OutFile install.ps1
 notepad install.ps1    # read it first
 powershell -ExecutionPolicy Bypass -File .\install.ps1
 ```
@@ -47,11 +47,11 @@ too, run `install.ps1 --uninstall --purge` yourself. Other options are passed th
 One-liner (runs a script from the internet without you reading it; use only if you trust the source):
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/Vobank/claude-code-autopilot/main/install/install.sh | bash -s -- --yes --dry-run
+curl -fsSL https://github.com/Vobank/claude-code-autopilot/releases/latest/download/install.sh | bash -s -- --yes --dry-run
 ```
 
 ```powershell
-& ([scriptblock]::Create((irm https://raw.githubusercontent.com/Vobank/claude-code-autopilot/main/install/install.ps1).TrimStart([char]0xFEFF))) --dry-run
+& ([scriptblock]::Create((irm https://github.com/Vobank/claude-code-autopilot/releases/latest/download/install.ps1).TrimStart([char]0xFEFF))) --dry-run
 ```
 
 (`TrimStart` drops the byte-order mark that Windows PowerShell 5.1 keeps in the downloaded text. Both examples add `--dry-run` so you can see the plan first; remove it to install. A script piped into `bash` has

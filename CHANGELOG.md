@@ -4,6 +4,34 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions follo
 
 ## [Unreleased]
 
+### Security (independent audit, 07.12)
+
+- A repository can no longer switch autopilot on in someone's session. The start helpers leave a record of the run
+  outside the project (`<config>/autopilot-runs/<nonce>`); the Stop hook binds an unowned flag to a session only with
+  that record for this very folder (the nonce in a transcript is no longer enough), and the task gate and the taint
+  guard ignore an unowned task flag without it. The standalone (no plugin) start writes the same record.
+- A log that came with a folder is not continued: every start leaves `<config>/autopilot-projects/<key>`; a log or flag
+  without it is moved aside unread to `.claude/autopilot-untrusted-<time>/` (`--trust-existing` continues your own log
+  from another computer, on your word), and `autopilot-verify-bar.sh` runs no `check:` of a project not started here.
+- Not the user, not a command: a scheduler fire (`source`), a background-task notification or another agent's message
+  never records a start command, never clears the taint guard and never confirms a paused task step; a task step is
+  confirmed only by a whole message `confirm <code>`.
+- Fail toward stopping: any short message of the user's that names autopilot with an off word ("stop the autopilot now
+  please", «автопилот, хватит») is a stop request, not only the exact phrases; questions, "don't stop" and start
+  commands are not. The Stop hook no longer asks the model to have the user repeat the exact phrase.
+- `git status` is skipped when the repository's local config defines a clean filter (it would run on status).
+- Taint guard: cloning or pulling a repository and installing or running packages (`git clone/pull/fetch`, `pip`,
+  `npx`, `uvx`, `npm install`, `go install`, `cargo install`, ...) count as reading outside content.
+- CI: every action pinned to a commit SHA; the Android build has read-only permissions and only a separate job may
+  attach the APK to a release; a release APK without the release key fails instead of falling back to a debug key;
+  the signing secrets are passed by name, the release tag through the environment.
+- The marketplace pins fresh-web, arms and wake to their release tags, not their moving default branches.
+- The installers are attached to every release (`install.sh`, `install.ps1`, `install.cmd`, `install.sha256`), and the
+  README downloads them from `releases/latest` instead of the `main` branch.
+- GitHub: private vulnerability reporting, Dependabot alerts and security updates, CodeQL and a ruleset for `main`
+  (no force push or deletion, signed commits only) are on. SECURITY.md: reporting, the trust records, the session
+  feed and transcript reads of the phone server, the status line edits outside the project, git filters.
+
 ### Added (docs)
 
 - A demo GIF of the phone app at the top of the README and the phone app's README (`remote/tools/screenshots.py --gif`

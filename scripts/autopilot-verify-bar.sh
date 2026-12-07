@@ -148,6 +148,18 @@ if git --version >/dev/null 2>&1 \
   die "git tracks files in $d: they came with the repository, nothing run"
 fi
 { [ -d "$st" ] || [ -d "$so" ]; } && die "$st is a directory"
+# Only a log this computer's autopilot started runs its checks: autopilot-start.sh leaves
+# <config>/autopilot-projects/<key> (project=<state folder>) and moves a log without one aside. A log that came with the
+# folder (an archive, a shared drive) is refused here too, before any check: line can run.
+known=0
+for rec in "${CLAUDE_CONFIG_DIR:-$HOME/.claude}"/autopilot-projects/*; do
+  { [ -f "$rec" ] && [ ! -L "$rec" ]; } || continue
+  rd=""; IFS= read -r -n 4096 rd < "$rec" 2>/dev/null; rd="${rd#project=}"; rd="${rd%$'\r'}"
+  [ -n "$rd" ] && [ "$rd" -ef "$d" ] && { known=1; break; }
+done
+if [ "$known" = 0 ] && [ "$mode" = run ]; then
+  die "$d was not started by autopilot on this computer (no record in <config>/autopilot-projects): its check: lines are not run. Start autopilot here first."
+fi
 now="${EPOCHSECONDS:-}"; [ -n "$now" ] || now="$(date +%s)"
 
 # --- the bar: "C<TAB>claimed(x|-)<TAB>text<TAB>judged" per criterion, then "K<TAB>index<TAB>command" per check --------

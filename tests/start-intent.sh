@@ -301,7 +301,20 @@ want_nostop "no stop request: a question 'turn off autopilot?'" 'turn off autopi
 want_nostop "no stop request: a question «выключи автопилот?»" 'выключи автопилот?'
 want_stop   "stop request: выключи автопилот, спасибо" 'выключи автопилот, спасибо'
 want_nostop "no stop request: a report quoting the phrase" 'The user can say turn off autopilot to end the run; I keep working.'
-want_nostop "no stop request: disable autopilot in the config file" 'disable autopilot in the config file for the tests'
+# Fail toward stopping: the user's own short message naming autopilot with an off word is a stop request too.
+want_stop   "stop request (fail toward stopping): disable autopilot in the config file" 'disable autopilot in the config file for the tests'
+want_stop   "stop request: Stop the autopilot now please" 'Stop the autopilot now please'
+want_stop   "stop request: I want you to stop autopilot" 'I want you to stop autopilot'
+want_stop   "stop request: stop autopilot immediately" 'stop autopilot immediately'
+want_stop   "stop request: автопилот, хватит" 'автопилот, хватит'
+want_nostop "no stop request: don't stop the autopilot" "don't stop the autopilot"
+want_nostop "no stop request: не выключай автопилот" 'не выключай автопилот'
+want_nostop "no stop request: a start command mentioning stop" '/autopilot for 3 hours, stop when done'
+SRC_PROMPT() { printf '{"session_id":"%s","cwd":"%s","hook_event_name":"UserPromptSubmit","source":"cron","prompt":"%s"}' "$SID" "$P" "$1"; }
+rm -f "$(SREQ)" "$(PEND)"; IOUT="$(SRC_PROMPT '/autopilot for 168 hours' | HOME="$H" CLAUDE_PROJECT_DIR="$P" "$SH" "$INTENT" 2>/dev/null)"
+[ ! -e "$(PEND)" ] && ok "a scheduler fire (source) never records a start command" || bad "cron start" "pending written"
+rm -f "$(SREQ)" "$(PEND)"; IOUT="$(printf '{"session_id":"%s","cwd":"%s","prompt":"<task-notification>done</task-notification> /autopilot"}' "$SID" "$P" | HOME="$H" CLAUDE_PROJECT_DIR="$P" "$SH" "$INTENT" 2>/dev/null)"
+[ ! -e "$(PEND)" ] && ok "a background-task notification never records a start command" || bad "notification start" "pending written"
 want_nostop "no stop request: /autopilot status" '/autopilot status'
 want_nostop "no stop request: stop the server"   'stop the server and restart it on port 8080'
 want_nostop "no stop request: Стоп, а почему"    'Стоп, а почему тест падает?'

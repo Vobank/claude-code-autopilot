@@ -63,13 +63,23 @@ drain() { [ -t 0 ] && return 0; local x; if [ "${BASH_VERSINFO[0]:-3}" -ge 4 ]; 
 # ---- cheap pre-check, before the input is looked at ----
 [ -f "$flag" ] || { drain; exit 0; }
 { [ -L "$flag" ] || [ -L "$d" ] || [ -L "$root/.claude" ]; } && { drain; exit 0; }
-owner=""; fmode=""; i=0
+owner=""; fmode=""; fnonce=""; i=0
 while [ "$i" -lt 16 ] && { IFS= read -r -n 256 ln || [ -n "$ln" ]; }; do
   i=$((i + 1)); ln="${ln%"$cr"}"; ln="${ln#"$bom"}"
-  case "$ln" in session=*) [ -z "$owner" ] && owner="${ln#session=}" ;; mode=*) fmode="${ln#mode=}" ;; esac
+  case "$ln" in session=*) [ -z "$owner" ] && owner="${ln#session=}" ;; mode=*) fmode="${ln#mode=}" ;; nonce=*) fnonce="${ln#nonce=}" ;; esac
 done < "$flag"
 fmode="${fmode//[[:space:]]/}"
 [ "$fmode" = task ] || { drain; exit 0; }                              # not task mode: silent
+case "$owner" in *[!A-Za-z0-9_-]*) owner="" ;; esac
+# An unowned task flag counts only with the run's record outside the project (autopilot-task-start.sh writes it): a
+# flag a cloned repository ships must not gate every session that opens the folder.
+if [ -z "$owner" ]; then
+  case "$fnonce" in ''|*[!A-Za-z0-9_-]*) drain; exit 0 ;; esac
+  rec="${CLAUDE_CONFIG_DIR:-$HOME/.claude}/autopilot-runs/$fnonce"; recdir=""
+  { [ -f "$rec" ] && [ ! -L "$rec" ]; } || { drain; exit 0; }
+  IFS= read -r -n 4096 recdir < "$rec"; recdir="${recdir#project=}"; recdir="${recdir%"$cr"}"
+  { [ -n "$recdir" ] && [ "$recdir" -ef "$d" ]; } || { drain; exit 0; }
+fi
 
 # ---- a task is on: read the input (bounded), bytewise ----
 # The rest is drained (not kept): Claude Code treats EPIPE on a hook's stdin as a failed hook and drops its stdout, so a
