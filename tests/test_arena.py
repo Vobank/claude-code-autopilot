@@ -86,6 +86,24 @@ class ArenaTests(unittest.TestCase):
         with self.assertRaises(arena.ArenaError):
             arena.run(rd, out=lambda *_: None)
 
+    def test_leak_check_skips_a_file_that_vanishes_during_the_walk(self):
+        # git's background maintenance deletes .git/objects/maintenance.lock between the listing and the read
+        # (macOS runner, 07.12): the check skips it, and a real leak next to it is still caught.
+        (rd,) = arena.prepare("md2html", "with", self.root)
+        ws = os.path.join(rd, "workspace")
+        real_walk = os.walk
+
+        def walk_with_ghost(top, *a, **k):
+            for dp, ds, fs in real_walk(top, *a, **k):
+                yield dp, ds, (fs + ["maintenance.lock"]) if os.path.basename(dp) == "objects" else fs
+
+        with mock.patch.object(arena.os, "walk", walk_with_ghost):
+            arena.check_no_leak("md2html", ws)  # no FileNotFoundError, no leak
+            shutil.copy(os.path.join(REPO, "arena", "tasks", "md2html", "hidden", "test_acceptance.py"),
+                        os.path.join(ws, "my_tests.py"))
+            with self.assertRaises(arena.ArenaError):
+                arena.check_no_leak("md2html", ws)
+
     def test_dry_run_prints_command_and_runs_nothing(self):
         (rd,) = arena.prepare("todo-cli", "with", self.root)
         lines = []

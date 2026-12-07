@@ -79,8 +79,14 @@ def _hashes(root):
     out = set()
     for dp, _, fs in os.walk(root):
         for n in fs:
-            with open(os.path.join(dp, n), "rb") as f:
-                out.add(hashlib.sha256(f.read()).hexdigest())
+            try:
+                with open(os.path.join(dp, n), "rb") as f:
+                    out.add(hashlib.sha256(f.read()).hexdigest())
+            except FileNotFoundError:
+                # Gone between the listing and the read: git's background maintenance creates and deletes
+                # .git/objects/maintenance.lock while the walk runs (seen on the macOS runner). A file that no
+                # longer exists cannot hold a leaked hidden test.
+                continue
     return out
 
 

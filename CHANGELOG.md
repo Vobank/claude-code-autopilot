@@ -98,6 +98,11 @@ release).
   instead of an API key (costs are then estimates); `--conf KEY=VALUE` writes the run's own `autopilot.conf`
   (used by Arena v7 to compare `lanes` values).
 
+### Fixed (Arena)
+
+- The leak check skips a file that disappears while it reads the workspace (git's background maintenance deletes
+  `.git/objects/maintenance.lock`), instead of failing the run with `FileNotFoundError` (seen on the macOS runner).
+
 ### Changed (docs: Arena)
 
 - README (en, ru): the Arena section links the published raw results (Vobank/autopilot-arena) and sums up what they
