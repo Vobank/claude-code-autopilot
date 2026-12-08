@@ -38,7 +38,7 @@ it, never continue from it. The script refuses on it; by hand see `references/st
    flag, but do the task with the method of section 5 as far as your tools allow.
 2. **Run** (nonce: 12+ random letters and digits you make up now, literally, new every time; the example
    `k3v9q2xw7m4p` is ignored; never print the flag afterwards):
-   `bash "${CLAUDE_PLUGIN_ROOT}/scripts/autopilot-start.sh" '<project root>' --nonce <nonce>`
+   `CLAUDE_PLUGIN_ROOT="${CLAUDE_PLUGIN_ROOT}" bash "${CLAUDE_PLUGIN_ROOT}/scripts/autopilot-start.sh" '<project root>' --nonce <nonce>`
    plus `--until <epoch>` only with a deadline (the value the `[autopilot]` line names, or `$(( $(date +%s) + 3*3600 ))`
    for "3 hours"), `--unlocked` only right after "yes-yes-yes" (section 2), `--takeover` only after the user confirmed
    the other session is closed.

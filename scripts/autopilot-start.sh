@@ -27,7 +27,11 @@
 # Compat: bash 3.2+ (macOS), GNU and BSD userlands, Git Bash on Windows.
 
 cr=$'\r'; bom=$'\xef\xbb\xbf'
-here="${BASH_SOURCE[0]%/*}"; [ "$here" = "${BASH_SOURCE[0]}" ] && here="."
+# A Windows path may come with backslashes (C:\...\scripts\autopilot-start.sh): turn them into slashes first, or the
+# folder would be "." and the scripts beside this one, and the plugin root, would not be found. tr, not ${x//\\//}:
+# bash 3.2 keeps backslashes in that replacement literally.
+self="$(printf '%s' "${BASH_SOURCE[0]}" | tr '\\' '/')"
+here="${self%/*}"; [ "$here" = "$self" ] && here="."
 out_tells=(); lognotes=()
 tell() { out_tells+=("tell user: $1"); }
 refuse() {   # refuse <reason> <what the user must do>
