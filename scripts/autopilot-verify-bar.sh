@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# claude-code-autopilot v2.2.1 — verified vs claimed readiness: runs the bar's `check:` commands from the log and
+# claude-code-autopilot v2.3.0 — verified vs claimed readiness: runs the bar's `check:` commands from the log and
 # records pass/fail, so readiness rests on proof, not on ticked boxes.
 # https://github.com/Vobank/claude-code-autopilot
 #

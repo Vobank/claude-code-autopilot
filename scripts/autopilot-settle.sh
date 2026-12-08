@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# claude-code-autopilot v2.2.1 — settle the run's identity file before the autopilot flag is deleted.
+# claude-code-autopilot v2.3.0 — settle the run's identity file before the autopilot flag is deleted.
 # https://github.com/Vobank/claude-code-autopilot
 #
 # Usage:  bash autopilot-settle.sh <project root>     (absolute path: the shell may be inside the run's worktree)

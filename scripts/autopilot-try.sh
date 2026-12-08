@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# claude-code-autopilot v2.2.1 — try: the "proof card", a 3-minute first-run check that turns "configured" into "works".
+# claude-code-autopilot v2.3.0 — try: the "proof card", a 3-minute first-run check that turns "configured" into "works".
 # https://github.com/Vobank/claude-code-autopilot
 #
 # Usage:  bash autopilot-try.sh [--json] [--host-screenshot]
@@ -21,7 +21,7 @@
 #         Windows). Writes only inside a temporary directory it removes. <config> = $CLAUDE_CONFIG_DIR or ~/.claude.
 # Compat: bash 3.2+ (macOS), GNU and BSD userlands, Git Bash on Windows. fresh-web, arms and remote need Python 3.9+.
 
-version=2.2.1
+version=2.3.0
 cr=$'\r'; tab=$'\t'
 cfgdir="${CLAUDE_CONFIG_DIR:-$HOME/.claude}"
 json=0; host=0

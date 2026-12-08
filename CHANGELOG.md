@@ -4,6 +4,12 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions follo
 
 ## [Unreleased]
 
+## [2.3.0] — 2026-12-08
+
+Security release: two rounds of fixes from an independent audit. **Upgrading:** the first start in a project you ran
+with 2.2.1 or older moves its old state out of the project once and prints the command that puts it back (see below).
+autopilot-remote stays 0.3.1 (its APK is attached again, unchanged); autopilot-panel stays 0.3.0.
+
 ### Security (independent audit, 07.12)
 
 - A repository can no longer switch autopilot on in someone's session. The start helpers leave a record of the run
@@ -778,7 +784,8 @@ First version (distributed privately as a bare skill; never tagged on GitHub).
 - "How much is left" estimates corrected by actual pace; `autopilot-start-…` git tag as a rollback point.
 - Settings in `~/.claude/autopilot.conf`; tests on Linux, macOS and Windows (Git Bash); ShellCheck.
 
-[Unreleased]: https://github.com/Vobank/claude-code-autopilot/compare/v2.2.1...HEAD
+[Unreleased]: https://github.com/Vobank/claude-code-autopilot/compare/v2.3.0...HEAD
+[2.3.0]: https://github.com/Vobank/claude-code-autopilot/releases/tag/v2.3.0
 [2.2.1]: https://github.com/Vobank/claude-code-autopilot/releases/tag/v2.2.1
 [2.2.0]: https://github.com/Vobank/claude-code-autopilot/releases/tag/v2.2.0
 [2.1.0]: https://github.com/Vobank/claude-code-autopilot/releases/tag/v2.1.0

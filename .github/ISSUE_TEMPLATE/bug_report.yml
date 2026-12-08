@@ -19,7 +19,7 @@ body:
     id: version
     attributes:
       label: Autopilot version and install method
-      placeholder: "2.2.1, plugin (autopilot@vobank) / bare skill / claude.ai upload"
+      placeholder: "2.3.0, plugin (autopilot@vobank) / bare skill / claude.ai upload"
     validations:
       required: true
   - type: input

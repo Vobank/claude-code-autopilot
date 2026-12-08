@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# claude-code-autopilot v2.2.1 — isolation=worktree: gives the run a git worktree of its own, so the user can keep
+# claude-code-autopilot v2.3.0 — isolation=worktree: gives the run a git worktree of its own, so the user can keep
 # working in their checkout while autopilot works next to it.
 # https://github.com/Vobank/claude-code-autopilot
 #

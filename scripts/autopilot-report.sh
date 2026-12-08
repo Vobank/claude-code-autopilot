@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# claude-code-autopilot v2.2.1 — review packet: writes <project>/.claude/autopilot/report.md from the log and git and
+# claude-code-autopilot v2.3.0 — review packet: writes <project>/.claude/autopilot/report.md from the log and git and
 # prints its path.
 # https://github.com/Vobank/claude-code-autopilot
 #
