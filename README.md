@@ -13,6 +13,8 @@ Autopilot plans the architecture before writing code, builds in verified vertica
 your quality gates on every change, calls an independent reviewer to tear the work apart — and
 keeps going for hours, without "Done!" after twenty minutes.
 
+https://github.com/user-attachments/assets/1572c118-cd64-4423-b9dd-48fb04c12352
+
 ```
 > enable autopilot
 Autopilot is on. To pause: Esc, then "stop". To switch off: "turn off autopilot". To ask how much is left: Esc and ask.
