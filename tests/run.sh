@@ -5231,7 +5231,7 @@ o="$(gall deny Bash 'printf x > .claude/autopilot/on; rm -f .claude/autopilot/on
   'echo hi > .claude/autopilot/on.tmp; rm -f .claude/autopilot/on')"
 [ -z "$o" ] && gdeny Bash 'echo stop=1 >> .claude/autopilot/on' \
   && ok "guard: a write before the removal (or in a comment) is no take-over; appending stop=1 without the user's stop is denied" || bad "guard write order" "$o"
-gallow Bash 'printf "weekstop=14\n" >> .claude/autopilot/on' && gdeny Bash 'printf "x\nstop=1\n" >> .claude/autopilot/on' \
+gallow Bash 'echo weekstop=14 >> .claude/autopilot/on' && gdeny Bash 'printf x\\nstop=1 >> .claude/autopilot/on' \
   && ok "guard: weekstop=14 is not mistaken for the panel's stop=1 (stop=1 on its own line still denied)" || bad "guard weekstop" "weekstop=14 denied or stop=1 allowed"
 # LOW10: bounded input: 0.9 MB commands finish well under a second, the flag removal in front is still found
 gbig() {   # gbig <before> <after> [sed script]: a JSON input with 900000 x (or what sed makes of them) between -> $ROOT/gbig.json
