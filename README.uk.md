@@ -9,6 +9,8 @@ Autopilot планує архітектуру до написання коду, 
 запускає ваші перевірки якості на кожну зміну, залучає незалежного рецензента, який розбирає роботу
 по частинах, і триває годинами, не оголошуючи «Готово!» за двадцять хвилин.
 
+https://github.com/user-attachments/assets/1572c118-cd64-4423-b9dd-48fb04c12352
+
 ```
 > enable autopilot
 Autopilot is on. To pause: Esc, then "stop". To switch off: "turn off autopilot". To ask how much is left: Esc and ask.

@@ -9,6 +9,8 @@ Autopilot plant die Architektur, bevor Code entsteht, baut in geprüften vertika
 bei jeder Änderung deine Qualitäts-Gates laufen, holt einen unabhängigen Reviewer, der die Arbeit
 zerpflückt, und arbeitet stundenlang weiter, ohne nach zwanzig Minuten „Fertig!“ zu melden.
 
+https://github.com/user-attachments/assets/1572c118-cd64-4423-b9dd-48fb04c12352
+
 ```
 > enable autopilot
 Autopilot is on. To pause: Esc, then "stop". To switch off: "turn off autopilot". To ask how much is left: Esc and ask.

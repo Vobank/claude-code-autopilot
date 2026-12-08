@@ -9,6 +9,8 @@ Autopilot planuje architekturę, zanim napisze kod, buduje w zweryfikowanych pio
 uruchamia twoje bramki jakości przy każdej zmianie, wzywa niezależnego recenzenta, który rozbiera pracę
 na części, i działa godzinami, nie ogłaszając „Gotowe!” po dwudziestu minutach.
 
+https://github.com/user-attachments/assets/1572c118-cd64-4423-b9dd-48fb04c12352
+
 ```
 > enable autopilot
 Autopilot is on. To pause: Esc, then "stop". To switch off: "turn off autopilot". To ask how much is left: Esc and ask.

@@ -9,6 +9,8 @@ Autopilot pianifica l'architettura prima di scrivere codice, costruisce per fett
 esegue i tuoi controlli di qualità a ogni modifica, chiama un revisore indipendente che smonta il lavoro
 pezzo per pezzo, e va avanti per ore, senza dire «Fatto!» dopo venti minuti.
 
+https://github.com/user-attachments/assets/1572c118-cd64-4423-b9dd-48fb04c12352
+
 ```
 > enable autopilot
 Autopilot is on. To pause: Esc, then "stop". To switch off: "turn off autopilot". To ask how much is left: Esc and ask.
