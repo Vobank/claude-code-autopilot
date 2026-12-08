@@ -9,6 +9,8 @@ Autopilot kod yazmadan önce mimariyi planlar, doğrulanmış dikey dilimler hâ
 her değişiklikte kalite kapılarınızı çalıştırır, işi didik didik eden bağımsız bir gözden geçirici çağırır
 ve yirmi dakika sonra "Bitti!" demeden saatlerce çalışmaya devam eder.
 
+https://github.com/user-attachments/assets/1572c118-cd64-4423-b9dd-48fb04c12352
+
 ```
 > enable autopilot
 Autopilot is on. To pause: Esc, then "stop". To switch off: "turn off autopilot". To ask how much is left: Esc and ask.

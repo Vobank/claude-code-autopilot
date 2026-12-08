@@ -9,6 +9,8 @@ Autopilot 在写代码之前先规划架构，按经过验证的纵向切片来�
 每次改动都运行你的质量关卡，请独立评审者把成果逐项挑刺，
 并且连续工作数小时，而不是二十分钟后就喊“完成了！”。
 
+https://github.com/user-attachments/assets/1572c118-cd64-4423-b9dd-48fb04c12352
+
 ```
 > enable autopilot
 Autopilot is on. To pause: Esc， then "stop". To switch off: "turn off autopilot". To ask how much is left: Esc and ask.

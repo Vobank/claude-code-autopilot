@@ -9,6 +9,8 @@ Autopilot planifica la arquitectura antes de escribir código, construye en porc
 ejecuta tus controles de calidad en cada cambio, llama a un revisor independiente que desmenuza el trabajo
 y sigue durante horas, sin decir «¡Listo!» a los veinte minutos.
 
+https://github.com/user-attachments/assets/1572c118-cd64-4423-b9dd-48fb04c12352
+
 ```
 > enable autopilot
 Autopilot is on. To pause: Esc, then "stop". To switch off: "turn off autopilot". To ask how much is left: Esc and ask.

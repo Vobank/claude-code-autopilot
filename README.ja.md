@@ -9,6 +9,8 @@ Autopilot はコードを書く前にアーキテクチャを設計し、検証�
 変更のたびに品質ゲートを実行し、独立したレビュアーに作業を徹底的に検証させ、
 20分で「完了!」と言うことなく何時間も作業を続けます。
 
+https://github.com/user-attachments/assets/1572c118-cd64-4423-b9dd-48fb04c12352
+
 ```
 > enable autopilot
 Autopilot is on. To pause: Esc, then "stop". To switch off: "turn off autopilot". To ask how much is left: Esc and ask.

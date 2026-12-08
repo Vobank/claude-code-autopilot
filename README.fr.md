@@ -9,6 +9,8 @@ Autopilot planifie l'architecture avant d'écrire du code, construit en tranches
 lance vos contrôles qualité à chaque changement, fait appel à un relecteur indépendant qui passe le travail
 au crible, et continue pendant des heures, sans annoncer « Terminé ! » au bout de vingt minutes.
 
+https://github.com/user-attachments/assets/1572c118-cd64-4423-b9dd-48fb04c12352
+
 ```
 > enable autopilot
 Autopilot is on. To pause: Esc, then "stop". To switch off: "turn off autopilot". To ask how much is left: Esc and ask.
