@@ -3490,18 +3490,21 @@ grep -q "\*\*$nl_app languages\*\*" remote/README.md && grep -q "\*\*$nl_app ÑĞ
 # The docs describe the hook's .sent redelivery, not the old "delivers, then deletes".
 ! grep -q 'whole, then deletes them' CHANGELOG.md && ! grep -q 'next\s*step and deletes them' remote/server/autopilot_remote.py \
   && ok "CHANGELOG and server docstring describe .sent and redelivery" || bad "stale inbox wording" "still says the hook deletes messages"
-# Every translated remote README describes the same current behaviour (the .sent rename), links to the English
-# README in its footer, and the translated panel READMEs list all 12 label languages and link to their own README.
+# The phone app's guides (English, Russian) describe the current behaviour (the .sent rename); every translated
+# remote README links to the English README in its footer, and the translated panel READMEs list all 12 label
+# languages and link to their own README.
 tr_ok=1
+for f in remote/docs/guide.md remote/docs/guide.ru.md; do
+  grep -q '\.sent' "$f" || { tr_ok=0; bad "remote guide" "$f does not mention .sent"; }
+done
 for f in remote/README.*.md; do
-  grep -q '\.sent' "$f" || { tr_ok=0; bad "translated remote README" "$f does not mention .sent"; }
   case "$f" in remote/README.ru.md) ;; *) tail -n 3 "$f" | grep -q '](README.md)' || { tr_ok=0; bad "translated remote README" "$f: footer is not a link to README.md"; } ;; esac
 done
 for f in panel/README.*.md; do
   case "$f" in panel/README.ru.md) ;; *) tail -n 3 "$f" | grep -q '](README.md)' || { tr_ok=0; bad "translated panel README" "$f: footer link"; } ;; esac
   grep -q '`uk`' "$f" && grep -q '`zh-CN`' "$f" || { tr_ok=0; bad "translated panel README" "$f does not list the 12 lang= codes"; }
 done
-[ "$tr_ok" = 1 ] && ok "translated remote/panel READMEs: .sent behaviour, footer links, 12 lang codes" || true
+[ "$tr_ok" = 1 ] && ok "remote guides: .sent behaviour; translated remote/panel READMEs: footer links, 12 lang codes" || true
 
 echo "Release package"
 if [ -n "$PY" ] || command -v zip >/dev/null 2>&1; then
