@@ -13,7 +13,7 @@ also wrapped as an Android APK) and a JSON API, every call signed with the pairi
     POST /api/decisions         {"id", "decision": "D-7", "fp": "<8 hex>", "action": "approve|veto|explain", "note"}: queued
                                 as an instruction ("veto D-7: ...") exactly like a message
 
-Security model (details in README.md, "Security"):
+Security model (details in docs/security.md):
 - The token never travels over the network. Each request carries X-AR-Time, X-AR-Nonce and
   X-AR-Sig = HMAC-SHA256(token, METHOD \\n PATH \\n TIME \\n NONCE \\n SHA256(BODY)); old timestamps and
   repeated nonces are rejected, so a listener on the Wi-Fi can neither learn the token nor replay calls.
