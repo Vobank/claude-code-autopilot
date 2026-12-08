@@ -286,7 +286,7 @@ fi
 [ -e "$root/.claude/autopilot.on" ] && warn "a v1 flag .claude/autopilot.on is left over" "the next \"enable autopilot\" migrates it; or delete it"
 
 # --- autopilot.conf -------------------------------------------------------------------------------------------------
-stale=30; isov=branch   # isov: the isolation the hook applies
+stale=30; isov=branch; deliverv=local   # isov: the isolation the hook applies; deliverv: deliver= (pr or local)
 conf="$cfgdir/autopilot.conf"
 # confcheck <label>: checks settings lines on stdin (autopilot.conf, or the keys autopilot takes from the family
 # profile) and reports each problem with that label; sets stale and isov as the hook will read them.
@@ -342,6 +342,11 @@ confcheck() {
         case "$lc" in on|off|1|0|yes|no|true|false|'') ;;
           *) warn "$lbl $lw $i: taint=$v is neither on nor off, so off is used" "taint=on asks you to confirm sensitive actions (settings, hooks, CI files, git push, uploads, ssh) after the session read web pages or screen text; taint=off (the default) never asks" ;;
         esac ;;
+      deliver)
+        lc="$(printf '%s' "$v" | tr 'A-Z' 'a-z')"
+        case "$lc" in pr) deliverv=pr ;; local|'') ;;
+          *) warn "$lbl $lw $i: deliver=$v is neither pr nor local, so local is used" "deliver=local (the default) leaves the run's commits on its branch; deliver=pr pushes only that branch at the end and opens a draft pull request (needs gh, logged in, and a GitHub origin)" ;;
+        esac ;;
       lanes)
         if [[ $v =~ $redigits ]] && [ "$((10#$v))" -ge 1 ] && [ "$((10#$v))" -le 6 ]; then :
         else warn "$lbl $lw $i: lanes=$v is not a number from 1 to 6, so 3 is used" "lanes=3 (the default) is how many helper agents autopilot may run at once (1-6; 1 = one at a time); it is advice for the model, the hook does not enforce it" ; fi ;;
@@ -355,7 +360,7 @@ confcheck() {
         elif [[ $n =~ $redigits ]] && [[ ${v#"$n"} =~ ^[.,][0-9]*$ ]]; then warn "$lbl $lw $i: daily_budget=$v is read as $((10#$n))" "write a whole number"
         else fail "$lbl $lw $i: daily_budget=\"$v\" is not a number, so the budget is off" "write the points of the weekly limit per day, e.g. daily_budget=7 (0 = off)"; fi ;;
       block_cap_set_by_autopilot) ;;
-      *) warn "$lbl $lw $i: unknown key \"$k\" is ignored (a typo?)" "known keys: five_hour_limit weekly_limit weekly_free_days idle_limit stale_minutes lang isolation flight_recorder daily_budget five_hour_action schedule taint lanes" ;;
+      *) warn "$lbl $lw $i: unknown key \"$k\" is ignored (a typo?)" "known keys: five_hour_limit weekly_limit weekly_free_days idle_limit stale_minutes lang isolation flight_recorder daily_budget five_hour_action schedule taint lanes deliver" ;;
     esac
   done
   if [ -n "$sched" ]; then
@@ -382,7 +387,7 @@ confcat() {   # confcat [config folder, default $cfgdir] [autopilot.conf path, d
   local cd="${1:-$cfgdir}" ln k val h t sec=0 last="" ki=-1 ind=0 have=" " size=0 out="" cr=$'\r' bom=$'\xef\xbb\xbf' nl=$'\n'
   local f="${2:-$cd/autopilot.conf}" v="$cd/vobank.conf" limits=0 LC_ALL=C
   local up=ABCDEFGHIJKLMNOPQRSTUVWXYZ lo=abcdefghijklmnopqrstuvwxyz
-  local known=" five_hour_limit weekly_limit weekly_free_days idle_limit stale_minutes lang isolation flight_recorder daily_budget five_hour_action schedule taint lanes "
+  local known=" five_hour_limit weekly_limit weekly_free_days idle_limit stale_minutes lang isolation flight_recorder daily_budget five_hour_action schedule taint lanes deliver "
   if [ -f "$f" ]; then
     while IFS= read -r ln || [ -n "$ln" ]; do
       [ "${3:-}" = only ] || printf '%s\n' "$ln"
@@ -456,6 +461,21 @@ fi
 # the keys autopilot takes from the family profile ([autopilot] in vobank.conf, where autopilot.conf has none): the same checks
 pkeys="$(confcat "$cfgdir" "$conf" only)"
 [ -z "$pkeys" ] || confcheck "vobank.conf [autopilot]" "taken key" <<< "$pkeys"
+# deliver=pr: what autopilot-deliver.sh needs at the end of a run (read-only: gh auth status, git config)
+if [ "$deliverv" = pr ]; then
+  if ! command -v gh >/dev/null 2>&1; then
+    fail "deliver=pr but the GitHub CLI (gh) is not installed, so runs end without a pull request" "install gh (https://cli.github.com) and run gh auth login, or set deliver=local"
+  elif ! gh auth status >/dev/null 2>&1; then
+    fail "deliver=pr but gh is not logged in, so runs end without a pull request" "run: gh auth login (in your own terminal), or set deliver=local"
+  else
+    ourl="$(git -c core.fsmonitor=false -C "$root" config --get remote.origin.url 2>/dev/null)"
+    case "$ourl" in
+      https://github.com/*|git@github.com:*|ssh://git@github.com/*) ok "deliver=pr: gh is logged in and origin is on GitHub (runs end with a draft pull request)" ;;
+      '') warn "deliver=pr but this project has no origin remote, so runs here end without a pull request" "add a GitHub remote named origin" ;;
+      *) warn "deliver=pr but origin is not on GitHub ($ourl), so runs here end without a pull request" "delivery opens pull requests on GitHub only" ;;
+    esac
+  fi
+fi
 
 # --- the run: orphaned flag -----------------------------------------------------------------------------------------
 run=0; { [ -f "$log" ] || [ -f "$flag" ]; } && [ "$foreign" = 0 ] && run=1
@@ -927,7 +947,7 @@ if [ "$family" = 1 ]; then
       case "$sec" in
         fresh-web) pfw="$pfw${pfw:+, }$k"; case " allow_private robots flag_injection browser searxng_url " in *" $k "*) fwweak="$fwweak${fwweak:+, }$k" ;; esac ;;
         arms) par="$par${par:+, }$k"; case "$armsafe" in *" $k "*) ;; *) armweak="$armweak${armweak:+, }$k" ;; esac ;;
-        autopilot) case " five_hour_limit weekly_limit weekly_free_days idle_limit stale_minutes lang isolation flight_recorder daily_budget five_hour_action schedule taint lanes " in
+        autopilot) case " five_hour_limit weekly_limit weekly_free_days idle_limit stale_minutes lang isolation flight_recorder daily_budget five_hour_action schedule taint lanes deliver " in
             *" ${k//-/_} "*) ;; *) punk="$punk${punk:+, }$k" ;; esac ;;   # listed below from what autopilot actually takes
       esac
     done < "$vb"

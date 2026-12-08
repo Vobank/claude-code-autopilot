@@ -96,6 +96,10 @@ your shell may have changed directory — with isolation it is often inside the 
    since the `autopilot-start-…` tag with diff totals, tests and gates, decisions to review, what waits for
    the user, limits, wall time and a ready-to-paste PR description — prints its path, and changes nothing
    in git. If it fails, say why in one line and go on.
+   Then: `bash "${CLAUDE_PLUGIN_ROOT}/scripts/autopilot-deliver.sh" "<project root>"`. With `deliver=pr` in
+   autopilot.conf it pushes only the run's branch and opens (or updates) a **draft** pull request with the packet's
+   PR description; otherwise it prints `deliver: off`. Relay its `tell user:` line and put the PR link into the
+   summary. Never merge, mark ready, request reviewers or close anything; never push by hand after a `skipped`.
 3. Give a short summary, with the path of the review packet first:
    - what was done (the essentials, not everything);
    - readiness in percent (bar criteria met / total), how many are verified by a passing check vs. only

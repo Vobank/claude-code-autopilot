@@ -4400,6 +4400,8 @@ grep -qi 'always waits\|before the final submit' docs/guide.md docs/guide.ru.md 
 n_keep=$n; . "$REPO/tests/lessons.sh"; n=$n_keep   # lessons.sh reuses the variable n: keep the case counter, or later cases reuse (and inherit the stale files of) earlier case folders
 # shellcheck source=tests/start.sh
 . "$REPO/tests/start.sh"   # (n keeps counting: its case folders must not be reused by later cases)
+# shellcheck source=tests/deliver.sh
+. "$REPO/tests/deliver.sh"   # PR delivery (deliver=pr): bare origin, fake gh
 
 echo
 echo "Limit schedule (schedule= lines, fake clock)"
@@ -4712,11 +4714,12 @@ mkdir -p "$C/ccx2"; head -c 300000 /dev/zero | tr '\0' a > "$C/ccx2/vobank.conf"
 t0=$(date +%s); got="$(bash -c 'sp="/^confcat() {/,/^}/p"; eval "$(sed -n "$sp" "$1")"; confcat "$2"' _ "$REPO/scripts/autopilot-stop.sh" "$C/ccx2")"; t1=$(date +%s)
 [ -z "$got" ] && [ $((t1 - t0)) -le 2 ] && ok "profile: a huge one-line file is refused without reading it whole" || bad "huge profile" "got '$got' in $((t1 - t0)) s"
 ccref="$(sed -n '/^confcat() {/,/^}/p' "$REPO/scripts/autopilot-stop.sh")"; ccbad=""
-for f in start statusline taint report canary verify-bar doctor; do
+for f in start statusline taint report canary verify-bar doctor deliver; do
   [ "$(sed -n '/^confcat() {/,/^}/p' "$REPO/scripts/autopilot-$f.sh")" = "$ccref" ] || ccbad="$ccbad $f"
 done
 [ "$(sed -n '/^  confcat() {/,/^  }/p' "$REPO/scripts/autopilot-schedule.sh" | sed 's/^  //')" = "$ccref" ] || ccbad="$ccbad schedule"
 CCX "lanes is a known key" '[autopilot]\nlanes = 4\n' "lanes=4"
+CCX "deliver is a known key" '[autopilot]\ndeliver = pr\n' "deliver=pr"
 [ "$(wc -c < "$SKILL" | tr -d ' ')" -le 16879 ] && ok "skill: SKILL.md stays within 16879 bytes" || bad "SKILL size" "$(wc -c < "$SKILL") bytes"
 grep -q 'references/parallel.md' "$SKILL" && [ -f "$REPO/skills/autopilot/references/parallel.md" ] && ok "skill: SKILL.md points to references/parallel.md" || bad "parallel.md" "not referenced or missing"
 [ -n "$ccref" ] && [ -z "$ccbad" ] && ok "every autopilot.conf reader carries the same confcat" || bad "confcat copies differ" "$ccbad"
