@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# claude-code-autopilot v2.3.1 — limit schedule: `schedule=` lines of autopilot.conf. Pure builtins, no forks
+# claude-code-autopilot v2.3.2 — limit schedule: `schedule=` lines of autopilot.conf. Pure builtins, no forks
 # unless the shell is older than bash 4.2 (then one `date` per run, a second one only if its first form is unknown).
 # The Stop hook carries a byte-identical copy of the block between the markers (a test compares them), so it stays
 # a single standalone file; the status line and the report source THIS file when it sits next to them and show

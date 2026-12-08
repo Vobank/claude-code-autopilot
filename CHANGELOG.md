@@ -4,6 +4,10 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions follo
 
 ## [Unreleased]
 
+## [2.3.2] — 2026-12-08
+
+The plugin's first start now sets up the limit data; the marketplace moves fresh-web to 0.1.1.
+
 ### Fixed
 
 - First start of the plugin: the status line (where the limit rules get their data) and the block cap were never set
