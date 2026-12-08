@@ -22,7 +22,9 @@
 4. Delete `~/.claude/hooks/autopilot-*`, `~/.claude/autopilot-usage`, `~/.claude/autopilot.conf`, `~/.claude/autopilot-remote.json` (the phone pairing token),
    the folder `~/.claude/autopilot-remote/` (phone instruction inboxes and the pairing page), the folder `~/.claude/autopilot-taint/` (taint records),
    the folder `~/.claude/autopilot-pending/` (sure-start records of explicit commands), the folder `~/.claude/autopilot-stopreq/` (the user's recorded switch-off requests),
-   the files `~/.claude/autopilot-daybase`, `autopilot-lastseen` and `autopilot-other` (markers the Stop hook writes) and `autopilot-present` / `autopilot-five-cap` / `autopilot-week-stop` (only if the user made them),
+   the files `~/.claude/autopilot-daybase`, `autopilot-lastseen` and `autopilot-other` (markers the Stop hook writes) and `autopilot-present` / `autopilot-five-cap` / `autopilot-week-stop` (only if the user made them), the folders `autopilot-projects/`, `autopilot-runs/`,
+   `autopilot-task-tokens/` (records the start helpers and hooks write) and `autopilot-untrusted/` (state moved out of
+   projects at their first 2.3.0 start: it may hold the user's only copy of an old log, so ask before deleting it),
    the folder `~/.claude/autopilot/` (approved and pending lessons), `~/.claude/autopilot-canary/` (sealed reviewer-canary files, normally already removed) and,
    for a bare-skill install, `~/.claude/skills/autopilot`.
 5. Project state (`.claude/autopilot/`, the `autopilot-start-*` tags and `autopilot/*` branches) belongs

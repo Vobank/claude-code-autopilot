@@ -25,8 +25,8 @@
 #     the scheduling tools, ...), is denied with a reason.
 #   - Bash: only the task helpers in the exact form the skill emits (autopilot-task-start.sh, autopilot-task-report.sh);
 #     any other command and every PowerShell command is denied: the host shell is off during a task. The start helper
-#     (a restart) passes only with the one-shot task-start-token the UserPromptSubmit hook writes for the user's own
-#     /autopilot:task prompt.
+#     (a restart) passes only with the one-shot start token (<config>/autopilot-task-tokens/<session>) the
+#     UserPromptSubmit hook writes for the user's own /autopilot:task prompt.
 # For arms acting tools (screenshot, list_*, world_status, wait, doctor, list_recipes pass without counting):
 #   - ended / user said stop / status waiting|blocked / a confirmation pending -> deny; time or action budget spent -> deny;
 #   - host (set_target host, on_host, ARMS_TARGET=host with ARMS_ALLOW_HOST) -> deny, always; a result that showed the host

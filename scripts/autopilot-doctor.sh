@@ -266,8 +266,22 @@ elif [ -d "$d" ]; then
     fail "git tracks files in .claude/autopilot ($tracked): they came with the repository, autopilot refuses to start" "if they are not yours: git rm -r --cached .claude/autopilot and delete them; then say \"enable autopilot\" again"
   fi
   [ "$foreign" = 0 ] && ok "state folder .claude/autopilot is a plain local folder"
+  # 2.3.0: state in a project this computer's autopilot never recorded is set aside (unread) at the next start
+  if [ "$foreign" = 0 ] && [ -n "$(ls -A "$d" 2>/dev/null)" ]; then
+    known=0
+    for rec in "$cfgdir/autopilot-projects"/*; do
+      { [ -f "$rec" ] && [ ! -L "$rec" ]; } || continue
+      rd=""; IFS= read -r -n 4096 rd < "$rec" 2>/dev/null; rd="${rd#project=}"; rd="${rd%$'\r'}"
+      [ -n "$rd" ] && [ "$rd" -ef "$d" ] && { known=1; break; }
+    done
+    [ "$known" = 1 ] || warn "this project has autopilot state but no record of a start on this computer (an older version's log, or one that came with the folder)" "the next \"enable autopilot\" moves it aside, unread, to $cfgdir/autopilot-untrusted/ and prints the command that puts it back"
+  fi
 else
   ok "no autopilot state in this project yet"
+fi
+if [ -d "$cfgdir/autopilot-untrusted" ] && [ ! -L "$cfgdir/autopilot-untrusted" ]; then
+  nq=0; for x in "$cfgdir/autopilot-untrusted"/*; do [ -d "$x" ] && [ -n "$(ls -A "$x" 2>/dev/null)" ] && nq=$((nq + 1)); done
+  [ "$nq" -gt 0 ] && ok "$nq folder(s) of state set aside in $cfgdir/autopilot-untrusted (old logs moved out of projects, unread; put one back by hand or delete it when you no longer need it)"
 fi
 [ -e "$root/.claude/autopilot.on" ] && warn "a v1 flag .claude/autopilot.on is left over" "the next \"enable autopilot\" migrates it; or delete it"
 

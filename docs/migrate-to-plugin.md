@@ -24,7 +24,7 @@ scripts it keeps up to date itself. Moving takes about five minutes. `~/.claude`
    can write the old hook back.
 6. **Limits.** If you changed the limit numbers inside the old hook, put them into `~/.claude/autopilot.conf` instead
    (keys such as `weekly_limit=`, `daily_budget=`, `five_hour_action=pause`, `schedule=`; see
-   [Configuration](../README.md#configuration)). The usage file `~/.claude/autopilot-usage` and the day markers are reused.
+   [Configuration](guide.md#configuration)). The usage file `~/.claude/autopilot-usage` and the day markers are reused.
 7. **Shared state folders.** Some v1 setups linked a parent folder's `.claude/autopilot` to one project's state (a
    symbolic link, or a junction on Windows). The plugin never works through a link, because a repository could plant
    one, and refuses to start there. Open Claude Code in the project folder itself, or remove only the link

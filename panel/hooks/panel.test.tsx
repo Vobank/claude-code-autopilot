@@ -30,10 +30,14 @@ const stored = (value: unknown) => ({ value: { value: { shape: 'snap-6', value }
 
 test('the parsers read the files as the Stop hook does', async () => {
   expect(parseFlag('session=abc-1\r\nnonce=k3v9q2xw7m4p\nuntil=1795.0\n'))
-    .toEqual({ owner: 'abc-1', until: 1795, isStopRequested: false })
+    .toEqual({ owner: 'abc-1', until: 1795, isStopRequested: false, weekStop: null })
   expect(parseFlag('session=${CLAUDE_SESSION_ID}\n').owner).toBe('')
   expect(parseFlag('﻿session=abc-1\nuntil=1795,118\nstop=1\n'))
-    .toEqual({ owner: 'abc-1', until: 1795, isStopRequested: true })
+    .toEqual({ owner: 'abc-1', until: 1795, isStopRequested: true, weekStop: null })
+  expect(parseFlag('session=a\nweekstop=14\n').weekStop).toBe(14)
+  expect(parseFlag('session=a\nweekstop=0\n').weekStop).toBe(null)
+  expect(parseFlag('session=a\nweekstop=abc\n').weekStop).toBe(null)
+  expect(parseFlag('session=a\nweekstop=140\n').weekStop).toBe(null)
   expect(parseFlag('1795\n').until).toBe(1795)          // legacy bare deadline
   expect(parseFlag('until=0\n').until).toBe(0)
   expect(parseConf('five_hour_limit=85.5  # comment\nfive_hour_limit=50\nweekly_limit=\nidle_limit=08\nlang = ru\n'))

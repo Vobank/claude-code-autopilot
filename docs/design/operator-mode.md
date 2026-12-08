@@ -225,7 +225,7 @@ Decided after review; where this section and the text above differ, this section
   cannot start one (shell, Agent and scheduling are denied). *Other:* a `.task-count.lock` older than 5 s is broken;
   `autopilot-stop.sh` switches a task flag off with a note when `autopilot-task-stop.sh` is missing (standalone install).
 - **Round-4 changes.** *Restart (HIGH):* while a mode=task flag exists the gate lets the start helper through only with
-  `task-start-token`, written by the UserPromptSubmit hook when the user's own prompt (no `source`; the owner session or
+  `task-start-token` (since 2.3.0 `<config>/autopilot-task-tokens/<session>`, naming the project), written by the UserPromptSubmit hook when the user's own prompt (no `source`; the owner session or
   an unbound flag) starts with `/autopilot:task`, "autopilot, task" or «автопилот, задание»; the helper consumes it
   (10-minute, one shot, session-bound), never deletes `stop`, and while the previous task has not ended never loosens
   its snapshot (strict stays, each budget the smaller). Without the token injected text cannot reset budget, strict or

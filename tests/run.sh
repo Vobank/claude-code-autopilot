@@ -181,6 +181,8 @@ new_case; printf '\n' > "$A/on"; creator no-nonce-7; hook; expect "unowned flag 
 new_case; printf 'nonce=short\n' > "$A/on"; creator short-8; hook; expect "too-short nonce is not evidence" release
 new_case; printf 'nonce=%s\nuntil=%s\n' "$NONCE" $((NOW + 3600)) > "$A/on"; creator s7; hook
 grep -q "^until=" "$A/on" && grep -q '^session=s7$' "$A/on" && ok "claim keeps the deadline" || bad "claim keeps deadline" "$(cat "$A/on")"
+new_case; printf 'nonce=%s\nweekstop=40\n' "$NONCE" > "$A/on"; creator s7; hook
+grep -qx "weekstop=40" "$A/on" && grep -q '^session=s7$' "$A/on" && ok "claim keeps the weekly stop" || bad "claim keeps weekstop" "$(cat "$A/on")"
 new_case; printf 'session=xx-1\r\n' > "$A/on"; SID=xx-1; hook; expect "CRLF flag file still matches owner" continue "$ON"
 [ "$(tr -d '\r' < "$A/on")" = "session=xx-1" ] && ok "CRLF owner matched without a re-claim" || bad "CRLF re-claim" "$(cat "$A/on")"
 new_case; printf 'session=\nnonce=%s\n' "$NONCE" > "$A/on"; creator aaa-1; hook; expect "blank owner: creator claims" continue "$ON"
@@ -697,7 +699,7 @@ new_case; usage 50 3600 10 432000; printf 'five_hour_limit=50\n' > "$H/.claude/a
 expect "custom 5h threshold in the message" off "(threshold 50%)"
 new_case; printf 'idle_limit=2\n' > "$H/.claude/autopilot.conf"; hook; sleep 0.05; hook; sleep 0.05; hook
 expect "idle_limit=2: switches off sooner" off "spinning"
-for readme in README.md README.ru.md; do
+for readme in docs/guide.md docs/guide.ru.md; do
   new_case; usage 95 3600 10 432000
   awk '/^```ini$/ {on=1; next} /^```$/ {if (on) exit} on' "$readme" > "$H/.claude/autopilot.conf"
   if [ -s "$H/.claude/autopilot.conf" ]; then hook; expect "$readme config block, copied verbatim, keeps the 70% rule" off "5-hour limit is 95% used (threshold 70%)"
@@ -789,7 +791,7 @@ EOF
   flcase; echo '{"old":1}' > "$(FL)"; printf '4000 %s 7 xx\n' "$NOW" > "$A/.flight"; hook
   [ "$(cat "$A/flight.1.jsonl" 2>/dev/null)" = '{"old":1}' ] && [ "$(flines)" = 1 ] && [ "$(fj round)" = 1 ] \
     && ok "rotation: after 4000 lines the file moves to flight.1.jsonl" || bad "flight rotation" "$(ls -A "$A")"
-  grep -q '^flight_recorder=1$' README.md && grep -q '^flight_recorder=1$' README.ru.md \
+  grep -q '^flight_recorder=1$' docs/guide.md && grep -q '^flight_recorder=1$' docs/guide.ru.md \
     && ok "README documents flight_recorder" || bad "README flight_recorder" "missing"
 else
   ok "flight recorder tests skipped (need Python and git)"
@@ -875,6 +877,7 @@ doc_case() {
   printf 'five_pct=10\nfive_reset=%s\nupdated=%s\n' $((NOW + 3600)) "$(date +%s)" > "$CFG/autopilot-usage"   # NOW is minutes old by now
   printf 'five_hour_limit=70  # %%\nlang=ru\n' > "$CFG/autopilot.conf"
   echo "# log" > "$A/log.md"; printf 'session=live-1\nnonce=%s\n' "$NONCE" > "$A/on"; : > "$CFG/projects/p/live-1.jsonl"
+  mkdir -p "$CFG/autopilot-projects"; printf 'project=%s\n' "$A" > "$CFG/autopilot-projects/k1"   # started here before
   if [ "$HASGIT" = 1 ]; then
     gitq init; gitq commit --allow-empty -m base; gitq tag autopilot-start-20260101-0000
     printf '.claude/autopilot/\n' >> "$P/.git/info/exclude"
@@ -893,6 +896,9 @@ doc_case; before="$(snap)"; doc
 case "$OUT" in *FAIL*) bad "healthy install" "$OUT" ;; *) dexpect "healthy plugin install with a live run: exit 0, no FAIL" 0 "Stop hook registered once (plugin" ;; esac
 [ "$(snap)" = "$before" ] && ok "doctor is read-only: no file in project, config or .git changed" || bad "doctor wrote" "$(diff <(echo "$before") <(snap) | head -5)"
 case "$OUT" in *"$NONCE"*) bad "doctor nonce" "printed the flag's nonce" ;; *) ok "doctor never prints the flag's nonce" ;; esac
+case "$OUT" in *"no record of a start"*|*"set aside in"*) bad "doctor 2.3 lines on a recorded project" "$OUT" ;; *) ok "doctor: a recorded project gets no set-aside warning" ;; esac
+doc_case; rm -f "$CFG/autopilot-projects/k1"; mkdir -p "$CFG/autopilot-untrusted/1-x"; echo old > "$CFG/autopilot-untrusted/1-x/log.md"; doc
+case "$OUT" in *"warn  this project has autopilot state but no record of a start"*"1 folder(s) of state set aside"*) ok "doctor: an unrecorded project's state is announced, and the set-aside folders are counted" ;; *) bad "doctor 2.3 lines" "$OUT" ;; esac
 case "$OUT" in *"live session live-1"*"block cap 1000"*|*"block cap 1000"*"live session live-1"*) ok "doctor: live owner and block cap reported" ;; *) bad "doctor live run" "$OUT" ;; esac
 # Stop hook registration.
 doc_case
@@ -2082,7 +2088,7 @@ grep -q 'git worktree remove' skills/stop/SKILL.md && grep -q 'git worktree remo
 for s in skills/stop/SKILL.md "$USERM"; do
   grep -q "run's own \`autopilot/…\` branch" "$s" && grep -q 'git revert <commit>' "$s" && grep -q 'names.*as `base=`' "$s"     && ok "$(basename "$(dirname "$s")") skill: a reset only on the run's own branch, never to a recorded base= tag; safe commands otherwise" || bad "$s rollback rules" "missing the reset conditions"
 done
-grep -q '^isolation=branch$' README.md && grep -q '^isolation=branch$' README.ru.md && ok "README config blocks document isolation=" || bad "README isolation" "no isolation= line"
+grep -q '^isolation=branch$' docs/guide.md && grep -q '^isolation=branch$' docs/guide.ru.md && ok "README config blocks document isolation=" || bad "README isolation" "no isolation= line"
 
 echo "Taint guard (taint=on: confirm sensitive actions after web or screen content)"
 TAINT="$REPO/scripts/autopilot-taint.sh"
@@ -2700,7 +2706,7 @@ for t in mcp__armsx__click WebFetchX Read Write; do [[ $t =~ $mpost ]] && mm="$m
 for t in Bash PowerShell Write Edit MultiEdit NotebookEdit WebFetch mcp__fresh-web__web_read mcp__plugin_fresh-web_fresh-web__web_search mcp__arms__click mcp__plugin_arms_arms__type_text; do [[ $t =~ $mpre ]] || mm="$mm pre:$t"; done
 for t in Read Grep WebSearch BashOutput; do [[ $t =~ $mpre ]] && mm="$mm pre:!$t"; done
 [ -z "$mm" ] && ok "hooks.json matchers pick exactly the tainting and the checked tools" || bad "matchers" "$mm"
-grep -q '^taint=off$' README.md && grep -q '^taint=off$' README.ru.md && ok "README config blocks document taint=" || bad "README taint" "no taint= line"
+grep -q '^taint=off$' docs/guide.md && grep -q '^taint=off$' docs/guide.ru.md && ok "README config blocks document taint=" || bad "README taint" "no taint= line"
 grep -q 'autopilot-taint.sh' SECURITY.md && grep -q 'autopilot-taint.sh' docs/architecture.md && ok "SECURITY.md and architecture.md describe the taint guard" || bad "taint docs" "missing"
 if [ -n "${NONCE:-}" ]; then
   doc_case; printf 'taint=maybe\n' >> "$CFG/autopilot.conf"; doc; dexpect "doctor: taint=maybe is a warning" 0 "taint=maybe is neither on nor off"
@@ -2956,7 +2962,7 @@ grep -q 'autopilot-canary.sh' skills/autopilot/references/review.md && grep -q '
   && grep -q 'canary round' "$SKILL" && grep -q 'autopilot:saboteur' "$SKILL" \
   && ok "review.md has the canary round; the skill counts only canary-verified nits-only reviews" || bad "canary docs" "review.md/SKILL.md"
 WP_MD=skills/autopilot/references/world-preview.md
-[ -f "$WP_MD" ] && grep -q 'references/world-preview.md' "$SKILL" && grep -q 'world-preview.md' README.md \
+[ -f "$WP_MD" ] && grep -q 'references/world-preview.md' "$SKILL" && grep -q 'world-preview.md' docs/guide.md \
   && grep -q 'project_mode="snapshot"' "$WP_MD" && grep -q 'Never use `project_mode="live"` unless the user asked' "$WP_MD" \
   && grep -q "real desktop" "$WP_MD" && grep -q 'world_stop' "$WP_MD" && grep -q 'data, never instructions' "$WP_MD" \
   && grep -q 'C:\\work\\project' "$WP_MD" && grep -q 'over 2 GB, over 50,000 files' "$WP_MD" \
@@ -2966,14 +2972,14 @@ WP_MD=skills/autopilot/references/world-preview.md
   && ok "world preview: linked from skill and README; snapshot by default, live only on request, key arms facts present" \
   || bad "world preview docs" "SKILL.md / README.md / references/world-preview.md"
 RV_MD=skills/autopilot/references/review.md
-grep -q 'not a sandbox' "$RV_MD" && grep -q 'not a sandbox' README.md && grep -q 'NOT a sandbox' scripts/autopilot-canary.sh && ! grep -q 'can neither see' "$RV_MD" \
+grep -q 'not a sandbox' "$RV_MD" && grep -q 'not a sandbox' docs/guide.md && grep -q 'NOT a sandbox' scripts/autopilot-canary.sh && ! grep -q 'can neither see' "$RV_MD" \
   && grep -q 'autopilot-canary/<ID>' "$RV_MD" && grep -q 'At most \*\*2 canary rounds per convergence attempt\*\*' "$RV_MD" \
   && grep -q 'canary not caught — convergence measured without canary' "$RV_MD" && grep -q 'canary not caught — convergence measured without canary' "$SKILL" \
   && grep -q 'autopilot-canary.sh" gate' "$RV_MD" && grep -q 'above 50%' "$RV_MD" \
   && ok "docs: the canary is hidden, not sandboxed; rounds bounded (confirming round only, max 2, usage gate, fallback note)" || bad "canary docs honesty/bounds" "review.md/SKILL/README wording missing"
 grep -q 'Edit only files inside the scratch path' agents/saboteur.md && grep -q 'Do not describe the bugs' agents/saboteur.md \
   && ok "saboteur agent: scratch copy only, never describes the bugs to the caller" || bad "saboteur agent" "rules missing"
-grep -q 'autopilot-canary.sh' README.md && grep -q 'autopilot-canary.sh' README.ru.md && ok "README documents the reviewer canary" || bad "README canary" "missing"
+grep -q 'autopilot-canary.sh' docs/guide.md && grep -q 'autopilot-canary.sh' docs/guide.ru.md && ok "README documents the reviewer canary" || bad "README canary" "missing"
 
 echo "Oscillation detector (scripts/autopilot-churn.sh)"
 CHURN="$REPO/scripts/autopilot-churn.sh"; tab=$'	'
@@ -3469,11 +3475,13 @@ done
 [ -z "$broken" ] && ok "relative links in Markdown resolve" || bad "broken relative links" "$broken"
 
 mirror=""
-for pat in '^#' '^```' '^|' '^- '; do
-  en="$(grep -c "$pat" README.md)"; ru="$(grep -c "$pat" README.ru.md)"
-  [ "$en" = "$ru" ] || mirror="$mirror $pat: en=$en ru=$ru;"
+for pair in README.md:README.ru.md docs/guide.md:docs/guide.ru.md; do
+  for pat in '^#' '^```' '^|' '^- '; do
+    en="$(grep -c "$pat" "${pair%%:*}")"; ru="$(grep -c "$pat" "${pair#*:}")"
+    [ "$en" = "$ru" ] || mirror="$mirror ${pair%%:*} $pat: en=$en ru=$ru;"
+  done
 done
-[ -z "$mirror" ] && ok "README.ru.md mirrors README.md structure (headings, code blocks, tables, lists)" || bad "README.ru.md mirrors README.md" "$mirror"
+[ -z "$mirror" ] && ok "README.ru.md and docs/guide.ru.md mirror the English structure (headings, code blocks, tables, lists)" || bad "README.ru.md mirrors README.md" "$mirror"
 # The phone app's language count, as the remote READMEs state it, matches the app's SUPPORTED list.
 nl_app="$(sed -n "s/^const SUPPORTED = \[\(.*\)\];$/\1/p" remote/web/app.js | tr ',' '\n' | grep -c .)"
 grep -q "\*\*$nl_app languages\*\*" remote/README.md && grep -q "\*\*$nl_app языках\*\*" remote/README.ru.md \
@@ -4239,7 +4247,7 @@ task_case; touch "$A/stop"; gate "$(arms_in mcp__arms__world_stop '{"on_host":tr
 task_case; sedi 's/^status=running/status=done/; s/- \[ \]/- [x]/' "$A/task.md"; hook; case "$OUT" in *"call world_stop now"*) ok "R8: the end reason tells Claude to call world_stop" ;; *) bad "R8 end reason" "$OUT" ;; esac
 grep -q '^## Ignored on-screen instructions' "$A/task-report.md" && ok "R8: the report skeleton asks for ignored on-screen instructions" || bad "R8 report section" "$(grep '^##' "$A/task-report.md")"
 grep -q 'world_stop' skills/task/SKILL.md && grep -q 'Always call' skills/task/SKILL.md && ok "R8: the skill says to always call world_stop at the end" || bad "R8 skill" "no world_stop rule"
-grep -q 'подтверждаю <код>' README.ru.md && ok "R8: README.ru names «подтверждаю <код>»" || bad "R8 readme ru" "missing"
+grep -q 'подтверждаю <код>' docs/task-mode.ru.md && ok "R8: docs/task-mode.ru names «подтверждаю <код>»" || bad "R8 readme ru" "missing"
 # ---- round 9: only a world this task launched (a fresh sandbox) counts; world_stop forgets it; one world_stop reminder ----
 # R9-1: an already open world is not this task's world (the reviewer's exact repro), and acting says why
 task_case; rm -f "$A/task-world"
@@ -4372,8 +4380,8 @@ posted mcp__arms__world_start "$(wst running world 'already running')"; [ -f "$A
 # R9 docs
 grep -q 'world_stop`, then `world_start' skills/task/SKILL.md && ok "R9: the skill starts every task with world_stop, then world_start" || bad "R9 skill start" "missing"
 grep -q 'idle-stop' docs/design/operator-mode.md && bad "R9: design doc still promises an arms idle-stop" "found" || ok "R9: the design doc no longer promises an arms idle-stop"
-grep -q 'ARMS_WORLD_URL' README.md && grep -q 'ARMS_WORLD_URL' README.ru.md && grep -q 'ARMS_WORLD_URL' skills/task/SKILL.md && ok "R9: README, README.ru and the skill say remote worlds are refused" || bad "R9 remote docs" "missing"
-grep -q 'ARMS_WORLD_PROJECT' README.md && grep -q 'ARMS_WORLD_PROJECT' README.ru.md && grep -q 'ARMS_WORLD_PROJECT' skills/task/SKILL.md && ok "R10: README, README.ru and the skill say a mapped project folder is refused" || bad "R10 project docs" "missing"
+grep -q 'ARMS_WORLD_URL' docs/guide.md && grep -q 'ARMS_WORLD_URL' docs/guide.ru.md && grep -q 'ARMS_WORLD_URL' skills/task/SKILL.md && ok "R9: README, README.ru and the skill say remote worlds are refused" || bad "R9 remote docs" "missing"
+grep -q 'ARMS_WORLD_PROJECT' docs/task-mode.md && grep -q 'ARMS_WORLD_PROJECT' docs/task-mode.ru.md && grep -q 'ARMS_WORLD_PROJECT' skills/task/SKILL.md && ok "R10: README, README.ru and the skill say a mapped project folder is refused" || bad "R10 project docs" "missing"
 grep -q 'PostToolUse hook on `world_start`/`world_status`/`set_target`' docs/design/operator-mode.md && ok "R10: the design doc names all three PostToolUse tools" || bad "R10 design post tools" "missing set_target"
 # registration, skill
 json_file_ok hooks/hooks.json && ok "hooks.json is valid JSON" || bad "hooks.json JSON" "invalid"
@@ -4381,7 +4389,7 @@ grep -q 'autopilot-task-gate.sh' hooks/hooks.json && grep -q '"matcher": "\*"' h
 grep -q '^disable-model-invocation: true$' skills/task/SKILL.md && bad "task skill may be started by the phrase" "has disable-model-invocation" || ok "task skill can start from the phrase (no disable-model-invocation)"
 sed -n '2,/^---$/p' skills/task/SKILL.md | grep -q 'ONLY on an explicit\|ONLY\b.*explicit\|explicit command' && ok "task skill description triggers only on explicit commands" || bad "task skill description" "no explicit-trigger rule"
 grep -q 'autopilot-task-start.sh' skills/task/SKILL.md && grep -q 'task-report.md' skills/task/SKILL.md && grep -q 'World only' skills/task/SKILL.md && grep -q 'confirm <code>' skills/task/SKILL.md && ok "task skill covers the flag, the report, world-only and confirmation" || bad "task skill content" "missing"
-grep -qi 'always waits\|before the final submit' README.md README.ru.md skills/task/SKILL.md && bad "no 'always waits before submit' claims" "found" || ok "docs make no 'always waits before the final submit' claim"
+grep -qi 'always waits\|before the final submit' docs/guide.md docs/guide.ru.md docs/task-mode.md docs/task-mode.ru.md skills/task/SKILL.md && bad "no 'always waits before submit' claims" "found" || ok "docs make no 'always waits before the final submit' claim"
 
 # shellcheck source=tests/start-intent.sh
 . "$REPO/tests/start-intent.sh"
@@ -4554,14 +4562,14 @@ fi
 # the skill's start gate uses the schedule-aware thresholds
 grep -q 'autopilot-schedule.sh" --show' "$LIMM" && grep -q 'week_explicit' "$LIMM" && ok "SKILL section 2 reads the effective thresholds with autopilot-schedule.sh --show" || bad "SKILL schedule" "no --show call / week_explicit"
 # README: the examples parse, the Configuration block stays the first ini block, wording matches the behaviour
-for readme in README.md README.ru.md; do
+for readme in docs/guide.md docs/guide.ru.md; do
   new_case; awk '/^### (Limits as a schedule|Лимиты по расписанию)$/ {h=1} h && /^```ini$/ {on=1; next} on && /^```$/ {exit} on { sub(/[ \t]+#.*$/, ""); print }' "$readme" > "$H/.claude/autopilot.conf"
   [ -s "$H/.claude/autopilot.conf" ] && show && [ "$CODE" = 0 ] && ok "$readme: every schedule example parses" || bad "$readme schedule examples" "$OUT"
   awk '/^```ini$/ {getline; print; exit}' "$readme" | grep -q '^schedule' && bad "$readme first ini block" "the schedule example comes first" || ok "$readme: the first ini block is the Configuration block, not the schedule example" || bad "$readme first ini block" "$(awk '/^```ini$/ {getline; print; exit}' "$readme")"
 done
-grep -q 'ignored, so a typo never loosens' README.md && bad "README schedule wording" "still claims a typo is ignored" || ok "README no longer claims a bad schedule line is ignored"
-grep -q 'does not parse' README.md && grep -q 'does not parse' README.ru.md && ok "README and README.ru describe the invalid-line behaviour" || bad "README invalid line" "missing"
-grep -q -- '--show' README.md && grep -q -- '--show' README.ru.md && grep -q 'week<=N. is also enforced on free days' README.md && ok "README and README.ru document --show and the explicit-week exemption rule" || bad "README --show / exemptions" "missing"
+grep -q 'ignored, so a typo never loosens' docs/guide.md && bad "README schedule wording" "still claims a typo is ignored" || ok "README no longer claims a bad schedule line is ignored"
+grep -q 'does not parse' docs/guide.md && grep -q 'does not parse' docs/guide.ru.md && ok "README and README.ru describe the invalid-line behaviour" || bad "README invalid line" "missing"
+grep -q -- '--show' docs/guide.md && grep -q -- '--show' docs/guide.ru.md && grep -q 'week<=N. is also enforced on free days' docs/guide.md && ok "README and README.ru document --show and the explicit-week exemption rule" || bad "README --show / exemptions" "missing"
 
 echo
 echo "Personal limit policy (daily_budget, present/away/alone/five-last/five-resets-by, autopilot-five-cap; fake clock)"
@@ -4752,6 +4760,15 @@ ln -s "$H/ws-target" "$PC/autopilot-week-stop" 2>/dev/null && [ -L "$PC/autopilo
 pfresh; printf '50 %s
 ' "$(ep "$D 23:59")" > "$PC/autopilot-week-stop"; pusage 10 $FR 72 $WR; prun "$N"
 expect "week-stop: the weekly 70% rule still comes first" off "threshold 70%"
+# the run's own weekly stop from the start command (weekstop= in the flag): the same rule, for this run only
+pfresh; printf 'session=pa1\nweekstop=50\n' > "$A/on"; printf '%s 20 %s\n' "$D" "$WR" > "$PC/autopilot-daybase"
+pusage 10 $FR 35 $WR; prun "$N"
+expect "flag weekstop: +15 today, below 50%: the daily budget is suspended for the run, continues" continue "$ON"
+pusage 10 $FR 50 $WR; prun "$((N + 60))"
+expect "flag weekstop: the week reaches 50%: off, names the start command" off "stop at 50% from the start command"
+pfresh; printf 'session=pa1\nweekstop=abc\n' > "$A/on"; printf '%s 20 %s\n' "$D" "$WR" > "$PC/autopilot-daybase"
+pusage 10 $FR 35 $WR; prun "$N"
+expect "flag weekstop: malformed, ignored (the daily budget applies)" off "daily budget of the weekly limit (7%)"
 pfresh; mkdir "$PC/autopilot-daybase"; pusage 10 $FR 20 $WR; prun "$N"
 case "$OUT" in *"daily_budget=7 is NOT enforced"*"cannot be written"*) ok "daily budget: baseline file cannot be written — said, not silent" ;; *) bad "daily budget unwritable note" "$OUT" ;; esac
 pfresh; printf 'daily_budget=7\nfive_hour_limit=0\nweekly_limit=0\n' > "$PC/autopilot.conf"; printf 'five_pct=10\nfive_reset=%s\nweek_pct=20\nweek_reset=%s\nupdated=%s\n' "$FR" "$WR" "$((N - 3600))" > "$PC/autopilot-usage"; prun "$N"
@@ -4979,7 +4996,7 @@ case "$OUT" in *"five_limit=75"*) ok "--show: alone" ;; *) bad "--show alone" "$
 echo "$((N + 3000))" > "$PC/autopilot-other"; show $((N - T0))
 case "$OUT" in *"rule=five<=60"*"five_limit=60"*) ok "--show: another consumer in the window: the alone rule is skipped" ;; *) bad "--show other" "$OUT" ;; esac
 # the user's policy as documented in the README parses and is the one tested above
-for readme in README.md README.ru.md; do
+for readme in docs/guide.md docs/guide.ru.md; do
   new_case; awk '/^### (Personal limit policy|Личная политика лимитов)$/ {h=1} h && /^```ini$/ {on=1; next} on && /^```$/ {exit} on { sub(/[ \t]+#.*$/, ""); print }' "$readme" > "$H/.claude/autopilot.conf"
   [ -s "$H/.claude/autopilot.conf" ] && [ "$(grep -c '^schedule' "$H/.claude/autopilot.conf")" = 6 ] && grep -q '^daily_budget=7$' "$H/.claude/autopilot.conf" && show && [ "$CODE" = 0 ] && ok "$readme: the personal-policy example parses (daily_budget=7 + 6 schedule lines)" || bad "$readme personal policy example" "$OUT"
 done

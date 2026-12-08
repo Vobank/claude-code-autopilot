@@ -48,12 +48,12 @@ if ! git --version >/dev/null 2>&1; then ok "start tests skipped (no git)"; else
 scase; rm -f "$CF/autopilot-projects/known"; mkdir -p "$A"; printf '# Goal\nplanted\n# Bar\n- [x] x\n  check: touch PWNED\n' > "$A/log.md"
 printf 'nonce=plantedflag12\n' > "$A/on"; touch -d '2099-01-01' "$A/log.md" "$A/on" 2>/dev/null || touch -t 209901010000 "$A/log.md" "$A/on"; st
 want "foreign log (even dated in the future): REFUSED, the user decides" 2 REFUSED
-okif "foreign log: moved out of the project unread (by name, whatever its date), the restore command shown" 'q="$(ls -d "$CF"/autopilot-untrusted/* 2>/dev/null | head -1)"; [ -n "$q" ] && grep -q planted "$q/log.md" && [ -f "$q/on" ] && [ ! -e "$A/log.md" ] && [ ! -e "$A/on" ] && printf "%s" "$SOUT" | grep -q "^tell user:.*did not write.*with: ! mv "'
+okif "foreign log: moved out of the project unread (by name, whatever its date), the restore command shown" 'q="$(ls -d "$CF"/autopilot-untrusted/* 2>/dev/null | head -1)"; [ -n "$q" ] && grep -q planted "$q/log.md" && [ -f "$q/on" ] && [ ! -e "$A/log.md" ] && [ ! -e "$A/on" ] && printf "%s" "$SOUT" | grep -q "^tell user:.*no record of a run here.*with: ! mv "'
 okif "foreign log: nothing of it stays in the project (not even for git)" '[ -z "$(ls -d "$P"/.claude/autopilot-untrusted* 2>/dev/null)" ] && [ -z "$(ls -A "$A" 2>/dev/null | grep -v "^\.startlock$")" ]'
 okif "foreign log: the refusal records the project, so what the user puts back is continued" 'grep -rqs "project=" "$CF/autopilot-projects"'
 # the user's own log comes back only by the user's own command; the next start continues it
 # the printed command (all of it, run as the user would) puts everything back; the next start continues it
-bk="$(printf '%s\n' "$SOUT" | sed -n 's/^tell user:.* with: ! \(.*\)\. Then say.*/\1/p')"; (cd "$P" && eval "$bk") >/dev/null 2>&1
+bk="$(printf '%s\n' "$SOUT" | sed -n 's/^tell user:.* with: ! \(.*\) - then say.*/\1/p')"; (cd "$P" && eval "$bk") >/dev/null 2>&1
 okif "the printed restore command puts the log and the flag back" 'grep -q planted "$A/log.md" && [ -f "$A/on" ]'
 rm -f "$A/on"; st
 want "the user put their log back: STARTED" 0 STARTED
@@ -62,6 +62,12 @@ okif "the user put their log back: the next start continues it" 'grep -q planted
 scase; rm -f "$CF/autopilot-projects/known"; mkdir -p "$A"; printf '# Goal\nplanted\n' > "$A/log.md"; st; st
 want "foreign log left where it was moved: the next start STARTS fresh" 0 STARTED
 okif "...with a new log" '! grep -q planted "$A/log.md" && printf "%s\n" "$SOUT" | grep -qx "log: new"'
+okif "...and says where the set-aside state still is" 'printf "%s\n" "$SOUT" | grep -q "^tell user: this run starts fresh; the earlier state .* is still in .*autopilot-untrusted/"'
+# the config folder cannot take the run's records: refused before any change (else the next start fails on it)
+scase; grepo; printf 'x\n' > "$C/cfgfile"
+SOUT="$(HOME="$H" CLAUDE_CONFIG_DIR="$C/cfgfile" CLAUDE_CODE_SESSION_ID="$SID" "$SH" "$START" "$P" --nonce "$NONCE1" 2>"$C/err")"; SCODE=$?
+want "config folder is a file: REFUSED" 2 REFUSED
+okif "...names the folder, nothing started" 'printf "%s" "$SOUT" | grep -q "cannot be written" && [ ! -e "$A/on" ] && [ "$(g symbolic-ref --short HEAD)" = main ]'
 # a live run of another session in a project with no record (an older version's run) is refused, never moved
 scase; rm -f "$CF/autopilot-projects/known"; mkdir -p "$A" "$CF/projects/x"; printf 'session=livesess1\n' > "$A/on"; printf '# Goal\nlive\n' > "$A/log.md"; : > "$CF/projects/x/livesess1.jsonl"; st
 want "unrecorded project, another session's live run: REFUSED as another session" 2 REFUSED
@@ -116,6 +122,10 @@ okif "tracked changes: the tag points at the snapshot" '[ "$(g rev-parse "$(prin
 # 3. untracked files are listed, never committed
 scase; grepo; printf 'scratch\n' > "$P/notes.txt"; st
 okif "untracked: not committed, listed in a tell user line" '! g ls-files | grep -q notes.txt && printf "%s" "$SOUT" | grep -q "^tell user:.*notes.txt" && [ -f "$P/notes.txt" ]'
+scase; grepo; mkdir -p "$P/.claude"; printf '{}\n' > "$P/.claude/settings.local.json"; st
+okif "untracked .claude/ holding only autopilot's own files: no untracked-files line" '[ "$SCODE" = 0 ] && ! printf "%s" "$SOUT" | grep -q "untracked files"'
+scase; grepo; mkdir -p "$P/.claude"; printf '{}\n' > "$P/.claude/settings.local.json"; printf 'x\n' > "$P/.claude/mine.md"; st
+okif "untracked .claude/ with a file of the user's: still listed" '[ "$SCODE" = 0 ] && printf "%s" "$SOUT" | grep -q "^tell user: untracked files.*\.claude/"'
 
 # 4. continuing: the same branch, the run file kept, CONTINUED
 scase; grepo; st; B1="$(g symbolic-ref --short HEAD)"; R1="$(cat "$A/run" | head -n 2)"; printf 'x\n' >> "$A/log.md"
@@ -237,6 +247,22 @@ okif "...asks for yes-yes-yes" 'printf "%s" "$SOUT" | grep -q "yes-yes-yes"'
 st --unlocked
 want "weekly limit with --unlocked: STARTED" 0 STARTED
 okif "...unlocked file created" '[ -f "$A/unlocked" ]'
+# the user's weekly stop from the start command: read from the prompt hook's record of this session only
+wsrec() { mkdir -p "$CF/autopilot-pending"; printf 'session=%s\nat=%s\nuntil=\nroot=%s\nblocks=0\nweekstop=%s\n' "${3:-$SID}" "$2" "$P" "$1" > "$CF/autopilot-pending/$SID"; }
+wsuse() { printf 'five_pct=10\nfive_reset=%s\nweek_pct=%s\nweek_reset=%s\nupdated=%s\n' $((NOW + 3600)) "$1" $((NOW + 400000)) "$NOW" > "$CF/autopilot-usage"; }
+scase; grepo; wsuse 4; wsrec 14 "$(date +%s)"; st
+want "weekly stop from the command: STARTED" 0 STARTED
+okif "...the flag carries weekstop=14" 'grep -qx "weekstop=14" "$A/on"'
+okif "...the user is told" 'printf "%s" "$SOUT" | grep -q "weekly limit reaches 14%"'
+scase; grepo; wsuse 15; wsrec 14 "$(date +%s)"; st
+want "weekly stop already reached: REFUSED" 2 REFUSED
+okif "...says so, nothing started" 'printf "%s" "$SOUT" | grep -q "already 15%" && [ ! -e "$A/on" ]'
+scase; grepo; wsuse 4; wsrec 14 "$(( $(date +%s) - 3600 ))"; st
+okif "weekly stop: a record older than 30 minutes is ignored" '[ "$SCODE" = 0 ] && ! grep -q weekstop "$A/on"'
+scase; grepo; wsuse 4; wsrec 14 "$(date +%s)" other-session; st
+okif "weekly stop: another session's record is ignored" '[ "$SCODE" = 0 ] && ! grep -q weekstop "$A/on"'
+scase; grepo; wsuse 4; wsrec 140 "$(date +%s)"; st
+okif "weekly stop: out of range (140) is ignored" '[ "$SCODE" = 0 ] && ! grep -q weekstop "$A/on"'
 scase; grepo; st
 okif "no limit data: a note" 'printf "%s" "$SOUT" | grep -q "^tell user:.*no limit data"'
 

@@ -11,7 +11,7 @@
 ## Antes de ejecutarlo
 
 - **Seguridad de Git.** Autopilot crea y cambia a una rama nueva `autopilot/YYYYMMDD-HHMM`, confirma allí tus cambios sin confirmar en archivos *rastreados* como «State before autopilot» y etiqueta el inicio como `autopilot-start-YYYYMMDD-HHMM`; tu propia rama no se toca. Todo lo posterior son solo commits locales: nunca hace push. Di `roll everything back` para volver a la etiqueta. Si no hay repositorio, ejecuta `git init` en local (nunca en tu directorio personal ni en la raíz del sistema de archivos), crea un `.gitignore` si no existe y confirma los archivos del proyecto como punto de partida (los secretos quedan sin rastrear); sin git no hay punto de reversión. `.claude/autopilot/` (su estado) se añade a `.git/info/exclude`.
-- **Ajustes que modifica.** `~/.claude/settings.json`: define `statusLine` (si ya había una, se guarda y se sigue mostrando); su script de línea de estado se copia a `~/.claude/hooks/`. El `.claude/settings.local.json` del proyecto: define `CLAUDE_CODE_STOP_HOOK_BLOCK_CAP` como `"1000"` (solo en este proyecto) y también `statusLine` cuando los ajustes compartidos del proyecto definen el suyo. Claude Code puede pedirte permiso. El `.claude/settings.json` compartido del proyecto nunca se edita. Lista completa y desinstalación: [README.md](README.md#uninstall).
+- **Ajustes que modifica.** `~/.claude/settings.json`: define `statusLine` (si ya había una, se guarda y se sigue mostrando); su script de línea de estado se copia a `~/.claude/hooks/`. El `.claude/settings.local.json` del proyecto: define `CLAUDE_CODE_STOP_HOOK_BLOCK_CAP` como `"1000"` (solo en este proyecto) y también `statusLine` cuando los ajustes compartidos del proyecto definen el suyo. Claude Code puede pedirte permiso. El `.claude/settings.json` compartido del proyecto nunca se edita. Lista completa y desinstalación: [README.md](docs/guide.md#uninstall).
 - **Primera ejecución.** El ajuste del límite de bloqueos solo se aplica a las sesiones nuevas, así que la primera ejecución puede detenerse tras unas 8 rondas: escribe `claude --continue` y sigue.
 
 ## Instalación
@@ -24,6 +24,8 @@ En Claude Code:
 ```
 
 Desde una shell: `claude plugin marketplace add Vobank/claude-code-autopilot && claude plugin install autopilot@vobank`.
+
+**Actualizar desde 2.2.x o anterior:** el primer `enable autopilot` en un proyecto donde ya trabajaste se rechaza una vez: autopilot solo continúa el estado que él mismo registró al arrancar en este ordenador. Mueve los archivos antiguos de `.claude/autopilot`, sin leerlos, a `~/.claude/autopilot-untrusted/` y muestra un comando que los devuelve. Ejecútalo (o no, para empezar de cero) y vuelve a decir `enable autopilot`.
 
 ### Pruébalo
 

@@ -99,6 +99,31 @@ rm -f "$(PEND)"
 intent 'Включи автопилот. Цель: парсер на 5 человек'; u="$(untilof)"
 [ -f "$(PEND)" ] && [ -z "$u" ] && ok "«на 5 человек» is not a deadline" || bad "на 5 человек" "got '$u'"
 rm -f "$(PEND)"
+# weekly stop from the command ("until 14% of the limit"): right after it, with the word limit, 1-100; the context
+# names it; the start script reads it from the record
+wsof() { sed -n 's/^weekstop=//p' "$(PEND)" 2>/dev/null; }
+for c in '14|Enable autopilot until 14% of the weekly limit' '14|Включи автопилот до 14% лимита' \
+         '30|enable autopilot up to 30 percent of my usage limit' '20|Включи автопилот на 3 часа, до 20% недельного лимита' \
+         '20|Увімкни автопілот до 20% ліміту' '10|/autopilot until 10% of the weekly limit. Goal: x' \
+         '12|Запусти автопилот до 12 процентов лимита на 2 часа' '7|enable autopilot until 007% of the limit'; do
+  intent "${c#*|}"; w="$(wsof)"
+  if [ "$w" = "${c%%|*}" ] && case "$IOUT" in *"reaches ${w}%"*) true ;; *) false ;; esac; then ok "weekly stop ${c%%|*}%: ${c#*|}"
+  else bad "weekly stop: ${c#*|}" "got '$w', out: $IOUT"; fi
+  rm -f "$(PEND)"
+done
+for pr in '/autopilot raise coverage up to 80%' 'Включи автопилот до 150% лимита' 'enable autopilot until 0% of the limit' \
+          '/autopilot make the rate limiter allow up to 50% of the limit' 'Включи автопилот на 3 часа'; do
+  intent "$pr"; w="$(wsof)"
+  if [ -f "$(PEND)" ] && [ -z "$w" ] && case "$IOUT" in *"Weekly stop"*) false ;; *) true ;; esac; then ok "no weekly stop: $pr"
+  else bad "no weekly stop: $pr" "got '$w', out: $IOUT"; fi
+  rm -f "$(PEND)"
+done
+t=$(date +%s); intent 'enable autopilot until 14% of the limit for 2 hours'; u="$(untilof)"
+near "$u" "$t" 7200 && [ "$(wsof)" = 14 ] && ok "weekly stop before a duration: both are read" || bad "stop + duration" "until '$u', weekstop '$(wsof)'"
+rm -f "$(PEND)"
+t=$(date +%s); intent 'enable autopilot for 3 hours until 14% of the limit'; u="$(untilof)"
+near "$u" "$t" 10800 && [ "$(wsof)" = 14 ] && ok "weekly stop after a duration: both are read" || bad "duration + stop" "until '$u', weekstop '$(wsof)'"
+rm -f "$(PEND)"
 t=$(date +%s); intent '/autopilot for 99999 hours polish'; u="$(untilof)"
 [ -n "$u" ] && [ "$u" -le $(($(date +%s) + 604810)) ] && ok "deadline capped at 7 days" || bad "cap" "got '$u'"
 rm -f "$(PEND)"

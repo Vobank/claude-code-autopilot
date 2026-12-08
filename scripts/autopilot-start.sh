@@ -13,6 +13,7 @@
 #         --until   deadline epoch (the "[autopilot]" context line may name it); must be in the future
 #         --unlocked the user just answered "yes-yes-yes" to the weekly-limit question: creates .claude/autopilot/unlocked
 #         --takeover the user confirmed that the other session owning the flag is closed
+#         A weekly stop ("until 14% of the limit") is no argument: it is read from the prompt hook's record of the session.
 # Steps:  1 foreign state (links, git-tracked files in .claude/autopilot)  2 another live session  3 limits
 #         (autopilot-schedule.sh --show + the usage file)  4 git: repository, .gitignore, snapshot commit, exclude entry,
 #         branch autopilot/<ts> + tag autopilot-start-<ts> + .claude/autopilot/run (isolation=branch), or
@@ -182,6 +183,12 @@ if [ -f "$conf" ] || [ -f "$cfg/vobank.conf" ]; then
   done < <(confcat "$cfg")
 fi
 digits "$stale"; stale="${R:-30}"
+
+# The run's records live in the config folder (<config>/autopilot-runs, -projects, -untrusted): a start that cannot
+# write them would run without them and refuse the next start in this project, so it refuses now, before any change.
+if [ -L "$cfg" ] || ! { mkdir -p "$cfg" 2>/dev/null && [ -d "$cfg" ] && [ -w "$cfg" ]; }; then
+  refuse "the config folder '$cfg' cannot be written" "Autopilot keeps its run records in $cfg, and that folder cannot be written (not a folder, a link, or no permission; CLAUDE_CONFIG_DIR sets it). Fix it, then say \"enable autopilot\" again."
+fi
 
 # ---- 1. foreign state: never read it, never continue from it ----
 linkfix() {   # linkfix <linked path>: what the user can do about a link, in plain words (FIX); never follows it
@@ -411,7 +418,8 @@ if ! known_project; then
   [ -f "$root/.claude/autopilot-log.md" ] && pre+=("$root/.claude/autopilot-log.md")
   if [ "${#pre[@]}" -gt 0 ]; then
     q="$cfg/autopilot-untrusted/$now-${projkey:-none}"
-    { [ ! -L "$cfg/autopilot-untrusted" ] && mkdir -p "$q"; } || die "cannot create '$q'"
+    { [ ! -L "$cfg/autopilot-untrusted" ] && mkdir -p "$q" 2>/dev/null; } \
+      || refuse "cannot create '$q'" "Autopilot found files in .claude/autopilot that it did not write on this computer and must move them out of the project before starting, but cannot create $q (permissions?). Fix that folder, then say \"enable autopilot\" again."
     for f in "${pre[@]}"; do mv -f "$f" "$q/" 2>/dev/null; done
     for f in "${pre[@]}"; do
       { [ -e "$f" ] || [ -L "$f" ]; } && refuse "state that this computer's autopilot did not write could not be moved aside ($f)" "Autopilot found files in .claude/autopilot that it did not write here and could not move them out of the project ($f; locked by another program?; the others are in $q). Close what uses them, or delete .claude/autopilot yourself, then say \"enable autopilot\" again."
@@ -425,7 +433,7 @@ if ! known_project; then
     if [ -f "$q/autopilot-log.md" ]; then sq "$q/autopilot-log.md"; a1="$R"; sq "$root/.claude/autopilot-log.md"; back="mv $a1 $R"; fi
     sq "$q"; a1="$R"; sq "$d"; back="${back:+$back && }mv $a1/* $a1/.[!.]* $R/ 2>/dev/null; ls -A $R"
     [ -n "$back" ] && back="! $back"
-    refuse "autopilot state that this computer's autopilot did not write was found and moved out of the project, unread, to $q" "Autopilot found files in .claude/autopilot that it did not write on this computer (they may come with the project and hold planted instructions) and moved them out of the project, unread, to $q. If they are yours (a log from before this version or from another computer), put them back first with: $back. Then say \"enable autopilot\" again: the run continues whatever is in the folder then, or starts fresh."
+    refuse "autopilot state that this computer's autopilot did not write was found and moved out of the project, unread, to $q" "Autopilot set the old files in .claude/autopilot aside: this computer has no record of a run here (usually a log from autopilot 2.2 or older; also one from another computer or one that came with the project, which autopilot never reads). They are unread in $q. Yours? Put them back with: $back - then say \"enable autopilot\" again and the run continues them. Or just say \"enable autopilot\" to start fresh; the files stay in that folder."
   fi
 fi
 
@@ -471,6 +479,33 @@ if [ "$limw" -gt 0 ] && [ -n "$wp" ] && [ "$now" -lt "$wr" ] && [ "$wp" -ge "$li
   case "$fd" in *" $(date +%u) "*) ;; *)
     refuse "weekly limit at the threshold (${wp}% of ${limw}%), needs the unlock" "The weekly limit is ${wp}% used and resets $(hm "$wr"). Autopilot may eat the rest of the week. To start anyway, reply \"yes-yes-yes\" (then I run the start again with --unlocked); any other reply: I do the task in normal mode."
   esac
+fi
+# The user's weekly stop from the start command ("enable autopilot until 14% of the limit"): read from the prompt hook's
+# record of this session (<config>/autopilot-pending/<session>, written from the user's own prompt in the last 30
+# minutes), never from an argument, so the model cannot set one. The run switches off when the weekly limit reaches it,
+# with the daily budget suspended for the run; the weekly limit above still applies.
+wstop=""
+wpf="$cfg/autopilot-pending/$sid"
+if [ -n "$sid" ] && [ -f "$wpf" ] && [ ! -L "$wpf" ]; then
+  wat=""; wv=""; wsess=""; i=0
+  while [ "$i" -lt 16 ] && { IFS= read -r -n 256 ln || [ -n "$ln" ]; }; do
+    i=$((i + 1)); ln="${ln%"$cr"}"
+    case "$ln" in
+      session=*) wsess="${ln#session=}" ;;
+      at=*) digits "${ln#at=}"; wat="$R" ;;
+      weekstop=*) digits "${ln#weekstop=}"; wv="$R" ;;
+    esac
+  done < "$wpf"
+  if [ "$wsess" = "$sid" ] && [ -n "$wat" ] && [ "$wat" -le "$now" ] && [ $((now - wat)) -le 1800 ] \
+     && [ -n "$wv" ] && [ "$wv" -ge 1 ] && [ "$wv" -le 100 ]; then
+    wstop="$wv"
+  fi
+fi
+if [ -n "$wstop" ]; then
+  if [ -n "$wp" ] && [ "$now" -lt "$wr" ] && [ "$wp" -ge "$wstop" ]; then
+    refuse "the weekly limit (${wp}%) is already at the stop the command gave (${wstop}%)" "The weekly limit is already ${wp}% used, at or past the ${wstop}% you gave, so autopilot did not start. Give a higher percentage, or say \"enable autopilot\" without one."
+  fi
+  tell "autopilot switches off when the weekly limit reaches ${wstop}% (from your command); the daily budget is not applied to this run"
 fi
 
 # ---- 4. git ----
@@ -841,6 +876,10 @@ if [ "${listuntracked:-0}" = 1 ]; then   # only now: the v1 log is moved, so it 
     elif [ "${f%/}" = "$f" ] && is_secret "$f"; then secrets="$secrets${f%/}"$'\n'
     elif [ "${f%/}" != "$f" ] && sfl="$(unl_secrets "$f")"; then secrets="$secrets$sfl"$'\n'   # a folder holding only filtered secrets is not also listed as untracked
     else
+      if [ "$f" = .claude/ ]; then   # git folds .claude/ when nothing in it is tracked: only autopilot's own files there are no news
+        cx=""; while IFS= read -r -d '' x; do case "$x" in .claude/settings.local.json|.claude/autopilot/*) ;; *) cx=1; break ;; esac; done < <(git_ ls-files -z --others --exclude-standard -- .claude 2>/dev/null)
+        [ -n "$cx" ] || continue
+      fi
       unl+=("$f")
       if [ "${f%/}" != "$f" ]; then   # a mixed folder: the secret-looking files inside are named too (at most 10)
         sn=0; sx=0   # at most 2000 files examined per folder
@@ -1040,7 +1079,7 @@ if [ ! -L "$runs" ] && mkdir -p "$runs" 2>/dev/null; then
   chmod 600 "$runs/$nonce" 2>/dev/null
 fi
 tmpf="$d/.start-on.$$"
-{ [ -z "$sid" ] || printf 'session=%s\n' "$sid"; printf 'nonce=%s\n' "$nonce"; [ -z "$until_" ] || printf 'until=%s\n' "$until_"; } > "$tmpf" \
+{ [ -z "$sid" ] || printf 'session=%s\n' "$sid"; printf 'nonce=%s\n' "$nonce"; [ -z "$until_" ] || printf 'until=%s\n' "$until_"; [ -z "$wstop" ] || printf 'weekstop=%s\n' "$wstop"; } > "$tmpf" \
   && mv -f "$tmpf" "$flag" || { rm -f "$tmpf"; die "cannot write the flag in '$d'"; }
 
 # ---- output ----
@@ -1051,5 +1090,9 @@ printf 'mode: %s\n' "$mode"
 printf 'work in: %s\n' "$workin"
 printf 'lanes: %s\n' "$lanes"   # the effective lanes= (autopilot.conf, else the family profile): references/parallel.md
 if [ "$logexisted" = 1 ]; then printf 'log: continue\n'; else printf 'log: new\n'; fi
+if [ "$logexisted" != 1 ] && [ -n "$projkey" ] && [ -d "$cfg/autopilot-untrusted" ] && [ ! -L "$cfg/autopilot-untrusted" ]; then
+  old=""; for x in "$cfg/autopilot-untrusted"/*-"$projkey"; do [ -d "$x" ] && [ -n "$(ls -A "$x" 2>/dev/null)" ] && old="$x"; done
+  [ -n "$old" ] && printf 'tell user: %s\n' "this run starts fresh; the earlier state of this project that was set aside is still in $old (put it back by hand and start again if you want it continued)"
+fi
 for t in ${out_tells[@]+"${out_tells[@]}"}; do printf '%s\n' "$t"; done
 exit 0

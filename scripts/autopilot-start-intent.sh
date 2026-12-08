@@ -10,7 +10,7 @@
 #
 # Input:  UserPromptSubmit JSON on stdin (session_id, cwd, prompt, ...).
 # Output: nothing, or (only on an explicit command) one context line for the model on stdout. Always exits 0.
-# Writes: only on an explicit command: <config>/autopilot-pending/<session id> (session=, at=, until=, root=),
+# Writes: only on an explicit command: <config>/autopilot-pending/<session id> (session=, at=, until=, root=, weekstop=),
 #         <config> = $CLAUDE_CONFIG_DIR or ~/.claude. Nothing in the project: a cloned repository cannot plant or
 #         redirect it, and a prompt in another session cannot touch this session's file.
 # Recognised (the first 300 bytes of the prompt; Cyrillic letters take two bytes each):
@@ -315,6 +315,14 @@ case "$p" in
     fi ;;
 esac
 # 2. plain language: the whole first sentence is the command (+ optional duration)
+# A weekly stop right after the command, before or after a duration ("enable autopilot until 14% of the limit",
+# «включи автопилот на 3 часа, до 20% недельного лимита»); only with the word limit. Number: the 2nd group of cap_en
+# and of cap_ru.
+cap_en='[[:space:],]+(until|till|up[[:space:]]+to|to)[[:space:]]+([0-9]{1,3})[[:space:]]*(%|[[:space:]]?percent|[[:space:]]?per[[:space:]]+cent)[[:space:]]+(of[[:space:]]+)?((the|my|your|our)[[:space:]]+)?((weekly|week|usage|subscription)[[:space:]]+)*limit'
+ru_pct='%|процентов|процента|процент|Процентов|Процента|Процент|ПРОЦЕНТОВ|ПРОЦЕНТА|ПРОЦЕНТ|відсотків|відсотка|відсоток'
+ru_lim='лимита|лимит|Лимита|Лимит|ЛИМИТА|ЛИМИТ|ліміту|ліміт|Ліміту|Ліміт'
+ru_wk='недельного|недельный|Недельного|тижневого|тижневий|Тижневого'
+cap_ru="[[:space:],]+(до|До|ДО)[[:space:]]+([0-9]{1,3})[[:space:]]*(${ru_pct})[[:space:]]+((от|из|від|з)[[:space:]]+)?((${ru_wk})[[:space:]]+)?(${ru_lim})"
 dur_en='([[:space:]]+(for|fuer)[[:space:]]+(the[[:space:]]+next[[:space:]]+)?[0-9]{1,6}[[:space:]]*(hours|hour|hrs|hr|h|stunden|stunde|minutes|minute|mins|min|minuten))?'
 send='[[:space:]]*([.!]+([[:space:]]|$)|$)'
 if [ "$hit" = 0 ]; then
@@ -323,13 +331,15 @@ if [ "$hit" = 0 ]; then
   re="${lead}((enable|turn on|switch on|start|launch|activate)[[:space:]]+(the[[:space:]]+)?autopilot|aktiviere[[:space:]]+(den[[:space:]]+)?autopilot)"
   if [[ $p =~ $re ]]; then
     after="${p:${#BASH_REMATCH[0]}}"
-    re="^${dur_en}${send}"; [[ $after =~ $re ]] && hit=1
+    re="^${dur_en}(${cap_en})?${send}"; [[ $after =~ $re ]] && hit=1
+    re="^(${cap_en})${dur_en}${send}"; [[ $after =~ $re ]] && hit=1
   fi
 fi
 shopt -u nocasematch
 # Russian/Ukrainian duration units, lower case, capitalised and all caps (no case folding for Cyrillic here)
 ru_h='часов|часа|час|ч|Часов|Часа|Час|Ч|ЧАСОВ|ЧАСА|ЧАС|годин|години|годину|Годин|Години|Годину|ГОДИН|ГОДИНИ|ГОДИНУ'
 ru_m='минуты|минуту|минут|мин|Минуты|Минуту|Минут|Мин|МИНУТЫ|МИНУТУ|МИНУТ|МИН|хвилин|хвилини|хвилину|хв|Хвилин|Хвилини|Хвилину|Хв|ХВИЛИН|ХВИЛИНИ|ХВИЛИНУ|ХВ'
+dur_ru="([[:space:],]+(на|НА|На)[[:space:]]+[0-9]{1,6}[[:space:]]*(${ru_h}|${ru_m}))?"
 if [ "$hit" = 0 ]; then
   q="$p"
   case "$q" in   # one leading greeting or filler word
@@ -352,7 +362,9 @@ if [ "$hit" = 0 ]; then
   if [ -n "$ph" ]; then
     after="${q:${#ph}}"
     # non-ASCII regex, evaluated with nocasematch OFF (see the header)
-    re="^([[:space:]]+(на|НА|На)[[:space:]]+[0-9]{1,6}[[:space:]]*(${ru_h}|${ru_m}))?[[:space:]]*([.!]+([[:space:]]|\$)|\$)"
+    re="^${dur_ru}(${cap_ru})?[[:space:]]*([.!]+([[:space:]]|\$)|\$)"
+    [[ $after =~ $re ]] && hit=1
+    re="^(${cap_ru})${dur_ru}[[:space:]]*([.!]+([[:space:]]|\$)|\$)"
     [[ $after =~ $re ]] && hit=1
   fi
 fi
@@ -362,16 +374,22 @@ fi
 # Deadline: only right after the command
 now="${EPOCHSECONDS:-}"; [ -n "$now" ] || now="$(date +%s)"
 until=""; n=""; mul=0
+# the weekly stop first: read it, and let the deadline parser see what follows it ("until 14% of the limit for 3 hours")
+wstop=""; dafter="$after"
 shopt -s nocasematch
-re='^[[:space:]]+(for|fuer)[[:space:]]+(the[[:space:]]+next[[:space:]]+)?([0-9]{1,6})[[:space:]]*(hours|hour|hrs|hr|h|stunden|stunde|minutes|minute|mins|min|minuten)([^[:alnum:]]|$)'
-if [[ $after =~ $re ]]; then
+re="^${cap_en}"; if [[ $after =~ $re ]]; then wstop="${BASH_REMATCH[2]}"; dafter="${after:${#BASH_REMATCH[0]}}"; fi
+shopt -u nocasematch
+re="^${cap_ru}"; if [ -z "$wstop" ] && [[ $after =~ $re ]]; then wstop="${BASH_REMATCH[2]}"; dafter="${after:${#BASH_REMATCH[0]}}"; fi
+shopt -s nocasematch
+re='^[[:space:],]+(for|fuer)[[:space:]]+(the[[:space:]]+next[[:space:]]+)?([0-9]{1,6})[[:space:]]*(hours|hour|hrs|hr|h|stunden|stunde|minutes|minute|mins|min|minuten)([^[:alnum:]]|$)'
+if [[ $dafter =~ $re ]]; then
   n="${BASH_REMATCH[3]}"
   case "${BASH_REMATCH[4]}" in h|hr|hrs|hour|hours|stunde|stunden) mul=3600 ;; *) mul=60 ;; esac
 fi
 shopt -u nocasematch
 if [ -z "$n" ]; then
-  re="^[[:space:]]+(на|НА|На)[[:space:]]+([0-9]{1,6})[[:space:]]*(${ru_h}|${ru_m})([[:space:][:punct:]]|\$)"
-  if [[ $after =~ $re ]]; then
+  re="^[[:space:],]+(на|НА|На)[[:space:]]+([0-9]{1,6})[[:space:]]*(${ru_h}|${ru_m})([[:space:][:punct:]]|\$)"
+  if [[ $dafter =~ $re ]]; then
     n="${BASH_REMATCH[2]}"; mul=60; u="${BASH_REMATCH[3]}"
     re="^(${ru_h})\$"; [[ $u =~ $re ]] && mul=3600
   fi
@@ -381,6 +399,24 @@ if [ -n "$n" ]; then
   s=$((n * mul)); [ "$s" -gt 604800 ] && s=604800
   [ "$s" -gt 0 ] || miss   # "for 0 hours" is no request for an (endless) run
   until=$((now + s))
+fi
+
+# Weekly stop after a duration ("for 3 hours, until 20% of the limit"; one before it was read above). The start script
+# reads it from this record itself, never from the model; the run switches off when the weekly limit reaches it.
+if [ -z "$wstop" ]; then
+  wa="$after"
+  shopt -s nocasematch
+  re="^${dur_en}"; [[ $wa =~ $re ]] && wa="${wa:${#BASH_REMATCH[0]}}"
+  re="^${cap_en}"; [[ $wa =~ $re ]] && wstop="${BASH_REMATCH[2]}"
+  shopt -u nocasematch
+fi
+if [ -z "$wstop" ]; then
+  wa="$after"; re="^${dur_ru}"; [[ $wa =~ $re ]] && wa="${wa:${#BASH_REMATCH[0]}}"
+  re="^${cap_ru}"; [[ $wa =~ $re ]] && wstop="${BASH_REMATCH[2]}"
+fi
+if [ -n "$wstop" ]; then
+  wstop="${wstop#"${wstop%%[!0]*}"}"
+  { [ -n "$wstop" ] && [ "$wstop" -ge 1 ] && [ "$wstop" -le 100 ]; } || wstop=""
 fi
 
 # Record it (atomically; never through a link)
@@ -394,12 +430,13 @@ mkdir -p "$pd" 2>/dev/null || exit 0
 find "$pd" -maxdepth 1 -type f -mmin +1440 -delete 2>/dev/null   # other sessions' leftovers, a day old
 tmp="$pd/.$sid.$$"
 rm -f "$tmp" 2>/dev/null
-printf 'session=%s\nat=%s\nuntil=%s\nroot=%s\nblocks=0\n' "$sid" "$now" "$until" "$root" > "$tmp" 2>/dev/null || exit 0
+printf 'session=%s\nat=%s\nuntil=%s\nroot=%s\nblocks=0\nweekstop=%s\n' "$sid" "$now" "$until" "$root" "$wstop" > "$tmp" 2>/dev/null || exit 0
 mv -f "$tmp" "$pf" 2>/dev/null || { rm -f "$tmp"; exit 0; }
 [ -f "$sd/$sid" ] && [ ! -L "$sd" ] && rm -f "$sd/$sid" 2>/dev/null   # a new start: an earlier stop of this session is used up
 
 msg="[autopilot] The user's own prompt looks like an explicit autopilot command (recognised by the plugin, not by you). If it is one, start autopilot now with the start steps of the autopilot skill. The user decided: a small, finite or already-finished-looking goal is NOT a reason to skip the start; a deadline is an upper bound, not a quota, and the one early exit is Convergence (section 6). Valid reasons not to start are only those the skill names (limits, model, no shell, another live session, foreign state) - or that the prompt was not a request to start autopilot now (it describes a feature or a bug, or quotes the phrase)."
 [ -n "$until" ] && msg="$msg Deadline from the command: write until=$until into the flag."
+[ -n "$wstop" ] && msg="$msg Weekly stop from the command: autopilot switches off when the weekly limit reaches ${wstop}% (the start script reads it from the plugin's record; pass nothing for it)."
 sq="'"; sqe="'\\''"; qpf="${pf//$sq/$sqe}"   # single-quoted for the shell command below ('  ->  '\''); variables: bash 3.2 mangles \' in the replacement
 msg="$msg If you do not start, tell the user why in one line and record it in the Bash tool: echo declined >> '$qpf' (if you cannot run commands, just say so)."
 printf '%s\n' "$msg"

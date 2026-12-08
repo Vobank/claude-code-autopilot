@@ -28,6 +28,12 @@ Human-readable reset time: `date -d @N '+%d.%m %H:%M'` (macOS: `date -r N '+%d.%
 at once (advice, the hook does not enforce it); the start script prints the value in effect as `lanes: N`, and
 `references/parallel.md` lowers it with the 5-hour window: above 50% used at most 2, above 70% one.
 
+A usage stop for one run comes from the user's start command ("enable autopilot until 14% of the weekly limit",
+«включи автопилот до 14% лимита»): the prompt hook records it, the start script copies it into the flag as `weekstop=`
+(you pass nothing) and prints it as a `tell user:` line, and the Stop hook switches autopilot off when the weekly limit
+reaches it, with the daily budget not applied to this run. You never set or raise it yourself; if the user names one
+in other words, tell them to say it right after the command.
+
 `schedule=` lines in `autopilot.conf` (grammar in the README) change both thresholds by time of day, date
 or distance to the weekly reset, so the plain 70% above may not be what applies now. Before the checks below run
 `cfg="${CLAUDE_CONFIG_DIR:-$HOME/.claude}"; bash "${CLAUDE_PLUGIN_ROOT}/scripts/autopilot-schedule.sh" --show "$cfg/autopilot.conf"`

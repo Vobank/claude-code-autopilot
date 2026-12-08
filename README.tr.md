@@ -11,7 +11,7 @@
 ## Çalıştırmadan önce
 
 - **Git güvenliği.** Autopilot yeni bir `autopilot/YYYYMMDD-HHMM` dalı oluşturup oraya geçer, *izlenen* dosyalardaki commit edilmemiş değişikliklerinizi orada “State before autopilot” olarak commit eder ve başlangıcı `autopilot-start-YYYYMMDD-HHMM` etiketiyle işaretler; kendi dalınıza dokunulmaz. Bundan sonrası yalnızca yerel commit'lerdir, asla push etmez. Etikete dönmek için `roll everything back` deyin. Depo yoksa yerel olarak `git init` çalıştırır (asla ana dizinde veya dosya sisteminin kökünde değil), yoksa bir `.gitignore` oluşturur ve proje dosyalarını başlangıç noktası olarak commit eder (gizli bilgiler izlenmeden kalır); git yoksa geri dönüş noktası da yoktur. `.claude/autopilot/` (durumu) `.git/info/exclude` dosyasına eklenir.
-- **Düzenlediği ayarlar.** `~/.claude/settings.json`: `statusLine` değerini ayarlar (mevcut olan saklanır ve görünmeye devam eder); durum satırı betiği `~/.claude/hooks/` içine kopyalanır. Projenin `.claude/settings.local.json` dosyası: `CLAUDE_CODE_STOP_HOOK_BLOCK_CAP` değerini `"1000"` yapar (yalnızca bu proje için) ve projenin paylaşılan ayarları kendi `statusLine` değerini tanımlıyorsa `statusLine` değerini de ayarlar. Claude Code izin isteyebilir. Projenin paylaşılan `.claude/settings.json` dosyası asla düzenlenmez. Tam liste ve kaldırma: [README.md](README.md#uninstall).
+- **Düzenlediği ayarlar.** `~/.claude/settings.json`: `statusLine` değerini ayarlar (mevcut olan saklanır ve görünmeye devam eder); durum satırı betiği `~/.claude/hooks/` içine kopyalanır. Projenin `.claude/settings.local.json` dosyası: `CLAUDE_CODE_STOP_HOOK_BLOCK_CAP` değerini `"1000"` yapar (yalnızca bu proje için) ve projenin paylaşılan ayarları kendi `statusLine` değerini tanımlıyorsa `statusLine` değerini de ayarlar. Claude Code izin isteyebilir. Projenin paylaşılan `.claude/settings.json` dosyası asla düzenlenmez. Tam liste ve kaldırma: [README.md](docs/guide.md#uninstall).
 - **İlk çalıştırma.** Engelleme sınırı ayarı yalnızca yeni oturumlarda geçerli olur, bu yüzden ilk çalıştırma yaklaşık 8 turdan sonra durabilir: `claude --continue` yazın, kaldığı yerden devam eder.
 
 ## Kurulum
@@ -24,6 +24,8 @@ Claude Code içinde:
 ```
 
 Bir kabuktan: `claude plugin marketplace add Vobank/claude-code-autopilot && claude plugin install autopilot@vobank`.
+
+**2.2.x veya daha eskisinden güncelleme:** Daha önce çalıştığınız bir projedeki ilk `enable autopilot` bir kez reddedilir: autopilot yalnızca bu bilgisayarda başlarken kendi kaydettiği durumu sürdürür. Eski `.claude/autopilot` dosyalarını okumadan `~/.claude/autopilot-untrusted/` klasörüne taşır ve onları geri koyan bir komut gösterir. Komutu çalıştırın (ya da sıfırdan başlamak için çalıştırmayın) ve yeniden `enable autopilot` deyin.
 
 ### Deneyin
 

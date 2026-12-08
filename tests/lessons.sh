@@ -350,7 +350,7 @@ AUTOPILOT_TEST=1 AUTOPILOT_TEST_LESSONS_STEAL=3 "$LS" record "$LT/s4" > "$LT/s4.
 # the user's way in: skill and docs
 [ -f "$REPO/skills/lessons/SKILL.md" ] && grep -q '^name: lessons$' "$REPO/skills/lessons/SKILL.md" && grep -q 'disable-model-invocation: true' "$REPO/skills/lessons/SKILL.md" && grep -q 'Never run `approve` or `reject` yourself' "$REPO/skills/lessons/SKILL.md" && grep -q 'autopilot-lessons.sh" pending' "$REPO/skills/lessons/SKILL.md" && ok "/autopilot:lessons skill lists pending, never approves" || bad "lessons skill" "missing parts"
 grep -q 'never run' "$REPO/skills/autopilot/SKILL.md" && grep -q 'tell them to run the command' "$REPO/skills/autopilot/SKILL.md" && ok "autopilot skill: never approve, tell the user to run it" || bad "autopilot skill approve" "missing"
-grep -q 'Bash(\*autopilot-lessons.sh approve\*)' "$REPO/README.md" && grep -q 'advisory' "$REPO/README.md" && grep -q '64 bits' "$REPO/README.md" && ok "README: approval is advisory, deny rule given, id width stated" || bad "README approve" "missing"
+grep -q 'Bash(\*autopilot-lessons.sh approve\*)' "$REPO/docs/guide.md" && grep -q 'advisory' "$REPO/docs/guide.md" && grep -q '64 bits' "$REPO/docs/guide.md" && ok "README: approval is advisory, deny rule given, id width stated" || bad "README approve" "missing"
 export HOME="$_oldhome"; if [ -n "$_oldcfg" ]; then export CLAUDE_CONFIG_DIR="$_oldcfg"; else unset CLAUDE_CONFIG_DIR; fi
 unset AUTOPILOT_LESSONS_FILE
 [ -n "${standalone:-}" ] && { echo "passed $pass failed $fails"; [ "$fails" = 0 ]; }
