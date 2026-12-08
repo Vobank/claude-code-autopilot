@@ -62,7 +62,7 @@ The plugins do not depend on each other. They meet in one Claude Code session, w
 model to use fresh-web for current docs and arms to click through a UI it has built.
 
 autopilot is mostly text and bash. The Stop hook runs whenever Claude tries to end its turn and either sends it back
-to the log or switches the run off (deadline, limits, six stops without progress). The panel and the phone server
+to the log or switches the run off (deadline, limits, three stops in a row without progress). The panel and the phone server
 only read the state folder and write back a stop request.
 
 fresh-web and arms are stdio MCP servers in pure Python standard library. fresh-web fetches everything through an
@@ -177,8 +177,9 @@ takes 14 seconds. And the 24H2 sandbox has no Notepad, which my own quickstart e
 ## What's next
 
 - Arena: three tasks with hidden tests, each run with and without autopilot, at least five runs per variant before
-  any number goes into a README, under a hard spending cap. So far there is one n=1 result, 0.80 against 0.20, which
-  is a signal and not yet a measurement.
+  any number goes into a README, under a hard spending cap. Arena has no result yet. The only number so far comes from an earlier, different
+  eval ([architecture-first](evaluation.md): an LLM judge reads docs/architecture.md, n=1, run without the Stop hook):
+  0.80 with the plugin against 0.20 without; a signal, not a measurement.
 - Publishing: signed commits with their real dates and an installer that lets you choose plugins.
 - `/vobank:try`: start every MCP server, call every tool once and show green or red with the exact fix, in about
   three minutes.
