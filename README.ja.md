@@ -46,6 +46,8 @@ Claude Code で:
 その後 Claude Code を再起動し、`/autopilot:try` を実行してください。すべてが動作することを確かめる 2 分間のチェックです。ガイド付きインストーラーも
 あります([install.sh / install.ps1](https://github.com/Vobank/claude-code-autopilot/releases/latest)、[詳細](install/README.md))。
 
+最初に `enable autopilot` を実行したあと、`/autopilot:doctor` を実行してください。上限データと Stop フックが設定されているかを確認し、問題ごとに修正方法を示します。
+
 **必要なもの:** プラグインに対応した Claude Code、bash(Windows では [Git for Windows](https://git-scm.com/download/win))、
 ロールバック地点のための git、上限ルールのための claude.ai の Pro または Max のログイン。Windows、Linux、macOS に対応しています。
 

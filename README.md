@@ -50,6 +50,8 @@ In Claude Code:
 Then restart Claude Code and run `/autopilot:try`: a two-minute check that everything works. A guided installer is also
 available ([install.sh / install.ps1](https://github.com/Vobank/claude-code-autopilot/releases/latest), [details](install/README.md)).
 
+After your first `enable autopilot`, run `/autopilot:doctor`: it checks that the limit data and the Stop hook are set up and names a fix for each problem.
+
 **Requirements:** Claude Code with plugin support, bash (on Windows: [Git for Windows](https://git-scm.com/download/win)),
 git for the rollback point, and a claude.ai Pro or Max login for the limit rules. Windows, Linux and macOS.
 

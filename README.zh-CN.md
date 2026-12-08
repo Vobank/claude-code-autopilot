@@ -46,6 +46,8 @@ Autopilot is on. To pause: Esc， then "stop". To switch off: "turn off autopilo
 然后重启 Claude Code，运行 `/autopilot:try`：一次两分钟的检查，确认一切正常。也提供
 引导式安装程序（[install.sh / install.ps1](https://github.com/Vobank/claude-code-autopilot/releases/latest)，[详情](install/README.md)）。
 
+第一次 `enable autopilot` 之后，运行 `/autopilot:doctor`：它会检查用量限制数据和 Stop 钩子是否已设置好，并为每个问题给出修复方法。
+
 **环境要求：** 支持插件的 Claude Code、bash（Windows 上为 [Git for Windows](https://git-scm.com/download/win)）、
 用于回滚点的 git，以及用于额度规则的 claude.ai Pro 或 Max 登录。支持 Windows、Linux 和 macOS。
 

@@ -46,6 +46,8 @@ Autopilot is on. To pause: Esc, then "stop". To switch off: "turn off autopilot"
 Потім перезапустіть Claude Code і виконайте `/autopilot:try`: двохвилинна перевірка, що все працює. Також
 доступний інсталятор із підказками ([install.sh / install.ps1](https://github.com/Vobank/claude-code-autopilot/releases/latest), [докладніше](install/README.md)).
 
+Після першого «увімкни автопілот» виконайте `/autopilot:doctor`: він перевірить, що дані про ліміти та Stop-хук налаштовані, і для кожної проблеми назве виправлення.
+
 **Вимоги:** Claude Code з підтримкою плагінів, bash (у Windows: [Git for Windows](https://git-scm.com/download/win)),
 git для точки відкоту та вхід claude.ai Pro або Max для правил лімітів. Windows, Linux і macOS.
 
