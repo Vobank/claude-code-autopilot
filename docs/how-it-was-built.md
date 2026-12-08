@@ -182,7 +182,8 @@ takes 14 seconds. And the 24H2 sandbox has no Notepad, which my own quickstart e
   autopilot at 3–4× the cost on Sonnet and 20–36× on Haiku; the token-economy rules and Convergence came from that
   ([guide](guide.md#arena-results)). The 0.80 against 0.20 figure is a different, earlier eval
   ([architecture-first](evaluation.md): a weighted grader score: architecture doc, ADR files and exact money arithmetic
-  1 point each, the LLM judge 2 — 4 of 5 points against 1 of 5; n=1, without the Stop hook).
+  1 point each, the LLM judge 2 — 4 of 5 points against 1 of 5; n=1, without the Stop hook; the ADR grader, which the
+  plugin arm failed, was removed later, and no recomputed score is claimed).
 - Publishing: signed commits with their real dates and an installer that lets you choose plugins.
 - `/vobank:try`: start every MCP server, call every tool once and show green or red with the exact fix, in about
   three minutes.
