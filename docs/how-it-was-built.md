@@ -181,7 +181,8 @@ takes 14 seconds. And the 24H2 sandbox has no Notepad, which my own quickstart e
   [published unedited](https://github.com/Vobank/autopilot-arena)) gave the same hidden-test score with and without
   autopilot at 3–4× the cost on Sonnet and 20–36× on Haiku; the token-economy rules and Convergence came from that
   ([guide](guide.md#arena-results)). The 0.80 against 0.20 figure is a different, earlier eval
-  ([architecture-first](evaluation.md): an LLM judge reads docs/architecture.md, n=1, without the Stop hook).
+  ([architecture-first](evaluation.md): the share of four graders passed — architecture doc, LLM judge, ADR files,
+  exact money arithmetic — n=1, without the Stop hook).
 - Publishing: signed commits with their real dates and an installer that lets you choose plugins.
 - `/vobank:try`: start every MCP server, call every tool once and show green or red with the exact fix, in about
   three minutes.
