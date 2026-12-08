@@ -272,7 +272,9 @@ and a blind judge ([arena/README.md](../arena/README.md)). Every measured run is
 
 - **Cost (01.12; cron and semver, 5 runs per variant).** The same hidden-test score cost 3–4× more with autopilot on
   Sonnet (9–10.5× the tokens) and 20–36× more on Haiku (in one of the five Haiku cron runs autopilot did not
-  engage). That is why autopilot has the token-economy rules and Convergence (stop when the reviews confirm the bar).
+  engage). That build had a bug since fixed: the Stop hook switched autopilot off while it waited for a background
+  reviewer, so 13 of the 20 runs with autopilot ended early by the idle rule. That is why autopilot has the
+  token-economy rules and Convergence (stop when the reviews confirm the bar); a re-run is due.
 - **Parallel helpers (v7, 05.12; minisql, Sonnet, 2 runs each).** `lanes` = 1, 3, 6 and 10 all scored 157–159 of 159
   hidden tests and 8–9 of 10 from the blind judge. Whatever the cap, the model started 1–4 helpers, and the runs that
   started more were the slowest and costliest (19–25 min against 10–15). On a task of this size more parallel helpers

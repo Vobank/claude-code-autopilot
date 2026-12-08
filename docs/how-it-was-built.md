@@ -179,7 +179,8 @@ takes 14 seconds. And the 24H2 sandbox has no Notepad, which my own quickstart e
 - Arena: three tasks with hidden tests, each run with and without autopilot, at least five runs per variant before
   any number goes into a README, under a hard spending cap. The first Arena runs (01.12, cron and semver, 5 runs per variant,
   [published unedited](https://github.com/Vobank/autopilot-arena)) gave the same hidden-test score with and without
-  autopilot at 3–4× the cost on Sonnet and 20–36× on Haiku; the token-economy rules and Convergence came from that
+  autopilot at 3–4× the cost on Sonnet and 20–36× on Haiku (on a build whose Stop hook still cut 13 of the 20
+  autopilot runs short while they waited for a background reviewer, fixed since); the token-economy rules and Convergence came from that
   ([guide](guide.md#arena-results)). The 0.80 against 0.20 figure is a different, earlier eval
   ([architecture-first](evaluation.md): a weighted grader score: architecture doc, ADR files and exact money arithmetic
   1 point each, the LLM judge 2 — 4 of 5 points against 1 of 5; n=1, without the Stop hook; the ADR grader, which the
