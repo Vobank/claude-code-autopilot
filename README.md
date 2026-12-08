@@ -62,13 +62,16 @@ and prints one command that puts it back.
 |---|---|
 | `enable autopilot` | Starts, or continues from its log |
 | `enable autopilot for 3 hours` | Starts with a deadline |
-| `enable autopilot until 14% of the weekly limit` | Stops when the weekly limit reaches 14% |
+| `enable autopilot until 14% of the weekly limit` | Stops when the weekly limit reaches 14% (say it right after the command) |
 | Esc, then `how much is left?` | Readiness, time left, what waits for you |
 | `turn off autopilot` · `/autopilot:stop` | Commits, writes a report and a summary. A bare `stop` only pauses |
 | `/autopilot:task <goal>` | One job in a sandboxed parallel world, then a report ([task mode](docs/task-mode.md)) |
 | `/autopilot:doctor` | Checks the installation and names a fix for each problem |
 
 Follow a run from your phone with the [phone app](remote/README.md), or next to the chat with the [panel](panel/README.md).
+
+Allow routine commands or switch the permission mode (Shift+Tab), or autopilot waits for your approvals. Long runs
+use a lot of tokens: the limit rules exist for that. To remove it: [Uninstall](docs/guide.md#uninstall).
 
 ## Documentation
 

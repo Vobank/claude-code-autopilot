@@ -376,10 +376,11 @@ async function readAll($: EngineInterface): Promise<void> {
   const usageAgeMin = isUsageStale && updated !== null ? Math.max(0, Math.floor((now - updated) / 60)) : null
   // The weekly rule's exceptions, in the hook's order: unlocked, resets within a day, a free weekday.
   const weekday = ((new Date(nowMs).getDay() + 6) % 7) + 1   // 1 = Mon ... 7 = Sun, local time like `date +%u`
-  // the run's own usage stop (weekstop= in the flag) applies on free days and after an unlock too, like the Stop hook
-  const weekStop = flagText !== null ? flag.weekStop : null
-  const weeklyOff = weekStop !== null ? null
-    : unlockedText !== null ? 'unlocked' as const
+  // the run's own usage stop (weekstop= in the flag) applies on free days and after an unlock too, like the Stop hook,
+  // until the weekly reset it was given before
+  const weekStop = flagText !== null && flag.weekStop !== null && (flag.weekStopReset === null || now < flag.weekStopReset)
+    ? flag.weekStop : null
+  const weeklyOff = unlockedText !== null ? 'unlocked' as const
     : usage.weekReset !== null && usage.weekReset - now <= 86400 ? 'resets-soon' as const
     : settings.freeDays.includes(weekday) ? 'free-day' as const
     : null
@@ -400,7 +401,8 @@ async function readAll($: EngineInterface): Promise<void> {
     usageStaleOnly,
     ...settings,
     weeklyOff,
-    ...(weekStop !== null ? { limw: settings.limw > 0 ? Math.min(settings.limw, weekStop) : weekStop } : {}),
+    // the mark the hook will stop at: the stop alone when the weekly rule is off (unlock, free day, reset soon)
+    ...(weekStop !== null ? { limw: weeklyOff !== null || settings.limw <= 0 ? weekStop : Math.min(settings.limw, weekStop) } : {}),
     isConfLocked: conf.kind === 'locked',
     ...log,
     logAgeMin,

@@ -213,7 +213,7 @@ supported; fixes ship as a new release with a note in CHANGELOG.md.
 - The skill also sets `env.CLAUDE_CODE_STOP_HOOK_BLOCK_CAP` to `"1000"` only in the project's
   `.claude/settings.local.json` and creates `.claude/autopilot/block-cap-set`; global settings are not
   touched for this (uninstall still cleans up the legacy global `"500"`). The start does edit two things outside the
-  project, both described in the README: the `statusLine` of `~/.claude/settings.json` (autopilot's status line, which
+  project, both described in docs/guide.md: the `statusLine` of `~/.claude/settings.json` (autopilot's status line, which
   saves the limit percentages the hook needs; a global status line of your own is saved to
   `~/.claude/hooks/autopilot-statusline-orig.sh` and still shown, run by autopilot's line as before) and a copy of the
   status line script in `~/.claude/hooks/`.

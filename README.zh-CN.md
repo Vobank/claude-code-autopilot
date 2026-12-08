@@ -66,6 +66,8 @@ Autopilot is on. To pause: Esc， then "stop". To switch off: "turn off autopilo
 
 通过[手机应用](remote/README.md)在手机上跟进运行，或通过[面板](panel/README.md)在聊天旁边查看。
 
+请允许常规命令或切换权限模式（Shift+Tab），否则 autopilot 会一直等待你的确认。长时间运行会消耗大量 token：这正是限额规则的用途。卸载方法：[Uninstall](docs/guide.md#uninstall)。
+
 ## 文档
 
 - [指南](docs/guide.md)（英文）：配置、额度、经验教训、安全、故障排查、卸载、开发

@@ -66,6 +66,8 @@ antiguo e imprime un comando que lo devuelve a su sitio.
 
 Sigue una ejecución desde el móvil con la [app móvil](remote/README.md), o junto al chat con el [panel](panel/README.md).
 
+Permite los comandos habituales o cambia el modo de permisos (Shift+Tab); si no, autopilot esperará tus aprobaciones. Las ejecuciones largas consumen muchos tokens: para eso están las reglas de límites. Para quitarlo: [Uninstall](docs/guide.md#uninstall).
+
 ## Documentación
 
 - [Guía](docs/guide.md) (en inglés): configuración, límites, lecciones, seguridad, resolución de problemas, desinstalación, desarrollo

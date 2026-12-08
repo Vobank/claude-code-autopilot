@@ -31,13 +31,15 @@ at once (advice, the hook does not enforce it); the start script prints the valu
 A usage stop for one run comes from the user's start command ("enable autopilot until 14% of the weekly limit",
 «включи автопилот до 14% лимита»): the prompt hook records it, the start script copies it into the flag as `weekstop=`
 (you pass nothing) and prints it as a `tell user:` line, and the Stop hook switches autopilot off when the weekly limit
-reaches it, with the daily budget not applied to this run. You never set or raise it yourself; if the user names one
-in other words, tell them to say it right after the command.
+reaches it, with the daily budget not applied to this run; it ends with the weekly reset it was given before. The
+record waits up to 2 hours for the start (a question and the user's answer in between do not lose it). You never set
+or raise it yourself (the hooks do not stop you from editing the flag: an accident guard, not a barrier); if the user
+names one in other words, tell them to say it right after the command.
 
-`schedule=` lines in `autopilot.conf` (grammar in the README) change both thresholds by time of day, date
+`schedule=` lines in `autopilot.conf` (grammar in docs/guide.md) change both thresholds by time of day, date
 or distance to the weekly reset, so the plain 70% above may not be what applies now. Before the checks below run
 `cfg="${CLAUDE_CONFIG_DIR:-$HOME/.claude}"; bash "${CLAUDE_PLUGIN_ROOT}/scripts/autopilot-schedule.sh" --show "$cfg/autopilot.conf"`
-(read-only; a standalone install has no such script: read the `schedule=` lines yourself, apply the README grammar to the current local time, and where in doubt take the stricter number). It prints
+(read-only; a standalone install has no such script: read the `schedule=` lines yourself, apply the grammar of docs/guide.md to the current local time, and where in doubt take the stricter number). It prints
 `five_limit=` and `week_limit=` (percent, 0 = that limit is off): in this section use THESE numbers instead of the
 defaults and the `five_hour_limit` / `weekly_limit` values, in the checks and in what you say to the user. `rule=`
 names the active rule, `burn=1` means the weekly quota expires at the reset (say so, and plan parallel work).

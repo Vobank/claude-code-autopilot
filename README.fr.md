@@ -66,6 +66,8 @@ git pour le point de retour arrière, et une connexion claude.ai Pro ou Max pour
 
 Suivez une exécution depuis votre téléphone avec l'[application mobile](remote/README.md), ou à côté du chat avec le [panneau](panel/README.md).
 
+Autorisez les commandes courantes ou changez de mode d'autorisation (Shift+Tab), sinon autopilot attend vos validations. Les longues exécutions consomment beaucoup de tokens : c'est le rôle des règles de limites. Pour le retirer : [Uninstall](docs/guide.md#uninstall).
+
 ## Documentation
 
 - [Guide](docs/guide.md) (en anglais) : configuration, limites, leçons, sécurité, dépannage, désinstallation, développement

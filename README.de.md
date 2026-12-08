@@ -66,6 +66,8 @@ alten Zustand beiseite und gibt einen Befehl aus, der ihn zurückholt.
 
 Verfolge einen Lauf auf dem Handy mit der [Handy-App](remote/README.md) oder neben dem Chat mit dem [Panel](panel/README.md).
 
+Erlaube Routinebefehle oder wechsle den Berechtigungsmodus (Shift+Tab), sonst wartet Autopilot auf deine Bestätigungen. Lange Läufe verbrauchen viele Tokens: Dafür gibt es die Limit-Regeln. Entfernen: [Uninstall](docs/guide.md#uninstall).
+
 ## Dokumentation
 
 - [Guide](docs/guide.md) (Englisch): Konfiguration, Limits, Lessons, Sicherheit, Fehlerbehebung, Deinstallation, Entwicklung

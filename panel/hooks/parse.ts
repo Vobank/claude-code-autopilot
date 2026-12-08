@@ -13,8 +13,9 @@ export const parseLang = (raw: string): Lang => {
   return LANGS.find(l => l.toLowerCase() === v) ?? LANG_ALIASES[v] ?? 'en'
 }
 
-/** weekStop: the run's usage stop from the user's start command ("until 14% of the limit"), 1-100, else null. */
-export type Flag = { owner: string; until: number | null; isStopRequested: boolean; weekStop: number | null }
+/** weekStop: the run's usage stop from the user's start command ("until 14% of the limit"), 1-100, else null;
+ *  weekStopReset: the weekly reset it ends with (epoch seconds), else null. */
+export type Flag = { owner: string; until: number | null; isStopRequested: boolean; weekStop: number | null; weekStopReset: number | null }
 /** freeDays: weekdays without the weekly rule, 1 = Mon … 7 = Sun. */
 export type Conf = { lim5: number; limw: number; idle: number; freeDays: number[]; lang: Lang }
 export type Usage = {
@@ -46,6 +47,7 @@ export const parseFlag = (text: string): Flag => {
   let until: number | null = null
   let isStopRequested = false
   let weekStop: number | null = null
+  let weekStopReset: number | null = null
   let isKeyValue = false
   const all = lines(text).slice(0, 64)
   for (const ln of all) {
@@ -53,11 +55,12 @@ export const parseFlag = (text: string): Flag => {
     if (ln.startsWith('session=') && owner === '') owner = ln.slice(8)
     if (ln.startsWith('until=')) until = intOf(ln.slice(6))
     if (ln.startsWith('stop=')) isStopRequested = true
+    if (ln.startsWith('weekstopreset=')) weekStopReset = intOf(ln.slice(14, 30))
     if (ln.startsWith('weekstop=')) { const n = intOf(ln.slice(9, 17)); weekStop = n !== null && n >= 1 && n <= 100 ? n : null }
   }
   if (!isKeyValue) until = intOf(all.join(''))   // legacy v1 flag: empty, or a bare deadline number
   if (!/^[A-Za-z0-9_-]+$/.test(owner)) owner = ''
-  return { owner, until, isStopRequested, weekStop }
+  return { owner, until, isStopRequested, weekStop, weekStopReset }
 }
 
 export const CONF_DEFAULTS: Conf = { lim5: 70, limw: 70, idle: 3, freeDays: [7], lang: 'en' }

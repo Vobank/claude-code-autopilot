@@ -321,9 +321,9 @@ esac
 cap_en='[[:space:],]+(until|till|up[[:space:]]+to|to)[[:space:]]+([0-9]{1,3})[[:space:]]*(%|[[:space:]]?percent|[[:space:]]?per[[:space:]]+cent)[[:space:]]+(of[[:space:]]+)?((the|my|your|our)[[:space:]]+)?((weekly|week|usage|subscription)[[:space:]]+)*limit'
 ru_pct='%|процентов|процента|процент|Процентов|Процента|Процент|ПРОЦЕНТОВ|ПРОЦЕНТА|ПРОЦЕНТ|відсотків|відсотка|відсоток'
 ru_lim='лимита|лимит|Лимита|Лимит|ЛИМИТА|ЛИМИТ|ліміту|ліміт|Ліміту|Ліміт'
-ru_wk='недельного|недельный|Недельного|тижневого|тижневий|Тижневого'
+ru_wk='недельного|недельный|Недельного|НЕДЕЛЬНОГО|НЕДЕЛЬНЫЙ|тижневого|тижневий|Тижневого|ТИЖНЕВОГО|ТИЖНЕВИЙ'
 cap_ru="[[:space:],]+(до|До|ДО)[[:space:]]+([0-9]{1,3})[[:space:]]*(${ru_pct})[[:space:]]+((от|из|від|з)[[:space:]]+)?((${ru_wk})[[:space:]]+)?(${ru_lim})"
-dur_en='([[:space:]]+(for|fuer)[[:space:]]+(the[[:space:]]+next[[:space:]]+)?[0-9]{1,6}[[:space:]]*(hours|hour|hrs|hr|h|stunden|stunde|minutes|minute|mins|min|minuten))?'
+dur_en='([[:space:],]+(for|fuer)[[:space:]]+(the[[:space:]]+next[[:space:]]+)?[0-9]{1,6}[[:space:]]*(hours|hour|hrs|hr|h|stunden|stunde|minutes|minute|mins|min|minuten))?'
 send='[[:space:]]*([.!]+([[:space:]]|$)|$)'
 if [ "$hit" = 0 ]; then
   case "$p" in *'?'*) shopt -u nocasematch; miss ;; esac
@@ -377,9 +377,14 @@ until=""; n=""; mul=0
 # the weekly stop first: read it, and let the deadline parser see what follows it ("until 14% of the limit for 3 hours")
 wstop=""; dafter="$after"
 shopt -s nocasematch
-re="^${cap_en}"; if [[ $after =~ $re ]]; then wstop="${BASH_REMATCH[2]}"; dafter="${after:${#BASH_REMATCH[0]}}"; fi
+capok() {   # capok <text after a stop phrase>: 0 when the sentence ends there or after a duration
+  local r="$1" re
+  shopt -s nocasematch; re="^${dur_en}${send}|^${dur_en}[[:space:]]*[,;:]"; if [[ $r =~ $re ]]; then shopt -u nocasematch; return 0; fi
+  shopt -u nocasematch; re="^${dur_ru}[[:space:]]*([.!,;:]|\$)"; [[ $r =~ $re ]]
+}
+re="^${cap_en}"; if [[ $after =~ $re ]]; then wstop="${BASH_REMATCH[2]}"; dafter="${after:${#BASH_REMATCH[0]}}"; capok "$dafter" || { wstop=""; dafter="$after"; }; shopt -s nocasematch; fi
 shopt -u nocasematch
-re="^${cap_ru}"; if [ -z "$wstop" ] && [[ $after =~ $re ]]; then wstop="${BASH_REMATCH[2]}"; dafter="${after:${#BASH_REMATCH[0]}}"; fi
+re="^${cap_ru}"; if [ -z "$wstop" ] && [[ $after =~ $re ]]; then wstop="${BASH_REMATCH[2]}"; dafter="${after:${#BASH_REMATCH[0]}}"; capok "$dafter" || { wstop=""; dafter="$after"; }; fi
 shopt -s nocasematch
 re='^[[:space:],]+(for|fuer)[[:space:]]+(the[[:space:]]+next[[:space:]]+)?([0-9]{1,6})[[:space:]]*(hours|hour|hrs|hr|h|stunden|stunde|minutes|minute|mins|min|minuten)([^[:alnum:]]|$)'
 if [[ $dafter =~ $re ]]; then
@@ -407,13 +412,14 @@ if [ -z "$wstop" ]; then
   wa="$after"
   shopt -s nocasematch
   re="^${dur_en}"; [[ $wa =~ $re ]] && wa="${wa:${#BASH_REMATCH[0]}}"
-  re="^${cap_en}"; [[ $wa =~ $re ]] && wstop="${BASH_REMATCH[2]}"
+  re="^${cap_en}"; if [[ $wa =~ $re ]]; then wstop="${BASH_REMATCH[2]}"; capok "${wa:${#BASH_REMATCH[0]}}" || wstop=""; shopt -s nocasematch; fi
   shopt -u nocasematch
 fi
 if [ -z "$wstop" ]; then
   wa="$after"; re="^${dur_ru}"; [[ $wa =~ $re ]] && wa="${wa:${#BASH_REMATCH[0]}}"
-  re="^${cap_ru}"; [[ $wa =~ $re ]] && wstop="${BASH_REMATCH[2]}"
+  re="^${cap_ru}"; if [[ $wa =~ $re ]]; then wstop="${BASH_REMATCH[2]}"; capok "${wa:${#BASH_REMATCH[0]}}" || wstop=""; fi
 fi
+wsraw="$wstop"
 if [ -n "$wstop" ]; then
   wstop="${wstop#"${wstop%%[!0]*}"}"
   { [ -n "$wstop" ] && [ "$wstop" -ge 1 ] && [ "$wstop" -le 100 ]; } || wstop=""
@@ -430,12 +436,20 @@ mkdir -p "$pd" 2>/dev/null || exit 0
 find "$pd" -maxdepth 1 -type f -mmin +1440 -delete 2>/dev/null   # other sessions' leftovers, a day old
 tmp="$pd/.$sid.$$"
 rm -f "$tmp" 2>/dev/null
-printf 'session=%s\nat=%s\nuntil=%s\nroot=%s\nblocks=0\nweekstop=%s\n' "$sid" "$now" "$until" "$root" "$wstop" > "$tmp" 2>/dev/null || exit 0
+printf 'session=%s\nat=%s\nuntil=%s\nroot=%s\nblocks=0\n' "$sid" "$now" "$until" "$root" > "$tmp" 2>/dev/null || exit 0
 mv -f "$tmp" "$pf" 2>/dev/null || { rm -f "$tmp"; exit 0; }
+# The weekly stop of this command, in a record of its own that a later prompt ("yes-yes-yes", an answer to a
+# question before the start) does not erase; the start script consumes it within 2 hours. A command without one
+# drops an older one.
+wsf="$pd/$sid.weekstop"
+if [ -n "$wstop" ] && [ ! -L "$wsf" ]; then
+  printf 'weekstop=%s\nat=%s\n' "$wstop" "$now" > "$tmp" 2>/dev/null && mv -f "$tmp" "$wsf" 2>/dev/null || rm -f "$tmp" 2>/dev/null
+else rm -f "$wsf" 2>/dev/null; fi
 [ -f "$sd/$sid" ] && [ ! -L "$sd" ] && rm -f "$sd/$sid" 2>/dev/null   # a new start: an earlier stop of this session is used up
 
 msg="[autopilot] The user's own prompt looks like an explicit autopilot command (recognised by the plugin, not by you). If it is one, start autopilot now with the start steps of the autopilot skill. The user decided: a small, finite or already-finished-looking goal is NOT a reason to skip the start; a deadline is an upper bound, not a quota, and the one early exit is Convergence (section 6). Valid reasons not to start are only those the skill names (limits, model, no shell, another live session, foreign state) - or that the prompt was not a request to start autopilot now (it describes a feature or a bug, or quotes the phrase)."
 [ -n "$until" ] && msg="$msg Deadline from the command: write until=$until into the flag."
+[ -z "$wstop" ] && [ -n "$wsraw" ] && msg="$msg The command named a weekly stop of ${wsraw}%, outside 1-100: it was ignored; tell the user."
 [ -n "$wstop" ] && msg="$msg Weekly stop from the command: autopilot switches off when the weekly limit reaches ${wstop}% (the start script reads it from the plugin's record; pass nothing for it)."
 sq="'"; sqe="'\\''"; qpf="${pf//$sq/$sqe}"   # single-quoted for the shell command below ('  ->  '\''); variables: bash 3.2 mangles \' in the replacement
 msg="$msg If you do not start, tell the user why in one line and record it in the Bash tool: echo declined >> '$qpf' (if you cannot run commands, just say so)."

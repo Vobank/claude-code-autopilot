@@ -66,6 +66,8 @@ alır ve onu geri koyan tek bir komut yazdırır.
 
 Bir çalıştırmayı [telefon uygulaması](remote/README.md) ile telefonunuzdan ya da [panel](panel/README.md) ile sohbetin yanından izleyin.
 
+Rutin komutlara izin verin veya izin modunu değiştirin (Shift+Tab); aksi halde autopilot onaylarınızı bekler. Uzun çalışmalar çok token harcar: limit kuralları bunun için var. Kaldırmak için: [Uninstall](docs/guide.md#uninstall).
+
 ## Belgeler
 
 - [Kılavuz](docs/guide.md) (İngilizce): yapılandırma, sınırlar, dersler, güvenlik, sorun giderme, kaldırma, geliştirme

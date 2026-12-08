@@ -103,10 +103,10 @@ m_en() {
     next_panel) echo "autopilot-panel: the live pane opens next to the chat after the restart." ;;
     next_remote) echo "autopilot-remote: pair the phone as described in remote/README.md" ;;
     next_web) echo "fresh-web: ask Claude to search the web, no API key is needed." ;;
-    next_arms) echo "arms: see its README (https://github.com/Vobank/claude-arms) to choose a world. Task mode (/autopilot:task) needs arms with Windows Sandbox (Windows Pro or Enterprise)." ;;
+    next_arms) echo "arms: see its guide (https://github.com/Vobank/claude-arms/blob/main/docs/guide.md) to choose a world. Task mode (/autopilot:task) needs arms with Windows Sandbox (Windows Pro or Enterprise)." ;;
     phone) echo "Phone app (Android APK, or any phone browser as a PWA): %s" ;;
     phone_open) echo "Open the phone-app download page in your browser? [y/N] " ;;
-    removed_note) echo "Per-project files stay in .claude/autopilot/ (see the Uninstall section of the README)." ;;
+    removed_note) echo "Per-project files stay in .claude/autopilot/ (see Uninstall in docs/guide.md)." ;;
     update_note) echo "Updated plugins apply after a restart." ;;
     yes_chars) echo "yY" ;;
   esac
@@ -196,10 +196,10 @@ m_ru() {
     next_panel) echo "autopilot-panel: живая панель появится рядом с чатом после перезапуска." ;;
     next_remote) echo "autopilot-remote: свяжите телефон, как описано в remote/README.md" ;;
     next_web) echo "fresh-web: попросите Claude поискать в вебе, ключ API не нужен." ;;
-    next_arms) echo "arms: выбор мира - в README (https://github.com/Vobank/claude-arms). Режим заданий (/autopilot:task) требует arms с Windows Sandbox (Windows Pro или Enterprise)." ;;
+    next_arms) echo "arms: выбор мира - в руководстве (https://github.com/Vobank/claude-arms/blob/main/docs/guide.md). Режим заданий (/autopilot:task) требует arms с Windows Sandbox (Windows Pro или Enterprise)." ;;
     phone) echo "Приложение для телефона (Android APK или любой браузер как PWA): %s" ;;
     phone_open) echo "Открыть страницу загрузки приложения в браузере? [y/N] " ;;
-    removed_note) echo "Файлы проектов остаются в .claude/autopilot/ (см. раздел «Удаление» в README)." ;;
+    removed_note) echo "Файлы проектов остаются в .claude/autopilot/ (см. раздел «Удаление» в docs/guide.ru.md)." ;;
     update_note) echo "Обновлённые плагины заработают после перезапуска." ;;
     yes_chars) echo "yYдД" ;;
   esac
@@ -289,10 +289,10 @@ m_de() {
     next_panel) echo "autopilot-panel: das Live-Panel erscheint nach dem Neustart neben dem Chat." ;;
     next_remote) echo "autopilot-remote: koppele das Handy wie in remote/README.md beschrieben" ;;
     next_web) echo "fresh-web: bitte Claude, im Web zu suchen, ein API-Schlüssel ist nicht nötig." ;;
-    next_arms) echo "arms: eine Welt wählst du laut README (https://github.com/Vobank/claude-arms). Der Aufgabenmodus (/autopilot:task) braucht arms mit Windows Sandbox (Windows Pro oder Enterprise)." ;;
+    next_arms) echo "arms: eine Welt wählst du laut Anleitung (https://github.com/Vobank/claude-arms/blob/main/docs/guide.md). Der Aufgabenmodus (/autopilot:task) braucht arms mit Windows Sandbox (Windows Pro oder Enterprise)." ;;
     phone) echo "Handy-App (Android-APK oder jeder Handy-Browser als PWA): %s" ;;
     phone_open) echo "Download-Seite der Handy-App im Browser öffnen? [j/N] " ;;
-    removed_note) echo "Projektdateien bleiben in .claude/autopilot/ (siehe Abschnitt Uninstall im README)." ;;
+    removed_note) echo "Projektdateien bleiben in .claude/autopilot/ (siehe Abschnitt Uninstall in docs/guide.md)." ;;
     update_note) echo "Aktualisierte Plugins gelten nach einem Neustart." ;;
     yes_chars) echo "yYjJ" ;;
   esac
@@ -382,10 +382,10 @@ m_uk() {
     next_panel) echo "autopilot-panel: жива панель з'явиться поруч із чатом після перезапуску." ;;
     next_remote) echo "autopilot-remote: з'єднайте телефон, як описано в remote/README.md" ;;
     next_web) echo "fresh-web: попросіть Claude пошукати у вебі, ключ API не потрібен." ;;
-    next_arms) echo "arms: вибір світу - у README (https://github.com/Vobank/claude-arms). Режим завдань (/autopilot:task) потребує arms з Windows Sandbox (Windows Pro або Enterprise)." ;;
+    next_arms) echo "arms: вибір світу - у посібнику (https://github.com/Vobank/claude-arms/blob/main/docs/guide.md). Режим завдань (/autopilot:task) потребує arms з Windows Sandbox (Windows Pro або Enterprise)." ;;
     phone) echo "Застосунок для телефона (Android APK або будь-який браузер як PWA): %s" ;;
     phone_open) echo "Відкрити сторінку завантаження застосунку в браузері? [y/N] " ;;
-    removed_note) echo "Файли проєктів залишаються в .claude/autopilot/ (див. розділ Uninstall у README)." ;;
+    removed_note) echo "Файли проєктів залишаються в .claude/autopilot/ (див. розділ Uninstall у docs/guide.md)." ;;
     update_note) echo "Оновлені плагіни запрацюють після перезапуску." ;;
     yes_chars) echo "yY" ;;
   esac

@@ -91,7 +91,7 @@ powershell -ExecutionPolicy Bypass -File .\install.ps1
 `/bin/bash` 3.2 начиная с версии 2.2.0 (версия 2.1.0 не проходила там 11 проверок, в том числе защиту после чтения веба:
 [#2](https://github.com/Vobank/claude-code-autopilot/issues/2)); Windows, Linux и macOS проходят весь набор на каждый push. Для правил лимитов
 нужен вход через claude.ai Pro/Max — только тогда Claude Code сообщает расход лимитов. Если Claude Code
-использует свой каталог настроек, `CLAUDE_CONFIG_DIR` учитывается: читайте `~/.claude` в этом README как
+использует свой каталог настроек, `CLAUDE_CONFIG_DIR` учитывается: читайте `~/.claude` в этом руководстве как
 `$CLAUDE_CONFIG_DIR`.
 
 **Живая панель (по желанию):** `/plugin install autopilot-panel@vobank` добавляет окно рядом с чатом:
@@ -256,7 +256,7 @@ powershell -ExecutionPolicy Bypass -File .\install.ps1
 передать `--include-paths`; темы коммитов, относительные имена файлов и имя папки проекта остаются — просмотрите
 страницу, прежде чем делиться ею.
 
-**Где лежат `tools/` и `scripts/`.** Пути вроде `tools/replay.py` или `scripts/autopilot-receipt.py` в этом README
+**Где лежат `tools/` и `scripts/`.** Пути вроде `tools/replay.py` или `scripts/autopilot-receipt.py` в этом руководстве
 указаны относительно папки плагина. После `/plugin install` это `~/.claude/plugins/cache/vobank/autopilot/<версия>/`
 (или внутри `$CLAUDE_CONFIG_DIR`); найти её можно командой `ls -d ~/.claude/plugins/cache/vobank/autopilot/*/` — или
 запускайте их из клона этого репозитория. Внутри прогона навык пользуется `${CLAUDE_PLUGIN_ROOT}`, и всё это не нужно.

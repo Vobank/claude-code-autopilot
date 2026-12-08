@@ -66,6 +66,8 @@ Claude Code에서:
 
 [휴대폰 앱](remote/README.md)으로 휴대폰에서, 또는 [패널](panel/README.md)로 채팅 옆에서 실행을 따라가 보세요.
 
+일상적인 명령을 허용하거나 권한 모드를 전환하세요(Shift+Tab). 그렇지 않으면 autopilot이 승인을 기다립니다. 긴 실행은 토큰을 많이 사용하므로 한도 규칙이 있습니다. 제거 방법: [Uninstall](docs/guide.md#uninstall).
+
 ## 문서
 
 - [가이드](docs/guide.md)(영어): 설정, 한도, 교훈, 안전, 문제 해결, 제거, 개발

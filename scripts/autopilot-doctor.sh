@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# claude-code-autopilot v2.3.0 — doctor: checks the installation and prints a short report with a fix for each problem.
+# claude-code-autopilot v2.3.1 — doctor: checks the installation and prints a short report with a fix for each problem.
 # https://github.com/Vobank/claude-code-autopilot
 #
 # Usage:  bash autopilot-doctor.sh [--family] [project dir]   (default: $CLAUDE_PROJECT_DIR, else the current directory)
@@ -27,7 +27,7 @@
 #         flag's nonce, never executes anything it reads. <config> = $CLAUDE_CONFIG_DIR or ~/.claude.
 # Compat: bash 3.2+ (macOS), GNU and BSD userlands, Git Bash on Windows.
 
-version=2.3.0
+version=2.3.1
 tab=$'\t'; cr=$'\r'; nl=$'\n'; bom=$'\xef\xbb\xbf'
 cfgdir="${CLAUDE_CONFIG_DIR:-$HOME/.claude}"
 family=0; arg1=""
@@ -364,7 +364,7 @@ confcheck() {
       # shellcheck source=autopilot-schedule.sh
       . "$slib"; snow="${EPOCHSECONDS:-}"; [ -n "$snow" ] || snow="$(date +%s)"
       sched_pick "$snow" 0
-      [ -z "$SCH_BAD" ] || fail "$lbl: $SCH_BAD, so the Stop hook switches autopilot OFF at its next stop (a schedule line is never skipped or guessed: that could loosen your limits)" "fix or delete that schedule= line (grammar: the schedule section of the README); check with: bash $slib --show $conf"
+      [ -z "$SCH_BAD" ] || fail "$lbl: $SCH_BAD, so the Stop hook switches autopilot OFF at its next stop (a schedule line is never skipped or guessed: that could loosen your limits)" "fix or delete that schedule= line (grammar: "Limits as a schedule" in docs/guide.md); check with: bash $slib --show $conf"
     else warn "$lbl has schedule= lines but autopilot-schedule.sh is not next to the doctor, so they are not checked here" "reinstall the plugin"; fi
   fi
 }
