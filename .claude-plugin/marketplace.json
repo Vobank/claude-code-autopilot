@@ -46,7 +46,7 @@
       "source": {
         "source": "github",
         "repo": "Vobank/fresh-web",
-        "ref": "v0.1.0"
+        "ref": "v0.1.1"
       },
       "description": "Keyless, current web access: search (web, news, tech), clean page and PDF reading, multi-source research with dated citations. Pure Python, no API keys.",
       "category": "productivity",
