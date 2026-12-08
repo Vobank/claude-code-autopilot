@@ -268,7 +268,7 @@ The full method lives in [`skills/autopilot/references/`](../skills/autopilot/re
 Arena gives the same coding task to Claude Code with autopilot and without it, then scores the result with hidden tests
 and a blind judge ([arena/README.md](../arena/README.md)). Every measured run is published unedited, failed ones included:
 [Vobank/autopilot-arena](https://github.com/Vobank/autopilot-arena) (transcripts, code, scores). The samples are small
-(fewer than 5 runs per variant): read them as directions, not proof. What they showed so far:
+(5 runs per variant on 01.12, fewer since): read them as directions, not proof. What they showed so far:
 
 - **Cost (01.12; cron and semver, 5 runs per variant).** The same hidden-test score cost 3–4× more with autopilot on
   Sonnet (9–10.5× the tokens) and 20–36× more on Haiku (in one of the five Haiku cron runs autopilot did not

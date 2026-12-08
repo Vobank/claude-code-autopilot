@@ -8,8 +8,8 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions follo
 
 - First start of the plugin: the status line (where the limit rules get their data) and the block cap were never set
   up, because the skill runs the start script through the Bash tool, where Claude Code does not set
-  `CLAUDE_PLUGIN_ROOT`. The script now finds the plugin from its own folder (also from a Windows path with
-  backslashes).
+  `CLAUDE_PLUGIN_ROOT`. The script now finds the plugin from its own folder (also when it is called by a fully
+  backslashed Windows path).
 - README (13 languages): after the first start, run `/autopilot:doctor`; a "no limit data yet" warning is normal until
   the status line has run once.
 - docs/how-it-was-built: the 0.80 vs 0.20 figure is the early architecture-first eval, not Arena (its published runs: the same score
