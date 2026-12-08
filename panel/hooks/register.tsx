@@ -565,6 +565,7 @@ export const register: Register = on => {
               {s.next && <Text maxLines={3}><Text bold>{t.next}:</Text> {s.next}</Text>}
               {s.lastDone && <Text maxLines={3} dimColor>{t.last}: {s.lastDone}</Text>}
               {s.readiness && <Text><Text bold>{t.ready}:</Text> {s.readiness}</Text>}
+              {s.pr && <Text><Text bold>PR:</Text> {s.pr} (draft)</Text>}
               {s.waiting > 0 && <Text color="warning">{t.waiting}: {s.waiting}</Text>}
               <Text dimColor>{t.logAge} {fill(t.ago, span(s.logAgeMin * 60, s.lang))}</Text>
             </Box>

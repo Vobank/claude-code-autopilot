@@ -31,6 +31,8 @@ export type LogView = {
   readiness: string | null
   /** Items under "Waiting for you": things only the user can do. */
   waiting: number
+  /** deliver=pr: the draft pull request the run ended as (a "PR: <url>" line autopilot-deliver.sh writes). */
+  pr: string | null
 }
 
 // A UTF-8 BOM (PowerShell 5.1 writes one) is dropped, as the hook drops it.
@@ -183,7 +185,7 @@ const item = (ln: string): string => clip(ln.replace(/^\s*-\s*\[[ xX]\]\s*/, '')
  * "Done" newest first), readiness. Headings in EN or RU.
  */
 export const parseLog = (text: string): LogView => {
-  const view: LogView = { goal: null, next: null, lastDone: null, readiness: null, waiting: 0 }
+  const view: LogView = { goal: null, next: null, lastDone: null, readiness: null, waiting: 0, pr: null }
   let section = ''
   for (const ln of lines(text)) {
     const h = /^#\s+(.*)$/.exec(ln)
@@ -200,6 +202,8 @@ export const parseLog = (text: string): LogView => {
     }
     const r = /^(readiness|готовность)\s*:\s*(.+)$/i.exec(ln.trim())
     if (r && view.readiness === null) view.readiness = clip(r[2]!.trim(), 120)
+    const p = /^PR:\s*(https:\/\/github\.com\/[\w.-]+\/[\w.-]+\/pull\/\d{1,9})(?:\s|$)/.exec(ln.trim())
+    if (p) view.pr = p[1]!   // the last one wins: a continued run keeps one PR, a new run adds its own
     if (section === 'goal' && view.goal === null && ln.trim() !== '') view.goal = clip(ln.trim())
     if (section === 'plan' && view.next === null && /^\s*-\s*\[ \]/.test(ln)) view.next = item(ln)
     if (section === 'waiting' && /^\s*-\s+\S/.test(ln)) view.waiting += 1

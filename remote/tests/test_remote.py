@@ -258,6 +258,14 @@ class Status(ServerCase):
         self.assertEqual((p["goal"], p["next"], p["waiting"], p["readiness"]),
                          ("Сделать сайт", "Форма входа", ["Оплата"], "10%"))
 
+    def test_delivered_pull_request_link(self):
+        # deliver=pr: autopilot-deliver.sh appends "PR: <url> (draft)"; only a github.com pull request link counts
+        (self.state / "log.md").write_text("# Goal\nShip it\nPR: https://evil.example/o/r/pull/1 (draft)\n"
+                                           "PR: https://github.com/o/r/pull/7 (draft)\n", encoding="utf-8")
+        self.assertEqual(self.req("GET", "/api/status")[1]["projects"][0]["pr"], "https://github.com/o/r/pull/7")
+        (self.state / "log.md").write_text("# Goal\nShip it\nPR: javascript:alert(1)\n", encoding="utf-8")
+        self.assertIsNone(self.req("GET", "/api/status")[1]["projects"][0]["pr"])
+
     def test_off(self):
         self.assertFalse(self.req("GET", "/api/status")[1]["projects"][0]["on"])
 

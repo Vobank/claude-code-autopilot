@@ -24,7 +24,7 @@ const SNAP: Snapshot = {
   isUsageStale: false, usageAgeMin: null, usageStaleOnly: null,
   lim5: 70, limw: 70, idle: 6, freeDays: [7], weeklyOff: null, isConfLocked: false, lang: 'en',
   goal: 'Ship the API', next: '[large] Auth slice — ~2 h', lastDone: 'Walking skeleton — tests 12/12',
-  readiness: '40% (8 of 20)', waiting: 2, logAgeMin: 3, at: 1_000_000,
+  readiness: '40% (8 of 20)', waiting: 2, pr: null, logAgeMin: 3, at: 1_000_000,
 }
 const stored = (value: unknown) => ({ value: { value: { shape: 'snap-6', value }, version: 1 } })
 
@@ -53,9 +53,11 @@ test('the parsers read the files as the Stop hook does', async () => {
   expect(setConf('lang=ru', 'idle_limit', 4)).toBe('lang=ru\nidle_limit=4\n')
   expect(setConf('', 'weekly_limit', 60)).toBe('weekly_limit=60\n')
   const log = parseLog('# Цель\nСделать API\n\n# Планка готового продукта\n- [ ] критерий планки\n# План (самое ценное — сверху)\n- [x] old\n- [ ] [крупное] Авторизация\n# Сделано\n- [x] Каркас — тесты 12/12\nГотовность: 40% (8 из 20)\n# Ждёт тебя\n- push\n- ключ API\n(пусто)\n')
-  expect(log).toEqual({ goal: 'Сделать API', next: '[крупное] Авторизация', lastDone: 'Каркас — тесты 12/12', readiness: '40% (8 из 20)', waiting: 2 })
+  expect(log).toEqual({ goal: 'Сделать API', next: '[крупное] Авторизация', lastDone: 'Каркас — тесты 12/12', readiness: '40% (8 из 20)', waiting: 2, pr: null })
   // "Done" is newest first (templates.md): the first ticked item is the last one done.
   expect(parseLog('# Done (newest first)\n- [x] newest\n- [x] older\n').lastDone).toBe('newest')
+  expect(parseLog('# Goal\nx\nPR: https://github.com/o/r/pull/7 (draft)\n').pr).toBe('https://github.com/o/r/pull/7')
+  expect(parseLog('PR: https://evil.example/o/r/pull/7\nPR: not a link\n').pr).toBeNull()
   expect(span(2 * 3600 + 300, 'en')).toBe('2 h 05 min')
   expect(span(59, 'ru')).toBe('1 мин')
 })
