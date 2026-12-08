@@ -4,6 +4,14 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions follo
 
 ## [Unreleased]
 
+### Fixed
+
+- First start of the plugin: the status line (where the limit rules get their data) and the block cap were never set
+  up, because the skill runs the start script through the Bash tool, where Claude Code does not set
+  `CLAUDE_PLUGIN_ROOT`. The script now finds the plugin from its own folder.
+- docs/how-it-was-built: the 0.80 vs 0.20 figure is the early architecture-first eval, not Arena (which has no result
+  yet); the idle limit is three stops, not six.
+
 ## [2.3.1] — 2026-12-08
 
 Fixes from a review of 2.3.0. autopilot-panel 0.3.2; autopilot-remote stays 0.3.1.
