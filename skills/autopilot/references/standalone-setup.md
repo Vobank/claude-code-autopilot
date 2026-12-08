@@ -122,7 +122,7 @@ confcat() {   # confcat [config folder, default $cfgdir] [autopilot.conf path, d
   local cd="${1:-$cfgdir}" ln k val h t sec=0 last="" ki=-1 ind=0 have=" " size=0 out="" cr=$'\r' bom=$'\xef\xbb\xbf' nl=$'\n'
   local f="${2:-$cd/autopilot.conf}" v="$cd/vobank.conf" limits=0 LC_ALL=C
   local up=ABCDEFGHIJKLMNOPQRSTUVWXYZ lo=abcdefghijklmnopqrstuvwxyz
-  local known=" five_hour_limit weekly_limit weekly_free_days idle_limit stale_minutes lang isolation flight_recorder daily_budget five_hour_action schedule taint lanes "
+  local known=" five_hour_limit weekly_limit weekly_free_days idle_limit stale_minutes lang isolation flight_recorder daily_budget five_hour_action schedule taint lanes deliver "
   if [ -f "$f" ]; then
     while IFS= read -r ln || [ -n "$ln" ]; do
       [ "${3:-}" = only ] || printf '%s\n' "$ln"
@@ -1369,7 +1369,7 @@ confcat() {   # confcat [config folder, default $cfgdir] [autopilot.conf path, d
   local cd="${1:-$cfgdir}" ln k val h t sec=0 last="" ki=-1 ind=0 have=" " size=0 out="" cr=$'\r' bom=$'\xef\xbb\xbf' nl=$'\n'
   local f="${2:-$cd/autopilot.conf}" v="$cd/vobank.conf" limits=0 LC_ALL=C
   local up=ABCDEFGHIJKLMNOPQRSTUVWXYZ lo=abcdefghijklmnopqrstuvwxyz
-  local known=" five_hour_limit weekly_limit weekly_free_days idle_limit stale_minutes lang isolation flight_recorder daily_budget five_hour_action schedule taint lanes "
+  local known=" five_hour_limit weekly_limit weekly_free_days idle_limit stale_minutes lang isolation flight_recorder daily_budget five_hour_action schedule taint lanes deliver "
   if [ -f "$f" ]; then
     while IFS= read -r ln || [ -n "$ln" ]; do
       [ "${3:-}" = only ] || printf '%s\n' "$ln"
@@ -1517,6 +1517,12 @@ fi
 # Off: a log from an earlier run, no flag (never for the home directory, where a stray log is not a project's).
 if [ -z "$ind" ] && [ -n "$proj" ] && [ "$proj" != "$HOME" ] && [ ! -e "$proj/.claude/autopilot/on" ] \
    && [ -f "$proj/.claude/autopilot/log.md" ] && [ ! -L "$proj/.claude/autopilot" ] && [ ! -L "$proj/.claude" ]; then ind="autopilot: off"; fi
+# deliver=pr: the run ended as a draft pull request (autopilot-deliver.sh wrote .claude/autopilot/pr): show its number
+if [ "$ind" = "autopilot: off" ] && [ -f "$proj/.claude/autopilot/pr" ] && [ ! -L "$proj/.claude/autopilot/pr" ]; then
+  prn=""
+  while IFS= read -r -n 256 ln || [ -n "$ln" ]; do case "$ln" in number=*) prn="${ln#number=}"; break ;; esac; done < "$proj/.claude/autopilot/pr"
+  prn="${prn%$'\r'}"; case "$prn" in ''|*[!0-9]*) ;; *) [ "${#prn}" -le 9 ] && ind="$ind · PR #$prn (draft)" ;; esac
+fi
 
 # Active schedule= rule (autopilot-schedule.sh next to this script; without it no rule is shown). The weekly reset
 # comes from the usage file, like the hook's, so both pick the same rule. A line that does not parse is shown as such.

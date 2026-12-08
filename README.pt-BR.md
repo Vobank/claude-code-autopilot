@@ -33,7 +33,7 @@ Autopilot is on. To pause: Esc, then "stop". To switch off: "turn off autopilot"
 - **Trabalha até você parar.** Um hook Stop manda o Claude de volta ao trabalho. A execução termina quando você disser, em um prazo, em um limite de uso ou quando duas revisões independentes seguidas encontram apenas detalhes.
 - **Planeja antes de construir.** Primeiro a arquitetura e uma régua escrita de critérios verificáveis, depois fatias verticais verificadas.
 - **Prova o próprio trabalho.** Seus controles de qualidade a cada mudança, um revisor independente e um recibo do que foi realmente executado.
-- **Mantém seu código seguro.** Branch própria com tag de reversão, apenas commits locais, nunca um push.
+- **Mantém seu código seguro.** Branch própria com tag de reversão, apenas commits locais, nunca um push, a menos que você ative `deliver=pr`: aí ele envia só essa branch e abre um pull request em rascunho para você revisar.
 - **Respeita seus limites.** Para nos limiares de 5 horas e semanal que você definir (70% por padrão), ou em um valor que você indicar para uma execução.
 
 ## Instalação

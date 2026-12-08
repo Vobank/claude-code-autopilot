@@ -37,7 +37,7 @@ Autopilot is on. To pause: Esc, then "stop". To switch off: "turn off autopilot"
 - **Works until you stop it.** A Stop hook sends Claude back to work. The run ends on your word, at a deadline, at a usage limit, or when two independent reviews in a row find only nits.
 - **Plans before it builds.** Architecture and a written bar of checkable criteria first, then verified vertical slices.
 - **Proves its work.** Your quality gates on every change, an independent reviewer, and a receipt of what was actually run.
-- **Keeps your code safe.** Its own branch with a rollback tag, local commits only, never a push.
+- **Keeps your code safe.** Its own branch with a rollback tag, local commits only, never a push, unless you opt in with `deliver=pr`: then it pushes only that branch and opens a draft pull request for you to review.
 - **Respects your limits.** Stops at the 5-hour and weekly thresholds you set (70% by default), or at a figure you name for one run.
 
 ## Install

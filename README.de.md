@@ -33,7 +33,7 @@ Autopilot is on. To pause: Esc, then "stop". To switch off: "turn off autopilot"
 - **Arbeitet, bis du es stoppst.** Ein Stop-Hook schickt Claude zurück an die Arbeit. Der Lauf endet auf dein Wort, zu einer Deadline, an einem Nutzungslimit oder wenn zwei unabhängige Reviews in Folge nur Kleinigkeiten finden.
 - **Plant, bevor es baut.** Zuerst Architektur und eine schriftliche Bar aus prüfbaren Kriterien, dann geprüfte vertikale Slices.
 - **Belegt seine Arbeit.** Deine Qualitäts-Gates bei jeder Änderung, ein unabhängiger Reviewer und ein Beleg dafür, was tatsächlich ausgeführt wurde.
-- **Hält deinen Code sicher.** Eigener Branch mit Rollback-Tag, nur lokale Commits, nie ein Push.
+- **Hält deinen Code sicher.** Eigener Branch mit Rollback-Tag, nur lokale Commits, nie ein Push, außer du schaltest `deliver=pr` ein: dann pusht es nur diesen Branch und öffnet einen Draft-Pull-Request zur Prüfung.
 - **Respektiert deine Limits.** Hält an den Schwellen für 5 Stunden und Woche an, die du festlegst (standardmäßig 70 %), oder bei einem Wert, den du für einen Lauf nennst.
 
 ## Installation
