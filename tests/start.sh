@@ -289,6 +289,20 @@ if [ -n "$PY" ]; then
   NONCE1="zzzzzzzz9999"; st
   okif "second start: no cap note again, the status line is not saved onto itself" '! printf "%s" "$SOUT" | grep -q "8 rounds" && [ "$(cat "$CF/hooks/autopilot-statusline-orig.sh")" = "echo mine" ]'
   NONCE1="abcdefgh1234"
+  # the skill runs the script through the Bash tool, where Claude Code does not set CLAUDE_PLUGIN_ROOT at all:
+  # the plugin root comes from the script's own folder, and the same chores run
+  scase; grepo
+  SOUT="$(env -u CLAUDE_PLUGIN_ROOT HOME="$H" CLAUDE_CODE_SESSION_ID="$SID" "$SH" "$START" "$P" --nonce "$NONCE1" 2>"$C/err")"; SCODE=$?
+  okif "plugin install, CLAUDE_PLUGIN_ROOT unset: status line copied and registered, block cap set" '[ "$SCODE" = 0 ] && cmp -s "$CF/hooks/autopilot-statusline.sh" "$REPO/scripts/autopilot-statusline.sh" && grep -q "autopilot-statusline.sh" "$CF/settings.json" && grep -q "\"CLAUDE_CODE_STOP_HOOK_BLOCK_CAP\": \"1000\"" "$P/.claude/settings.local.json"'
+  scase; grepo; mkdir -p "$C/s"; cp "$START" "$C/s/autopilot-start.sh"
+  SOUT="$(env -u CLAUDE_PLUGIN_ROOT HOME="$H" CLAUDE_CODE_SESSION_ID="$SID" "$SH" "$C/s/autopilot-start.sh" "$P" --nonce "$NONCE1" 2>"$C/err")"; SCODE=$?
+  okif "a copy outside a plugin tree, CLAUDE_PLUGIN_ROOT unset: settings untouched" '[ "$SCODE" = 0 ] && [ ! -e "$CF/hooks/autopilot-statusline.sh" ] && [ ! -e "$CF/settings.json" ]'
+  # Windows: the path may arrive with backslashes (C:\...\scripts\autopilot-start.sh); the plugin root is still found
+  if command -v cygpath >/dev/null 2>&1; then
+    scase; grepo
+    SOUT="$(env -u CLAUDE_PLUGIN_ROOT HOME="$H" CLAUDE_CODE_SESSION_ID="$SID" "$SH" "$(cygpath -w "$START")" "$P" --nonce "$NONCE1" 2>"$C/err")"; SCODE=$?
+    okif "plugin install, a backslash path to the script, CLAUDE_PLUGIN_ROOT unset: status line registered" '[ "$SCODE" = 0 ] && [ -f "$CF/hooks/autopilot-statusline.sh" ] && grep -q "autopilot-statusline.sh" "$CF/settings.json"'
+  fi
   scase; grepo; PLUG="$REPO"; mkdir -p "$P/.claude"; printf '{"statusLine":{"type":"command","command":"echo shared"}}\n' > "$P/.claude/settings.json"; st
   okif "a project statusLine: the autopilot line goes to settings.local.json, the shared file is untouched" 'grep -q "autopilot-statusline" "$P/.claude/settings.local.json" && grep -q "echo shared" "$P/.claude/settings.json" && ! grep -q autopilot "$P/.claude/settings.json"'
 else ok "plugin chores (skipped: no Python)"; fi

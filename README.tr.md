@@ -46,6 +46,8 @@ Claude Code içinde:
 Ardından Claude Code'u yeniden başlatın ve `/autopilot:try` komutunu çalıştırın: her şeyin çalıştığını doğrulayan iki dakikalık bir kontrol. Rehberli bir kurulum programı da
 mevcut ([install.sh / install.ps1](https://github.com/Vobank/claude-code-autopilot/releases/latest), [ayrıntılar](install/README.md)).
 
+İlk `enable autopilot` komutundan sonra `/autopilot:doctor` komutunu çalıştırın: limit verilerinin ve Stop hook'unun kurulu olduğunu kontrol eder ve her sorun için bir çözüm söyler. Durum satırı bir kez çalışana kadar henüz limit verisi olmadığına dair bir uyarı normaldir.
+
 **Gereksinimler:** Eklenti desteği olan Claude Code, bash (Windows'ta: [Git for Windows](https://git-scm.com/download/win)),
 geri alma noktası için git ve sınır kuralları için claude.ai Pro veya Max girişi. Windows, Linux ve macOS.
 

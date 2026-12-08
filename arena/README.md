@@ -4,8 +4,9 @@ A public, long-horizon benchmark skeleton: does Claude Code with autopilot finis
 better than Claude Code without it? It complements [`evals/`](../evals/README.md), which checks single
 behaviours (activation, design-before-code) in minutes; the Arena scores finished work.
 
-**Status: a skeleton.** Five tasks, tooling and tests exist; no results are published. Do not quote a
-number until a configuration has n >= 5 scored runs (the report marks fewer as "not publishable").
+**Status:** five tasks, tooling and tests exist; measured runs are published unedited in
+[Vobank/autopilot-arena](https://github.com/Vobank/autopilot-arena) (summary: [guide](../docs/guide.md#arena-results)).
+Do not quote a number from a configuration with fewer than n = 5 scored runs (the report marks them "not publishable").
 
 ## Method
 

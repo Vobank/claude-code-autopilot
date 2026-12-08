@@ -27,7 +27,13 @@
 # Compat: bash 3.2+ (macOS), GNU and BSD userlands, Git Bash on Windows.
 
 cr=$'\r'; bom=$'\xef\xbb\xbf'
-here="${BASH_SOURCE[0]%/*}"; [ "$here" = "${BASH_SOURCE[0]}" ] && here="."
+# A Windows path may come with backslashes (C:\...\scripts\autopilot-start.sh): turn them into slashes first, or the
+# folder would be "." and the scripts beside this one, and the plugin root, would not be found. tr, not ${x//\\//}:
+# bash 3.2 keeps backslashes in that replacement literally.
+# Only on Windows (Git Bash, MSYS, Cygwin): on Linux and macOS a backslash is an ordinary character of a folder name.
+self="${BASH_SOURCE[0]}"
+case "${OSTYPE:-}" in msys*|cygwin*|win*) self="$(printf '%s' "$self" | tr '\\' '/')" ;; esac
+here="${self%/*}"; [ "$here" = "$self" ] && here="."
 out_tells=(); lognotes=()
 tell() { out_tells+=("tell user: $1"); }
 refuse() {   # refuse <reason> <what the user must do>
@@ -1037,6 +1043,13 @@ PYEOF
 }
 cap_set=0
 pr="${CLAUDE_PLUGIN_ROOT:-}"
+# Claude Code sets CLAUDE_PLUGIN_ROOT for hooks, not for the Bash tool the skill runs this script with, so in a
+# plugin install it is usually unset here: then the plugin root is the folder above this script, if it is one
+# (.claude-plugin/plugin.json next to scripts/). Without that the status line and the block cap were never set up
+# on a first start. Set but empty (a standalone copy, the tests) keeps the old meaning: no plugin.
+if [ -z "${CLAUDE_PLUGIN_ROOT+x}" ] && [ -f "$here/../.claude-plugin/plugin.json" ] && [ -f "$here/autopilot-statusline.sh" ]; then
+  pr="$(cd "$here/.." 2>/dev/null && pwd)" || pr=""
+fi
 if [ -n "$pr" ] && [ -f "$pr/scripts/autopilot-statusline.sh" ]; then
   mkdir -p "$cfg/hooks" 2>/dev/null
   if ! cmp -s "$pr/scripts/autopilot-statusline.sh" "$cfg/hooks/autopilot-statusline.sh" 2>/dev/null; then

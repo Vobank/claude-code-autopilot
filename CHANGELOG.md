@@ -4,6 +4,24 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions follo
 
 ## [Unreleased]
 
+## [2.3.2] — 2026-12-08
+
+The plugin's first start now sets up the limit data; the marketplace moves fresh-web to 0.1.1.
+
+### Fixed
+
+- First start of the plugin: the status line (where the limit rules get their data) and the block cap were never set
+  up, because the skill runs the start script through the Bash tool, where Claude Code does not set
+  `CLAUDE_PLUGIN_ROOT`. The script now finds the plugin from its own folder (also when it is called by a fully
+  backslashed Windows path). Contributors: running it from a clone of this repository now sets up your real
+  `~/.claude` the same way; set `CLAUDE_PLUGIN_ROOT=` (empty) to skip that.
+- README (13 languages): after the first start, run `/autopilot:doctor`; a "no limit data yet" warning is normal until
+  the status line has run once.
+- docs/how-it-was-built: the 0.80 vs 0.20 figure is the early architecture-first eval, not Arena (its published runs: the same score
+  at 3–4× the cost on Sonnet); the idle limit is three stops, not six. docs/guide: cost, not tokens; the 01.12
+  after-solve share is not in the published Arena data, so it is no longer quoted. arena/README no longer says
+  that no results are published.
+
 ## [2.3.1] — 2026-12-08
 
 Fixes from a review of 2.3.0. autopilot-panel 0.3.2; autopilot-remote stays 0.3.1.

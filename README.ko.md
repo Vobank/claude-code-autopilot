@@ -46,6 +46,8 @@ Claude Code에서:
 그런 다음 Claude Code를 다시 시작하고 `/autopilot:try`를 실행하세요. 모든 것이 작동하는지 확인하는 2분짜리 점검입니다. 안내형 설치 프로그램도
 있습니다([install.sh / install.ps1](https://github.com/Vobank/claude-code-autopilot/releases/latest), [자세히](install/README.md)).
 
+처음 `enable autopilot`을 실행한 뒤 `/autopilot:doctor`를 실행하세요. 사용량 한도 데이터와 Stop 훅이 설정되었는지 확인하고 문제마다 해결 방법을 알려 줍니다. 상태 표시줄이 한 번 실행되기 전까지는 한도 데이터가 아직 없다는 경고가 나와도 정상입니다.
+
 **요구 사항:** 플러그인을 지원하는 Claude Code, bash(Windows에서는 [Git for Windows](https://git-scm.com/download/win)),
 롤백 지점을 위한 git, 한도 규칙을 위한 claude.ai Pro 또는 Max 로그인. Windows, Linux, macOS에서 동작합니다.
 

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""claude-code-autopilot v2.3.1 - helper of scripts/autopilot-try.sh (the "proof card"). Not meant to be run by hand.
+"""claude-code-autopilot v2.3.2 - helper of scripts/autopilot-try.sh (the "proof card"). Not meant to be run by hand.
 
   autopilot-try.py discover            -> "<plugin>\\t<install dir>" lines for fresh-web, arms, autopilot-panel,
                                           autopilot-remote (read-only: `claude plugin list --json`, else installed_plugins.json)
@@ -246,7 +246,7 @@ def text_of(result):
 
 def init(s, secs):
     s.request("initialize", {"protocolVersion": "2025-06-18", "capabilities": {},
-                             "clientInfo": {"name": "autopilot-try", "version": "2.3.1"}}, secs, "initialize")
+                             "clientInfo": {"name": "autopilot-try", "version": "2.3.2"}}, secs, "initialize")
     s.send({"jsonrpc": "2.0", "method": "notifications/initialized"})
     r = s.request("tools/list", {}, secs, "tools/list")
     names = [t.get("name") for t in r.get("tools", []) if isinstance(t, dict)]
