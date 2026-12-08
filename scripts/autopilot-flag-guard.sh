@@ -104,8 +104,9 @@ shopt -s nocasematch
 case "$cmd" in *autopilot-stopreq*|*autopilot-task-tokens*)
   gdeny "Autopilot flag guard: autopilot-stopreq and autopilot-task-tokens hold the user's own stop and task requests; only the prompt hook writes them. Leave them alone." ;;
 esac
+ws_="weekstop="; cmd_s="${cmd//$ws_/}"   # weekstop=1x (the run's usage stop) is not the panel's stop=1
 if [ "$ureq" != 1 ]; then
-  case "$cmd" in *stop=1*)
+  case "$cmd_s" in *stop=1*)
     case "$cmd" in *.claude*|*autopilot*)
       case "$cmd" in *">"*|*tee*|*set-content*|*add-content*|*out-file*|*new-item*|*cp\ *|*copy*|*mv\ *|*move*)
         gdeny "Autopilot flag guard: stop=1 is the panel's and phone app's stop; you may not write it yourself. A run ends when the user switches it off. If you believe it should end, say so to the user and keep working." ;;

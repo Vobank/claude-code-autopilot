@@ -68,6 +68,11 @@ scase; grepo; printf 'x\n' > "$C/cfgfile"
 SOUT="$(HOME="$H" CLAUDE_CONFIG_DIR="$C/cfgfile" CLAUDE_CODE_SESSION_ID="$SID" "$SH" "$START" "$P" --nonce "$NONCE1" 2>"$C/err")"; SCODE=$?
 want "config folder is a file: REFUSED" 2 REFUSED
 okif "...names the folder, nothing started" 'printf "%s" "$SOUT" | grep -q "cannot be written" && [ ! -e "$A/on" ] && [ "$(g symbolic-ref --short HEAD)" = main ]'
+# a config folder that is a link to a real folder (dotfiles, stow) is fine
+scase; grepo; mkdir -p "$C/realcfg"; if ln -s "$C/realcfg" "$C/linkcfg" 2>/dev/null && [ -L "$C/linkcfg" ]; then
+  SOUT="$(HOME="$H" CLAUDE_CONFIG_DIR="$C/linkcfg" CLAUDE_CODE_SESSION_ID="$SID" "$SH" "$START" "$P" --nonce "$NONCE1" 2>"$C/err")"; SCODE=$?
+  want "config folder is a link to a real folder: STARTED" 0 STARTED
+else ok "config folder link test skipped (no symbolic links here)"; fi
 # a live run of another session in a project with no record (an older version's run) is refused, never moved
 scase; rm -f "$CF/autopilot-projects/known"; mkdir -p "$A" "$CF/projects/x"; printf 'session=livesess1\n' > "$A/on"; printf '# Goal\nlive\n' > "$A/log.md"; : > "$CF/projects/x/livesess1.jsonl"; st
 want "unrecorded project, another session's live run: REFUSED as another session" 2 REFUSED
@@ -248,17 +253,20 @@ st --unlocked
 want "weekly limit with --unlocked: STARTED" 0 STARTED
 okif "...unlocked file created" '[ -f "$A/unlocked" ]'
 # the user's weekly stop from the start command: read from the prompt hook's record of this session only
-wsrec() { mkdir -p "$CF/autopilot-pending"; printf 'session=%s\nat=%s\nuntil=\nroot=%s\nblocks=0\nweekstop=%s\n' "${3:-$SID}" "$2" "$P" "$1" > "$CF/autopilot-pending/$SID"; }
+wsrec() { mkdir -p "$CF/autopilot-pending"; printf 'weekstop=%s\nat=%s\n' "$1" "$2" > "$CF/autopilot-pending/${3:-$SID}.weekstop"; }
 wsuse() { printf 'five_pct=10\nfive_reset=%s\nweek_pct=%s\nweek_reset=%s\nupdated=%s\n' $((NOW + 3600)) "$1" $((NOW + 400000)) "$NOW" > "$CF/autopilot-usage"; }
 scase; grepo; wsuse 4; wsrec 14 "$(date +%s)"; st
 want "weekly stop from the command: STARTED" 0 STARTED
 okif "...the flag carries weekstop=14" 'grep -qx "weekstop=14" "$A/on"'
 okif "...the user is told" 'printf "%s" "$SOUT" | grep -q "weekly limit reaches 14%"'
+okif "...it ends with this week (weekstopreset= the week's reset) and the record is used up" 'grep -qx "weekstopreset=$((NOW + 400000))" "$A/on" && [ ! -e "$CF/autopilot-pending/$SID.weekstop" ]'
 scase; grepo; wsuse 15; wsrec 14 "$(date +%s)"; st
 want "weekly stop already reached: REFUSED" 2 REFUSED
 okif "...says so, nothing started" 'printf "%s" "$SOUT" | grep -q "already 15%" && [ ! -e "$A/on" ]'
-scase; grepo; wsuse 4; wsrec 14 "$(( $(date +%s) - 3600 ))"; st
-okif "weekly stop: a record older than 30 minutes is ignored" '[ "$SCODE" = 0 ] && ! grep -q weekstop "$A/on"'
+scase; grepo; wsuse 4; wsrec 14 "$(( $(date +%s) - 10800 ))"; st
+okif "weekly stop: a record older than 2 hours is not applied, and the user is told" '[ "$SCODE" = 0 ] && ! grep -q weekstop "$A/on" && printf "%s" "$SOUT" | grep -q "14% you gave was not applied"'
+scase; grepo; wsuse 4; wsrec 90 "$(date +%s)"; st
+okif "weekly stop above the 70% rule: the user is told the rule switches off first" '[ "$SCODE" = 0 ] && grep -qx "weekstop=90" "$A/on" && printf "%s" "$SOUT" | grep -q "weekly rule (70%) still applies"'
 scase; grepo; wsuse 4; wsrec 14 "$(date +%s)" other-session; st
 okif "weekly stop: another session's record is ignored" '[ "$SCODE" = 0 ] && ! grep -q weekstop "$A/on"'
 scase; grepo; wsuse 4; wsrec 140 "$(date +%s)"; st

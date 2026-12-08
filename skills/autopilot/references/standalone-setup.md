@@ -56,7 +56,7 @@ Task mode (`/autopilot:task`) is not available standalone: it needs the plugin's
 <!-- begin: scripts/autopilot-stop.sh -->
 ```bash
 #!/usr/bin/env bash
-# claude-code-autopilot v2.3.0 — Stop hook: keeps Claude Code working while .claude/autopilot/on exists.
+# claude-code-autopilot v2.3.1 — Stop hook: keeps Claude Code working while .claude/autopilot/on exists.
 # https://github.com/Vobank/claude-code-autopilot
 #
 # Input:  Stop-hook JSON on stdin (session_id, transcript_path, cwd, ...). Missing or invalid stdin is tolerated.
@@ -437,13 +437,12 @@ if [ ! -f "$flag" ]; then
   # lives in the user's config, per session: a project cannot plant it, another session cannot trigger it.
   pf="$cfgdir/autopilot-pending/$sid"
   if [ -n "$sid" ] && [ -f "$pf" ] && [ ! -L "$pf" ]; then
-    pat=""; puntil=""; proot=""; pblocks=0; pdecl=""; pweek=""; ln=""; i=0; clock
+    pat=""; puntil=""; proot=""; pblocks=0; pdecl=""; ln=""; i=0; clock
     while [ "$i" -lt 16 ] && { IFS= read -r -n 1024 ln || [ -n "$ln" ]; }; do
       i=$((i + 1)); ln="${ln%"$cr"}"
       case "$ln" in
         at=*) digits "${ln#at=}"; pat="$R" ;;
         until=*) digits "${ln#until=}"; puntil="$R" ;;
-        weekstop=*) digits "${ln#weekstop=}"; pweek="$R" ;;
         root=*) proot="${ln#root=}" ;;
         blocks=*) digits "${ln#blocks=}"; pblocks="${R:-0}" ;;
         *declined*) pdecl=1 ;;   # any line naming it (a PowerShell write is UTF-16: read drops its NUL bytes)
@@ -455,7 +454,7 @@ if [ ! -f "$flag" ]; then
        || [ "$pblocks" -ge 2 ] || [ "$proot" != "$root" ]; then
       rm -f "$pf" 2>/dev/null
     else
-      printf 'session=%s\nat=%s\nuntil=%s\nroot=%s\nblocks=%s\nweekstop=%s\n' "$sid" "$pat" "$puntil" "$proot" $((pblocks + 1)) "$pweek" > "$pf" 2>/dev/null
+      printf 'session=%s\nat=%s\nuntil=%s\nroot=%s\nblocks=%s\n' "$sid" "$pat" "$puntil" "$proot" $((pblocks + 1)) > "$pf" 2>/dev/null
       dl=""; [ -n "$puntil" ] && dl=" The command set a deadline: write until=$puntil into the flag."
       sq="'"; sqe="'\\''"; qpf="${pf//$sq/$sqe}"   # single-quoted for the shell command below ('  ->  '\''); variables: bash 3.2 mangles \' in the replacement
       block "AUTOPILOT WAS NOT STARTED, but the user's own prompt looked like an explicit command to start it (recognised by the plugin's prompt hook, not by you). If it was one, do the start steps of the autopilot skill now, through the flag (section 1, steps 1-8).$dl A small, finite or already-finished-looking goal is not a reason to skip it: the user decided; a deadline is an upper bound, not a quota, and the one early exit is Convergence (section 6). Do not start only if the prompt was not a request to start autopilot now (it describes a feature or a bug, or quotes the phrase), or for a reason the skill names (limits of section 2, Fable/Mythos model, no shell, another live session owns the flag, foreign state in .claude/autopilot): then tell the user which one in one line and record that you declined, in the Bash tool: echo declined >> '$qpf'"
@@ -491,7 +490,7 @@ clock
 # Stop button). Legacy v1: empty, or a bare
 # deadline number.
 readflag() {
-  owner=""; deadline=""; nonce=""; stopreq=""; fmode=""; fweek=""; local kv=0 legacy="" ln i=0
+  owner=""; deadline=""; nonce=""; stopreq=""; fmode=""; fweek=""; fweekr=""; local kv=0 legacy="" ln i=0
   # Bounded: at most 16 chunks of 256 characters, so a huge or garbage flag cannot stall every stop.
   while [ "$i" -lt 16 ] && { IFS= read -r -n 256 ln || [ -n "$ln" ]; }; do
     i=$((i + 1)); ln="${ln%"$cr"}"; ln="${ln#"$bom"}"
@@ -501,6 +500,7 @@ readflag() {
       nonce=*)   nonce="${ln#nonce=}" ;;
       until=*)   deadline="${ln#until=}" ;;
       weekstop=*) fweek="${ln#weekstop=}"; fweek="${fweek:0:8}" ;;
+      weekstopreset=*) fweekr="${ln#weekstopreset=}"; fweekr="${fweekr:0:16}" ;;
       mode=*)    fmode="${ln#mode=}"; fmode="${fmode//[[:space:]]/}" ;;   # task: a task's flag (scripts/autopilot-task-stop.sh)
     esac
     case "$ln" in *=*) kv=1 ;; *) legacy="$legacy$ln" ;; esac
@@ -509,6 +509,7 @@ readflag() {
   deadline="${deadline:0:64}"   # a deadline is a short number; ${s//...} on 4 KB of garbage is slow in bash 3.2 (quadratic)
   digits "${deadline%%[.,]*}"; deadline="$R"   # "1795.5" and a decimal comma ("1795,5") both mean 1795
   digits "$fweek"; fweek="$R"; { [ -n "$fweek" ] && [ "$fweek" -ge 1 ] && [ "$fweek" -le 100 ]; } || fweek=""
+  digits "$fweekr"; fweekr="$R"
   case "$owner" in ''|*[!A-Za-z0-9_-]*) owner="" ;; esac   # blank or a literal placeholder means "no owner"
   case "$nonce" in *[!A-Za-z0-9_-]*) nonce="" ;; esac
   [ "${#nonce}" -ge 8 ] || nonce=""                         # too short to be evidence
@@ -611,6 +612,7 @@ claim() {   # bind the flag to this session: under a lock, re-validated, rewritt
   printf 'session=%s\n' "$sid" > "$tmp"
   if [ -n "$deadline" ]; then printf 'until=%s\n' "$deadline" >> "$tmp"; fi
   if [ -n "$fweek" ]; then printf 'weekstop=%s\n' "$fweek" >> "$tmp"; fi
+  if [ -n "$fweekr" ]; then printf 'weekstopreset=%s\n' "$fweekr" >> "$tmp"; fi
   [ "$fmode" = task ] && printf 'mode=task\n' >> "$tmp"
   if [ -n "$nonce" ]; then printf 'nonce=%s\n' "$nonce" >> "$tmp"; fi   # the run file's flag= stamp refers to it
   if [ ! -f "$flag" ]; then rm -f "$tmp"; rmdir "$lock" 2>/dev/null; exit 0; fi   # stopped meanwhile
@@ -936,7 +938,7 @@ sched_apply() {   # sched_apply <weekly reset epoch or 0>
   sched_pick "$now" "$1"
   # One bad schedule= line anywhere: fail closed, loudly (a skipped line could leave a looser limit than written).
   local sfile="$conf"; [ -z "$SCH_BAD" ] || sfile="$(schedsrc)"
-  [ -z "$SCH_BAD" ] || offblock "Autopilot is now OFF: $SCH_BAD; fix $sfile (see the schedule section of the README) and say 'enable autopilot' again. Start nothing new: bring the current change to a working state or revert it, commit, note in $logref where you stopped, and give the user the summary from section 9 (Stopping) of the autopilot skill, in their language."
+  [ -z "$SCH_BAD" ] || offblock "Autopilot is now OFF: $SCH_BAD; fix $sfile (see Limits as a schedule in docs/guide.md) and say 'enable autopilot' again. Start nothing new: bring the current change to a working state or revert it, commit, note in $logref where you stopped, and give the user the summary from section 9 (Stopping) of the autopilot skill, in their language."
   [ -n "$SCH_RULE" ] || return 0
   [ "$1" -gt "$now" ] || set -- ""
   sched_eff
@@ -1164,10 +1166,11 @@ if [ -f "$u" ]; then
   # the weekly limit reaches pct. Expired, malformed or linked: ignored, the normal rules apply. The run's own stop from
   # the user's start command (weekstop= in the flag) works the same for this run and wins over the file.
   wsp=""; wse=""; wsf="$cfgdir/autopilot-week-stop"; wson=""; wsw=""
-  if [ -n "$fweek" ]; then wsp="$fweek"; wse=$((now + 1)); wsw=1
+  if [ -n "$fweek" ]; then wsp="$fweek"; wse="${fweekr:-$((now + 1))}"; wsw=1   # it ends with the week it was given in
   elif [ -f "$wsf" ] && [ ! -L "$wsf" ]; then { read -r wsp wse < "$wsf" || :; } 2>/dev/null; fi
   digits "${wsp%%.*}"; wsp="$R"; digits "${wse%%.*}"; wse="$R"
-  if [ -n "$wsp" ] && [ "$wsp" -gt 0 ] && [ -n "$wse" ] && [ "$now" -lt "$wse" ]; then
+  # enforced only with usable weekly figures; without them the daily budget stays on and its own notes say why
+  if [ -n "$wsp" ] && [ "$wsp" -gt 0 ] && [ -n "$wse" ] && [ "$now" -lt "$wse" ] && [ -n "$wp" ] && [ "$now" -lt "$wr" ]; then
     wson=1
     if [ -n "$wp" ] && [ "$now" -lt "$wr" ] && [ "$wp" -ge "$wsp" ]; then
       wsn="the user's one-off stop at ${wsp}%, $wsf"; [ -n "$wsw" ] && wsn="the user's stop at ${wsp}% from the start command"
@@ -1342,7 +1345,7 @@ block "AUTOPILOT IS ON: the user has not switched it off, so do not end your tur
 <!-- begin: scripts/autopilot-statusline.sh -->
 ```bash
 #!/usr/bin/env bash
-# claude-code-autopilot v2.3.0 — status line: saves subscription-limit percentages for the autopilot hook
+# claude-code-autopilot v2.3.1 — status line: saves subscription-limit percentages for the autopilot hook
 # and shows the user's previous status line (if any) or the percentages, with "● autopilot: on" in front while it runs
 # (with "verified X/Y · claimed Z/Y" from .claude/autopilot/bar-status once the bar's checks have been run).
 # https://github.com/Vobank/claude-code-autopilot
@@ -1559,7 +1562,7 @@ fi
 <!-- begin: scripts/autopilot-settle.sh -->
 ```bash
 #!/usr/bin/env bash
-# claude-code-autopilot v2.3.0 — settle the run's identity file before the autopilot flag is deleted.
+# claude-code-autopilot v2.3.1 — settle the run's identity file before the autopilot flag is deleted.
 # https://github.com/Vobank/claude-code-autopilot
 #
 # Usage:  bash autopilot-settle.sh <project root>     (absolute path: the shell may be inside the run's worktree)
@@ -1648,7 +1651,7 @@ exit 0
 <!-- begin: scripts/autopilot-selftest.sh -->
 ```bash
 #!/usr/bin/env bash
-# claude-code-autopilot v2.3.0 — self-test: runs the Stop hook and the status-line script in a temporary home.
+# claude-code-autopilot v2.3.1 — self-test: runs the Stop hook and the status-line script in a temporary home.
 # Usage:  bash autopilot-selftest.sh [scripts folder]   (default: the folder this script is in)
 # Output: one line, "selftest ok: ..." (exit 0) or "selftest FAIL: ..." (exit 1). Writes only in a temporary
 #         directory it removes; never reads or writes the real config or any project. Paths may contain spaces.

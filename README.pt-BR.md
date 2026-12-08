@@ -66,6 +66,8 @@ estado antigo de lado e imprime um comando que o coloca de volta.
 
 Acompanhe uma execução pelo celular com o [app de celular](remote/README.md), ou ao lado do chat com o [painel](panel/README.md).
 
+Permita os comandos de rotina ou mude o modo de permissões (Shift+Tab); caso contrário, o autopilot fica esperando suas aprovações. Execuções longas consomem muitos tokens: é para isso que existem as regras de limite. Para remover: [Uninstall](docs/guide.md#uninstall).
+
 ## Documentação
 
 - [Guia](docs/guide.md) (em inglês): configuração, limites, lições, segurança, solução de problemas, desinstalação, desenvolvimento

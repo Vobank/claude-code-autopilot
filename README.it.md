@@ -66,6 +66,8 @@ il vecchio stato e stampa un comando che lo rimette a posto.
 
 Segui un'esecuzione dal telefono con l'[app per telefono](remote/README.md), oppure accanto alla chat con il [pannello](panel/README.md).
 
+Consenti i comandi di routine o cambia la modalità dei permessi (Shift+Tab), altrimenti autopilot resta in attesa delle tue approvazioni. Le esecuzioni lunghe consumano molti token: per questo ci sono le regole sui limiti. Per rimuoverlo: [Uninstall](docs/guide.md#uninstall).
+
 ## Documentazione
 
 - [Guida](docs/guide.md) (in inglese): configurazione, limiti, lezioni, sicurezza, risoluzione dei problemi, disinstallazione, sviluppo

@@ -4461,7 +4461,7 @@ sched_case 0 10 3600 10 432000 'schedule=until 19:00 five<=90\nschedule=five<=ab
 expect "a bad line AFTER a matching one is not skipped: autopilot off, line 2 named" off "schedule line 2 does not parse: five<=abc"
 # the message names the file the bad line came from, as the hook reads it (convergence review round 3)
 sched_case 0 10 3600 10 432000 '\xef\xbb\xbfschedule=bogus\n'; hook
-expect "a bad schedule in autopilot.conf saved with a BOM: autopilot.conf is named" off "autopilot.conf (see the schedule section"
+expect "a bad schedule in autopilot.conf saved with a BOM: autopilot.conf is named" off "autopilot.conf (see Limits as a schedule in docs/guide.md"
 sched_case 0 10 3600 10 432000 'daily_budget=7\n'; printf '[autopilot]\nschedule = bogus\n' > "$H/.claude/vobank.conf"; hook
 expect "a bad schedule in the profile: the profile's [autopilot] section is named" off "fix the [autopilot] section of"
 rm -f "$H/.claude/vobank.conf"
@@ -4772,6 +4772,9 @@ expect "flag weekstop: the week reaches 50%: off, names the start command" off "
 pfresh; printf 'session=pa1\nweekstop=abc\n' > "$A/on"; printf '%s 20 %s\n' "$D" "$WR" > "$PC/autopilot-daybase"
 pusage 10 $FR 35 $WR; prun "$N"
 expect "flag weekstop: malformed, ignored (the daily budget applies)" off "daily budget of the weekly limit (7%)"
+pfresh; printf 'session=pa1\nweekstop=50\nweekstopreset=%s\n' "$((N - 60))" > "$A/on"; printf '%s 20 %s\n' "$D" "$WR" > "$PC/autopilot-daybase"
+pusage 10 $FR 35 $WR; prun "$N"
+expect "flag weekstop given before a weekly reset that has passed: ended, the daily budget applies again" off "daily budget of the weekly limit (7%)"
 pfresh; mkdir "$PC/autopilot-daybase"; pusage 10 $FR 20 $WR; prun "$N"
 case "$OUT" in *"daily_budget=7 is NOT enforced"*"cannot be written"*) ok "daily budget: baseline file cannot be written — said, not silent" ;; *) bad "daily budget unwritable note" "$OUT" ;; esac
 pfresh; printf 'daily_budget=7\nfive_hour_limit=0\nweekly_limit=0\n' > "$PC/autopilot.conf"; printf 'five_pct=10\nfive_reset=%s\nweek_pct=20\nweek_reset=%s\nupdated=%s\n' "$FR" "$WR" "$((N - 3600))" > "$PC/autopilot-usage"; prun "$N"
@@ -5228,6 +5231,8 @@ o="$(gall deny Bash 'printf x > .claude/autopilot/on; rm -f .claude/autopilot/on
   'echo hi > .claude/autopilot/on.tmp; rm -f .claude/autopilot/on')"
 [ -z "$o" ] && gdeny Bash 'echo stop=1 >> .claude/autopilot/on' \
   && ok "guard: a write before the removal (or in a comment) is no take-over; appending stop=1 without the user's stop is denied" || bad "guard write order" "$o"
+gallow Bash 'echo weekstop=14 >> .claude/autopilot/on' && gdeny Bash 'printf x\\nstop=1 >> .claude/autopilot/on' \
+  && ok "guard: weekstop=14 is not mistaken for the panel's stop=1 (stop=1 on its own line still denied)" || bad "guard weekstop" "weekstop=14 denied or stop=1 allowed"
 # LOW10: bounded input: 0.9 MB commands finish well under a second, the flag removal in front is still found
 gbig() {   # gbig <before> <after> [sed script]: a JSON input with 900000 x (or what sed makes of them) between -> $ROOT/gbig.json
   { printf '{"session_id":"s1","tool_name":"Bash","tool_input":{"command":"%s' "$1"

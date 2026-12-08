@@ -1,4 +1,4 @@
-# claude-code-autopilot v2.3.0 — task mode branch of the Stop hook. SOURCED by autopilot-stop.sh (never run alone) when the
+# claude-code-autopilot v2.3.1 — task mode branch of the Stop hook. SOURCED by autopilot-stop.sh (never run alone) when the
 # shellcheck shell=bash
 # flag says mode=task, after ownership is settled and before the generic stop/deadline/limit rules; it always ends in
 # block or exit, so nothing of the project-mode logic applies to a task.
@@ -130,7 +130,7 @@ fi
 # file the model wrote on its own was already removed there.
 if [ -n "$stopreq" ]; then [ -n "$ureqf" ] && rm -f "$ureqf" 2>/dev/null; t_end stop "The user pressed Stop"; fi
 if [ -n "$deadline" ] && [ "$now" -ge "$deadline" ]; then t_end deadline "The autopilot deadline has passed"; fi
-[ -n "$SCH_BAD" ] && t_end schedule "Autopilot's limit schedule cannot be read ($SCH_BAD in $(schedsrc); fix it, see the schedule section of the README), so autopilot is off"
+[ -n "$SCH_BAD" ] && t_end schedule "Autopilot's limit schedule cannot be read ($SCH_BAD in $(schedsrc); fix it, see Limits as a schedule in docs/guide.md), so autopilot is off"
 if [ "$dbud" -gt 0 ] && dbover "$t_wpr" "$t_wr"; then
   t_end daily "The daily budget of the weekly limit (${dbud}%) is used up (today the weekly limit grew by $((DBU / 10)).$((DBU % 10)) points)"
 fi

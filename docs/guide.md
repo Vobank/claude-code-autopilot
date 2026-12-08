@@ -89,7 +89,7 @@ version covers everything here); bash (built into Linux; on Windows install
 own `/bin/bash` 3.2 since 2.2.0 (release 2.1.0 failed 11 checks there, the taint guard among them:
 [#2](https://github.com/Vobank/claude-code-autopilot/issues/2)); Windows, Linux and macOS pass the whole suite on every push. The limit rules
 need a claude.ai Pro/Max login — only then does Claude Code report limit usage. If your Claude Code uses a
-custom config directory, `CLAUDE_CONFIG_DIR` is honoured: read `~/.claude` in this README as
+custom config directory, `CLAUDE_CONFIG_DIR` is honoured: read `~/.claude` in this guide as
 `$CLAUDE_CONFIG_DIR`.
 
 **Optional live panel:** `/plugin install autopilot-panel@vobank` adds a pane next to the chat with the
@@ -248,7 +248,7 @@ timeline, the readiness curve, commits per slice with diff stats, the limit burn
 absolute paths, your user name, e-mail addresses and commit authors unless you pass `--include-paths`; commit
 subjects, relative file names and the project folder name stay, so read the page before you share it.
 
-**Where `tools/` and `scripts/` are.** Paths like `tools/replay.py` or `scripts/autopilot-receipt.py` in this README
+**Where `tools/` and `scripts/` are.** Paths like `tools/replay.py` or `scripts/autopilot-receipt.py` in this guide
 are relative to the plugin's folder. After `/plugin install` it is
 `~/.claude/plugins/cache/vobank/autopilot/<version>/` (or under `$CLAUDE_CONFIG_DIR`); find it with
 `ls -d ~/.claude/plugins/cache/vobank/autopilot/*/`, or run them from a clone of this repository. Inside a run the

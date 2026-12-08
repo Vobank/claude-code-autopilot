@@ -186,8 +186,8 @@ digits "$stale"; stale="${R:-30}"
 
 # The run's records live in the config folder (<config>/autopilot-runs, -projects, -untrusted): a start that cannot
 # write them would run without them and refuse the next start in this project, so it refuses now, before any change.
-if [ -L "$cfg" ] || ! { mkdir -p "$cfg" 2>/dev/null && [ -d "$cfg" ] && [ -w "$cfg" ]; }; then
-  refuse "the config folder '$cfg' cannot be written" "Autopilot keeps its run records in $cfg, and that folder cannot be written (not a folder, a link, or no permission; CLAUDE_CONFIG_DIR sets it). Fix it, then say \"enable autopilot\" again."
+if ! { mkdir -p "$cfg" 2>/dev/null && [ -d "$cfg" ] && [ -w "$cfg" ]; }; then   # a linked config folder (dotfiles) is fine
+  refuse "the config folder '$cfg' cannot be written" "Autopilot keeps its run records in $cfg, and that folder cannot be written (not a folder, or no permission; CLAUDE_CONFIG_DIR sets it). Fix it, then say \"enable autopilot\" again."
 fi
 
 # ---- 1. foreign state: never read it, never continue from it ----
@@ -484,28 +484,33 @@ fi
 # record of this session (<config>/autopilot-pending/<session>, written from the user's own prompt in the last 30
 # minutes), never from an argument, so the model cannot set one. The run switches off when the weekly limit reaches it,
 # with the daily budget suspended for the run; the weekly limit above still applies.
-wstop=""
-wpf="$cfg/autopilot-pending/$sid"
+wstop=""; wsreset=""
+wpf="$cfg/autopilot-pending/$sid.weekstop"   # the prompt hook's record of this session's command (kept across later prompts)
 if [ -n "$sid" ] && [ -f "$wpf" ] && [ ! -L "$wpf" ]; then
-  wat=""; wv=""; wsess=""; i=0
-  while [ "$i" -lt 16 ] && { IFS= read -r -n 256 ln || [ -n "$ln" ]; }; do
+  wat=""; wv=""; i=0
+  while [ "$i" -lt 8 ] && { IFS= read -r -n 256 ln || [ -n "$ln" ]; }; do
     i=$((i + 1)); ln="${ln%"$cr"}"
     case "$ln" in
-      session=*) wsess="${ln#session=}" ;;
       at=*) digits "${ln#at=}"; wat="$R" ;;
       weekstop=*) digits "${ln#weekstop=}"; wv="$R" ;;
     esac
   done < "$wpf"
-  if [ "$wsess" = "$sid" ] && [ -n "$wat" ] && [ "$wat" -le "$now" ] && [ $((now - wat)) -le 1800 ] \
-     && [ -n "$wv" ] && [ "$wv" -ge 1 ] && [ "$wv" -le 100 ]; then
+  if [ -n "$wat" ] && [ "$wat" -le "$now" ] && [ $((now - wat)) -le 7200 ] && [ -n "$wv" ] && [ "$wv" -ge 1 ] && [ "$wv" -le 100 ]; then
     wstop="$wv"
+  elif [ -n "$wv" ]; then
+    tell "the weekly stop of ${wv}% you gave was not applied (its record is over 2 hours old or unreadable); say it again with the command if you still want it"
   fi
 fi
 if [ -n "$wstop" ]; then
   if [ -n "$wp" ] && [ "$now" -lt "$wr" ] && [ "$wp" -ge "$wstop" ]; then
     refuse "the weekly limit (${wp}%) is already at the stop the command gave (${wstop}%)" "The weekly limit is already ${wp}% used, at or past the ${wstop}% you gave, so autopilot did not start. Give a higher percentage, or say \"enable autopilot\" without one."
   fi
-  tell "autopilot switches off when the weekly limit reaches ${wstop}% (from your command); the daily budget is not applied to this run"
+  # the stop ends with this week: after the reset the normal rules (daily budget) apply again
+  [ -n "$wr" ] && [ "$wr" -gt "$now" ] && wsreset="$wr"
+  tell "autopilot switches off when the weekly limit reaches ${wstop}% (from your command; until the weekly reset); the daily budget is not applied to this run"
+  if [ "$unlocked" = 0 ] && [ "$limw" -gt 0 ] && [ "$wstop" -gt "$limw" ]; then
+    tell "the weekly rule (${limw}%) still applies and switches autopilot off first, at ${limw}%, unless you unlock it"
+  fi
 fi
 
 # ---- 4. git ----
@@ -1079,8 +1084,10 @@ if [ ! -L "$runs" ] && mkdir -p "$runs" 2>/dev/null; then
   chmod 600 "$runs/$nonce" 2>/dev/null
 fi
 tmpf="$d/.start-on.$$"
-{ [ -z "$sid" ] || printf 'session=%s\n' "$sid"; printf 'nonce=%s\n' "$nonce"; [ -z "$until_" ] || printf 'until=%s\n' "$until_"; [ -z "$wstop" ] || printf 'weekstop=%s\n' "$wstop"; } > "$tmpf" \
+{ [ -z "$sid" ] || printf 'session=%s\n' "$sid"; printf 'nonce=%s\n' "$nonce"; [ -z "$until_" ] || printf 'until=%s\n' "$until_"; [ -z "$wstop" ] || printf 'weekstop=%s\n' "$wstop"; [ -z "$wsreset" ] || printf 'weekstopreset=%s\n' "$wsreset"; } > "$tmpf" \
   && mv -f "$tmpf" "$flag" || { rm -f "$tmpf"; die "cannot write the flag in '$d'"; }
+
+rm -f "$wpf" 2>/dev/null   # the weekly stop record is used up by this start
 
 # ---- output ----
 printf '%s\n' "$verdict"

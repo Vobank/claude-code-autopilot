@@ -101,23 +101,35 @@ intent 'Включи автопилот. Цель: парсер на 5 чело�
 rm -f "$(PEND)"
 # weekly stop from the command ("until 14% of the limit"): right after it, with the word limit, 1-100; the context
 # names it; the start script reads it from the record
-wsof() { sed -n 's/^weekstop=//p' "$(PEND)" 2>/dev/null; }
+wsof() { sed -n 's/^weekstop=//p' "$(PEND).weekstop" 2>/dev/null; }
 for c in '14|Enable autopilot until 14% of the weekly limit' '14|Включи автопилот до 14% лимита' \
          '30|enable autopilot up to 30 percent of my usage limit' '20|Включи автопилот на 3 часа, до 20% недельного лимита' \
          '20|Увімкни автопілот до 20% ліміту' '10|/autopilot until 10% of the weekly limit. Goal: x' \
-         '12|Запусти автопилот до 12 процентов лимита на 2 часа' '7|enable autopilot until 007% of the limit'; do
+         '12|Запусти автопилот до 12 процентов лимита на 2 часа' '7|enable autopilot until 007% of the limit' \
+         '14|enable autopilot until 14% of the limit, for 2 hours' '14|ВКЛЮЧИ АВТОПИЛОТ ДО 14% НЕДЕЛЬНОГО ЛИМИТА'; do
   intent "${c#*|}"; w="$(wsof)"
   if [ "$w" = "${c%%|*}" ] && case "$IOUT" in *"reaches ${w}%"*) true ;; *) false ;; esac; then ok "weekly stop ${c%%|*}%: ${c#*|}"
   else bad "weekly stop: ${c#*|}" "got '$w', out: $IOUT"; fi
-  rm -f "$(PEND)"
+  rm -f "$(PEND)" "$(PEND).weekstop"
 done
 for pr in '/autopilot raise coverage up to 80%' 'Включи автопилот до 150% лимита' 'enable autopilot until 0% of the limit' \
-          '/autopilot make the rate limiter allow up to 50% of the limit' 'Включи автопилот на 3 часа'; do
+          '/autopilot make the rate limiter allow up to 50% of the limit' 'Включи автопилот на 3 часа' \
+          '/autopilot until 50% of the limit is used, refactor the cache'; do
   intent "$pr"; w="$(wsof)"
   if [ -f "$(PEND)" ] && [ -z "$w" ] && case "$IOUT" in *"Weekly stop"*) false ;; *) true ;; esac; then ok "no weekly stop: $pr"
   else bad "no weekly stop: $pr" "got '$w', out: $IOUT"; fi
-  rm -f "$(PEND)"
+  rm -f "$(PEND)" "$(PEND).weekstop"
 done
+intent 'Включи автопилот до 150% лимита'
+case "$IOUT" in *"weekly stop of 150%, outside 1-100: it was ignored"*) ok "weekly stop out of range: the context says it was ignored" ;; *) bad "stop out of range note" "$IOUT" ;; esac
+rm -f "$(PEND)" "$(PEND).weekstop"
+# the stop survives a later prompt of the session (the user answers yes-yes-yes before the start); a new command
+# without a stop drops it
+intent 'enable autopilot until 90% of the limit'; intent 'yes-yes-yes'
+[ ! -e "$(PEND)" ] && [ "$(wsof)" = 90 ] && ok "weekly stop record survives a later prompt (yes-yes-yes)" || bad "stop lost on a later prompt" "weekstop '$(wsof)'"
+intent 'enable autopilot'
+[ -z "$(wsof)" ] && ok "a new command without a stop drops the earlier stop" || bad "old stop kept" "weekstop '$(wsof)'"
+rm -f "$(PEND)" "$(PEND).weekstop"
 t=$(date +%s); intent 'enable autopilot until 14% of the limit for 2 hours'; u="$(untilof)"
 near "$u" "$t" 7200 && [ "$(wsof)" = 14 ] && ok "weekly stop before a duration: both are read" || bad "stop + duration" "until '$u', weekstop '$(wsof)'"
 rm -f "$(PEND)"

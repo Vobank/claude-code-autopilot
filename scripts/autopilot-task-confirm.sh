@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# claude-code-autopilot v2.3.0 — UserPromptSubmit hook of task mode: the ONLY writer of task-confirm and of the start token
+# claude-code-autopilot v2.3.1 — UserPromptSubmit hook of task mode: the ONLY writer of task-confirm and of the start token
 # <config>/autopilot-task-tokens/<session>.
 # Input: hook JSON on stdin. A message counts as the USER's only when it has no `source` field: Claude Code adds `source`
 # (loop_wakeup, schedule_wakeup, ...) when the prompt is a scheduler fire (ScheduleWakeup, CronCreate, /loop), which the

@@ -4,6 +4,23 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions follo
 
 ## [Unreleased]
 
+## [2.3.1] — 2026-12-08
+
+Fixes from a review of 2.3.0. autopilot-panel 0.3.2; autopilot-remote stays 0.3.1.
+
+### Fixed
+
+- A config folder that is a link (dotfiles, stow) no longer refuses every start.
+- The usage stop ("until 14% of the limit") is no longer lost when the user answers a question before the start
+  (for example "yes-yes-yes"): its record waits up to 2 hours. It ends with the weekly reset it was given before, and a
+  figure outside 1-100 or above the 70% weekly rule is said, not silently dropped.
+- "until 14% of the limit, for 2 hours" and all-caps Russian are recognised; "/autopilot until 50% of the limit is
+  used, ..." in a goal is no longer read as a stop.
+- The flag guard no longer mistakes `weekstop=1x` for the panel's `stop=1`.
+- The panel's weekly meter shows the run's stop after an unlock.
+- Messages, installers and docs point to docs/guide.md where they pointed to README sections that moved.
+- The README says how to avoid permission prompts, what long runs cost, and where uninstall is.
+
 ## [2.3.0] — 2026-12-08
 
 Security release, from an independent audit. autopilot-panel 0.3.1; autopilot-remote stays 0.3.1.
@@ -748,7 +765,8 @@ First version (distributed privately as a bare skill; never tagged on GitHub).
 - "How much is left" estimates corrected by actual pace; `autopilot-start-…` git tag as a rollback point.
 - Settings in `~/.claude/autopilot.conf`; tests on Linux, macOS and Windows (Git Bash); ShellCheck.
 
-[Unreleased]: https://github.com/Vobank/claude-code-autopilot/compare/v2.3.0...HEAD
+[Unreleased]: https://github.com/Vobank/claude-code-autopilot/compare/v2.3.1...HEAD
+[2.3.1]: https://github.com/Vobank/claude-code-autopilot/releases/tag/v2.3.1
 [2.3.0]: https://github.com/Vobank/claude-code-autopilot/releases/tag/v2.3.0
 [2.2.1]: https://github.com/Vobank/claude-code-autopilot/releases/tag/v2.2.1
 [2.2.0]: https://github.com/Vobank/claude-code-autopilot/releases/tag/v2.2.0

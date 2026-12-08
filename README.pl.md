@@ -66,6 +66,8 @@ stary stan na bok i wypisuje jedno polecenie, które go przywraca.
 
 Śledź przebieg z telefonu w [aplikacji na telefon](remote/README.md) albo obok czatu w [panelu](panel/README.md).
 
+Zezwól na rutynowe polecenia lub przełącz tryb uprawnień (Shift+Tab), inaczej autopilot będzie czekał na Twoje zatwierdzenia. Długie przebiegi zużywają dużo tokenów: do tego służą reguły limitów. Usuwanie: [Uninstall](docs/guide.md#uninstall).
+
 ## Dokumentacja
 
 - [Przewodnik](docs/guide.md) (po angielsku): konfiguracja, limity, lekcje, bezpieczeństwo, rozwiązywanie problemów, odinstalowanie, rozwój

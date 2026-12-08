@@ -30,10 +30,11 @@ const stored = (value: unknown) => ({ value: { value: { shape: 'snap-6', value }
 
 test('the parsers read the files as the Stop hook does', async () => {
   expect(parseFlag('session=abc-1\r\nnonce=k3v9q2xw7m4p\nuntil=1795.0\n'))
-    .toEqual({ owner: 'abc-1', until: 1795, isStopRequested: false, weekStop: null })
+    .toEqual({ owner: 'abc-1', until: 1795, isStopRequested: false, weekStop: null, weekStopReset: null })
   expect(parseFlag('session=${CLAUDE_SESSION_ID}\n').owner).toBe('')
   expect(parseFlag('﻿session=abc-1\nuntil=1795,118\nstop=1\n'))
-    .toEqual({ owner: 'abc-1', until: 1795, isStopRequested: true, weekStop: null })
+    .toEqual({ owner: 'abc-1', until: 1795, isStopRequested: true, weekStop: null, weekStopReset: null })
+  expect(parseFlag('session=a\nweekstop=14\nweekstopreset=1797271200\n').weekStopReset).toBe(1797271200)
   expect(parseFlag('session=a\nweekstop=14\n').weekStop).toBe(14)
   expect(parseFlag('session=a\nweekstop=0\n').weekStop).toBe(null)
   expect(parseFlag('session=a\nweekstop=abc\n').weekStop).toBe(null)
