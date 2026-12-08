@@ -7,7 +7,7 @@ performing it. Arena 01.12: time to solve with autopilot 100–112 s vs 41–44 
 in one call, identically every time, and the skill keeps only a short "run the script, act on its output".
 
 ## Interface
-    CLAUDE_PLUGIN_ROOT="${CLAUDE_PLUGIN_ROOT}" bash "${CLAUDE_PLUGIN_ROOT}/scripts/autopilot-start.sh" '<project root>' --nonce <literal 12+ [A-Za-z0-9]> \
+    bash "${CLAUDE_PLUGIN_ROOT}/scripts/autopilot-start.sh" '<project root>' --nonce <literal 12+ [A-Za-z0-9]> \
          [--until <epoch>] [--unlocked] [--takeover]
 - Session id: from $CLAUDE_CODE_SESSION_ID (may be empty; then the flag gets no session= line, nonce binds).
 - --nonce is REQUIRED and must appear literally in the model's command (the Stop hook binds an unowned flag to the
