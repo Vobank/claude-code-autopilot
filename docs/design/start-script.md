@@ -7,7 +7,7 @@ performing it. Arena 01.12: time to solve with autopilot 100–112 s vs 41–44 
 in one call, identically every time, and the skill keeps only a short "run the script, act on its output".
 
 ## Interface
-    bash "${CLAUDE_PLUGIN_ROOT}/scripts/autopilot-start.sh" '<project root>' --nonce <literal 12+ [A-Za-z0-9]> \
+    CLAUDE_PLUGIN_ROOT="${CLAUDE_PLUGIN_ROOT}" bash "${CLAUDE_PLUGIN_ROOT}/scripts/autopilot-start.sh" '<project root>' --nonce <literal 12+ [A-Za-z0-9]> \
          [--until <epoch>] [--unlocked] [--takeover]
 - Session id: from $CLAUDE_CODE_SESSION_ID (may be empty; then the flag gets no session= line, nonce binds).
 - --nonce is REQUIRED and must appear literally in the model's command (the Stop hook binds an unowned flag to the
@@ -59,7 +59,8 @@ in one call, identically every time, and the skill keeps only a short "run the s
      with its reason (+ "set isolation=branch to work in your checkout").
    - Commits use `-c commit.gpgsign=false` ONLY if signing would need an interactive key? NO — never change the
      user's signing; if a commit fails because of signing, REFUSED with the git message (the user decides).
-5. Plugin-install chores (only when CLAUDE_PLUGIN_ROOT is a real path): copy scripts/autopilot-statusline.sh to
+5. Plugin-install chores (when CLAUDE_PLUGIN_ROOT is a real path, or when it is unset and the script sits in a plugin
+   tree — `.claude-plugin/plugin.json` next to `scripts/`; set but empty means no plugin): copy scripts/autopilot-statusline.sh to
    <config>/hooks/ if missing or different; status line + block cap edits of settings JSON are done with python3 if
    available (json load/dump preserving other keys, 2-space indent); without python3 print `tell user:` with the
    exact manual step. Port the exact rules from SKILL step 5 (orig status line saved verbatim unless it mentions

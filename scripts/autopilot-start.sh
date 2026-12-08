@@ -32,7 +32,7 @@ cr=$'\r'; bom=$'\xef\xbb\xbf'
 # bash 3.2 keeps backslashes in that replacement literally.
 # Only on Windows (Git Bash, MSYS, Cygwin): on Linux and macOS a backslash is an ordinary character of a folder name.
 self="${BASH_SOURCE[0]}"
-case "${OSTYPE:-}" in msys*|cygwin*|win32*) self="$(printf '%s' "$self" | tr '\\' '/')" ;; esac
+case "${OSTYPE:-}" in msys*|cygwin*|win*) self="$(printf '%s' "$self" | tr '\\' '/')" ;; esac
 here="${self%/*}"; [ "$here" = "$self" ] && here="."
 out_tells=(); lognotes=()
 tell() { out_tells+=("tell user: $1"); }
