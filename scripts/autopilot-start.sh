@@ -30,7 +30,9 @@ cr=$'\r'; bom=$'\xef\xbb\xbf'
 # A Windows path may come with backslashes (C:\...\scripts\autopilot-start.sh): turn them into slashes first, or the
 # folder would be "." and the scripts beside this one, and the plugin root, would not be found. tr, not ${x//\\//}:
 # bash 3.2 keeps backslashes in that replacement literally.
-self="$(printf '%s' "${BASH_SOURCE[0]}" | tr '\\' '/')"
+# Only on Windows (Git Bash, MSYS, Cygwin): on Linux and macOS a backslash is an ordinary character of a folder name.
+self="${BASH_SOURCE[0]}"
+case "${OSTYPE:-}" in msys*|cygwin*|win32*) self="$(printf '%s' "$self" | tr '\\' '/')" ;; esac
 here="${self%/*}"; [ "$here" = "$self" ] && here="."
 out_tells=(); lognotes=()
 tell() { out_tells+=("tell user: $1"); }
