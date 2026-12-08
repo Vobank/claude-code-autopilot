@@ -33,7 +33,7 @@ Autopilot is on. To pause: Esc, then "stop". To switch off: "turn off autopilot"
 - **Siz durdurana kadar çalışır.** Bir Stop hook'u Claude'u işe geri gönderir. Çalışma sizin sözünüzle, bir son tarihte, bir kullanım sınırında ya da art arda iki bağımsız inceleme yalnızca ufak şeyler bulduğunda sona erer.
 - **İnşa etmeden önce planlar.** Önce mimari ve kontrol edilebilir ölçütlerden oluşan yazılı bir çıta, ardından doğrulanmış dikey dilimler.
 - **İşini kanıtlar.** Her değişiklikte kalite kapılarınız, bağımsız bir gözden geçirici ve gerçekte nelerin çalıştırıldığını gösteren bir makbuz.
-- **Kodunuzu güvende tutar.** Geri alma etiketli kendi dalı, yalnızca yerel commit'ler, asla push yok.
+- **Kodunuzu güvende tutar.** Geri alma etiketli kendi dalı, yalnızca yerel commit'ler, asla push yok; `deliver=pr` açarsanız yalnızca o dalı gönderir ve incelemeniz için taslak bir pull request açar.
 - **Sınırlarınıza saygı gösterir.** Belirlediğiniz 5 saatlik ve haftalık eşiklerde (varsayılan %70) ya da bir çalıştırma için verdiğiniz değerde durur.
 
 ## Kurulum

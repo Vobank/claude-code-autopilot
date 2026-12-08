@@ -385,11 +385,36 @@ flight_recorder=1
 daily_budget=0
 # at the 5-hour threshold: off = switch autopilot off; pause = stay ON, pause until the window resets
 five_hour_action=off
+# at the end of a run: local = keep the commits on autopilot/<ts>; pr = push only that branch and open a DRAFT pull request
+deliver=local
 ```
 
 `#` starts a comment anywhere on a line, so inline comments after a value are fine too. If a key appears twice, the
 first line wins (`schedule=` lines are the exception: every one counts); a value that does not parse (empty, "six") keeps
 the default, and `/autopilot:doctor` warns about unknown keys.
+
+### Deliver a run as a draft pull request (`deliver=pr`)
+
+By default a run ends with local commits on its own branch `autopilot/<ts>` and a review packet
+(`.claude/autopilot/report.md`) with a ready-to-paste PR description. With `deliver=pr` in `autopilot.conf` the end of a
+run (`/autopilot:stop`, "turn off autopilot", and the hook's own switch-offs) goes one step further, after the review
+packet is written (`scripts/autopilot-deliver.sh`):
+
+1. It checks that `origin` is on GitHub, `gh` is installed and logged in (`gh auth login`, yourself), and the run has at
+   least one commit. If anything is missing it skips delivery, says why, and the commits stay local as before.
+2. It pushes **only** the run's branch `autopilot/<ts>`: never `main`, another branch or a tag, never `--force`, hooks
+   not skipped. With `isolation=worktree` it pushes from the run's worktree; your checkout is not touched.
+3. It opens a **draft** pull request from that branch into the branch the run started from, titled from the goal, with
+   the review packet's PR description as the body. A continued run updates the open PR of its branch instead of opening
+   a second one.
+4. The link goes into the report, the log (`PR: <url> (draft)`), the status line (`autopilot: off · PR #N (draft)`), the
+   panel and the phone app.
+
+It never merges, marks the PR ready, requests reviewers or closes anything: you decide. With `taint=on`, a session that
+read web or screen content since your last message does not push (send any message, then run
+`/autopilot:stop`'s delivery again); a headless run in that state skips and says so. Each network step has a 60-second
+limit, and a failure never blocks switching autopilot off. `/autopilot:doctor` checks `gh` and `origin` when
+`deliver=pr` is set.
 
 ### Limits as a schedule
 

@@ -4,6 +4,14 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions follo
 
 ## [Unreleased]
 
+### Added
+
+- Opt-in PR delivery (#8): with `deliver=pr` in autopilot.conf a run ends by pushing only its branch `autopilot/<ts>`
+  and opening a **draft** pull request with the review packet's PR description (or updating the open one of that
+  branch). It checks GitHub, `gh` and the commits first and skips with a reason otherwise; never merges, marks ready,
+  requests reviewers or closes; respects the taint guard; 60-second limit per network step. The link shows in the
+  report, log, status line, panel and phone app; `/autopilot:doctor` knows the key. Default `local`: unchanged.
+
 ### Changed
 
 - The marketplace installs fresh-web 0.1.2 (same code as 0.1.1, whose release did not publish; 0.1.2 also ships the
