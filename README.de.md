@@ -34,7 +34,7 @@ Autopilot is on. To pause: Esc, then "stop". To switch off: "turn off autopilot"
 - **Plant, bevor es baut.** Zuerst Architektur und eine schriftliche Bar aus prüfbaren Kriterien, dann geprüfte vertikale Slices.
 - **Belegt seine Arbeit.** Deine Qualitäts-Gates bei jeder Änderung, ein unabhängiger Reviewer und ein Beleg dafür, was tatsächlich ausgeführt wurde.
 - **Hält deinen Code sicher.** Eigener Branch mit Rollback-Tag, nur lokale Commits, nie ein Push.
-- **Respektiert deine Limits.** Hält an den Schwellen für 5 Stunden und Woche an, die du festlegst (standardmäßig 70 %), oder bei einem Wert, den du für einen Lauf nennst.
+- **Respektiert deine Limits.** Hält an den Schwellen für 5 Stunden und Woche an, die du festlegst (standardmäßig 70 %; die Wochenschwelle gilt standardmäßig sonntags nicht und nicht in den letzten 24 Stunden vor dem Wochen-Reset), oder bei einem Wert, den du für einen Lauf nennst.
 
 ## Installation
 
@@ -51,7 +51,7 @@ ebenfalls ([install.sh / install.ps1](https://github.com/Vobank/claude-code-auto
 Führe nach dem ersten `enable autopilot` `/autopilot:doctor` aus: Es prüft, ob die Limit-Daten und der Stop-Hook eingerichtet sind, und nennt für jedes Problem eine Lösung. Eine Warnung, dass noch keine Limit-Daten vorliegen, ist normal, bis die Statuszeile einmal gelaufen ist.
 
 **Voraussetzungen:** Claude Code mit Plugin-Unterstützung, bash (unter Windows: [Git for Windows](https://git-scm.com/download/win)),
-git für den Rollback-Punkt und ein claude.ai-Login mit Pro oder Max für die Limit-Regeln. Windows, Linux und macOS.
+git für den Rollback-Punkt und ein claude.ai-Login mit Pro oder Max für die Limit-Regeln. Windows, Linux und macOS. Die Hauptsitzung läuft auf Opus (Sonnet und Haiku gehen, schlechter); auf Fable oder Mythos startet es nicht — wechsle mit `/model opus`.
 
 **Update von 2.2.x:** Der erste Start in einem Projekt, in dem du schon gearbeitet hast, wird einmal abgelehnt. Autopilot legt den
 alten Zustand beiseite und gibt einen Befehl aus, der ihn zurückholt.
