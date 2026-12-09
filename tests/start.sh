@@ -594,7 +594,7 @@ scase; grepo; for i in 1 2 3 4 5 6 7 8 9 10 11 12 13; do printf 'x\n' > "$P/u$i.
 okif "untracked files: at most 10 names and 'and N more'" 'printf "%s\n" "$SOUT" | grep -q "^tell user: untracked files.*and 3 more"'
 # isolation=worktree without a usable git: refused
 scase; printf 'isolation=worktree\n' > "$CF/autopilot.conf"; SROOT="$H"; st; SROOT=""
-okif "isolation=worktree in the home directory: REFUSED with the isolation=branch hint, no flag" '[ "$SCODE" = 2 ] && printf "%s" "$SOUT" | grep -q "REFUSED" && printf "%s" "$SOUT" | grep -q "isolation=branch" && [ ! -e "$H/.claude/autopilot/on" ]'
+okif "isolation=worktree in the home directory: REFUSED (the home directory is refused first), no flag" '[ "$SCODE" = 2 ] && printf "%s" "$SOUT" | grep -q "REFUSED" && printf "%s" "$SOUT" | grep -q "home directory" && [ ! -e "$H/.claude/autopilot/on" ]'
 # a .gitignore negation of the state folder
 scase; grepo; printf '!.claude/autopilot/\n' > "$P/.gitignore"; g add .gitignore; g commit -q -m gi; st
 okif "!.claude/autopilot/ in .gitignore: REFUSED, exclude entry taken back, no flag" '[ "$SCODE" = 2 ] && printf "%s" "$SOUT" | grep -q "^REFUSED:.*re-includes" && ! grep -qF ".claude/autopilot/" "$P/.git/info/exclude" && [ ! -e "$A/on" ] && [ "$(g symbolic-ref --short HEAD)" = main ]'
