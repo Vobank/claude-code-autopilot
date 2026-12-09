@@ -219,13 +219,14 @@ wtvalid() {
 # without a flag= line (before stamping existed) is trusted as before.
 runid() {
   local f="$1/run" ln i=0 rflag="" rstop="" fn=""
-  rtag=""; rmode=""; rstale=0; stag=""; smode=""; wt=""; wbr=""; wbase=""; wfrom=""; hasrec=0; wlive=0
+  rtag=""; rmode=""; rfrom=""; rstale=0; stag=""; smode=""; wt=""; wbr=""; wbase=""; wfrom=""; hasrec=0; wlive=0
   if [ -f "$f" ] && [ ! -L "$f" ]; then
     while [ "$i" -lt 16 ] && { IFS= read -r -n 1024 ln || [ -n "$ln" ]; }; do
       i=$((i + 1)); ln="${ln%"$cr"}"; ln="${ln#"$bom"}"
       case "$ln" in
         tag=*)  [ -z "$rtag" ] && rtag="${ln#tag=}" ;;
         mode=*) [ -z "$rmode" ] && rmode="${ln#mode=}" ;;
+        from=*) [ -z "$rfrom" ] && rfrom="${ln#from=}" ;;
         flag=*) [ -z "$rflag" ] && rflag="${ln#flag=}" ;;
         stopped=*) [ -z "$rstop" ] && rstop="${ln#stopped=}" ;;
       esac
@@ -675,6 +676,8 @@ tmp="$(mktemp "$d/.report.XXXXXX" 2>/dev/null)" || die "cannot create a file in 
       # %(refname), not :short: a tag named like the branch would make it "heads/<name>", which git switch refuses
       obr="$(gw_ for-each-ref --format='%(refname)' --contains "$sref" refs/heads 2>/dev/null | sed 's|^refs/heads/||' | grep -v '^autopilot/')"
       [ -n "$obr" ] && [ "$(printf '%s\n' "$obr" | wc -l | tr -d ' ')" = 1 ] || obr=""
+      # the run file's from= (the branch the start saw checked out) wins over the guess while that branch exists
+      if [ -n "$rfrom" ] && [ "$tag" = "$rtag" ] && gw_ show-ref --verify -q "refs/heads/$rfrom" 2>/dev/null; then obr="$rfrom"; fi
       case "$obr" in -*|*[[:cntrl:]]*) obr="" ;; esac   # any other name is safe: sq quotes it
       sq "$br"; qbr="$R"
       if [ -n "$obr" ]; then sq "$obr"; qobr="$R"; else qobr="$T_yourbr"; fi

@@ -1094,7 +1094,20 @@ for f in .stamp .idle .progress .paused stop; do rm -f "$d/$f"; done
 flag6="${nonce: -6}"
 rm -f "$flag"
 if [ -n "$tag" ]; then
+  # from=: the branch the user was on when the run started (the review packet names it for merging back); a continued
+  # run is already on its own branch, so it keeps the from= of its run file
+  pfrom=""; ptag=""; i=0
+  if [ -f "$runf" ] && [ ! -L "$runf" ]; then
+    while [ "$i" -lt 16 ] && { IFS= read -r -n 1024 ln || [ -n "$ln" ]; }; do
+      i=$((i + 1)); ln="${ln%$'\r'}"
+      case "$ln" in tag=*) [ -z "$ptag" ] && ptag="${ln#tag=}" ;; from=*) [ -z "$pfrom" ] && pfrom="${ln#from=}" ;; esac
+    done < "$runf"
+    [ "$ptag" = "$tag" ] || pfrom=""
+  fi
+  case "${curbr0:-}" in ''|autopilot/*) fromv="$pfrom" ;; *) fromv="$curbr0" ;; esac
+  case "$fromv" in -*|*[[:cntrl:]]*) fromv="" ;; esac
   rm -f "$runf"; printf 'tag=%s\nmode=%s\nflag=%s\n' "$tag" "$mode" "$flag6" > "$runf" || die "cannot write '$runf'"
+  [ -z "$fromv" ] || printf 'from=%s\n' "$fromv" >> "$runf"
 fi
 for ln in ${lognotes[@]+"${lognotes[@]}"}; do printf '%s\n' "$ln" >> "$log"; done
 [ -n "$tag" ] && printf 'Run-start: %s %s\n' "$tag" "$flag6" >> "$log"

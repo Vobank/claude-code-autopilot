@@ -137,6 +137,7 @@ scase; grepo; st; B1="$(g symbolic-ref --short HEAD)"; R1="$(cat "$A/run" | head
 NONCE1="zzzzzzzz9999"; st
 want "continuing run: CONTINUED" 0 CONTINUED
 okif "continuing run: same branch, same tag, restamped with the new nonce, log continues" '[ "$(g symbolic-ref --short HEAD)" = "$B1" ] && [ "$(head -n 2 "$A/run")" = "$R1" ] && grep -qx "flag=zz9999" "$A/run" && printf "%s\n" "$SOUT" | grep -qx "log: continue" && [ "$(g branch --list "autopilot/*" | wc -l | tr -d " ")" = 1 ]'
+okif "run file: from= names the branch the run started from, and a continued run keeps it" 'grep -qx "from=main" "$A/run"'
 NONCE1="abcdefgh1234"
 
 # 5. a run file with mode=worktree while the checkout is on the user's branch: a new run

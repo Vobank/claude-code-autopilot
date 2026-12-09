@@ -74,7 +74,8 @@ set, otherwise `~/.claude`.
      `.claude/autopilot/run` — two lines, `tag=autopilot-start-YYYYMMDD-HHMM` and `mode=branch` or
      `mode=worktree` — written in this step, before the flag (step 6), and stamped in step 6 with a third
      line `flag=<the last 6 characters of the flag's nonce>`, which ties the file to that flag: the hook
-     ignores a run file whose `flag=` is not the live flag's (a leftover of an earlier run). A new run
+     ignores a run file whose `flag=` is not the live flag's (a leftover of an earlier run). An optional
+     `from=<the branch checked out at the start>` lets the review packet name the branch to merge back into. A new run
      writes it afresh (replacing an earlier run's); a continuing run keeps it (and restamps it in step 6). The hook, the review packet, the doctor and
      the stop/status commands use it to tell this run's worktree record from an earlier run's, so a
      change to the global `autopilot.conf` never redirects a live run. A run whose flag still exists
