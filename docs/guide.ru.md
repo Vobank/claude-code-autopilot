@@ -590,18 +590,28 @@ run_recipe, ...) требует подтверждения, с пометкой 
 
 Скажите `удали автопилот совсем` (или `remove autopilot completely`; шаги описаны в
 [`skills/autopilot/references/uninstall.md`](../skills/autopilot/references/uninstall.md)) либо вручную:
-`claude plugin uninstall autopilot@vobank` (и `/plugin uninstall autopilot-panel@vobank` / `/plugin uninstall autopilot-remote@vobank`, если ставили их, до удаления маркетплейса); удалите любую запись `autopilot-stop.sh` из `hooks.Stop` в
-`~/.claude/settings.json`; восстановите `statusLine` из `~/.claude/hooks/autopilot-statusline-orig.sh`
-(или удалите `statusLine`, если такого файла нет); в каждом проекте, где есть
-`.claude/autopilot/block-cap-set`, удалите `CLAUDE_CODE_STOP_HOOK_BLOCK_CAP` из `.claude/settings.local.json`
-этого проекта; удалите
-`~/.claude/hooks/autopilot-*`, `~/.claude/autopilot-usage`, `~/.claude/autopilot.conf`, `~/.claude/autopilot-remote.json`, `~/.claude/autopilot-remote/`,
-`~/.claude/autopilot-taint/` (записи заражения), `~/.claude/autopilot-daybase`, `~/.claude/autopilot-lastseen`, `~/.claude/autopilot-other`
-(метки, которые пишет Stop-хук), `~/.claude/autopilot-present` и `~/.claude/autopilot-five-cap` (только если вы их создавали),
-`~/.claude/autopilot/` (одобренные и ожидающие уроки), `~/.claude/autopilot-canary/` (запечатанные файлы канарейки ревьюера; обычно
-удаляются после каждого раунда), `~/.claude/autopilot-pending/` (записи надёжного старта), `~/.claude/autopilot-stopreq/` (записанные просьбы выключить) и `~/.claude/autopilot-week-stop` (только если вы его создали), папки `~/.claude/autopilot-projects/`, `~/.claude/autopilot-runs/` и `~/.claude/autopilot-task-tokens/` (записи помощников старта и хуков) и `~/.claude/autopilot-untrusted/` (состояние, вынесенное из проектов при первом старте 2.3.0: там может лежать ваша единственная копия старого журнала — посмотрите, прежде чем удалять). `~/.claude` - это `$CLAUDE_CONFIG_DIR`, если он задан. Состояние
-проектов (`.claude/autopilot/`, теги `autopilot-start-*`, ветки `autopilot/*`) не трогается, пока вы
-не попросите его удалить.
+
+1. `claude plugin uninstall autopilot@vobank` (и `/plugin uninstall autopilot-panel@vobank` /
+   `/plugin uninstall autopilot-remote@vobank`, если ставили их, до удаления маркетплейса).
+2. Удалите любую запись `autopilot-stop.sh` из `hooks.Stop` в `~/.claude/settings.json`.
+3. Восстановите `statusLine` из `~/.claude/hooks/autopilot-statusline-orig.sh` (или удалите `statusLine`, если такого
+   файла нет).
+4. В каждом проекте, где есть `.claude/autopilot/block-cap-set`, удалите `CLAUDE_CODE_STOP_HOOK_BLOCK_CAP` из
+   `.claude/settings.local.json` этого проекта.
+5. Удалите в `~/.claude` (это `$CLAUDE_CONFIG_DIR`, если он задан):
+- `hooks/autopilot-*`, `autopilot-usage`, `autopilot.conf`, `autopilot-remote.json`, `autopilot-remote/`
+- `autopilot-taint/` (записи заражения); `autopilot-daybase`, `autopilot-lastseen`, `autopilot-other` (метки, которые
+  пишет Stop-хук)
+- `autopilot-present`, `autopilot-five-cap` и `autopilot-week-stop` (только если вы их создавали)
+- `autopilot/` (одобренные и ожидающие уроки); `autopilot-canary/` (запечатанные файлы канарейки ревьюера; обычно
+  удаляются после каждого раунда)
+- `autopilot-pending/` (записи надёжного старта), `autopilot-stopreq/` (записанные просьбы выключить),
+  `autopilot-projects/`, `autopilot-runs/` и `autopilot-task-tokens/` (записи помощников старта и хуков)
+- `autopilot-untrusted/` (состояние, вынесенное из проектов при первом старте 2.3.0: там может лежать ваша
+  единственная копия старого журнала — посмотрите, прежде чем удалять)
+
+Состояние проектов (`.claude/autopilot/`, теги `autopilot-start-*`, ветки `autopilot/*`) не трогается, пока вы не
+попросите его удалить.
 
 ## Разработка
 

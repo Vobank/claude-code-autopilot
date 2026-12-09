@@ -613,16 +613,27 @@ watch get past it. See [SECURITY.md](../SECURITY.md) for the exact threat model.
 
 Say `remove autopilot completely` (the steps live in
 [`skills/autopilot/references/uninstall.md`](../skills/autopilot/references/uninstall.md)), or manually:
-`claude plugin uninstall autopilot@vobank` (and `/plugin uninstall autopilot-panel@vobank` / `/plugin uninstall autopilot-remote@vobank` if you installed them, before removing the marketplace); remove any `autopilot-stop.sh` entry from `hooks.Stop` in
-`~/.claude/settings.json`; restore `statusLine` from `~/.claude/hooks/autopilot-statusline-orig.sh` (or
-delete `statusLine` if that file does not exist); in each project where `.claude/autopilot/block-cap-set`
-exists, remove `CLAUDE_CODE_STOP_HOOK_BLOCK_CAP` from that project's `.claude/settings.local.json`; delete
-`~/.claude/hooks/autopilot-*`, `~/.claude/autopilot-usage`, `~/.claude/autopilot.conf`, `~/.claude/autopilot-remote.json`, `~/.claude/autopilot-remote/`,
-`~/.claude/autopilot-taint/` (taint records), `~/.claude/autopilot-daybase`, `~/.claude/autopilot-lastseen`, `~/.claude/autopilot-other`
-(markers the Stop hook writes), `~/.claude/autopilot-present` and `~/.claude/autopilot-five-cap` (only if you made them),
-`~/.claude/autopilot/` (approved and pending lessons), `~/.claude/autopilot-canary/` (sealed reviewer-canary files; normally removed
-after each round), `~/.claude/autopilot-pending/` (sure-start records), `~/.claude/autopilot-stopreq/` (your recorded switch-off requests) and `~/.claude/autopilot-week-stop` (only if you made it), the folders `~/.claude/autopilot-projects/`, `~/.claude/autopilot-runs/` and `~/.claude/autopilot-task-tokens/` (records the start helpers and hooks write) and `~/.claude/autopilot-untrusted/` (state moved out of projects at their first 2.3.0 start: it may hold your only copy of an old log, so look before deleting it). Everything under `~/.claude` is `$CLAUDE_CONFIG_DIR` when that is set. Project state
-(`.claude/autopilot/`, `autopilot-start-*` tags, `autopilot/*` branches) is left alone unless you ask
+
+1. `claude plugin uninstall autopilot@vobank` (and `/plugin uninstall autopilot-panel@vobank` /
+   `/plugin uninstall autopilot-remote@vobank` if you installed them, before removing the marketplace).
+2. Remove any `autopilot-stop.sh` entry from `hooks.Stop` in `~/.claude/settings.json`.
+3. Restore `statusLine` from `~/.claude/hooks/autopilot-statusline-orig.sh` (or delete `statusLine` if that file does
+   not exist).
+4. In each project where `.claude/autopilot/block-cap-set` exists, remove `CLAUDE_CODE_STOP_HOOK_BLOCK_CAP` from that
+   project's `.claude/settings.local.json`.
+5. Delete under `~/.claude` (that is `$CLAUDE_CONFIG_DIR` when it is set):
+- `hooks/autopilot-*`, `autopilot-usage`, `autopilot.conf`, `autopilot-remote.json`, `autopilot-remote/`
+- `autopilot-taint/` (taint records); `autopilot-daybase`, `autopilot-lastseen`, `autopilot-other` (markers the Stop
+  hook writes)
+- `autopilot-present`, `autopilot-five-cap` and `autopilot-week-stop` (only if you made them)
+- `autopilot/` (approved and pending lessons); `autopilot-canary/` (sealed reviewer-canary files; normally removed
+  after each round)
+- `autopilot-pending/` (sure-start records), `autopilot-stopreq/` (your recorded switch-off requests),
+  `autopilot-projects/`, `autopilot-runs/` and `autopilot-task-tokens/` (records the start helpers and hooks write)
+- `autopilot-untrusted/` (state moved out of projects at their first 2.3.0 start: it may hold your only copy of an old
+  log, so look before deleting it)
+
+Project state (`.claude/autopilot/`, `autopilot-start-*` tags, `autopilot/*` branches) is left alone unless you ask
 for it to be deleted.
 
 ## Development
