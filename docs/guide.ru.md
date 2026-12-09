@@ -599,16 +599,16 @@ run_recipe, ...) требует подтверждения, с пометкой 
 4. В каждом проекте, где есть `.claude/autopilot/block-cap-set`, удалите `CLAUDE_CODE_STOP_HOOK_BLOCK_CAP` из
    `.claude/settings.local.json` этого проекта.
 5. Удалите в `~/.claude` (это `$CLAUDE_CONFIG_DIR`, если он задан):
-- `hooks/autopilot-*`, `autopilot-usage`, `autopilot.conf`, `autopilot-remote.json`, `autopilot-remote/`
-- `autopilot-taint/` (записи заражения); `autopilot-daybase`, `autopilot-lastseen`, `autopilot-other` (метки, которые
-  пишет Stop-хук)
-- `autopilot-present`, `autopilot-five-cap` и `autopilot-week-stop` (только если вы их создавали)
-- `autopilot/` (одобренные и ожидающие уроки); `autopilot-canary/` (запечатанные файлы канарейки ревьюера; обычно
-  удаляются после каждого раунда)
-- `autopilot-pending/` (записи надёжного старта), `autopilot-stopreq/` (записанные просьбы выключить),
-  `autopilot-projects/`, `autopilot-runs/` и `autopilot-task-tokens/` (записи помощников старта и хуков)
-- `autopilot-untrusted/` (состояние, вынесенное из проектов при первом старте 2.3.0: там может лежать ваша
-  единственная копия старого журнала — посмотрите, прежде чем удалять)
+   - `hooks/autopilot-*`, `autopilot-usage`, `autopilot.conf`, `autopilot-remote.json`, `autopilot-remote/`
+   - `autopilot-taint/` (записи заражения); `autopilot-daybase`, `autopilot-lastseen`, `autopilot-other` (метки, которые
+     пишет Stop-хук)
+   - `autopilot-present`, `autopilot-five-cap` и `autopilot-week-stop` (только если вы их создавали)
+   - `autopilot/` (одобренные и ожидающие уроки); `autopilot-canary/` (запечатанные файлы канарейки ревьюера; обычно
+     удаляются после каждого раунда)
+   - `autopilot-pending/` (записи надёжного старта), `autopilot-stopreq/` (записанные просьбы выключить),
+     `autopilot-projects/`, `autopilot-runs/` и `autopilot-task-tokens/` (записи помощников старта и хуков)
+   - `autopilot-untrusted/` (состояние, вынесенное из проектов при первом старте 2.3.0: там может лежать ваша
+     единственная копия старого журнала — посмотрите, прежде чем удалять)
 
 Состояние проектов (`.claude/autopilot/`, теги `autopilot-start-*`, ветки `autopilot/*`) не трогается, пока вы не
 попросите его удалить.
