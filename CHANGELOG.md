@@ -11,6 +11,8 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions follo
 - Start: a project that is the home directory, a filesystem root or a parent of the home directory is refused with
   the way out (open the project's own folder) instead of starting without a rollback point. A project folder below
   a dotfiles repository at `~`, and a machine without git, still start without one, with the note.
+- The run file records the branch checked out at the start (`from=`; a continued run keeps it), so the review packet
+  names the branch to merge back into instead of guessing (two branches at the start commit gave a placeholder).
 - Review packet, branch mode: a "Review and merge" section names the branch the run started from (`git diff`,
   `git switch <yours>` · `git merge autopilot/…`, `git branch -d`), and Rollback offers going back to that branch
   before the `git reset --hard` (now marked as the last resort). With a "State before autopilot" snapshot it says how
