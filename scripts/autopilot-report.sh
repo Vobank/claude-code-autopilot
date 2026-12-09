@@ -562,7 +562,9 @@ section() { printf '\n## %s\n\n' "$1"; if [ -n "$2" ]; then bullets "$2"; else p
 tmp="$(mktemp "$d/.report.XXXXXX" 2>/dev/null)" || die "cannot create a file in $d"
 {
   printf '# %s\n\n' "$T_title"
-  printf '%s: `%s`' "$T_project" "$root"
+  # the path as Windows tools and the start script show it (C:/…), not the MSYS form (/c/…, /tmp/…)
+  proot="$root"; case "$(uname -s 2>/dev/null)" in MINGW*|MSYS*) [ "$root" != / ] && command -v cygpath >/dev/null 2>&1 && proot="$(cygpath -m "$root" 2>/dev/null)"; [ -n "$proot" ] || proot="$root" ;; esac
+  printf '%s: `%s`' "$T_project" "$proot"
   [ -n "$br" ] && printf ' · %s: `%s`' "$T_branch" "$br"
   printf ' · %s: %s\n' "$T_generated" "$(fmt "$now" '%Y-%m-%d %H:%M')"
   if [ -n "$wt" ]; then
