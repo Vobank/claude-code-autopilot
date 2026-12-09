@@ -948,7 +948,7 @@ case "$OUT" in *"line 1: five_hour_limit=85.5 is read as 85"*"line 3 is not key=
 doc_case; printf 'five_hour_limit=$(touch %s/pwned)\n' "$C" > "$CFG/autopilot.conf"; doc
 [ ! -e "$C/pwned" ] && dexpect "autopilot.conf content is never executed" 1 "is not a number" || bad "doctor conf injection" "command ran"
 # Orphaned flag.
-doc_case; rm "$CFG/projects/p/live-1.jsonl"; doc; dexpect "flag of a session with no transcript: orphaned, says no transcript" 1 "orphaned flag: no transcript of the owner session live-1 is found"
+doc_case; rm "$CFG/projects/p/live-1.jsonl"; doc; dexpect "flag of a session with no transcript: orphaned, says no transcript" 1 "orphaned flag: the owner session live-1 has no transcript under"
 doc_case; touch -t 202001010000 "$CFG/projects/p/live-1.jsonl"; doc; dexpect "flag of a session silent for long: orphaned" 1 "orphaned flag: the owner session live-1 has written nothing for over 30 min"
 printf 'stale_minutes=0\n' > "$CFG/autopilot.conf"; doc; dexpect "stale_minutes=0: never orphaned" 0 "stale_minutes=0: a run never counts as abandoned"
 doc_case; printf 'nonce=%s\n' "$NONCE" > "$A/on"; ago 120 "$A/log.md"; doc; dexpect "unclaimed flag with an old log: orphaned" 1 "orphaned flag without an owner session"

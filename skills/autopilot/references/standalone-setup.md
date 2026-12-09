@@ -89,7 +89,9 @@ Task mode (`/autopilot:task`) is not available standalone: it needs the plugin's
 
 cr=$'\r'; nl=$'\n'; tab=$'\t'; bom=$'\xef\xbb\xbf'   # bom: UTF-8 byte order mark (PowerShell 5.1 writes one)
 input=""
-[ -t 0 ] || IFS= read -r -d '' input || :   # builtin read up to EOF: no `cat` fork on every stop
+# builtin read up to EOF (no `cat` fork on every stop), at most 1 MiB: a runaway input would otherwise take minutes to
+# read byte by byte; the rest is drained unread (the session id and the fields the hook needs come first)
+[ -t 0 ] || { IFS= read -r -d '' -n 1048576 input && { if [ "${BASH_VERSINFO[0]:-3}" -ge 4 ]; then while IFS= read -r -N 262144 _; do :; done; else cat >/dev/null 2>&1; fi; }; } || :
 flat="${input//$cr/}"; flat="${flat//$nl/}"
 jstr() {   # jstr <key> -> R: string value of a JSON key, Windows "\\" turned into "/"
   local re="\"$1\"[[:space:]]*:[[:space:]]*\"([^\"]*)\"" v=""
