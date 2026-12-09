@@ -339,7 +339,8 @@ if [ "$hit" = 0 ]; then
   re="${lead}autopilot"
   if [ "$hit" = 0 ] && [[ $p =~ $re ]]; then
     after="${p:${#BASH_REMATCH[0]}}"
-    re="^${dur_en%\?}(${cap_en})?${send}"; [[ $after =~ $re ]] && hit=1
+    # without a verb the duration must end the whole prompt: "Autopilot for 2 hours. Then it stopped…" is a story
+    re="^${dur_en%\?}(${cap_en})?[[:space:]]*[.!]*[[:space:]]*$"; [[ $after =~ $re ]] && hit=1
   fi
 fi
 shopt -u nocasematch
@@ -382,7 +383,7 @@ if [ "$hit" = 0 ]; then
     done
     if [ -n "$ph" ]; then
       after="${q:${#ph}}"
-      re="^${dur_ru%\?}(${cap_ru})?[[:space:]]*([.!]+([[:space:]]|\$)|\$)"
+      re="^${dur_ru%\?}(${cap_ru})?[[:space:]]*[.!]*[[:space:]]*\$"   # the duration ends the whole prompt
       [[ $after =~ $re ]] && hit=1
     fi
   fi

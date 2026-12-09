@@ -668,10 +668,21 @@ tmp="$(mktemp "$d/.report.XXXXXX" 2>/dev/null)" || die "cannot create a file in 
       # Branch mode leaves the checkout on the run's branch: the non-destructive ways out come first (merge it into
       # the branch the run started from, or go back to that branch and keep the run's branch), the reset last.
       # The start branch: the one local branch besides autopilot/* that contains the start tag (as autopilot-deliver.sh).
-      # A start with uncommitted changes tagged the snapshot commit "State before autopilot" on the run's branch:
-      # the start branch then contains the snapshot's parent, and the switch back leaves those changes in the snapshot.
-      sref="refs/tags/$tag"; snap=0
-      if [ "$(gw_ log -1 --format=%s "refs/tags/$tag" 2>/dev/null)" = "State before autopilot" ] && gw_ rev-parse -q --verify "refs/tags/$tag^" >/dev/null 2>&1; then sref="refs/tags/$tag^"; snap=1; fi
+      # A start with uncommitted changes tagged its snapshot commit on the run's branch: "State before autopilot",
+      # with a "Staged before autopilot" commit under it when part of the changes was staged. The start branch
+      # contains the first commit below the snapshots (the base); the switch back leaves the changes in them, and
+      # cherry-picking base..tag brings all of them back.
+      sref="refs/tags/$tag"; snap=0; k=0
+      while [ "$k" -lt 3 ]; do
+        case "$(gw_ log -1 --format=%s "$sref" 2>/dev/null)" in
+          "State before autopilot"|"Staged before autopilot")
+            gw_ rev-parse -q --verify "$sref^" >/dev/null 2>&1 || break
+            sref="$sref^"; snap=1 ;;
+          *) break ;;
+        esac
+        k=$((k + 1))
+      done
+      sbase="$(gw_ rev-parse --short "$sref" 2>/dev/null)"
       # %(refname), not :short: a tag named like the branch would make it "heads/<name>", which git switch refuses
       obr="$(gw_ for-each-ref --format='%(refname)' --contains "$sref" refs/heads 2>/dev/null | sed 's|^refs/heads/||' | grep -v '^autopilot/')"
       [ -n "$obr" ] && [ "$(printf '%s\n' "$obr" | wc -l | tr -d ' ')" = 1 ] || obr=""
@@ -694,7 +705,7 @@ tmp="$(mktemp "$d/.report.XXXXXX" 2>/dev/null)" || die "cannot create a file in 
       # shellcheck disable=SC2059
       printf -- "- $T_switchback" "\`git switch $qobr\`"
       # shellcheck disable=SC2059
-      if [ "$snap" = 1 ]; then printf " — $T_snapnote\n" "$qtag"; else printf '\n'; fi
+      if [ "$snap" = 1 ] && [ -n "$sbase" ]; then sq "$sbase..$tag"; printf " — $T_snapnote\n" "$R"; else printf '\n'; fi
       printf -- '- '
     else
       printf '\n## %s\n\n' "$H_rollback"
