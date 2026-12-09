@@ -129,6 +129,10 @@ new_case; OUT="$(HOME="$H" CLAUDE_PROJECT_DIR="$P" PATH="$WED:$PATH" "$SH" "$HOO
 expect "empty stdin tolerated" continue "$ON"
 new_case; OUT="$(printf 'not json at all' | HOME="$H" CLAUDE_PROJECT_DIR="$P" PATH="$WED:$PATH" "$SH" "$HOOK")"; CODE=$?
 expect "garbage stdin tolerated" continue "$ON"
+# a runaway input (3 MB, over the 1 MiB read cap) is drained, not read byte by byte: the hook still answers, fast
+new_case; t0="$(date +%s)"; OUT="$(awk 'BEGIN{printf "{\"session_id\":\"\",\"x\":\""; for(i=0;i<3000;i++) printf "%01000d", 0; printf "\"}"}' | HOME="$H" CLAUDE_PROJECT_DIR="$P" PATH="$WED:$PATH" "$SH" "$HOOK")"; CODE=$?
+expect "a 3 MB stdin is capped and drained" continue "$ON"
+[ $(( $(date +%s) - t0 )) -le 20 ] && ok "a 3 MB stdin takes seconds, not minutes" || bad "big stdin" "took $(( $(date +%s) - t0 )) s"
 # The no-flag path (most stops of most sessions) runs no external command: with an empty PATH it still works.
 if "$SH" -c '[ -n "${EPOCHSECONDS:-}" ]' 2>/dev/null; then
   new_case; rm "$A/on"; mkdir -p "$C/nopath" "$H/.claude/autopilot-remote/inbox/np-1"; SHX="$(command -v "$SH")"
