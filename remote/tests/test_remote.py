@@ -841,6 +841,24 @@ process.stdout.write(JSON.stringify({ hidden: els.err.hidden, text: els.err.text
         self.assertLess(html.index('id="qrWeb"'), html.index('id="qrApp"'))   # browser code first, app code collapsed
         self.assertIn("<details", html)
 
+    def test_a_pairing_link_never_silently_replaces_a_saved_pairing(self):
+        # Review round 29: any page could link to http://<pc>:8787/#pair=X and replace the saved token unasked.
+        app = HERE.parent / "web" / "app.js"
+        out = run_node(
+            "const s=require('fs').readFileSync(process.argv[1],'utf8');"
+            "const f=s.slice(s.indexOf('function takePairingFromUrl()'), s.indexOf('\\nfunction showPair'));"
+            "let saved='', asked=0, answer=false;"
+            "const storage={set(v){saved=v;}}; const token=()=>saved; const t=k=>k;"
+            "const window={confirm(){asked++; return answer;}}; const history={replaceState(){}};"
+            "let location={hash:'', pathname:'/', search:''}; eval(f);"
+            "const A='a'.repeat(40), B='b'.repeat(40), r=[];"
+            "location.hash='#pair='+A; r.push(takePairingFromUrl(), saved===A, asked);"
+            "location.hash='#pair='+B; r.push(takePairingFromUrl(), saved===A, asked);"
+            "answer=true; location.hash='#pair='+B; r.push(takePairingFromUrl(), saved===B, asked);"
+            "process.stdout.write(JSON.stringify(r))",
+            app)
+        self.assertEqual(json.loads(out), [True, True, 0, False, True, 1, True, True, 2])
+
     def test_every_language_explains_a_waiting_stop(self):
         app = HERE.parent / "web" / "app.js"
         missing = json.loads(run_node(

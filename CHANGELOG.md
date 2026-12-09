@@ -16,6 +16,8 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions follo
   re-points the login autostart only from an installed plugin copy, never from a clone, a scratch copy or the tests
   (`AUTOPILOT_REMOTE_NO_AUTOSTART=1`); `stop` and `paused-user` are written as new files renamed into place (not
   through a hard link); security.md says what goes over plain HTTP and what the server reads and starts.
+- Phone web app: a `#pair=` link with another token no longer replaces a saved pairing unasked; it asks first (the
+  first pairing still needs no question). The Android app already asked.
 - The prompt hook also recognises a start without a verb when it carries a duration: "autopilot for 3 hours",
   «автопилот на 3 часа», «автопілот на 2 години» (the whole first sentence; "autopilot for the drone" or a bug report
   does not count). These forms were in the guide and the skill but were left to the model.
