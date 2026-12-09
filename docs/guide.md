@@ -12,9 +12,11 @@ Everything in detail. The [README](../README.md) is the short version.
   uncommitted changes to *tracked* files there as "State before autopilot", and tags the start
   `autopilot-start-YYYYMMDD-HHMM`; your own branch stays untouched. Everything after that is local
   commits only — it never pushes. Say `roll everything back` to return to the tag. With no repository it
-  runs `git init` locally (never in your home directory or a filesystem root), creates a `.gitignore` if
+  runs `git init` locally, creates a `.gitignore` if
   there is none and commits the project's files as the starting point (secrets stay untracked); without
-  git there is no rollback point. `.claude/autopilot/` (its state) is added to `.git/info/exclude`.
+  git there is no rollback point. It refuses to start when the project is your home directory, a filesystem root or
+  a folder above your home directory (no rollback point there, and any file below could change): open Claude Code in
+  the project's own folder instead. `.claude/autopilot/` (its state) is added to `.git/info/exclude`.
 - **Settings it edits.** `~/.claude/settings.json`: sets `statusLine` (an existing one is saved and still
   shown); its status-line script is copied to `~/.claude/hooks/`. The project's
   `.claude/settings.local.json`: sets `CLAUDE_CODE_STOP_HOOK_BLOCK_CAP` to `"1000"` (this project only),
@@ -157,7 +159,7 @@ agents, log): [docs/how-it-works.md](../docs/how-it-works.md).
 | Say | What happens |
 |---|---|
 | `enable autopilot` · `/autopilot:autopilot` | Starts. If a log exists, continues where it left off |
-| `autopilot for 3 hours` · `autopilot until 8 am` | Starts with a deadline; the hook switches it off on time |
+| `autopilot for 3 hours` · `autopilot until 8 am` | Starts with a deadline; the hook switches it off on time (a duration is read by the prompt hook, a clock time by Claude) |
 | `enable autopilot until 14% of the weekly limit` | Starts with a usage stop for this run: it switches off when the weekly limit reaches 14% (the daily budget is not applied to the run; the 70% weekly rule still is). Also with a deadline, in either order. Only right after the command; a start at or past the figure is refused |
 | Esc → `how much is left?` · `/autopilot:status` | Readiness %, hours left as a range, main remaining blocks, what waits for you, limits. Work continues |
 | `turn off autopilot` (also inside a short message: "great work, stop autopilot, I'm going to sleep"; the model reads it and decides, and if the hook refuses, it asks you for `/autopilot:stop`) · `/autopilot:stop` (a bare `stop`, `wait`, `pause`, `enough` or `halt` only pauses: autopilot stays on, the next message resumes; only the session running autopilot pauses or resumes it) | Saves, commits, and summarises: what was done, decisions to review, what waits for you. Also writes a review packet, `.claude/autopilot/report.md`: goal, readiness, commits since the start tag with diff totals, tests, decisions, limits, wall time and a ready-to-paste PR description. Only you can stop a run: if the model decides on its own that it is done and writes the stop file, that does not count and the work goes on, with one checked exception: `converged`, accepted only after a recorded nits-only strict review of this run (Convergence). |
@@ -575,8 +577,10 @@ watch get past it. See [SECURITY.md](../SECURITY.md) for the exact threat model.
 
 ## Limitations
 
-- Activation is decided by Claude from the skill description: very reliable, but an instruction, not a
-  lock. A wrong start is obvious ("Autopilot is on") and stoppable (Esc → stop).
+- Activation: an explicit command (`enable autopilot`, `/autopilot`, «включи автопилот», also with a duration such
+  as "for 3 hours" or "until 20% of the weekly limit") is recognised by a prompt hook, which holds the turn until the
+  start has run. Other phrasings, a clock time ("until 8 am") included, are left to Claude reading the skill
+  description: very reliable, but an instruction, not a lock. A wrong start is obvious ("Autopilot is on") and stoppable (Esc → stop).
 - Limit percentages reach the hook through `~/.claude/autopilot-usage`, which the terminal status line
   and the autopilot panel refresh (at least once a minute while they run), so a threshold may trigger one
   step late (72%). Without either (desktop app or VS Code without the panel) the data goes stale: when it

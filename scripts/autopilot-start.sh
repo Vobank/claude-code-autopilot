@@ -629,6 +629,13 @@ tagre='^autopilot-start-[0-9]{8}-[0-9]{4}(-[0-9]+)?$'
 if [ -n "$skipgit" ] && [ "$isolation" = worktree ] && ! { [ -f "$flag" ] && [ "$runmode" = branch ]; }; then
   refuse "isolation=worktree needs a usable git ($skipgit)" "isolation=worktree is set but git cannot be used here ($skipgit), so there is no safe place to work. Set isolation=branch in autopilot.conf (or fix git), then say \"enable autopilot\" again; autopilot did not start."
 fi
+# The project itself is the home directory, a filesystem root or a parent of the home directory: git is never set up
+# there, so there would be no rollback point, and an autonomous run could change any file below. Almost always an
+# accident (Claude Code opened in ~): refused with the way out. (A project folder below a dotfiles repository at ~ and a
+# machine without git still start without a rollback point, with the note below.)
+case "$skipgit" in "the project is the home directory or a filesystem root"|"the project is a parent of the home directory")
+  refuse "$skipgit: no rollback point" "Autopilot does not run in your home directory, a filesystem root or a folder above your home directory: git is never set up there, so there would be no way back, and an autonomous run could change any file in it. Open Claude Code in your project's own folder (or create one, e.g. mkdir my-project, and open it there) and say \"enable autopilot\" again; autopilot did not start and changed nothing." ;;
+esac
 if [ -n "$skipgit" ]; then
   mode=none; tell "git was skipped ($skipgit): there is no rollback point"; lognotes+=("git skipped: $skipgit")
 else
