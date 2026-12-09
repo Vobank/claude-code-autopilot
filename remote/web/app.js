@@ -1264,7 +1264,9 @@ async function api(path, body, retried) {
   // Every reply is signed by the computer over our nonce, the status and the body. Without that a listener on
   // plain-HTTP Wi-Fi could rewrite what is shown (a made-up "Waiting for you" item). A 401 is judged by its
   // own signed clock below, so a forged one can at worst show "pairing expired".
-  if (res.status !== 401 && !ArSign.verifyReply(token(), headers['X-AR-Nonce'], res.status, buf, res.headers.get('X-AR-Reply-Sig'))) {
+  // 401 and 429 come before the request is verified, so the server does not sign them (round 29): they only ever
+  // make the app show an error, never data, so they are taken unsigned.
+  if (res.status !== 401 && res.status !== 429 && !ArSign.verifyReply(token(), headers['X-AR-Nonce'], res.status, buf, res.headers.get('X-AR-Reply-Sig'))) {
     // No signature header at all, from a server that names no version or an older one: it predates signed
     // replies, so say "update the server" instead of "tampering". A signature that is present but wrong
     // (or a header stripped from a current server's reply) stays the tampering message. Either way nothing is shown.

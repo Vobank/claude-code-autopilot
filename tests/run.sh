@@ -1258,7 +1258,7 @@ Still open:
   chk "branch mode: merge into the start branch, named" "· \`git merge 'autopilot/x'\`"
   chk "branch mode: way back to the start branch before the reset" "- Back to your own branch without the run (the run's branch stays for later): \`git switch '"
   case "$rpt" in *"Back to your own branch"*"last resort): \`git reset --hard"*) ok "report: the switch back comes before the reset (last resort)" ;; *) bad "report: rollback order" "$rpt" ;; esac
-  case "$rpt" in *"<your branch>"*) bad "report: start branch" "not found (placeholder printed)" ;; *) ok "report: the start branch is found from the start tag" ;; esac
+  case "$rpt" in *"YOUR-BRANCH"*) bad "report: start branch" "not found (placeholder printed)" ;; *) ok "report: the start branch is found from the start tag" ;; esac
   hout="$("$SH" "$REPO/scripts/autopilot-report.sh" --help 2>&1)"; hrc=$?
   case "$hrc $hout" in "0 usage: autopilot-report.sh"*) ok "report --help: usage, not a project path" ;; *) bad "report --help" "$hrc $hout" ;; esac
   chk "files added since the tag are named" "- \`b.txt\`"
@@ -1286,8 +1286,20 @@ A CLI that converts CSV to JSON for data engineers.
   rep_case; gitq checkout -b autopilot/20200101-0000 "$TAG"; echo s >> "$P/a.txt"; gitq commit -am "State before autopilot"
   gitq tag autopilot-start-20200101-0000; echo w > "$P/w.txt"; gitq add w.txt; gitq commit -m work
   printf 'tag=autopilot-start-20200101-0000\nmode=branch\n' > "$A/run"; rep; rpt="$(cat "$A/report.md" 2>/dev/null)"
-  case "$rpt" in *"Back to your own branch"*"git switch '"*"State before autopilot"*"git cherry-pick -n 'autopilot-start-20200101-0000'"*"brings them back, staged"*) ok "report: snapshot start: switch back names the start branch and how to restore the snapshot" ;; *) bad "report: snapshot start" "$rpt" ;; esac
+  case "$rpt" in *"Back to your own branch"*"git switch '"*"State before autopilot"*"git cherry-pick -n '"*"..autopilot-start-20200101-0000'"*"brings them back, staged"*) ok "report: snapshot start: switch back names the start branch and how to restore the snapshot" ;; *) bad "report: snapshot start" "$rpt" ;; esac
   case "$rpt" in *"YOUR-BRANCH"*) bad "report: snapshot start branch" "placeholder printed" ;; *) ok "report: snapshot start: the start branch is found through the snapshot's parent" ;; esac
+  # two snapshot commits ("Staged before autopilot" under "State before autopilot"): the base is below both, and
+  # the printed range brings both back on the start branch without a conflict
+  rep_case; MB="$(git -C "$P" symbolic-ref --short HEAD 2>/dev/null)"; gitq checkout -b autopilot/20200101-0001 "$TAG"
+  echo staged >> "$P/a.txt"; gitq commit -am "Staged before autopilot"; echo unstaged >> "$P/a.txt"; gitq commit -am "State before autopilot"
+  gitq tag autopilot-start-20200101-0001; echo w > "$P/w.txt"; gitq add w.txt; gitq commit -m work
+  printf 'tag=autopilot-start-20200101-0001\nmode=branch\n' > "$A/run"; rep; rpt="$(cat "$A/report.md" 2>/dev/null)"
+  rng="$(printf '%s' "$rpt" | sed -n "s/.*git cherry-pick -n '\([^']*\)'.*/\1/p" | head -n 1)"
+  case "$rpt" in *"YOUR-BRANCH"*) bad "report: two snapshots" "start branch not found" ;; *) ok "report: two snapshot commits: the start branch is found below both" ;; esac
+  gitq checkout autopilot/x; gitq stash -u; gitq checkout -q "$(git -C "$P" for-each-ref --format='%(refname:short)' --contains "${rng%%..*}" refs/heads | grep -v '^autopilot/' | head -n 1)"
+  if [ -n "$rng" ] && git -C "$P" -c user.name=t -c user.email=t@t cherry-pick -n "$rng" >/dev/null 2>&1 && grep -q staged "$P/a.txt" && grep -q unstaged "$P/a.txt"; then
+    ok "report: two snapshot commits: the printed cherry-pick range brings both back"
+  else bad "report: two snapshots restore" "range '$rng'; a.txt: $(tr '\n' '|' < "$P/a.txt" 2>/dev/null)"; fi
   rep_case; printf '# Цель\nКонвертер CSV в JSON.\n\n# Планка\n- [x] работает\n- [ ] ошибки понятны\n\n# Сделано (сначала новое)\n- [x] Потоковая конвертация\n\n# Решения на проверку\n- Потоковый парсер\n\n# Ждёт вас\n- Опубликовать ветку\n' > "$A/log.md"
   rep; rpt="$(cat "$A/report.md")"
   case "$rpt" in *"# Отчёт автопилота"*"## Цель"*"Конвертер CSV в JSON."*"Планка: выполнено 1 из 2"*"- [x] Потоковая конвертация"*"## Решения на проверку"*"- Потоковый парсер"*"## Ждёт вас"*"- Опубликовать ветку"*"Описание для PR"*) ok "report: a Russian log gets Russian labels and its sections" ;; *) bad "report RU" "$rpt" ;; esac

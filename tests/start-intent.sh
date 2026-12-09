@@ -87,6 +87,8 @@ want_miss "no verb: a bug report"               'autopilot for 3 hours fails on 
 want_miss "no verb: Russian bug report"         'автопилот на 3 часа сломался'
 want_miss "no verb: a longer Russian word"      'автопилотный режим на 3 часа'
 want_miss "no verb: a question"                 'what does autopilot for 3 hours do?'
+want_miss "no verb: a story after the duration" 'Autopilot for 2 hours. Then it stopped at 70% and I do not know why.'
+want_miss "no verb: more lines after it"        $'autopilot for 3 hours\nlog: it ran fine'
 
 # deadline parsing: only right after the command (each check takes its own clock: the block may run late in a suite)
 untilof() { sed -n 's/^until=//p' "$(PEND)" 2>/dev/null; }
