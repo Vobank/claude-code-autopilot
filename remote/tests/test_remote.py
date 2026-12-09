@@ -15,6 +15,9 @@ import tempfile
 import threading
 import time
 import unittest
+
+# Servers started by these tests must never re-point the login autostart (HKCU Run, LaunchAgent, systemd).
+os.environ["AUTOPILOT_REMOTE_NO_AUTOSTART"] = "1"
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
@@ -873,6 +876,40 @@ class SignedReplies(ServerCase):
         self.assertTrue(h.get("X-AR-Reply-Sig"))
         self.assertNotIn("X-AR-Reply-Sig", self.req("GET", "/", sign=False)[2])
         self.assertNotIn("X-AR-Reply-Sig", self.req("GET", "/api/status", sign=False)[2])   # no nonce, nothing to sign over
+
+    def test_unverified_requests_never_get_a_signed_reply(self):
+        # Review round 29: a signed 204/401 for an unsigned request carrying the phone's nonce let a man in the
+        # middle drop a real POST /api/message and answer it with a reply the phone accepts as "sent".
+        nonce = secrets.token_hex(16)
+        status, _, h = self.req("OPTIONS", "/api/message", sign=False, headers={"X-AR-Nonce": nonce})
+        self.assertEqual(status, 204)
+        self.assertNotIn("X-AR-Reply-Sig", h)
+        status, _, h = self.req("POST", "/api/message", body={"text": "x"}, sign=False, headers={"X-AR-Nonce": nonce})
+        self.assertEqual(status, 401)
+        self.assertNotIn("X-AR-Reply-Sig", h)
+        status, _, h = self.req("GET", "/api/status", token="f" * 64, nonce=nonce)   # signed with a wrong token
+        self.assertEqual(status, 401)
+        self.assertNotIn("X-AR-Reply-Sig", h)
+
+
+class AutostartSafety(unittest.TestCase):
+    def test_only_an_installed_plugin_copy_refreshes_the_login_entry(self):
+        with tempfile.TemporaryDirectory() as d:
+            cfg = Path(d) / "cfg"
+            inst = cfg / "plugins" / "cache" / "vobank" / "autopilot-remote" / "server" / "autopilot_remote.py"
+            inst.parent.mkdir(parents=True)
+            inst.write_text("# copy\n", encoding="utf-8")
+            old = os.environ.get("CLAUDE_CONFIG_DIR")
+            os.environ["CLAUDE_CONFIG_DIR"] = str(cfg)
+            try:
+                self.assertTrue(ar._installed_copy(inst))
+                self.assertFalse(ar._installed_copy(Path(ar.__file__)))   # this clone or a scratch copy
+            finally:
+                if old is None:
+                    os.environ.pop("CLAUDE_CONFIG_DIR", None)
+                else:
+                    os.environ["CLAUDE_CONFIG_DIR"] = old
+        self.assertEqual(os.environ.get("AUTOPILOT_REMOTE_NO_AUTOSTART"), "1")   # every server these tests start
 
     @unittest.skipUnless(shutil.which("node"), "node not available")
     def test_phone_accepts_the_servers_signature_and_rejects_a_rewritten_reply(self):

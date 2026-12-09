@@ -1004,9 +1004,9 @@ class Project:
         with self.lock:
             self._running_owner()
             path = self.state / "stop"
-            if path.is_symlink():
+            if _linked(path):
                 raise ApiError(HTTPStatus.CONFLICT, "stop file is a link; refusing to write", "link")
-            path.write_text("stop=1\n", encoding="utf-8")
+            _write_private(path, "stop=1\n")   # a new file renamed over it: never written through a hard link
 
 
     def set_paused(self, pause: bool) -> None:
@@ -1014,9 +1014,9 @@ class Project:
             path = self.state / "paused-user"
             if pause:
                 self._running_owner()
-                if path.is_symlink():
+                if _linked(path):
                     raise ApiError(HTTPStatus.CONFLICT, "pause file is a link; refusing to write", "link")
-                path.write_text("paused=phone\n", encoding="utf-8")
+                _write_private(path, "paused=phone\n")
             elif path.is_symlink() or path.is_file():
                 path.unlink()
 
@@ -1285,7 +1285,9 @@ def make_handler(remote: Remote):
                 self.send_header(k, v)
             if self.path.startswith("/api/"):
                 nonce = self.headers.get("X-AR-Nonce", "") or ""
-                if re.fullmatch(r"[0-9a-f]{32}", nonce):
+                # Only a request whose signature was accepted gets a signed reply: a signature on an OPTIONS, 401,
+                # 404 or 429 would let a man in the middle answer a dropped request with a reply the phone trusts.
+                if getattr(self, "_ar_verified", False) and re.fullmatch(r"[0-9a-f]{32}", nonce):
                     self.send_header("X-AR-Reply-Sig", reply_signature(remote.token, nonce, int(status), body))
                 # The Android app runs the web app from its own files and calls this API cross-origin. Every
                 # API call needs a signature and there are no cookies, so a wildcard origin grants nothing.
@@ -1360,11 +1362,13 @@ def make_handler(remote: Remote):
 
         def _judge(self, body_sha: str, now: float) -> bool:
             if remote.verify(self.command, self.path, self.headers, body_sha, now):
+                self._ar_verified = True   # from here on, replies to this request are signed (see _send)
                 mark = getattr(self.server, "mark", None)
                 if mark:
                     mark(self.request, authed=True)   # a paired phone: never dropped for a newcomer
                 return True   # a valid signature is never throttled: only an attacker's guesses are
             if remote.signed_while_starting(self.command, self.path, self.headers, body_sha, now):
+                self._ar_verified = True   # signed with the token (only too early to accept): the phone may trust "retry"
                 self._send(HTTPStatus.SERVICE_UNAVAILABLE,
                            json.dumps({"error": "the server has just started; try again in a few seconds",
                                        "code": "just_started"}).encode(),
@@ -1581,6 +1585,16 @@ def _winreg():   # imported lazily: the module exists on Windows only (tests rep
     return winreg
 
 
+def _installed_copy(server: Path) -> bool:
+    """True when this server file lies inside Claude Code's plugin folder (<config>/plugins/), i.e. an installed copy."""
+    try:
+        cfg = Path(os.environ.get("CLAUDE_CONFIG_DIR") or (Path.home() / ".claude")).resolve()
+        server.resolve().relative_to(cfg / "plugins")
+        return True
+    except (ValueError, OSError):
+        return False
+
+
 def autostart(action: str, server: Path, home: Optional[Path] = None, system: Optional[str] = None) -> Tuple[bool, str]:
     """on / off / status / refresh for the login autostart. Returns (ok, message). refresh only re-points an existing
     entry (called at every server start) and is silent when there is none."""
@@ -1766,7 +1780,10 @@ def main(argv: Optional[List[str]] = None) -> int:
         return 1
     settings["token"] = token
     save_settings(settings)
-    autostart("refresh", Path(__file__))   # an existing login entry follows this file (a plugin update moves it)
+    # An existing login entry follows this file when a plugin update moves it, but only from an installed copy
+    # (<config>/plugins/...): a clone, a scratch copy or a test run must never re-point what starts at login.
+    if os.environ.get("AUTOPILOT_REMOTE_NO_AUTOSTART") != "1" and _installed_copy(Path(__file__)):
+        autostart("refresh", Path(__file__))
     host = settings.get("host") or ("127.0.0.1" if local else lan_address())
     try:
         origin = origin_for(host, port)

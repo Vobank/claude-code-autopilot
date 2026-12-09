@@ -44,8 +44,10 @@ Back to the [Autopilot Remote README](../README.md).
   are full, any connection that has not shown a valid signature, in whatever phase, and is older than 2 s is dropped
   for a newcomer. A connection with a valid signature is never dropped, so a few addresses holding slow or idle
   sockets cannot lock the phone out.
-- **Not encrypted — be aware.** Status, log text and your instructions travel as plain HTTP on the LAN and can
-  be read by someone sniffing the Wi-Fi. On networks you do not trust, use Tailscale (encrypted).
+- **Not encrypted — be aware.** Status, log text, your instructions and the session feed (your prompts and
+  Claude's replies from the transcript; secrets are redacted on a best-effort basis) travel as plain HTTP on the LAN
+  and can be read by someone sniffing the Wi-Fi. Replies are signed, so they cannot be changed unnoticed, and only
+  a request that carries a valid signature gets a signed reply. On networks you do not trust, use Tailscale (encrypted).
 - **Use the Android app rather than the browser on networks you do not control.** The browser's page code is not
   authenticated (see above). The Android app carries its
   own copy of the web app and keeps the token in its private storage; it only *calls* the computer's signed API.
@@ -69,8 +71,11 @@ Back to the [Autopilot Remote README](../README.md).
   session owner. The Stop hook delivers whole messages only, strictly in order (up to ~12000 characters per stop; from the first message that does not fit, all later ones wait for
   the next stop), keeps delivered ones as `.sent` until the next stop shows Claude saw them (sent again on each fresh turn otherwise, and only within a day of delivery) and drops a session's leftover messages once its autopilot is off. The server also removes the inbox of a session with no watched run once nothing in it has been touched for a week. Nothing inside the project is ever treated as a phone message, so a cloned repository cannot
   plant one; a linked `.claude` folder is ignored by the server and the hook.
-- **Narrow write surface:** the server writes only those message files and `stop` (in the projects you listed,
-  only while autopilot runs). It never runs commands and never reads other files.
+- **Narrow write surface:** the server writes only those message files, `stop` and `paused-user` (in the projects
+  you listed, only while autopilot runs; each as a new file renamed into place, never through a link). It reads the
+  watched projects' autopilot state, the session transcripts it shows, `autopilot.conf` and `autopilot-usage`;
+  the only programs it starts are the login-autostart tools (`reg` on Windows, `launchctl`, `systemctl --user`),
+  and only for `--autostart` or to re-point an entry from an installed plugin copy (never from a clone or a test).
 - **Decisions inbox:** approve / veto / explain are message files like any other (same limits and delivery). The
   server builds their text from a checked action, an id of the form `D-n` that exists in the log and your own
   note — never from log text, so a log entry cannot become words "from the user". The decision text it sends to
