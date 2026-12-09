@@ -34,7 +34,7 @@ Autopilot is on. To pause: Esc, then "stop". To switch off: "turn off autopilot"
 - **İnşa etmeden önce planlar.** Önce mimari ve kontrol edilebilir ölçütlerden oluşan yazılı bir çıta, ardından doğrulanmış dikey dilimler.
 - **İşini kanıtlar.** Her değişiklikte kalite kapılarınız, bağımsız bir gözden geçirici ve gerçekte nelerin çalıştırıldığını gösteren bir makbuz.
 - **Kodunuzu güvende tutar.** Geri alma etiketli kendi dalı, yalnızca yerel commit'ler, asla push yok.
-- **Sınırlarınıza saygı gösterir.** Belirlediğiniz 5 saatlik ve haftalık eşiklerde (varsayılan %70) ya da bir çalıştırma için verdiğiniz değerde durur.
+- **Sınırlarınıza saygı gösterir.** Belirlediğiniz 5 saatlik ve haftalık eşiklerde (varsayılan %70; haftalık eşik varsayılan olarak pazar günleri ve haftalık sıfırlamadan önceki son 24 saatte uygulanmaz) ya da bir çalıştırma için verdiğiniz değerde durur.
 
 ## Kurulum
 
@@ -51,7 +51,7 @@ mevcut ([install.sh / install.ps1](https://github.com/Vobank/claude-code-autopil
 İlk `enable autopilot` komutundan sonra `/autopilot:doctor` komutunu çalıştırın: limit verilerinin ve Stop hook'unun kurulu olduğunu kontrol eder ve her sorun için bir çözüm söyler. Durum satırı bir kez çalışana kadar henüz limit verisi olmadığına dair bir uyarı normaldir.
 
 **Gereksinimler:** Eklenti desteği olan Claude Code, bash (Windows'ta: [Git for Windows](https://git-scm.com/download/win)),
-geri alma noktası için git ve sınır kuralları için claude.ai Pro veya Max girişi. Windows, Linux ve macOS.
+geri alma noktası için git ve sınır kuralları için claude.ai Pro veya Max girişi. Windows, Linux ve macOS. Ana oturum Opus üzerinde çalışır (Sonnet ve Haiku da çalışır, daha zayıf); Fable veya Mythos üzerinde başlamaz — `/model opus` ile geçin.
 
 **2.2.x'ten yükseltme:** Daha önce çalıştırdığınız bir projedeki ilk başlatma bir kez reddedilir. Autopilot eski durumu kenara
 alır ve onu geri koyan tek bir komut yazdırır.
