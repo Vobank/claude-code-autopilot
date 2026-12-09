@@ -82,7 +82,8 @@ set, otherwise `~/.claude`.
      now: `mode=worktree` — run the worktree helper below (it returns the run's worktree); `mode=branch`
      — stay on its branch. `isolation=` applies to new runs.
    - Never run `git init` in the home directory or a filesystem root — if the project root is one of
-     those, skip git and note it in the log. The same goes for an enclosing repository: if
+     those (or a parent of the home directory), do not start: tell the user to open Claude Code in the
+     project's own folder. The same goes for an enclosing repository: if
      `git rev-parse --show-toplevel` is the home directory or a filesystem root (a dotfiles repo at
      `~`), do not branch, commit or reset in it — skip git and note it in the log.
    - No repository: `git init` (local only). Before the first commit create a `.gitignore` if there

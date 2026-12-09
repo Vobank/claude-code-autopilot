@@ -519,6 +519,9 @@ if [ "$foreign" = 0 ] && [ -f "$flag" ] && [ ! -L "$flag" ]; then
       [ -n "$past" ] && warn "the run's deadline has passed" "the hook switches it off at that session's next stop"
     elif [ -n "$idle" ]; then
       ok "autopilot is on, owned by session $owner: $idle — not orphaned$past"
+    elif [ -z "$(find "$cfgdir/projects" -name "$owner.jsonl" 2>/dev/null | head -n 1)" ]; then
+      # no transcript at all: the owner is not a session of this config folder (another CLAUDE_CONFIG_DIR, or gone)
+      fail "orphaned $what: no transcript of the owner session $owner is found under $cfgdir/projects (another config folder, or the session is gone)$past" "$orphanfix"
     else
       fail "orphaned $what: the owner session $owner has written nothing for over $stale min (crashed, closed or /clear)$past" "$orphanfix"
     fi

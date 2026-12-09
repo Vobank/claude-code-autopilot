@@ -944,7 +944,8 @@ case "$OUT" in *"line 1: five_hour_limit=85.5 is read as 85"*"line 3 is not key=
 doc_case; printf 'five_hour_limit=$(touch %s/pwned)\n' "$C" > "$CFG/autopilot.conf"; doc
 [ ! -e "$C/pwned" ] && dexpect "autopilot.conf content is never executed" 1 "is not a number" || bad "doctor conf injection" "command ran"
 # Orphaned flag.
-doc_case; rm "$CFG/projects/p/live-1.jsonl"; doc; dexpect "flag of a session that is gone: orphaned" 1 "orphaned flag: the owner session live-1 has written nothing for over 30 min"
+doc_case; rm "$CFG/projects/p/live-1.jsonl"; doc; dexpect "flag of a session with no transcript: orphaned, says no transcript" 1 "orphaned flag: no transcript of the owner session live-1 is found"
+doc_case; touch -t 202001010000 "$CFG/projects/p/live-1.jsonl"; doc; dexpect "flag of a session silent for long: orphaned" 1 "orphaned flag: the owner session live-1 has written nothing for over 30 min"
 printf 'stale_minutes=0\n' > "$CFG/autopilot.conf"; doc; dexpect "stale_minutes=0: never orphaned" 0 "stale_minutes=0: a run never counts as abandoned"
 doc_case; printf 'nonce=%s\n' "$NONCE" > "$A/on"; ago 120 "$A/log.md"; doc; dexpect "unclaimed flag with an old log: orphaned" 1 "orphaned flag without an owner session"
 touch "$A/log.md"; doc; dexpect "unclaimed flag with a fresh log: just started" 0 "no session has claimed the flag yet"
@@ -1254,6 +1255,8 @@ Still open:
   chk "branch mode: way back to the start branch before the reset" "- Back to your own branch without the run (the run's branch stays for later): \`git switch '"
   case "$rpt" in *"Back to your own branch"*"last resort): \`git reset --hard"*) ok "report: the switch back comes before the reset (last resort)" ;; *) bad "report: rollback order" "$rpt" ;; esac
   case "$rpt" in *"<your branch>"*) bad "report: start branch" "not found (placeholder printed)" ;; *) ok "report: the start branch is found from the start tag" ;; esac
+  hout="$("$SH" "$REPO/scripts/autopilot-report.sh" --help 2>&1)"; hrc=$?
+  case "$hrc $hout" in "0 usage: autopilot-report.sh"*) ok "report --help: usage, not a project path" ;; *) bad "report --help" "$hrc $hout" ;; esac
   chk "files added since the tag are named" "- \`b.txt\`"
   chk "ready-to-paste PR description" "~~~markdown
 ## Summary

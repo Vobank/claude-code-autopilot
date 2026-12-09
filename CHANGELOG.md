@@ -8,6 +8,9 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions follo
 
 - The marketplace installs fresh-web 0.1.2 (same code as 0.1.1, whose release did not publish; 0.1.2 also ships the
   MCPB bundle for Claude Desktop).
+- Start: a project that is the home directory, a filesystem root or a parent of the home directory is refused with
+  the way out (open the project's own folder) instead of starting without a rollback point. A project folder below
+  a dotfiles repository at `~`, and a machine without git, still start without one, with the note.
 - Review packet, branch mode: a "Review and merge" section names the branch the run started from (`git diff`,
   `git switch <yours>` · `git merge autopilot/…`, `git branch -d`), and Rollback offers going back to that branch
   before the `git reset --hard` (now marked as the last resort). With a "State before autopilot" snapshot it says how

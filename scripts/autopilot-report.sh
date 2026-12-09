@@ -107,6 +107,10 @@ confcat() {   # confcat [config folder, default $cfgdir] [autopilot.conf path, d
   done <<< "$rev"
   printf '%s' "$emit"
 }
+case "${1:-}" in
+  -h|--help) echo "usage: autopilot-report.sh [project dir]   writes <project>/.claude/autopilot/report.md and prints its path"; exit 0 ;;
+  -*) echo "usage: autopilot-report.sh [project dir] (unknown option: $1)" >&2; exit 2 ;;
+esac
 root="${1:-${CLAUDE_PROJECT_DIR:-$PWD}}"; root="${root%/}"; [ -n "$root" ] || root="/"
 d="$root/.claude/autopilot"; log="$d/log.md"; arch="$d/archive.md"; out="$d/report.md"
 die() { printf 'autopilot-report: %s\n' "$1" >&2; exit 1; }
