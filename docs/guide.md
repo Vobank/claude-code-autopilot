@@ -504,7 +504,10 @@ See `scripts/autopilot-lessons.sh`.
   are never committed; they are listed under "Waiting for you"), then tags `autopilot-start-…`. Your
   original branch is untouched; your uncommitted work is preserved as the first commit of the autopilot
   branch. Each step afterwards is its own local commit of only the files autopilot changed (never
-  `git add -A`). Autopilot never runs `git init` in your home directory or a filesystem root.
+  `git add -A`). Autopilot never runs `git init` in your home directory or a filesystem root. When the run ends, the
+  review packet names the ways out, non-destructive first: merge the run's branch into the branch you started from
+  (`git switch <yours>` · `git merge autopilot/…`), or go back to your branch and keep the run's branch for later; a
+  `git reset --hard` to the start tag is the last resort.
 - **Isolation (opt-in).** With `isolation=worktree` autopilot leaves your checkout alone — no branch
   switch, no commit of your changes — and works in a git worktree of its own next to the project,
   `<project>-autopilot-YYYYMMDD-HHMM` on the branch `autopilot/YYYYMMDD-HHMM` (started from your last commit),
