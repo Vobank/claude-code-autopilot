@@ -38,6 +38,7 @@ const I18N = {
     pending: '{n} message(s) waiting for the next step', waiting: 'Waiting for you ({n})',
     connected: 'connected', offline: 'no connection', unauthorized: 'pairing expired',
     updated: 'updated {t}', repairHint: 'This computer no longer accepts the app: scan its pairing code again.',
+    pairReplace: 'This link pairs the app with a computer again and replaces the current pairing. Only accept it if you just scanned or copied this computer\'s pairing code yourself.',
     restarting: 'The computer just restarted the server: try again in a few seconds.',
     pairOther: 'Pair with another computer', wakeInfo: 'Turn on PC from anywhere: vobank-wake', wakeOpen: 'Computer off? Turn it on', none: '—', noProjects: 'No projects. Start the server with --project <folder>.',
     offHint: 'Autopilot is off here. Use Remote Control in the Claude app to talk to an idle session.',
@@ -91,6 +92,7 @@ const I18N = {
     pause: 'Пауза', resume: 'Продолжить', pausedBadge: 'на паузе', pausedHint: 'На паузе. Продолжить можно здесь или любым сообщением на компьютере.', pauseSent: 'Пауза запрошена. Автопилот доделает текущий шаг и будет ждать.', resumeSent: 'Пауза снята. Если Claude простаивает, напишите любое сообщение на компьютере.',
     pending: 'Ждут следующего шага: {n}', waiting: 'Ждёт вас ({n})',
     connected: 'на связи', offline: 'нет связи', unauthorized: 'нужно заново подключить',
+    pairReplace: 'Эта ссылка заново подключает приложение к компьютеру и заменяет текущее подключение. Соглашайтесь, только если вы сами только что отсканировали или скопировали код подключения этого компьютера.',
     updated: 'обновлено {t}', repairHint: 'Компьютер больше не принимает приложение: отсканируйте его код сопряжения заново.',
     restarting: 'На компьютере только что перезапустился сервер: попробуйте через несколько секунд.',
     pairOther: 'Подключить другой компьютер', wakeInfo: 'Включить ПК откуда угодно: vobank-wake', wakeOpen: 'Компьютер выключен? Включить', none: '—', noProjects: 'Нет проектов. Запустите сервер с --project <папка>.',
@@ -1188,6 +1190,13 @@ const clock = epoch => new Date(epoch * 1000).toLocaleString(lang, { weekday: 's
 function takePairingFromUrl() {
   const m = /[#&]pair=([A-Za-z0-9_-]{32,128})/.exec(location.hash);
   if (!m) return false;
+  // A link with another token would silently replace the pairing (login CSRF: any page can link here). With a
+  // pairing already saved, ask first; the first pairing needs no question (the user just scanned the code).
+  const cur = token();
+  if (cur && cur !== m[1] && !window.confirm(t('pairReplace'))) {
+    history.replaceState(null, '', location.pathname + location.search);   // drop the offered token, keep ?api=
+    return false;
+  }
   storage.set(m[1]);
   history.replaceState(null, '', location.pathname + location.search);   // drop the token, keep ?api=
   return true;
