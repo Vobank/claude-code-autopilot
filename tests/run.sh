@@ -1250,6 +1250,10 @@ Still open:
   chk "limits used" "5-hour: 42% (resets "
   chk "wall time from the tag's date" "total: 2 h 0"
   chk "rollback tag (single-quoted) and added files" "\`git reset --hard '$TAG'\` — only after review."
+  chk "branch mode: merge into the start branch, named" "· \`git merge 'autopilot/x'\`"
+  chk "branch mode: way back to the start branch before the reset" "- Back to your own branch without the run (the run's branch stays for later): \`git switch '"
+  case "$rpt" in *"Back to your own branch"*"last resort): \`git reset --hard"*) ok "report: the switch back comes before the reset (last resort)" ;; *) bad "report: rollback order" "$rpt" ;; esac
+  case "$rpt" in *"<your branch>"*) bad "report: start branch" "not found (placeholder printed)" ;; *) ok "report: the start branch is found from the start tag" ;; esac
   chk "files added since the tag are named" "- \`b.txt\`"
   chk "ready-to-paste PR description" "~~~markdown
 ## Summary

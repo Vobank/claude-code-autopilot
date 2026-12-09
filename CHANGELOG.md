@@ -8,6 +8,10 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions follo
 
 - The marketplace installs fresh-web 0.1.2 (same code as 0.1.1, whose release did not publish; 0.1.2 also ships the
   MCPB bundle for Claude Desktop).
+- Review packet, branch mode: a "Review and merge" section names the branch the run started from (`git diff`,
+  `git switch <yours>` · `git merge autopilot/…`, `git branch -d`), and Rollback offers going back to that branch
+  before the `git reset --hard` (now marked as the last resort). With a "State before autopilot" snapshot it says how
+  to bring those uncommitted changes back.
 
 ## [2.3.2] — 2026-12-08
 
