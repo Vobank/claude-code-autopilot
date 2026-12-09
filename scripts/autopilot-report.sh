@@ -112,6 +112,11 @@ case "${1:-}" in
   -*) echo "usage: autopilot-report.sh [project dir] (unknown option: $1)" >&2; exit 2 ;;
 esac
 root="${1:-${CLAUDE_PROJECT_DIR:-$PWD}}"; root="${root%/}"; [ -n "$root" ] || root="/"
+# droot: the path as shown in the packet, as Windows tools and the start script show it (C:/…), not /c/… or /tmp/…
+droot="$root"
+case "$(uname -s 2>/dev/null)" in MINGW*|MSYS*|CYGWIN*)
+  [ "$root" != / ] && command -v cygpath >/dev/null 2>&1 && { wr="$(cygpath -m "$root" 2>/dev/null)"; [ -n "$wr" ] && droot="$wr"; } ;;
+esac
 d="$root/.claude/autopilot"; log="$d/log.md"; arch="$d/archive.md"; out="$d/report.md"
 die() { printf 'autopilot-report: %s\n' "$1" >&2; exit 1; }
 
@@ -375,7 +380,7 @@ if [ "$lang" = ru ]; then
   T_norollback="Прогон не менял вашу копию, сбрасывать нечего. Ветки прогона нет (слита или удалена?), отказываться тоже не от чего."
   T_untouched="Автопилот работал в своей рабочей копии (git worktree); ваша копия %s не менялась. Ничего не сливается автоматически."
   T_review="Посмотреть"; T_merge="Слить: в своей копии"; T_mergenote="(свои незакоммиченные изменения сначала закоммитьте или уберите в stash)"
-  T_yourbr="<ваша ветка>"; T_snapnote="Ваши незакоммиченные изменения на момент старта — в первом коммите прогона «State before autopilot» (\`git cherry-pick -n %s\` вернёт их).";  T_switchback="Вернуться на свою ветку без прогона (ветка прогона остаётся на потом): %s"; T_cleanup="Убрать после слияния"; T_discard="Ваша копия не менялась, сбрасывать нечего. Отказаться от прогона: %s — это удалит работу прогона, только после проверки."; T_and="и"
+  T_yourbr="ВАША-ВЕТКА"; T_snapnote="Ваши незакоммиченные изменения на момент старта — в первом коммите прогона «State before autopilot» (\`git cherry-pick -n %s\` вернёт их в рабочую копию, подготовленными к коммиту).";  T_switchback="Вернуться на свою ветку без прогона (ветка прогона остаётся на потом): %s"; T_cleanup="Убрать после слияния"; T_discard="Ваша копия не менялась, сбрасывать нечего. Отказаться от прогона: %s — это удалит работу прогона, только после проверки."; T_and="и"
 else
   T_title="Autopilot review packet"; T_project="Project"; T_branch="Branch"; T_generated="Generated"
   H_goal="Goal"; H_ready="Readiness and bar"; H_done="What was done (newest first)"; H_commits="Commits since"
@@ -402,7 +407,7 @@ else
   T_norollback="Your checkout was never changed by the run, so there is nothing to reset. The run's branch is gone (merged or deleted?), so there is nothing to discard either."
   T_untouched="Autopilot worked in its own git worktree; your checkout %s was not touched. Nothing is merged automatically."
   T_review="Review"; T_merge="Merge: in your checkout"; T_mergenote="(commit or stash your own uncommitted changes first)"
-  T_yourbr="<your branch>"; T_snapnote="Your uncommitted changes from before the start are in the run's first commit \"State before autopilot\" (\`git cherry-pick -n %s\` brings them back).";  T_switchback="Back to your own branch without the run (the run's branch stays for later): %s"; T_cleanup="Clean up after merging"; T_discard="Your checkout was never changed, so there is nothing to reset. To discard the run instead: %s — this deletes the run's work; only after review."; T_and="and"
+  T_yourbr="YOUR-BRANCH"; T_snapnote="Your uncommitted changes from before the start are in the run's first commit \"State before autopilot\" (\`git cherry-pick -n %s\` brings them back, staged).";  T_switchback="Back to your own branch without the run (the run's branch stays for later): %s"; T_cleanup="Clean up after merging"; T_discard="Your checkout was never changed, so there is nothing to reset. To discard the run instead: %s — this deletes the run's work; only after review."; T_and="and"
 fi
 fmt() { date -d "@$1" "+$2" 2>/dev/null || date -r "$1" "+$2" 2>/dev/null; }
 dur() {   # dur <seconds> -> R: "2 h 05 min" / "1 d 3 h" / "7 min"
@@ -562,9 +567,7 @@ section() { printf '\n## %s\n\n' "$1"; if [ -n "$2" ]; then bullets "$2"; else p
 tmp="$(mktemp "$d/.report.XXXXXX" 2>/dev/null)" || die "cannot create a file in $d"
 {
   printf '# %s\n\n' "$T_title"
-  # the path as Windows tools and the start script show it (C:/…), not the MSYS form (/c/…, /tmp/…)
-  proot="$root"; case "$(uname -s 2>/dev/null)" in MINGW*|MSYS*) [ "$root" != / ] && command -v cygpath >/dev/null 2>&1 && proot="$(cygpath -m "$root" 2>/dev/null)"; [ -n "$proot" ] || proot="$root" ;; esac
-  printf '%s: `%s`' "$T_project" "$proot"
+  printf '%s: `%s`' "$T_project" "$droot"
   [ -n "$br" ] && printf ' · %s: `%s`' "$T_branch" "$br"
   printf ' · %s: %s\n' "$T_generated" "$(fmt "$now" '%Y-%m-%d %H:%M')"
   if [ -n "$wt" ]; then
@@ -640,7 +643,7 @@ tmp="$(mktemp "$d/.report.XXXXXX" 2>/dev/null)" || die "cannot create a file in 
     sq "${wfrom:-HEAD}...$wbr"; qrange="$R"; sq "$wbr"; qbr="$R"; sq "$wt"; qwt="$R"
     printf '\n## %s\n\n' "$H_merge"
     # shellcheck disable=SC2059
-    printf "$T_untouched\n\n" "\`$root\`"
+    printf "$T_untouched\n\n" "\`$droot\`"
     printf -- '- %s: `git diff %s`%s\n' "$T_review" "$qrange" "$( [ "$wtok" = 1 ] && printf ' · `%s`' "$wt")"
     printf -- '- %s `git merge %s` %s\n' "$T_merge" "$qbr" "$T_mergenote"
     # The run's own worktree only (also a missing one: git then forgets just that registration) — never a global
@@ -669,9 +672,10 @@ tmp="$(mktemp "$d/.report.XXXXXX" 2>/dev/null)" || die "cannot create a file in 
       # the start branch then contains the snapshot's parent, and the switch back leaves those changes in the snapshot.
       sref="refs/tags/$tag"; snap=0
       if [ "$(gw_ log -1 --format=%s "refs/tags/$tag" 2>/dev/null)" = "State before autopilot" ] && gw_ rev-parse -q --verify "refs/tags/$tag^" >/dev/null 2>&1; then sref="refs/tags/$tag^"; snap=1; fi
-      obr="$(gw_ for-each-ref --format='%(refname:short)' --contains "$sref" refs/heads 2>/dev/null | grep -v '^autopilot/')"
+      # %(refname), not :short: a tag named like the branch would make it "heads/<name>", which git switch refuses
+      obr="$(gw_ for-each-ref --format='%(refname)' --contains "$sref" refs/heads 2>/dev/null | sed 's|^refs/heads/||' | grep -v '^autopilot/')"
       [ -n "$obr" ] && [ "$(printf '%s\n' "$obr" | wc -l | tr -d ' ')" = 1 ] || obr=""
-      case "$obr" in -*|*[!A-Za-z0-9/_.-]*) obr="" ;; esac
+      case "$obr" in -*|*[[:cntrl:]]*) obr="" ;; esac   # any other name is safe: sq quotes it
       sq "$br"; qbr="$R"
       if [ -n "$obr" ]; then sq "$obr"; qobr="$R"; else qobr="$T_yourbr"; fi
       printf '\n## %s\n\n' "$H_merge"
@@ -682,7 +686,7 @@ tmp="$(mktemp "$d/.report.XXXXXX" 2>/dev/null)" || die "cannot create a file in 
       # shellcheck disable=SC2059
       printf -- "- $T_switchback" "\`git switch $qobr\`"
       # shellcheck disable=SC2059
-      if [ "$snap" = 1 ]; then printf " $T_snapnote\n" "$qtag"; else printf '\n'; fi
+      if [ "$snap" = 1 ]; then printf " — $T_snapnote\n" "$qtag"; else printf '\n'; fi
       printf -- '- '
     else
       printf '\n## %s\n\n' "$H_rollback"

@@ -282,6 +282,30 @@ cleanup() {   # remove only our own lock, then the folders this call created if 
   [ "$dpre" = 0 ] && rmdir "$d" 2>/dev/null; [ "$cpre" = 0 ] && rmdir "$root/.claude" 2>/dev/null
   return 0
 }
+isroot() {   # a filesystem root; the drive-letter forms (/c, C:) only on Windows shells, /w is an ordinary folder elsewhere
+  case "$1" in /) return 0 ;; esac
+  case "$(uname -s 2>/dev/null)" in
+    MINGW*|MSYS*|CYGWIN*) case "$1" in /[A-Za-z]|/[A-Za-z]/|[A-Za-z]:|[A-Za-z]:/|/mnt/[A-Za-z]|/mnt/[A-Za-z]/|/cygdrive/[A-Za-z]|/cygdrive/[A-Za-z]/) return 0 ;; esac ;;
+    Linux*) case "$1" in /mnt/[A-Za-z]|/mnt/[A-Za-z]/) grep -qi microsoft /proc/version 2>/dev/null && return 0 ;; esac ;;   # WSL drives
+  esac
+  return 1
+}
+# The project itself is the home directory, a filesystem root or a parent of the home directory: git is never set up
+# there, so there would be no rollback point, and an autonomous run could change any file below. Almost always an
+# accident (Claude Code opened in ~): refused before anything is written or asked (limits), with the way out. (A project
+# folder below a dotfiles repository at ~ and a machine without git still start without a rollback point, with a note.)
+homeroot=""
+if isroot "$root" || { [ -n "${HOME:-}" ] && [ "$root" -ef "$HOME" ]; }; then homeroot="the project is the home directory or a filesystem root"
+elif [ -n "${HOME:-}" ]; then
+  for hd in "$HOME" "$(CDPATH= cd -- "$HOME" 2>/dev/null && pwd -P)"; do
+    [ -n "$hd" ] || continue
+    while :; do
+      if [ "$hd" -ef "$root" ]; then homeroot="the project is a parent of the home directory"; break 2; fi
+      hn="$(dirname -- "$hd")"; { [ "$hn" = "$hd" ] || [ "$hn" = . ]; } && break; hd="$hn"
+    done
+  done
+fi
+[ -z "$homeroot" ] || refuse "$homeroot: no rollback point" "Autopilot does not run in your home directory, a filesystem root or a folder above your home directory: git is never set up there, so there would be no way back, and an autonomous run could change any file in it. Open Claude Code in your project's own folder (or create one, e.g. mkdir my-project, and open it there) and say \"enable autopilot\" again; autopilot did not start and changed nothing."
 trap cleanup EXIT
 mkdir -p "$d" 2>/dev/null || die "cannot create '$d'"
 busy() { refuse "another start is running in this project right now" "Another autopilot start is running here at this moment; wait a few seconds and say \"enable autopilot\" again."; }
@@ -521,14 +545,6 @@ fi
 
 # ---- 4. git ----
 ts=""; tag=""; branch=""; mode=branch; workin="$root"; verdict=STARTED
-isroot() {   # a filesystem root; the drive-letter forms (/c, C:) only on Windows shells, /w is an ordinary folder elsewhere
-  case "$1" in /) return 0 ;; esac
-  case "$(uname -s 2>/dev/null)" in
-    MINGW*|MSYS*|CYGWIN*) case "$1" in /[A-Za-z]|/[A-Za-z]/|[A-Za-z]:|[A-Za-z]:/|/mnt/[A-Za-z]|/mnt/[A-Za-z]/|/cygdrive/[A-Za-z]|/cygdrive/[A-Za-z]/) return 0 ;; esac ;;
-    Linux*) case "$1" in /mnt/[A-Za-z]|/mnt/[A-Za-z]/) grep -qi microsoft /proc/version 2>/dev/null && return 0 ;; esac ;;   # WSL drives
-  esac
-  return 1
-}
 skipgit=""
 if [ "$havegit" = 0 ]; then skipgit="git is not installed"
 elif isroot "$root" || { [ -n "${HOME:-}" ] && [ "$root" -ef "$HOME" ]; }; then skipgit="the project is the home directory or a filesystem root"
@@ -629,13 +645,6 @@ tagre='^autopilot-start-[0-9]{8}-[0-9]{4}(-[0-9]+)?$'
 if [ -n "$skipgit" ] && [ "$isolation" = worktree ] && ! { [ -f "$flag" ] && [ "$runmode" = branch ]; }; then
   refuse "isolation=worktree needs a usable git ($skipgit)" "isolation=worktree is set but git cannot be used here ($skipgit), so there is no safe place to work. Set isolation=branch in autopilot.conf (or fix git), then say \"enable autopilot\" again; autopilot did not start."
 fi
-# The project itself is the home directory, a filesystem root or a parent of the home directory: git is never set up
-# there, so there would be no rollback point, and an autonomous run could change any file below. Almost always an
-# accident (Claude Code opened in ~): refused with the way out. (A project folder below a dotfiles repository at ~ and a
-# machine without git still start without a rollback point, with the note below.)
-case "$skipgit" in "the project is the home directory or a filesystem root"|"the project is a parent of the home directory")
-  refuse "$skipgit: no rollback point" "Autopilot does not run in your home directory, a filesystem root or a folder above your home directory: git is never set up there, so there would be no way back, and an autonomous run could change any file in it. Open Claude Code in your project's own folder (or create one, e.g. mkdir my-project, and open it there) and say \"enable autopilot\" again; autopilot did not start and changed nothing." ;;
-esac
 if [ -n "$skipgit" ]; then
   mode=none; tell "git was skipped ($skipgit): there is no rollback point"; lognotes+=("git skipped: $skipgit")
 else

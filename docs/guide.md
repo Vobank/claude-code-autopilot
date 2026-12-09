@@ -622,16 +622,16 @@ Say `remove autopilot completely` (the steps live in
 4. In each project where `.claude/autopilot/block-cap-set` exists, remove `CLAUDE_CODE_STOP_HOOK_BLOCK_CAP` from that
    project's `.claude/settings.local.json`.
 5. Delete under `~/.claude` (that is `$CLAUDE_CONFIG_DIR` when it is set):
-- `hooks/autopilot-*`, `autopilot-usage`, `autopilot.conf`, `autopilot-remote.json`, `autopilot-remote/`
-- `autopilot-taint/` (taint records); `autopilot-daybase`, `autopilot-lastseen`, `autopilot-other` (markers the Stop
-  hook writes)
-- `autopilot-present`, `autopilot-five-cap` and `autopilot-week-stop` (only if you made them)
-- `autopilot/` (approved and pending lessons); `autopilot-canary/` (sealed reviewer-canary files; normally removed
-  after each round)
-- `autopilot-pending/` (sure-start records), `autopilot-stopreq/` (your recorded switch-off requests),
-  `autopilot-projects/`, `autopilot-runs/` and `autopilot-task-tokens/` (records the start helpers and hooks write)
-- `autopilot-untrusted/` (state moved out of projects at their first 2.3.0 start: it may hold your only copy of an old
-  log, so look before deleting it)
+   - `hooks/autopilot-*`, `autopilot-usage`, `autopilot.conf`, `autopilot-remote.json`, `autopilot-remote/`
+   - `autopilot-taint/` (taint records); `autopilot-daybase`, `autopilot-lastseen`, `autopilot-other` (markers the Stop
+     hook writes)
+   - `autopilot-present`, `autopilot-five-cap` and `autopilot-week-stop` (only if you made them)
+   - `autopilot/` (approved and pending lessons); `autopilot-canary/` (sealed reviewer-canary files; normally removed
+     after each round)
+   - `autopilot-pending/` (sure-start records), `autopilot-stopreq/` (your recorded switch-off requests),
+     `autopilot-projects/`, `autopilot-runs/` and `autopilot-task-tokens/` (records the start helpers and hooks write)
+   - `autopilot-untrusted/` (state moved out of projects at their first 2.3.0 start: it may hold your only copy of an old
+     log, so look before deleting it)
 
 Project state (`.claude/autopilot/`, `autopilot-start-*` tags, `autopilot/*` branches) is left alone unless you ask
 for it to be deleted.
