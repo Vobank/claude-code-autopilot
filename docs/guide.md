@@ -159,7 +159,7 @@ agents, log): [docs/how-it-works.md](../docs/how-it-works.md).
 | Say | What happens |
 |---|---|
 | `enable autopilot` · `/autopilot:autopilot` | Starts. If a log exists, continues where it left off |
-| `enable autopilot for 3 hours` · `autopilot until 8 am` | Starts with a deadline; the hook switches it off on time. With a verb and a duration ("enable autopilot for 3 hours") the prompt hook catches it for sure; a bare "autopilot for 3 hours" or a clock time is left to Claude |
+| `autopilot for 3 hours` · `enable autopilot for 3 hours` · `autopilot until 8 am` | Starts with a deadline; the hook switches it off on time. A duration (with or without "enable") is caught by the prompt hook for sure; a clock time ("until 8 am") is left to Claude |
 | `enable autopilot until 14% of the weekly limit` | Starts with a usage stop for this run: it switches off when the weekly limit reaches 14% (the daily budget is not applied to the run; the 70% weekly rule still is). Also with a deadline, in either order. Only right after the command; a start at or past the figure is refused |
 | Esc → `how much is left?` · `/autopilot:status` | Readiness %, hours left as a range, main remaining blocks, what waits for you, limits. Work continues |
 | `turn off autopilot` (also inside a short message: "great work, stop autopilot, I'm going to sleep"; the model reads it and decides, and if the hook refuses, it asks you for `/autopilot:stop`) · `/autopilot:stop` (a bare `stop`, `wait`, `pause`, `enough` or `halt` only pauses: autopilot stays on, the next message resumes; only the session running autopilot pauses or resumes it) | Saves, commits, and summarises: what was done, decisions to review, what waits for you. Also writes a review packet, `.claude/autopilot/report.md`: goal, readiness, commits since the start tag with diff totals, tests, decisions, limits, wall time and a ready-to-paste PR description. Only you can stop a run: if the model decides on its own that it is done and writes the stop file, that does not count and the work goes on, with one checked exception: `converged`, accepted only after a recorded nits-only strict review of this run (Convergence). |
@@ -578,7 +578,7 @@ watch get past it. See [SECURITY.md](../SECURITY.md) for the exact threat model.
 ## Limitations
 
 - Activation: an explicit command (`enable autopilot`, `/autopilot`, «включи автопилот», also with a duration such
-  as "for 3 hours" or "until 20% of the weekly limit") is recognised by a prompt hook, which holds the turn until the
+  as "for 3 hours" or "until 20% of the weekly limit", and "autopilot for 3 hours" without a verb) is recognised by a prompt hook, which holds the turn until the
   start has run. Other phrasings, a clock time ("until 8 am") included, are left to Claude reading the skill
   description: very reliable, but an instruction, not a lock. A wrong start is obvious ("Autopilot is on") and stoppable (Esc → stop).
 - Limit percentages reach the hook through `~/.claude/autopilot-usage`, which the terminal status line

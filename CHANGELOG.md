@@ -11,6 +11,9 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions follo
 - Start: a project that is the home directory, a filesystem root or a parent of the home directory is refused with
   the way out (open the project's own folder) instead of starting without a rollback point. A project folder below
   a dotfiles repository at `~`, and a machine without git, still start without one, with the note.
+- The prompt hook also recognises a start without a verb when it carries a duration: "autopilot for 3 hours",
+  «автопилот на 3 часа», «автопілот на 2 години» (the whole first sentence; "autopilot for the drone" or a bug report
+  does not count). These forms were in the guide and the skill but were left to the model.
 - The run file records the branch checked out at the start (`from=`; a continued run keeps it), so the review packet
   names the branch to merge back into instead of guessing (two branches at the start commit gave a placeholder).
 - Review packet, branch mode: a "Review and merge" section names the branch the run started from (`git diff`,
