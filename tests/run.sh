@@ -1261,6 +1261,17 @@ Still open:
   case "$rpt" in *"<your branch>"*) bad "report: start branch" "not found (placeholder printed)" ;; *) ok "report: the start branch is found from the start tag" ;; esac
   hout="$("$SH" "$REPO/scripts/autopilot-report.sh" --help 2>&1)"; hrc=$?
   case "$hrc $hout" in "0 usage: autopilot-report.sh"*) ok "report --help: usage, not a project path" ;; *) bad "report --help" "$hrc $hout" ;; esac
+  # two branches at the start commit: the guess gives up (a placeholder that is no shell redirect); from= in the run file decides
+  rep_case; gitq branch side "$TAG"; rep; rpt="$(cat "$A/report.md" 2>/dev/null)"
+  case "$rpt" in *"git switch YOUR-BRANCH"*) ok "report: two candidate start branches: the YOUR-BRANCH placeholder" ;; *) bad "report: ambiguous start branch" "$rpt" ;; esac
+  gitq branch -m autopilot/x "autopilot/${TAG#autopilot-start-}"; printf 'tag=%s\nmode=branch\nfrom=side\n' "$TAG" > "$A/run"; rep; rpt="$(cat "$A/report.md" 2>/dev/null)"
+  case "$rpt" in *"Back to your own branch"*"git switch 'side'"*) ok "report: from= in the run file names the start branch" ;; *) bad "report: from=" "$rpt" ;; esac
+  # the start tag on a "State before autopilot" snapshot: the start branch contains its parent; the note says how to get the changes back
+  rep_case; gitq checkout -b autopilot/20200101-0000 "$TAG"; echo s >> "$P/a.txt"; gitq commit -am "State before autopilot"
+  gitq tag autopilot-start-20200101-0000; echo w > "$P/w.txt"; gitq add w.txt; gitq commit -m work
+  printf 'tag=autopilot-start-20200101-0000\nmode=branch\n' > "$A/run"; rep; rpt="$(cat "$A/report.md" 2>/dev/null)"
+  case "$rpt" in *"Back to your own branch"*"git switch '"*"State before autopilot"*"git cherry-pick -n 'autopilot-start-20200101-0000'"*"brings them back, staged"*) ok "report: snapshot start: switch back names the start branch and how to restore the snapshot" ;; *) bad "report: snapshot start" "$rpt" ;; esac
+  case "$rpt" in *"YOUR-BRANCH"*) bad "report: snapshot start branch" "placeholder printed" ;; *) ok "report: snapshot start: the start branch is found through the snapshot's parent" ;; esac
   chk "files added since the tag are named" "- \`b.txt\`"
   chk "ready-to-paste PR description" "~~~markdown
 ## Summary
