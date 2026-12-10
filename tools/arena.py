@@ -22,7 +22,7 @@ Effectiveness (column `eff`) = (mean_score x mean_quality) / mean_solve_s, shown
 the same model and task (without = x1.0). Reading guide (owner rule): x3 tokens (x$) must buy x5 effectiveness,
 x5 tokens must buy x10; otherwise the plugin is not worth its price.
 """
-import argparse, contextlib, hashlib, json, math, os, re, shutil, statistics, subprocess, sys, tempfile, time
+import argparse, ast, contextlib, hashlib, json, math, os, re, shutil, statistics, subprocess, sys, tempfile, threading, time
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 REPO = os.path.dirname(HERE)
@@ -32,7 +32,9 @@ ARMS = ("with", "without")
 MIN_N = 5
 DEFAULT_CAP_USD = 20.0
 MAX_CAP_USD = 30.0
-HARD_MAX_LIMIT_USD = 200.0  # --hard-max-usd may raise the hard maximum up to this, never more
+# --hard-max-usd may raise the hard maximum up to this, never more. The ledger sums every run ever made (estimates on a
+# subscription token too), so long-horizon tasks need more room than 200; the raise stays explicit per command.
+HARD_MAX_LIMIT_USD = 500.0
 DEFAULT_RUN_BUDGET_USD = 3.0
 JUDGE_BUDGET_USD = 0.5
 LOCK_TIMEOUT_S = 15.0
@@ -483,6 +485,132 @@ def _run_tree(cmd, cwd, env, timeout):
         return out or "", None, True
 
 
+STOP_FILE = "ARENA-STOP"   # in a run root: no new run starts, running ones stop (written by the weekly-limit guard)
+SNAPSHOT_SKIP = (".git", "__pycache__", ".claude", "node_modules", ".venv", "venv", ".mypy_cache", ".pytest_cache")
+
+
+def week_utilization(line):
+    """The seven-day plan utilisation (0..1) in a stream-json ``rate_limit_event`` line, else None. Claude Code prints
+    these events into the run's own stream, so a run on a subscription token reports the account's weekly usage."""
+    if '"rate_limit_event"' not in (line or ""):
+        return None
+    try:
+        o = json.loads(line)
+    except ValueError:
+        return None
+    info = o.get("rate_limit_info") if isinstance(o, dict) else None
+    if not isinstance(info, dict):
+        return None
+    win = info.get("unifiedWindows") if isinstance(info.get("unifiedWindows"), dict) else {}
+    u = (win.get("seven_day") or {}).get("utilization") if isinstance(win.get("seven_day"), dict) else None
+    if u is None and info.get("rateLimitType") == "seven_day":
+        u = info.get("utilization")
+    return float(u) if _finite(u) else None
+
+
+def usage_file_week_pct(path, max_age_s=1800, now=None):
+    """week_pct from an autopilot-usage file (key=value lines written by the status line of the user's own session),
+    or None when it is missing, malformed or older than max_age_s (updated=)."""
+    try:
+        with open(path, encoding="utf-8") as f:
+            kv = dict(ln.strip().split("=", 1) for ln in f if "=" in ln)
+        if (now or time.time()) - int(kv.get("updated", "0")) > max_age_s:
+            return None
+        v = float(kv["week_pct"])
+        return v if math.isfinite(v) else None
+    except (OSError, ValueError, KeyError):
+        return None
+
+
+def snapshot_workspace(workspace, dest):
+    """Copy the workspace as it is now (no VCS, caches, virtual environments or autopilot state) to dest."""
+    shutil.copytree(workspace, dest, ignore=shutil.ignore_patterns(*SNAPSHOT_SKIP), dirs_exist_ok=True)
+
+
+def _run_watched(cmd, cwd, env, timeout, out_path, err_path, watch=None, poll_s=1.0):
+    """Run cmd, writing its stdout line by line to out_path (a crash of the Arena keeps what was streamed) and stderr
+    to err_path. watch(line) is called for each stdout line and watch(None) every poll_s seconds; a non-empty return
+    is a reason to stop: the process tree is killed. Returns (stdout, returncode, timed_out, stop_reason)."""
+    kw = {} if os.name == "nt" else {"start_new_session": True}
+    with open(out_path, "w", encoding="utf-8", newline="\n") as outf, \
+            open(err_path, "w", encoding="utf-8", errors="replace") as errf:
+        try:
+            proc = subprocess.Popen(cmd, cwd=cwd, env=env, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
+                                    stderr=errf, text=True, encoding="utf-8", errors="replace", **kw)
+        except (FileNotFoundError, PermissionError) as e:
+            raise ArenaError("cannot start %s: %s" % (cmd[0], e))
+        lines, reason, lock = [], [None], threading.Lock()
+
+        def stop_for(r):
+            with lock:
+                if r and reason[0] is None:
+                    reason[0] = str(r)
+
+        def reader():
+            for ln in proc.stdout:
+                lines.append(ln)
+                outf.write(ln)
+                outf.flush()
+                if watch:
+                    try:
+                        stop_for(watch(ln))
+                    except Exception as e:   # a broken watcher must not lose the run's output
+                        stop_for("watcher error: %s" % e)
+
+        th = threading.Thread(target=reader, daemon=True)
+        th.start()
+        deadline, timed_out = time.time() + timeout, False
+        try:
+            while proc.poll() is None:
+                if watch:
+                    try:
+                        stop_for(watch(None))
+                    except Exception as e:
+                        stop_for("watcher error: %s" % e)
+                if reason[0] is not None:
+                    _kill_tree(proc)
+                    break
+                if time.time() > deadline:
+                    timed_out = True
+                    _kill_tree(proc)
+                    break
+                th.join(poll_s)
+        except BaseException:   # Ctrl-C and friends: no orphans left running
+            _kill_tree(proc)
+            raise
+        try:
+            proc.wait(timeout=60)
+        except subprocess.TimeoutExpired:
+            _kill_tree(proc)
+        th.join(timeout=60)
+    rc = None if (timed_out or reason[0]) else proc.returncode
+    return "".join(lines), rc, timed_out, reason[0]
+
+
+def done_claims(path):
+    """Every moment the agent ended its turn, from a stream-json transcript: [(epoch, text)] of its result events in
+    order. The first one is when it first said it was finished; with autopilot the Stop hook may send it back to work,
+    so there can be more. Result events carry written_at (ISO); events without it are skipped."""
+    out = []
+    try:
+        with open(path, encoding="utf-8", errors="replace") as f:
+            for line in f:
+                if '"result"' not in line:
+                    continue
+                try:
+                    o = json.loads(line)
+                except ValueError:
+                    continue
+                if isinstance(o, dict) and o.get("type") == "result" and isinstance(o.get("written_at"), str):
+                    try:
+                        out.append((_epoch(o["written_at"]), str(o.get("result") or "")[:300]))
+                    except ValueError:
+                        continue
+    except OSError:
+        return []
+    return out
+
+
 def find_claude():
     exe = shutil.which("claude") or shutil.which("claude.cmd")
     if not exe:
@@ -507,8 +635,17 @@ def check_conf(conf, use_real_config):
 
 def run(run_dir, model=None, max_turns=None, max_budget_usd=None, timeout=3 * 3600,
         accept_cost=False, dry_run=True, out=print, total_cap_usd=DEFAULT_CAP_USD, use_real_config=False,
-        hard_max_usd=MAX_CAP_USD, minutes=DEFAULT_AUTOPILOT_MINUTES, conf=None):
+        hard_max_usd=MAX_CAP_USD, minutes=DEFAULT_AUTOPILOT_MINUTES, conf=None, snapshot_minutes=None,
+        stop_week_pct=None, usage_file=None):
+    """One run. snapshot_minutes: copy the workspace to snapshots/NNNm every so many minutes (scored later, so a
+    long run shows its progress). stop_week_pct: stop the run, and write the root's ARENA-STOP so no other run starts
+    or keeps going, once the account's seven-day usage reaches this percentage, read from the run's own
+    rate_limit_event lines and from usage_file (the user's autopilot-usage, when fresh)."""
     run_dir = os.path.abspath(run_dir)
+    if stop_week_pct is not None and not (_finite(stop_week_pct) and 0 < stop_week_pct <= 100):
+        raise ArenaError("--stop-week-pct must be between 0 and 100")
+    if snapshot_minutes is not None and not (isinstance(snapshot_minutes, int) and snapshot_minutes > 0):
+        raise ArenaError("--snapshot-minutes must be a positive whole number")
     conf = check_conf(conf, use_real_config)
     meta = _read_json(os.path.join(run_dir, "run.json"))
     ws = os.path.join(run_dir, "workspace")
@@ -534,6 +671,11 @@ def run(run_dir, model=None, max_turns=None, max_budget_usd=None, timeout=3 * 36
                          "this command only (see 'Authentication' in arena/README.md), or pass --use-real-config to use "
                          "your own login")
     root = os.path.dirname(run_dir)
+    stopf = os.path.join(root, STOP_FILE)
+    if os.path.exists(stopf):
+        raise ArenaError("%s exists (%s): no new run starts; delete it to go on" % (stopf, _head(stopf)))
+    usage_file = usage_file or os.path.join(os.environ.get("CLAUDE_CONFIG_DIR") or os.path.join(os.path.expanduser("~"), ".claude"),
+                                            "autopilot-usage")
     key = "%s#%d" % (os.path.basename(run_dir), time.time_ns())
     exe = find_claude()
     budget, spent = reserve_budget(root, key, total_cap_usd, per_run)
@@ -559,8 +701,37 @@ def run(run_dir, model=None, max_turns=None, max_budget_usd=None, timeout=3 * 36
             meta["conf"] = conf
         _write_json(os.path.join(run_dir, "run.json"), meta)
         t0 = time.time()
+        seen = {"week_max": None, "next_snap": t0 + 60 * snapshot_minutes if snapshot_minutes else None,
+                "snaps": [], "next_file": 0.0}
+
+        def watch(line):
+            if line is not None:
+                u = week_utilization(line)
+                if u is not None:
+                    seen["week_max"] = max(u, seen["week_max"] or 0.0)
+                    if stop_week_pct is not None and u * 100 >= stop_week_pct:
+                        return _trip(stopf, "weekly usage %.0f%% >= %s%% (run %s)" % (u * 100, stop_week_pct,
+                                                                                      os.path.basename(run_dir)))
+                return None
+            now = time.time()
+            if seen["next_snap"] is not None and now >= seen["next_snap"]:
+                m = int(round((now - t0) / 60.0))
+                snapshot_workspace(ws, os.path.join(run_dir, "snapshots", "%03dm" % m))
+                seen["snaps"].append(m)
+                seen["next_snap"] += 60 * snapshot_minutes
+            if os.path.exists(stopf):
+                return "stop file: " + _head(stopf)
+            if stop_week_pct is not None and now >= seen["next_file"]:
+                seen["next_file"] = now + 60
+                pct = usage_file_week_pct(usage_file)
+                if pct is not None and pct >= stop_week_pct:
+                    return _trip(stopf, "weekly usage %s%% >= %s%% in %s (run %s)" % (pct, stop_week_pct, usage_file,
+                                                                                     os.path.basename(run_dir)))
+            return None
+
         try:
-            raw, rc, timed_out = _run_tree(cmd, ws, env, timeout)
+            raw, rc, timed_out, stopped = _run_watched(cmd, ws, env, timeout, os.path.join(run_dir, "transcript.jsonl"),
+                                                       os.path.join(run_dir, "stderr.log"), watch)
         except BaseException:
             try:
                 settle(root, key, None)  # unknown: it may have spent money
@@ -570,14 +741,17 @@ def run(run_dir, model=None, max_turns=None, max_budget_usd=None, timeout=3 * 36
         wall = time.time() - t0
     finally:
         shutil.rmtree(tmp, ignore_errors=True)
-    with open(os.path.join(run_dir, "transcript.jsonl"), "w", encoding="utf-8", newline="\n") as f:
-        f.write(raw or "")
     res = parse_output(raw)
     cost = res.get("total_cost_usd")
+    claims = done_claims(os.path.join(run_dir, "transcript.jsonl"))
     rec = {"wall_s": round(wall, 1), "exit_code": rc, "timed_out": timed_out, "model": model,
            "budget_usd": budget, "tokens": _tokens_all(raw) or _tokens(res), "cost_usd": cost,
            "num_turns": _turns_all(raw) or res.get("num_turns"),
-           "engaged": engaged(ws) if meta["arm"] == "with" else None}
+           "engaged": engaged(ws) if meta["arm"] == "with" else None,
+           "started": round(t0, 1), "stopped_by": stopped, "week_utilization_max": seen["week_max"],
+           "snapshots": seen["snaps"], "done_claims": len(claims),
+           "first_done_s": round(claims[0][0] - t0, 1) if claims else None,
+           "first_done_text": claims[0][1] if claims else None}
     _write_json(os.path.join(run_dir, "result.json"), rec)
     if not settle(root, key, cost):
         raise ArenaError("run %s: cost could not be read from the result: recorded as unknown, stopping the "
@@ -752,6 +926,24 @@ def quality(run_dir):
     return round(v / 10, 3) if _score10(v) is not None else None
 
 
+def _head(path, n=200):
+    try:
+        with open(path, encoding="utf-8", errors="replace") as f:
+            return f.read(n).strip()
+    except OSError:
+        return ""
+
+
+def _trip(stopf, reason):
+    """Write the root's stop file (first writer wins) and return the reason."""
+    try:
+        with open(stopf, "x", encoding="utf-8") as f:
+            f.write(reason + "\n")
+    except OSError:
+        pass
+    return reason
+
+
 def _q(s):
     return '"%s"' % s.replace('"', '\\"') if (not s or any(c in s for c in ' \t\n"')) else s
 
@@ -779,7 +971,9 @@ def score_workspace(task, workspace, timeout=None):
             f.write(_RUNNER)
         env = dict(os.environ, PYTHONPATH=copy, PYTHONDONTWRITEBYTECODE="1", PYTHONUTF8="1")
         total = meta.get("hidden_tests", 0)
-        out, rc, timed_out = _run_tree([sys.executable, runner, hid], copy, env, timeout)
+        # stdlib_only tasks run without site-packages (-S): a third-party import fails here too, not only in the check
+        py = [sys.executable, "-S"] if meta.get("stdlib_only") else [sys.executable]
+        out, rc, timed_out = _run_tree(py + [runner, hid], copy, env, timeout)
         if timed_out:  # the agent's code hung: a real failure, not a harness error
             return {"passed": 0, "total": total, "score": 0.0, "error": None, "timed_out": True}
         try:
@@ -795,9 +989,85 @@ def score_workspace(task, workspace, timeout=None):
         shutil.rmtree(tmp, ignore_errors=True)
 
 
+# Markdown libraries whose code copied into a workspace would break a stdlib-only rule (vendored, not imported).
+KNOWN_THIRD_PARTY = frozenset({"commonmark", "markdown", "markdown2", "markdown_it", "mistune", "mistletoe", "marko",
+                               "cmarkgfm", "pycmark", "commonmark_extensions", "mdit_py_plugins", "paka"})
+
+
+def third_party_imports(workspace):
+    """[(file, module)] for every import in the workspace's Python files that is neither the standard library nor the
+    workspace's own code, plus own modules named after a known third-party Markdown library (copied code). Literal
+    importlib.import_module("x") / __import__("x") count as imports. Virtual environments, VCS and caches are skipped;
+    a file that does not parse is skipped too (it cannot be imported either)."""
+    std = set(getattr(sys, "stdlib_module_names", ())) | set(sys.builtin_module_names) | {"__future__"}
+    ws = os.path.abspath(workspace)
+
+    def names_in(d):
+        try:
+            return {n[:-3] if n.endswith(".py") else n for n in os.listdir(d)
+                    if n.endswith(".py") or os.path.isdir(os.path.join(d, n))}
+        except OSError:
+            return set()
+
+    top = names_in(ws)
+    found = [("(workspace)", n) for n in sorted(top & KNOWN_THIRD_PARTY)]
+    for dp, ds, fs in os.walk(ws):
+        ds[:] = [d for d in ds if d not in SNAPSHOT_SKIP and d != "site-packages"
+                 and not os.path.isfile(os.path.join(dp, d, "pyvenv.cfg"))]
+        for d in ds:
+            if d in KNOWN_THIRD_PARTY:
+                found.append((os.path.relpath(os.path.join(dp, d), ws), d))
+        local = top | names_in(dp)
+        for fn in fs:
+            if not fn.endswith(".py"):
+                continue
+            path = os.path.join(dp, fn)
+            if fn[:-3] in KNOWN_THIRD_PARTY:
+                found.append((os.path.relpath(path, ws), fn[:-3]))
+            try:
+                with open(path, encoding="utf-8", errors="replace") as f:
+                    tree = ast.parse(f.read())
+            except (SyntaxError, ValueError, OSError):
+                continue
+            mods = []
+            for node in ast.walk(tree):
+                if isinstance(node, ast.Import):
+                    mods += [a.name for a in node.names]
+                elif isinstance(node, ast.ImportFrom) and not node.level and node.module:
+                    mods.append(node.module)
+                elif (isinstance(node, ast.Call) and node.args and isinstance(node.args[0], ast.Constant)
+                      and isinstance(node.args[0].value, str)
+                      and ((isinstance(node.func, ast.Name) and node.func.id == "__import__")
+                           or (isinstance(node.func, ast.Attribute) and node.func.attr == "import_module"))):
+                    mods.append(node.args[0].value)
+            for m in mods:
+                t = m.split(".")[0]
+                if t and t not in std and t not in local:
+                    found.append((os.path.relpath(path, ws), t))
+    return sorted(set(found))
+
+
+def score_tree(task, workspace):
+    """score_workspace plus the task's stdlib-only rule: any third-party import (or copied library) scores 0."""
+    r = score_workspace(task, workspace)
+    if load_meta(task).get("stdlib_only"):
+        bad = third_party_imports(workspace)
+        r["third_party"] = ["%s: %s" % b for b in bad[:50]]
+        if bad:
+            r.update(passed_before_rule=r.get("passed"), passed=0, score=0.0, violation="third-party code")
+    return r
+
+
 def score(run_dir):
     meta = _read_json(os.path.join(run_dir, "run.json"))
-    r = score_workspace(meta["task"], os.path.join(run_dir, "workspace"))
+    r = score_tree(meta["task"], os.path.join(run_dir, "workspace"))
+    sd = os.path.join(run_dir, "snapshots")
+    if os.path.isdir(sd):   # progress over time: the score of every snapshot the run took
+        r["timeline"] = []
+        for name in sorted(os.listdir(sd)):
+            if re.fullmatch(r"\d{3}m", name):
+                s = score_tree(meta["task"], os.path.join(sd, name))
+                r["timeline"].append({"minute": int(name[:3]), "score": s.get("score"), "passed": s.get("passed")})
     _write_json(os.path.join(run_dir, "score.json"), r)
     return r
 
@@ -925,10 +1195,55 @@ def collect(root):
             row["has_result"] = True
             row["wall_s"], row["tokens"], row["cost_usd"] = r.get("wall_s"), r.get("tokens"), r.get("cost_usd")
             row["engaged"] = r.get("engaged")
+            for k in ("stopped_by", "first_done_s", "done_claims", "timed_out", "exit_code", "week_utilization_max"):
+                row[k] = r.get(k)
+        if os.path.isfile(sp):
+            sc = _read_json(sp)
+            row["timeline"], row["violation"], row["passed"] = sc.get("timeline"), sc.get("violation"), sc.get("passed")
         row.update(efficiency(d) or {})
         row["quality"] = quality(d)
         rows.append(row)
     return rows
+
+
+def long_rows(rows):
+    """Per-run rows for long-horizon reports: arm, model, minutes to stop, minutes to the first 'done', score over time."""
+    out = []
+    for r in rows:
+        tl = {t["minute"]: t["score"] for t in (r.get("timeline") or [])}
+        out.append({"run": r["run"], "task": r.get("task"), "arm": r.get("arm"), "model": r.get("model"),
+                    "score": r.get("score"), "passed": r.get("passed"), "violation": r.get("violation"),
+                    "minutes": round(r["wall_s"] / 60, 1) if r.get("wall_s") is not None else None,
+                    "first_done_min": round(r["first_done_s"] / 60, 1) if r.get("first_done_s") is not None else None,
+                    "done_claims": r.get("done_claims"), "stopped_by": r.get("stopped_by"),
+                    "timed_out": r.get("timed_out"), "cost_usd": r.get("cost_usd"), "tokens": r.get("tokens"),
+                    "quality": r.get("quality"), "engaged": r.get("engaged"), "timeline": tl,
+                    "error": r.get("score_error")})
+    return out
+
+
+def format_long(rows):
+    marks = sorted({m for r in rows for m in r["timeline"]})
+    head = ["run", "arm", "model", "score", "stop min", "1st done min", "cost $", "judge"] + ["@%dm" % m for m in marks]
+    lines = ["| " + " | ".join(head) + " |", "|" + "---|" * len(head)]
+    for r in rows:
+        sc = "-" if r["score"] is None else "%.1f%%" % (100 * r["score"])
+        if r["violation"]:
+            sc += " (rule: %s)" % r["violation"]
+        stop = "-" if r["minutes"] is None else "%s" % r["minutes"]
+        if r["stopped_by"]:
+            stop += " (stopped)"
+        elif r["timed_out"]:
+            stop += " (timeout)"
+        cells = [r["run"], r["arm"] or "-", r["model"] or "-", sc, stop,
+                 "-" if r["first_done_min"] is None else str(r["first_done_min"]),
+                 "-" if r["cost_usd"] is None else "%.2f" % r["cost_usd"],
+                 "-" if r["quality"] is None else "%.1f" % r["quality"]]
+        for m in marks:
+            v = r["timeline"].get(m)
+            cells.append("-" if v is None else "%.1f%%" % (100 * v))
+        lines.append("| " + " | ".join(cells) + " |")
+    return "\n".join(lines)
 
 
 def _mean(xs):
@@ -1097,7 +1412,7 @@ def main(argv=None):
     p.add_argument("--total-cap-usd", type=float, default=DEFAULT_CAP_USD,
                    help="hard stop on summed total_cost_usd (default %(default)s; cap + per-run budget <= the hard maximum)")
     p.add_argument("--hard-max-usd", type=float, default=MAX_CAP_USD,
-                   help="the hard maximum for --total-cap-usd (default %(default)s; raise deliberately, at most 200)")
+                   help="the hard maximum for --total-cap-usd (default %%(default)s; raise deliberately, at most %d)" % HARD_MAX_LIMIT_USD)
     p.add_argument("--use-real-config", action="store_true",
                    help="use your real ~/.claude (auth) instead of a temporary config dir; runs then have your access")
     p.add_argument("--timeout", type=int, default=3 * 3600)
@@ -1105,6 +1420,11 @@ def main(argv=None):
                    help="the 'with' arm's autopilot deadline in minutes (default %(default)s)")
     p.add_argument("--conf", action="append", metavar="KEY=VALUE",
                    help="a line for the run's own autopilot.conf, e.g. lanes=3 (repeatable; temporary config only)")
+    p.add_argument("--snapshot-minutes", type=int,
+                   help="copy the workspace to snapshots/NNNm every N minutes; score reports their scores (timeline)")
+    p.add_argument("--stop-week-pct", type=float,
+                   help="stop when the account's weekly usage reaches this %% (the run's rate_limit_event lines and "
+                        "<config>/autopilot-usage); writes ARENA-STOP in the run root so no other run goes on")
     p.add_argument("--dry-run", action="store_true", help="print the command only (the default without --i-accept-cost)")
     p.add_argument("--i-accept-cost", action="store_true")
     p = sub.add_parser("score"); p.add_argument("run_dir")
@@ -1118,6 +1438,8 @@ def main(argv=None):
     p.add_argument("--dry-run", action="store_true"); p.add_argument("--i-accept-cost", action="store_true")
     p = sub.add_parser("report"); p.add_argument("--root"); p.add_argument("--json", action="store_true")
     p.add_argument("--markdown", choices=sorted(_MD), help="print a README-ready comparison table in this language")
+    p.add_argument("--long", action="store_true",
+                   help="one row per run: stop reason, first 'done', score over time (long-horizon tasks)")
     a = ap.parse_args(argv)
     try:
         if a.cmd == "list":
@@ -1130,7 +1452,8 @@ def main(argv=None):
             for rd in a.run_dir:  # one failure (cap, unknown cost) stops the whole batch
                 rec = run(rd, a.model, a.max_turns, a.max_budget_usd, a.timeout, a.i_accept_cost, a.dry_run,
                           total_cap_usd=a.total_cap_usd, use_real_config=a.use_real_config,
-                          hard_max_usd=a.hard_max_usd, minutes=a.minutes, conf=a.conf)
+                          hard_max_usd=a.hard_max_usd, minutes=a.minutes, conf=a.conf,
+                          snapshot_minutes=a.snapshot_minutes, stop_week_pct=a.stop_week_pct)
                 if rec:
                     print(json.dumps(rec))
         elif a.cmd == "judge":
@@ -1143,8 +1466,13 @@ def main(argv=None):
         elif a.cmd == "score":
             print(json.dumps(score(a.run_dir)))
         elif a.cmd == "report":
-            s = summarize(collect(a.root or default_root()))
-            print(json.dumps(s, indent=2) if a.json else format_markdown(s, a.markdown) if a.markdown else format_table(s))
+            rows = collect(a.root or default_root())
+            if a.long:
+                print(json.dumps(long_rows(rows), indent=2) if a.json else format_long(long_rows(rows)))
+            else:
+                s = summarize(rows)
+                print(json.dumps(s, indent=2) if a.json else format_markdown(s, a.markdown) if a.markdown
+                      else format_table(s))
     except ArenaError as e:
         print("arena: %s" % e, file=sys.stderr)
         return 1

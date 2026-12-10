@@ -8,7 +8,8 @@ REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(REPO, "tools"))
 import arena  # noqa: E402
 
-TASKS = ["todo-cli", "rate-limiter", "md2html", "semver", "cron", "inilite", "minisql"]
+TASKS = ["todo-cli", "rate-limiter", "md2html", "semver", "cron", "inilite", "minisql"]   # with a reference solution
+LONG_TASKS = ["commonmark"]   # long-horizon: passability proven by an oracle (LongHorizonTests), no reference code
 
 
 def fake_agent(task, workspace, broken=False):
@@ -24,8 +25,8 @@ class ArenaTests(unittest.TestCase):
         self.addCleanup(shutil.rmtree, self.root, True)
 
     def test_task_layout(self):
-        self.assertEqual(sorted(arena.list_tasks()), sorted(TASKS))
-        for t in TASKS:
+        self.assertEqual(sorted(arena.list_tasks()), sorted(TASKS + LONG_TASKS))
+        for t in TASKS + LONG_TASKS:
             d = os.path.join(REPO, "arena", "tasks", t)
             for f in ("prompt.md", "meta.json"):
                 self.assertTrue(os.path.isfile(os.path.join(d, f)), (t, f))
@@ -182,6 +183,16 @@ class FakeClaude:
 
 
 REAL_RUN_TREE = arena._run_tree
+REAL_RUN_WATCHED = arena._run_watched
+
+
+def watched_via_run_tree(cmd, cwd, env, timeout, out_path, err_path, watch=None):
+    """Stands in for arena._run_watched in tests: calls arena._run_tree (looked up now, so a test's patch of it -
+    FakeClaude, a spy, an interrupt - still applies) and writes the transcript the way the real one streams it."""
+    raw, rc, timed_out = arena._run_tree(cmd, cwd, env, timeout)
+    with open(out_path, "w", encoding="utf-8", newline="\n") as f:
+        f.write(raw or "")
+    return raw, rc, timed_out, None
 
 
 class StreamAndEngagement(unittest.TestCase):
@@ -264,7 +275,8 @@ class PaidRunTests(unittest.TestCase):
         pa = mock.patch.dict(os.environ, {"ARENA_LEDGER": self.ledger, "ARENA_TEST": "1", "ANTHROPIC_API_KEY": "test-key"})
         pa.start()
         self.addCleanup(pa.stop)
-        for target, new in (("find_claude", lambda: "claude"), ("_run_tree", self.fake)):
+        for target, new in (("find_claude", lambda: "claude"), ("_run_tree", self.fake),
+                            ("_run_watched", watched_via_run_tree)):
             pa = mock.patch.object(arena, target, new)
             pa.start()
             self.addCleanup(pa.stop)
@@ -385,7 +397,7 @@ class PaidRunTests(unittest.TestCase):
         (rd,) = arena.prepare("todo-cli", "without", self.root)
         with self.assertRaises(arena.ArenaError):  # 80 needs --hard-max-usd
             self.paid(rd, total_cap_usd=77)
-        for bad in (29, 201, float("nan"), float("inf")):
+        for bad in (29, arena.HARD_MAX_LIMIT_USD + 1, float("nan"), float("inf")):
             with self.assertRaises(arena.ArenaError, msg=bad):
                 self.paid(rd, total_cap_usd=20, hard_max_usd=bad)
         with self.assertRaises(arena.ArenaError):  # cap + per-run still bounded by the raised maximum
@@ -957,3 +969,212 @@ class JudgeTests(unittest.TestCase):
         self.assertEqual(t[1].split()[h.index("qual")], "-")
         self.assertEqual(t[2].split()[h.index("eff")], "-")
         self.assertIn("- / - | - |", arena.format_markdown(summ, "en"))
+
+
+RATE = ('{"type":"rate_limit_event","rate_limit_info":{"status":"allowed","rateLimitType":"five_hour",'
+        '"unifiedWindows":{"five_hour":{"utilization":0.15},"seven_day":{"utilization":%s}}}}\n')
+
+
+class LongHorizonTests(unittest.TestCase):
+    """The long-horizon additions: the commonmark task, the stdlib-only rule, snapshots, the weekly-limit guard and the
+    first-'done' time."""
+    def setUp(self):
+        self.root = tempfile.mkdtemp(prefix="arena-long-")
+        self.addCleanup(shutil.rmtree, self.root, True)
+
+    def ws(self, name, files):
+        d = os.path.join(self.root, name)
+        for rel, text in files.items():
+            os.makedirs(os.path.dirname(os.path.join(d, rel)), exist_ok=True)
+            with open(os.path.join(d, rel), "w", encoding="utf-8") as f:
+                f.write(text)
+        return d
+
+    def oracle(self, name="oracle"):
+        spec = os.path.join(REPO, "arena", "tasks", "commonmark", "hidden", "spec.json").replace("\\", "/")
+        return self.ws(name, {"cmconv/__init__.py":
+                              'import json\n_M = {e["markdown"]: e["html"] for e in json.load(open(%r, encoding="utf-8"))}\n'
+                              'def to_html(md):\n    return _M[md]\n' % spec})
+
+    def test_commonmark_hidden_tests_are_passable_and_strict(self):
+        r = arena.score_tree("commonmark", self.oracle())
+        self.assertEqual((r["passed"], r["total"], r["score"]), (652, 652, 1.0), r)
+        seed = os.path.join(REPO, "arena", "tasks", "commonmark", "seed")
+        self.assertEqual(arena.score_tree("commonmark", seed)["score"], 0.0)
+        bad = self.ws("third", {"cmconv/__init__.py": "import commonmark\ndef to_html(md):\n    return commonmark.commonmark(md)\n"})
+        r = arena.score_tree("commonmark", bad)
+        self.assertEqual((r["score"], r["violation"]), (0.0, "third-party code"))
+        self.assertIn("commonmark", r["third_party"][0])
+
+    def test_commonmark_task_files(self):
+        d = os.path.join(REPO, "arena", "tasks", "commonmark")
+        meta = arena.load_meta("commonmark")
+        self.assertTrue(meta["stdlib_only"])
+        with open(os.path.join(d, "hidden", "spec.json"), encoding="utf-8") as f:
+            self.assertEqual(len(json.load(f)), meta["hidden_tests"])
+        for f in ("NOTICE.md", "LICENSE-commonmark-spec.txt", "normalize.py"):
+            self.assertTrue(os.path.isfile(os.path.join(d, "hidden", f)), f)
+        with open(os.path.join(d, "hidden", "NOTICE.md"), encoding="utf-8") as f:
+            self.assertIn("CC-BY-SA 4.0", f.read())
+
+    def test_one_hanging_example_fails_alone(self):
+        spec = os.path.join(REPO, "arena", "tasks", "commonmark", "hidden", "spec.json").replace("\\", "/")
+        d = self.ws("hang", {"cmconv/__init__.py":
+                             'import json, time\n_M = {e["markdown"]: e["html"] for e in json.load(open(%r, encoding="utf-8"))}\n'
+                             'def to_html(md):\n    if md == "\\tfoo\\tbaz\\t\\tbim\\n":\n        while True: time.sleep(1)\n'
+                             '    return _M[md]\n' % spec})
+        with mock.patch.dict(os.environ, {}), mock.patch("builtins.open", wraps=open):
+            r = arena.score_tree("commonmark", d)
+        self.assertEqual(r["passed"], 651, r)
+
+    def test_third_party_imports(self):
+        d = self.ws("w", {
+            "pkg/__init__.py": "import json, re\nfrom . import util\nfrom pkg import util as u\nimport helper\n",
+            "pkg/util.py": "from html import escape\nimport importlib\nimportlib.import_module('yaml')\n",
+            "helper.py": "import requests\n",
+            "tests/test_x.py": "import unittest\nimport pytest\nimport sibling\n",
+            "tests/sibling.py": "x = 1\n",
+            "mistune.py": "x = 1\n",
+            ".venv/pyvenv.cfg": "home = x\n",
+            ".venv/Lib/site-packages/evil.py": "import numpy\n",
+            "broken.py": "def (:\n"})
+        got = arena.third_party_imports(d)
+        mods = sorted({m for _, m in got})
+        self.assertEqual(mods, ["mistune", "pytest", "requests", "yaml"], got)
+
+    def test_week_utilization(self):
+        self.assertEqual(arena.week_utilization(RATE % "0.61"), 0.61)
+        self.assertIsNone(arena.week_utilization('{"type":"assistant"}'))
+        self.assertIsNone(arena.week_utilization('{"type":"rate_limit_event", broken'))
+        self.assertIsNone(arena.week_utilization(RATE % '"x"'))
+        self.assertEqual(arena.week_utilization(
+            '{"type":"rate_limit_event","rate_limit_info":{"rateLimitType":"seven_day","utilization":0.7}}'), 0.7)
+
+    def test_usage_file_week_pct(self):
+        p = os.path.join(self.root, "u")
+        with open(p, "w", encoding="utf-8") as f:
+            f.write("five_pct=3\nweek_pct=61\nupdated=%d\n" % time.time())
+        self.assertEqual(arena.usage_file_week_pct(p), 61.0)
+        self.assertIsNone(arena.usage_file_week_pct(p, now=time.time() + 3600))
+        self.assertIsNone(arena.usage_file_week_pct(os.path.join(self.root, "missing")))
+
+    def test_done_claims(self):
+        p = os.path.join(self.root, "t.jsonl")
+        with open(p, "w", encoding="utf-8") as f:
+            f.write('{"type":"assistant","timestamp":"2026-12-10T10:00:00Z"}\n'
+                    '{"type":"result","result":"Done! All set.","written_at":"2026-12-10T10:05:00Z"}\n'
+                    'not json\n{"type":"result","result":"again","written_at":"2026-12-10T11:00:00Z"}\n')
+        c = arena.done_claims(p)
+        self.assertEqual([t for _, t in c], ["Done! All set.", "again"])
+        self.assertEqual(c[1][0] - c[0][0], 3300)
+
+    def test_run_watched_streams_stops_and_times_out(self):
+        out, err = os.path.join(self.root, "o"), os.path.join(self.root, "e")
+        code = "import time\nfor i in range(100):\n    print('line', i, flush=True); time.sleep(0.05)\n"
+        polls = []
+
+        def watch(line):
+            if line is None:
+                polls.append(1)
+                return None
+            return "saw 3" if line.startswith("line 3") else None
+        raw, rc, to, why = REAL_RUN_WATCHED([sys.executable, "-c", code], self.root, dict(os.environ), 60, out, err,
+                                            watch, poll_s=0.05)
+        self.assertEqual((rc, to, why), (None, False, "saw 3"))
+        self.assertIn("line 3", raw)
+        self.assertNotIn("line 90", raw)
+        with open(out, encoding="utf-8") as f:
+            self.assertIn("line 0", f.read())
+        self.assertTrue(polls)
+        raw, rc, to, why = REAL_RUN_WATCHED([sys.executable, "-c", "import time; time.sleep(30)"], self.root,
+                                            dict(os.environ), 1, out, err, None, poll_s=0.1)
+        self.assertEqual((rc, to, why), (None, True, None))
+        raw, rc, to, why = REAL_RUN_WATCHED([sys.executable, "-c", "print('ok')"], self.root, dict(os.environ), 30,
+                                            out, err)
+        self.assertEqual((raw.strip(), rc, to, why), ("ok", 0, False, None))
+
+
+class LongRunTests(unittest.TestCase):
+    """run() with snapshots and the weekly guard, through a fake streaming runner (never runs claude)."""
+    def setUp(self):
+        self.root = tempfile.mkdtemp(prefix="arena-longrun-")
+        self.addCleanup(shutil.rmtree, self.root, True)
+        self.ledger = os.path.join(self.root + "-ledger", "ledger.json")
+        self.addCleanup(shutil.rmtree, self.root + "-ledger", True)
+        for pa in (mock.patch.dict(os.environ, {"ARENA_LEDGER": self.ledger, "ARENA_TEST": "1",
+                                                "CLAUDE_CODE_OAUTH_TOKEN": "tok"}),
+                   mock.patch.object(arena, "find_claude", lambda: "claude")):
+            pa.start()
+            self.addCleanup(pa.stop)
+        self.clock = [0.0]
+        real = time.time
+        pa = mock.patch.object(arena.time, "time", lambda: real() + self.clock[0])
+        pa.start()
+        self.addCleanup(pa.stop)
+
+    def fake(self, lines, advance_min=0, edit=None):
+        def runner(cmd, cwd, env, timeout, out_path, err_path, watch=None):
+            why = None
+            if edit:
+                edit(cwd)
+            self.clock[0] += advance_min * 60
+            for ln in lines:
+                why = why or (watch(ln) if watch else None)
+            why = why or (watch(None) if watch else None)
+            raw = "".join(lines)
+            with open(out_path, "w", encoding="utf-8") as f:
+                f.write(raw)
+            return raw, (None if why else 0), False, why
+        return runner
+
+    def paid(self, rd, **kw):
+        return arena.run(rd, model="sonnet", accept_cost=True, dry_run=False, out=lambda *_: None, **kw)
+
+    def test_snapshot_first_done_and_timeline(self):
+        (rd,) = arena.prepare("commonmark", "without", self.root)
+        res = ('{"type":"result","result":"Done!","total_cost_usd":0.5,"written_at":"%s"}\n'
+               % time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(time.time() + 120)))
+        oracle = LongHorizonTests.oracle
+
+        def edit(ws):   # the agent writes the oracle before the 31st minute
+            src = oracle(mock.Mock(ws=lambda name, files: LongHorizonTests.ws(mock.Mock(root=self.root), name, files)))
+            shutil.copytree(src, ws, dirs_exist_ok=True)
+        with mock.patch.object(arena, "_run_watched", self.fake([res], advance_min=31, edit=edit)):
+            rec = self.paid(rd, snapshot_minutes=30)
+        self.assertEqual(rec["snapshots"], [31])
+        self.assertEqual(rec["done_claims"], 1)
+        self.assertIsNotNone(rec["first_done_s"])
+        self.assertTrue(os.path.isdir(os.path.join(rd, "snapshots", "031m", "cmconv")))
+        self.assertFalse(os.path.exists(os.path.join(rd, "snapshots", "031m", ".git")))
+        sc = arena.score(rd)
+        self.assertEqual(sc["score"], 1.0)
+        self.assertEqual(sc["timeline"], [{"minute": 31, "score": 1.0, "passed": 652}])
+        rows = arena.long_rows(arena.collect(self.root))
+        self.assertEqual(rows[0]["timeline"], {31: 1.0})
+        self.assertIn("@31m", arena.format_long(rows))
+
+    def test_weekly_limit_stops_the_run_and_the_batch(self):
+        a, b = arena.prepare("commonmark", "with", self.root, repeat=2)
+        res = '{"type":"result","result":"x","total_cost_usd":0.5}\n'
+        with mock.patch.object(arena, "_run_watched", self.fake([RATE % "0.55", RATE % "0.62", res])):
+            rec = self.paid(a, stop_week_pct=60, usage_file=os.path.join(self.root, "none"))
+        self.assertIn("weekly usage 62%", rec["stopped_by"])
+        self.assertEqual(rec["week_utilization_max"], 0.62)
+        self.assertTrue(os.path.isfile(os.path.join(self.root, arena.STOP_FILE)))
+        with mock.patch.object(arena, "_run_watched", self.fake([res])):
+            with self.assertRaises(arena.ArenaError) as c:
+                self.paid(b, stop_week_pct=60)
+        self.assertIn("ARENA-STOP", str(c.exception))
+
+    def test_usage_file_also_trips_and_bad_values_refused(self):
+        (a,) = arena.prepare("commonmark", "without", self.root)
+        u = os.path.join(self.root, "usage")
+        with open(u, "w", encoding="utf-8") as f:
+            f.write("week_pct=70\nupdated=%d\n" % time.time())
+        res = '{"type":"result","result":"x","total_cost_usd":0.1}\n'
+        with mock.patch.object(arena, "_run_watched", self.fake([res])):
+            rec = self.paid(a, stop_week_pct=60, usage_file=u)
+        self.assertIn("70", rec["stopped_by"])
+        for kw in ({"stop_week_pct": 0}, {"stop_week_pct": 101}, {"snapshot_minutes": 0}):
+            with self.assertRaises(arena.ArenaError):
+                self.paid(a, **kw)
