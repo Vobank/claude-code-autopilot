@@ -7,11 +7,20 @@
     arena.py run RUN_DIR... --model M --i-accept-cost [--max-budget-usd X] [--total-cap-usd 20]
                                                                           # real, paid sessions
     arena.py score RUN_DIR
+    arena.py judge RUN_DIR... [--model sonnet] [--max-budget-usd 0.5] [--i-accept-cost] [--dry-run]
     arena.py report [--root DIR] [--json]
 
 Layout of a run directory (only workspace/ is ever shown to the agent):
     run.json  prompt.md  workspace/  result.json (run)  score.json (score)
 Hidden tests are never copied into workspace/; score copies the workspace elsewhere first.
+
+Blind quality judge (judge.json). Hidden tests measure behaviour only, so `judge` asks a model to rate the final
+workspace on a fixed rubric (architecture, tests, error_handling, readability, docs, overall; 1-10). Blinding: the
+judge gets an anonymized snapshot (no .git, .claude, caches, hidden tests, nothing mentioning "autopilot") under a
+random label; it never sees the arm, the model or the run name. quality = overall / 10.
+Effectiveness (column `eff`) = (mean_score x mean_quality) / mean_solve_s, shown relative to the `without` row of
+the same model and task (without = x1.0). Reading guide (owner rule): x3 tokens (x$) must buy x5 effectiveness,
+x5 tokens must buy x10; otherwise the plugin is not worth its price.
 """
 import argparse, contextlib, hashlib, json, math, os, re, shutil, statistics, subprocess, sys, tempfile, time
 
@@ -25,6 +34,7 @@ DEFAULT_CAP_USD = 20.0
 MAX_CAP_USD = 30.0
 HARD_MAX_LIMIT_USD = 200.0  # --hard-max-usd may raise the hard maximum up to this, never more
 DEFAULT_RUN_BUDGET_USD = 3.0
+JUDGE_BUDGET_USD = 0.5
 LOCK_TIMEOUT_S = 15.0
 # The plugin's own files; everything else (arena/ with hidden tests and reference answers, tests/, tools/) stays out.
 PLUGIN_PARTS = (".claude-plugin", "agents", "hooks", "scripts", "skills")
@@ -578,6 +588,170 @@ def run(run_dir, model=None, max_turns=None, max_budget_usd=None, timeout=3 * 36
     return rec
 
 
+# ---- blind quality judge -------------------------------------------------------------------------------------
+
+JUDGE_SKIP_DIRS = {".git", ".claude", ".autopilot", "__pycache__", "node_modules", ".pytest_cache", ".venv", "venv",
+                   ".mypy_cache", ".idea", ".vscode", "hidden"}
+JUDGE_SKIP_FILES = {"claude.md", "agents.md", "run.json", "prompt.md", "result.json", "score.json"}
+JUDGE_KEYS = ("architecture", "tests", "error_handling", "readability", "docs")
+JUDGE_RUBRIC = """You are a strict senior reviewer. The directory you are in holds one anonymous code submission \
+(label: {label}). Review the files with the Read, Glob and Grep tools only; do not run anything. You know nothing \
+about who or what wrote it: judge only what is there.
+
+Score each criterion from 1 (poor) to 10 (excellent):
+- architecture: sensible structure, separation of concerns, no needless complexity
+- tests: tests exist, are meaningful, cover edge cases and failures
+- error_handling: invalid input and failures are handled deliberately, with clear messages
+- readability: naming, small functions, consistent style, helpful comments
+- docs: README / docstrings explain purpose, usage and limits
+Also give "overall" (1-10): how professional the whole submission looks.
+
+Reply with ONE JSON object and nothing else, exactly of this shape:
+{{"scores": {{"architecture": 0, "tests": 0, "error_handling": 0, "readability": 0, "docs": 0}}, "overall": 0, "reason": "one sentence"}}"""
+
+
+def judge_snapshot(workspace, dest):
+    """Anonymized copy of the final workspace: no VCS history, no .claude, no caches, no hidden tests, nothing that
+    names the plugin (files or file names mentioning 'autopilot'). Returns the number of files copied."""
+    n = 0
+    for dp, ds, fs in os.walk(workspace):
+        ds[:] = [d for d in ds if d.lower() not in JUDGE_SKIP_DIRS and "autopilot" not in d.lower()]
+        for f in fs:
+            src = os.path.join(dp, f)
+            if f.lower() in JUDGE_SKIP_FILES or "autopilot" in f.lower() or os.path.getsize(src) > 1_000_000:
+                continue
+            try:
+                with open(src, "rb") as fh:
+                    if b"autopilot" in fh.read().lower():
+                        continue
+            except OSError:
+                continue
+            t = os.path.join(dest, os.path.relpath(src, workspace))
+            os.makedirs(os.path.dirname(t), exist_ok=True)
+            shutil.copyfile(src, t)
+            n += 1
+    return n
+
+
+def _first_json_object(text):
+    dec, i = json.JSONDecoder(), 0
+    while True:
+        i = (text or "").find("{", i)
+        if i < 0:
+            return None
+        try:
+            obj, _ = dec.raw_decode(text, i)
+            if isinstance(obj, dict):
+                return obj
+        except ValueError:
+            pass
+        i += 1
+
+
+def _score10(x):
+    return float(x) if isinstance(x, (int, float)) and not isinstance(x, bool) and 1 <= x <= 10 else None
+
+
+def parse_judgement(text):
+    """The first JSON object in text -> {"overall", "scores", "reason"}; raises ValueError when unusable."""
+    obj = _first_json_object(text)
+    if obj is None:
+        raise ValueError("no JSON object in the judge's answer")
+    sc = obj.get("scores") if isinstance(obj.get("scores"), dict) else {}
+    scores = {k: _score10(sc.get(k)) for k in JUDGE_KEYS}
+    overall = _score10(obj.get("overall"))
+    if overall is None:
+        raise ValueError("no valid overall score (1-10) in the judge's answer")
+    return {"overall": overall, "scores": scores, "reason": str(obj.get("reason", ""))[:500]}
+
+
+def judge(run_dir, model=None, max_budget_usd=None, timeout=1800, accept_cost=False, dry_run=True, out=print,
+          total_cap_usd=DEFAULT_CAP_USD, use_real_config=False, hard_max_usd=MAX_CAP_USD):
+    """Blind-judge one finished run: write judge.json. The judge sees an anonymous snapshot under a random label,
+    never the arm, model, run name, hidden tests or reference solution."""
+    run_dir = os.path.abspath(run_dir)
+    meta = _read_json(os.path.join(run_dir, "run.json"))
+    ws = os.path.join(run_dir, "workspace")
+    check_no_leak(meta["task"], ws)
+    per_run = JUDGE_BUDGET_USD if max_budget_usd is None else max_budget_usd
+    check_caps(total_cap_usd, per_run, hard_max_usd)
+    label = "sample-" + hashlib.sha256(os.urandom(16)).hexdigest()[:8]
+    prompt = JUDGE_RUBRIC.format(label=label)
+    cmd = build_judge_command(prompt, model, min(per_run, total_cap_usd))
+    if dry_run or not accept_cost:
+        out("DRY RUN (nothing executed; a real, paid judgement needs --i-accept-cost)")
+        out("cwd: <anonymous snapshot of %s>" % ws)
+        out(" ".join(_q(c) for c in cmd))
+        return None
+    if not model:
+        raise ArenaError("--model is required for a paid judgement")
+    if not use_real_config and not any(os.environ.get(k) for k in ("ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN", "CLAUDE_CODE_OAUTH_TOKEN")):
+        raise ArenaError("no ANTHROPIC_API_KEY: judging uses an empty temporary Claude Code config and is not "
+                         "logged in. Give the key to this command only or pass --use-real-config")
+    root = os.path.dirname(run_dir)
+    key = "judge-%s#%d" % (os.path.basename(run_dir), time.time_ns())
+    exe = find_claude()
+    budget, spent = reserve_budget(root, key, total_cap_usd, per_run)
+    out("ledger %s: $%.4f spent or reserved of $%.2f cap; this judgement's budget $%s" %
+        (_ledger_path(), spent, total_cap_usd, budget))
+    tmp = tempfile.mkdtemp(prefix="arena-judge-")
+    try:
+        snap = os.path.join(tmp, label)
+        os.makedirs(snap)
+        judge_snapshot(ws, snap)
+        env = {k: v for k, v in os.environ.items() if not k.upper().startswith("ARENA_")}
+        if not use_real_config:
+            home = os.path.join(tmp, "home")
+            os.makedirs(home)
+            env.update(CLAUDE_CONFIG_DIR=os.path.join(home, ".claude"), HOME=home, USERPROFILE=home)
+        cmd = build_judge_command(prompt, model, budget, exe)
+        try:
+            raw, rc, timed_out = _run_tree(cmd, snap, env, timeout)
+        except BaseException:
+            try:
+                settle(root, key, None)
+            except ArenaError:
+                pass
+            raise
+    finally:
+        shutil.rmtree(tmp, ignore_errors=True)
+    res = parse_output(raw)
+    cost = res.get("total_cost_usd")
+    rec = {"model": model, "cost_usd": cost}
+    try:
+        rec.update(parse_judgement(res.get("result") if isinstance(res.get("result"), str) else raw))
+    except ValueError as e:
+        rec = {"error": str(e), "model": model, "cost_usd": cost}
+    _write_json(os.path.join(run_dir, "judge.json"), rec)
+    if not settle(root, key, cost):
+        raise ArenaError("judge %s: cost could not be read: recorded as unknown, stopping the batch"
+                         % os.path.basename(run_dir))
+    if cost > budget + 1e-9:
+        raise ArenaError("judge %s cost $%s, over its $%s budget: recorded, stopping the batch"
+                         % (os.path.basename(run_dir), cost, budget))
+    return rec
+
+
+def build_judge_command(prompt, model=None, max_budget_usd=None, exe="claude"):
+    cmd = [exe, "-p", prompt, "--output-format", "json", "--permission-mode", "default",
+           "--allowedTools", "Read,Glob,Grep"]
+    if model:
+        cmd += ["--model", model]
+    if max_budget_usd:
+        cmd += ["--max-budget-usd", str(max_budget_usd)]
+    return cmd
+
+
+def quality(run_dir):
+    """overall/10 from judge.json, or None (missing, malformed or an error record)."""
+    p = os.path.join(run_dir, "judge.json")
+    try:
+        v = _read_json(p).get("overall")
+    except (OSError, ValueError, AttributeError):
+        return None
+    return round(v / 10, 3) if _score10(v) is not None else None
+
+
 def _q(s):
     return '"%s"' % s.replace('"', '\\"') if (not s or any(c in s for c in ' \t\n"')) else s
 
@@ -752,6 +926,7 @@ def collect(root):
             row["wall_s"], row["tokens"], row["cost_usd"] = r.get("wall_s"), r.get("tokens"), r.get("cost_usd")
             row["engaged"] = r.get("engaged")
         row.update(efficiency(d) or {})
+        row["quality"] = quality(d)
         rows.append(row)
     return rows
 
@@ -795,9 +970,21 @@ def summarize(rows):
                     "mean_solve_s": _mean([r.get("solve_s") for r in scored]),
                     "mean_tokens_to_solve": _mean([r.get("tokens_to_solve") for r in scored]),
                     "mean_after_solve_share": _mean([r.get("after_solve_share") for r in scored]),
+                    "mean_quality": _mean([r.get("quality") for r in scored]),
                     "mean_opus_share": _mean([r.get("opus_share") for r in scored]),
                     "enough_runs": len(scored) >= MIN_N})
     return out
+
+
+def _eff(s):
+    sc, q, t = s and s.get("mean_score"), s and s.get("mean_quality"), s and s.get("mean_solve_s")
+    return sc * q / t if sc is not None and q is not None and t else None
+
+
+def _eff_rel(s, b):
+    """Effectiveness of s relative to the `without` row b: (score x quality / solve_s) ratio; None when unknown."""
+    e, e0 = _eff(s), _eff(b)
+    return "x%.1f" % (e / e0) if e is not None and e0 else None
 
 
 def format_table(summary):
@@ -809,13 +996,13 @@ def format_table(summary):
         return "x%.1f" % (c / a) if a and c is not None else None
 
     head = ["model", "task", "arm", "n", "err", "score", "sd", "min", "max", "wall_s", "solve_s", "calls",
-            "ctx0", "tokens", "tok@solve", "after%", "$total", "$/run", "x$", "note"]
+            "ctx0", "tokens", "tok@solve", "after%", "$total", "$/run", "x$", "qual", "eff", "note"]
     body = [[s["model"], s["task"], s["arm"], str(s["n"]), str(s["errors"]), _f(s["mean_score"]),
              _f(s["stdev_score"]), _f(s["min_score"]), _f(s["max_score"]), _f(s["mean_wall_s"]),
              _f(s.get("mean_solve_s")), _f(s.get("mean_calls")), _f(s.get("mean_start_context")),
              _f(s["mean_tokens"]), _f(s.get("mean_tokens_to_solve")),
              _pct(s.get("mean_after_solve_share")), _f(s["cost_total_usd"]), _f(s["cost_per_run_usd"]),
-             _f(x_cost(s)),
+             _f(x_cost(s)), _f(s.get("mean_quality")), _f(_eff_rel(s, base.get((s["model"], s["task"])))),
              "; ".join(x for x in ("" if s["enough_runs"] else "n<%d: not publishable" % MIN_N,
                                    "%d unknown cost" % s["unknown_costs"] if s["unknown_costs"] else "",
                                    "%d: autopilot NOT engaged" % s["not_engaged"] if s.get("not_engaged") else "")
@@ -834,17 +1021,20 @@ _MD = {
            "delta": "Difference", "cost": "$ per run (without / with)", "all": "**Average over tasks**",
            "unit": "of hidden tests passed", "pp": "pts", "few": "fewer than %d runs: not conclusive",
            "model": "Model", "solve": "Time to solve, s (without / with)",
-           "tokens": "Tokens per run (without / with)"},
+           "tokens": "Tokens per run (without / with)",
+           "qual": "Quality (without / with)", "eff": "Effectiveness ×"},
     "de": {"task": "Aufgabe", "runs": "Läufe (ohne / mit)", "without": "Ohne Plugin", "with": "Mit Autopilot",
            "delta": "Unterschied", "cost": "$ pro Lauf (ohne / mit)", "all": "**Mittel über alle Aufgaben**",
            "unit": "der verdeckten Tests bestanden", "pp": "Pkt.", "few": "weniger als %d Läufe: nicht aussagekräftig",
            "model": "Modell", "solve": "Zeit bis gelöst, s (ohne / mit)",
-           "tokens": "Tokens pro Lauf (ohne / mit)"},
+           "tokens": "Tokens pro Lauf (ohne / mit)",
+           "qual": "Qualität (ohne / mit)", "eff": "Wirksamkeit ×"},
     "ru": {"task": "Задача", "runs": "Прогонов (без / с)", "without": "Без плагина", "with": "С autopilot",
            "delta": "Разница", "cost": "$ за прогон (без / с)", "all": "**Среднее по задачам**",
            "unit": "скрытых тестов пройдено", "pp": "п.п.", "few": "меньше %d прогонов: вывод ненадёжен",
            "model": "Модель", "solve": "Время до решения, с (без / с)",
-           "tokens": "Токенов за прогон (без / с)"},
+           "tokens": "Токенов за прогон (без / с)",
+           "qual": "Качество (без / с)", "eff": "Эффективность ×"},
 }
 
 
@@ -863,9 +1053,10 @@ def format_markdown(summary, lang="en"):
     for model in sorted(by):
         out.append("%s: `%s` · %s" % (t["model"], model, t["unit"]))
         out.append("")
-        out.append("| %s | %s | %s | %s | %s | %s | %s | %s |" % (t["task"], t["without"], t["with"], t["delta"],
-                                                             t["runs"], t["solve"], t["tokens"], t["cost"]))
-        out.append("|---|---:|---:|---:|---:|---:|---:|---:|")
+        out.append("| %s | %s | %s | %s | %s | %s | %s | %s | %s | %s |" % (
+            t["task"], t["without"], t["with"], t["delta"], t["runs"], t["solve"], t["tokens"], t["cost"],
+            t["qual"], t["eff"]))
+        out.append("|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|")
         means = {"without": [], "with": []}
         few = False
         for task in sorted(by[model]):
@@ -878,12 +1069,13 @@ def format_markdown(summary, lang="en"):
                 means["without"].append(a["mean_score"]); means["with"].append(b["mean_score"])
             few = few or any(x and not x["enough_runs"] for x in (a, b))
             pair = lambda k, fmt: "%s / %s" % tuple("-" if not x or x.get(k) is None else fmt % x[k] for x in (a, b))
-            out.append("| %s | %s | %s | %s | %s / %s | %s | %s | %s |" % (
+            out.append("| %s | %s | %s | %s | %s / %s | %s | %s | %s | %s | %s |" % (
                 task, cell(a), cell(b), d, a["n"] if a else 0, b["n"] if b else 0,
-                pair("mean_solve_s", "%.0f"), pair("mean_tokens", "%.0f"), pair("cost_per_run_usd", "%.3f")))
+                pair("mean_solve_s", "%.0f"), pair("mean_tokens", "%.0f"), pair("cost_per_run_usd", "%.3f"),
+                pair("mean_quality", "%.2f"), (_eff_rel(b, a) or "-") if a and b else "-"))
         if means["without"]:
             mw, mb = _mean(means["without"]), _mean(means["with"])
-            out.append("| %s | %s | %s | %s | | | | |" % (t["all"], _pct(mw), _pct(mb), "%+.0f %s" % (100 * (mb - mw), t["pp"])))
+            out.append("| %s | %s | %s | %s | | | | | | |" % (t["all"], _pct(mw), _pct(mb), "%+.0f %s" % (100 * (mb - mw), t["pp"])))
         if few:
             out.append("")
             out.append("_%s_" % (t["few"] % MIN_N))
@@ -916,6 +1108,14 @@ def main(argv=None):
     p.add_argument("--dry-run", action="store_true", help="print the command only (the default without --i-accept-cost)")
     p.add_argument("--i-accept-cost", action="store_true")
     p = sub.add_parser("score"); p.add_argument("run_dir")
+    p = sub.add_parser("judge")
+    p.add_argument("run_dir", nargs="+"); p.add_argument("--model", default="sonnet")
+    p.add_argument("--max-budget-usd", type=float, default=JUDGE_BUDGET_USD)
+    p.add_argument("--total-cap-usd", type=float, default=DEFAULT_CAP_USD)
+    p.add_argument("--hard-max-usd", type=float, default=MAX_CAP_USD)
+    p.add_argument("--use-real-config", action="store_true")
+    p.add_argument("--timeout", type=int, default=1800)
+    p.add_argument("--dry-run", action="store_true"); p.add_argument("--i-accept-cost", action="store_true")
     p = sub.add_parser("report"); p.add_argument("--root"); p.add_argument("--json", action="store_true")
     p.add_argument("--markdown", choices=sorted(_MD), help="print a README-ready comparison table in this language")
     a = ap.parse_args(argv)
@@ -931,6 +1131,13 @@ def main(argv=None):
                 rec = run(rd, a.model, a.max_turns, a.max_budget_usd, a.timeout, a.i_accept_cost, a.dry_run,
                           total_cap_usd=a.total_cap_usd, use_real_config=a.use_real_config,
                           hard_max_usd=a.hard_max_usd, minutes=a.minutes, conf=a.conf)
+                if rec:
+                    print(json.dumps(rec))
+        elif a.cmd == "judge":
+            for rd in a.run_dir:
+                rec = judge(rd, a.model, a.max_budget_usd, a.timeout, a.i_accept_cost, a.dry_run,
+                            total_cap_usd=a.total_cap_usd, use_real_config=a.use_real_config,
+                            hard_max_usd=a.hard_max_usd)
                 if rec:
                     print(json.dumps(rec))
         elif a.cmd == "score":
