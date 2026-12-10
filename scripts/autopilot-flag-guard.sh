@@ -95,11 +95,11 @@ t=""
 # -Name or fed from Get-Process (no -Id), wmic process ... delete/terminate. Stopping by PID stays allowed.
 lcmd="$(printf '%s' "$cmd" | tr 'A-Z' 'a-z')"
 # at a command position: the start, or after ; & | ( ` or a JSON-escaped newline; sudo/command/exec/cmd /c may precede
-cpos='(^|[;&|(`]|\\n|cmd(\.exe)?[[:space:]]+/c)[[:space:]]*((sudo|command|exec|start)[[:space:]]+)?'
-kre="${cpos}(pkill|killall)([[:space:]]|\$)"; tre="${cpos}taskkill(\.exe)?[^;&|]*[[:space:]](/|//|-)im([[:space:]:\"']|\$)"
+cpos='(^|[&;|(`]|\\n|cmd(\.exe)?[[:space:]]+/c)[[:space:]]*((sudo|command|exec|start)[[:space:]]+)?'
+kre="${cpos}(pkill|killall)([[:space:]]|\$)"; tre="${cpos}taskkill(\.exe)?[^&;|]*[[:space:]](/|//|-)im([[:space:]:\"']|\$)"
 wre='wmic.*process.*(delete|terminate)'
-nre='(stop-process|spps|(^|[^a-z0-9_.-])kill)[^|;&]*[[:space:]]-(process)?name([[:space:]:]|$)'
-gre='(get-process|(^|[^a-z0-9_.-])(gps|ps))([^|;&]*)[|][^;&]*(stop-process|spps|(^|[^a-z0-9_.-])kill)'
+nre='(stop-process|spps|(^|[^a-z0-9_.-])kill)[^|&;]*[[:space:]]-(process)?name([[:space:]:]|$)'
+gre='(get-process|(^|[^a-z0-9_.-])(gps|ps))([^|&;]*)[|][^&;]*(stop-process|spps|(^|[^a-z0-9_.-])kill)'
 pkdeny=0
 if [[ $lcmd =~ $kre ]] || [[ $lcmd =~ $tre ]] || [[ $lcmd =~ $wre ]] || [[ $lcmd =~ $nre ]]; then pkdeny=1
 elif [[ $lcmd =~ $gre ]] && [[ ${BASH_REMATCH[4]} != *"-id"* ]]; then pkdeny=1; fi
