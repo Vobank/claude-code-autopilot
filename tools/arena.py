@@ -611,6 +611,32 @@ def done_claims(path):
     return out
 
 
+def ancestor_instructions(path):
+    """Instruction files Claude Code would load for a session started in ``path``: it reads CLAUDE.md,
+    CLAUDE.local.md and .claude/CLAUDE.md of that folder and of every folder above it. A run under the user's home
+    folder therefore gets ~/.claude/CLAUDE.md (their own rules) although its config folder is a fresh temporary one:
+    measured on Windows (v8, 10.12.2026), so every run before it had the user's instructions too."""
+    out, d = [], os.path.abspath(path)
+    while True:
+        for f in (os.path.join(d, "CLAUDE.md"), os.path.join(d, "CLAUDE.local.md"), os.path.join(d, ".claude", "CLAUDE.md")):
+            if os.path.isfile(f):
+                out.append(f)
+        parent = os.path.dirname(d)
+        if parent == d:
+            return out
+        d = parent
+
+
+def check_clean_cwd(path, allow=False):
+    """Refuse a session folder that inherits instruction files (ancestor_instructions), unless allowed."""
+    found = ancestor_instructions(path)
+    if found and not allow:
+        raise ArenaError("instruction files above %s would reach the agent: %s. Put the run root where no folder above "
+                         "it has a CLAUDE.md (e.g. another drive, outside your home folder: --root D:/autopilot-arena), "
+                         "or pass --allow-inherited-instructions to measure with them" % (path, ", ".join(found)))
+    return found
+
+
 def find_claude():
     exe = shutil.which("claude") or shutil.which("claude.cmd")
     if not exe:
@@ -636,7 +662,7 @@ def check_conf(conf, use_real_config):
 def run(run_dir, model=None, max_turns=None, max_budget_usd=None, timeout=3 * 3600,
         accept_cost=False, dry_run=True, out=print, total_cap_usd=DEFAULT_CAP_USD, use_real_config=False,
         hard_max_usd=MAX_CAP_USD, minutes=DEFAULT_AUTOPILOT_MINUTES, conf=None, snapshot_minutes=None,
-        stop_week_pct=None, usage_file=None):
+        stop_week_pct=None, usage_file=None, allow_inherited=False):
     """One run. snapshot_minutes: copy the workspace to snapshots/NNNm every so many minutes (scored later, so a
     long run shows its progress). stop_week_pct: stop the run, and write the root's ARENA-STOP so no other run starts
     or keeps going, once the account's seven-day usage reaches this percentage, read from the run's own
@@ -671,6 +697,7 @@ def run(run_dir, model=None, max_turns=None, max_budget_usd=None, timeout=3 * 36
                          "this command only (see 'Authentication' in arena/README.md), or pass --use-real-config to use "
                          "your own login")
     root = os.path.dirname(run_dir)
+    inherited = check_clean_cwd(os.path.dirname(ws), allow_inherited)   # the workspace's own files are the agent's
     stopf = os.path.join(root, STOP_FILE)
     if os.path.exists(stopf):
         raise ArenaError("%s exists (%s): no new run starts; delete it to go on" % (stopf, _head(stopf)))
@@ -748,7 +775,7 @@ def run(run_dir, model=None, max_turns=None, max_budget_usd=None, timeout=3 * 36
            "budget_usd": budget, "tokens": _tokens_all(raw) or _tokens(res), "cost_usd": cost,
            "num_turns": _turns_all(raw) or res.get("num_turns"),
            "engaged": engaged(ws) if meta["arm"] == "with" else None,
-           "started": round(t0, 1), "stopped_by": stopped, "week_utilization_max": seen["week_max"],
+           "started": round(t0, 1), "stopped_by": stopped, "inherited_instructions": inherited, "week_utilization_max": seen["week_max"],
            "snapshots": seen["snaps"], "done_claims": len(claims),
            "first_done_s": round(claims[0][0] - t0, 1) if claims else None,
            "first_done_text": claims[0][1] if claims else None}
@@ -865,10 +892,13 @@ def judge(run_dir, model=None, max_budget_usd=None, timeout=1800, accept_cost=Fa
     root = os.path.dirname(run_dir)
     key = "judge-%s#%d" % (os.path.basename(run_dir), time.time_ns())
     exe = find_claude()
+    check_clean_cwd(root, use_real_config)   # before any budget is reserved
     budget, spent = reserve_budget(root, key, total_cap_usd, per_run)
     out("ledger %s: $%.4f spent or reserved of $%.2f cap; this judgement's budget $%s" %
         (_ledger_path(), spent, total_cap_usd, budget))
-    tmp = tempfile.mkdtemp(prefix="arena-judge-")
+    # the judge's snapshot sits in the run root, not in %TEMP%: a temp folder under the home folder inherits the user's
+    # ~/.claude/CLAUDE.md (ancestor_instructions); the root was checked when the run started
+    tmp = tempfile.mkdtemp(prefix=".arena-judge-", dir=root)
     try:
         snap = os.path.join(tmp, label)
         os.makedirs(snap)
@@ -1425,6 +1455,8 @@ def main(argv=None):
     p.add_argument("--stop-week-pct", type=float,
                    help="stop when the account's weekly usage reaches this %% (the run's rate_limit_event lines and "
                         "<config>/autopilot-usage); writes ARENA-STOP in the run root so no other run goes on")
+    p.add_argument("--allow-inherited-instructions", action="store_true",
+                   help="run although a folder above the workspace has a CLAUDE.md (recorded in result.json)")
     p.add_argument("--dry-run", action="store_true", help="print the command only (the default without --i-accept-cost)")
     p.add_argument("--i-accept-cost", action="store_true")
     p = sub.add_parser("score"); p.add_argument("run_dir")
@@ -1453,7 +1485,8 @@ def main(argv=None):
                 rec = run(rd, a.model, a.max_turns, a.max_budget_usd, a.timeout, a.i_accept_cost, a.dry_run,
                           total_cap_usd=a.total_cap_usd, use_real_config=a.use_real_config,
                           hard_max_usd=a.hard_max_usd, minutes=a.minutes, conf=a.conf,
-                          snapshot_minutes=a.snapshot_minutes, stop_week_pct=a.stop_week_pct)
+                          snapshot_minutes=a.snapshot_minutes, stop_week_pct=a.stop_week_pct,
+                          allow_inherited=a.allow_inherited_instructions)
                 if rec:
                     print(json.dumps(rec))
         elif a.cmd == "judge":

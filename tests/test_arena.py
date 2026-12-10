@@ -182,6 +182,9 @@ class FakeClaude:
         return float(c[c.index("--max-budget-usd") + 1])
 
 
+REAL_ANCESTORS = arena.ancestor_instructions
+arena.ancestor_instructions = lambda path: []   # hermetic: a developer's ~/.claude/CLAUDE.md above %TEMP% must not
+                                                # refuse every paid-run test; GuardTests checks the real function
 REAL_RUN_TREE = arena._run_tree
 REAL_RUN_WATCHED = arena._run_watched
 
@@ -1178,3 +1181,38 @@ class LongRunTests(unittest.TestCase):
         for kw in ({"stop_week_pct": 0}, {"stop_week_pct": 101}, {"snapshot_minutes": 0}):
             with self.assertRaises(arena.ArenaError):
                 self.paid(a, **kw)
+
+
+class InheritedInstructionsTests(unittest.TestCase):
+    def setUp(self):
+        self.root = tempfile.mkdtemp(prefix="arena-inherit-")
+        self.addCleanup(shutil.rmtree, self.root, True)
+
+    def test_ancestor_claude_md_files_are_found(self):
+        top = os.path.join(self.root, "a")
+        ws = os.path.join(top, "b", "c", "workspace")
+        os.makedirs(os.path.join(top, ".claude"))
+        os.makedirs(ws)
+        for f in (os.path.join(top, ".claude", "CLAUDE.md"), os.path.join(top, "b", "CLAUDE.md")):
+            with open(f, "w", encoding="utf-8") as fh:
+                fh.write("# rules\n")
+        found = [os.path.relpath(f, self.root) for f in REAL_ANCESTORS(ws)]
+        self.assertIn(os.path.join("a", ".claude", "CLAUDE.md"), found)
+        self.assertIn(os.path.join("a", "b", "CLAUDE.md"), found)
+        with mock.patch.object(arena, "ancestor_instructions", REAL_ANCESTORS):
+            with self.assertRaises(arena.ArenaError) as c:
+                arena.check_clean_cwd(ws)
+            self.assertIn("--allow-inherited-instructions", str(c.exception))
+            self.assertEqual(len(arena.check_clean_cwd(ws, allow=True)), len(found))
+
+    def test_paid_run_refused_before_reserving_when_instructions_are_inherited(self):
+        (rd,) = arena.prepare("todo-cli", "without", self.root)
+        led = os.path.join(self.root + "-ledger", "ledger.json")
+        self.addCleanup(shutil.rmtree, self.root + "-ledger", True)
+        with mock.patch.dict(os.environ, {"ARENA_LEDGER": led, "ARENA_TEST": "1", "CLAUDE_CODE_OAUTH_TOKEN": "t"}), \
+                mock.patch.object(arena, "find_claude", lambda: "claude"), \
+                mock.patch.object(arena, "ancestor_instructions", lambda p: ["X/CLAUDE.md"]), \
+                mock.patch.object(arena, "_run_watched", side_effect=AssertionError("ran")):
+            with self.assertRaises(arena.ArenaError):
+                arena.run(rd, model="sonnet", accept_cost=True, dry_run=False, out=lambda *_: None)
+        self.assertFalse(os.path.exists(led))
