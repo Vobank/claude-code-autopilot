@@ -286,7 +286,7 @@ fi
 [ -e "$root/.claude/autopilot.on" ] && warn "a v1 flag .claude/autopilot.on is left over" "the next \"enable autopilot\" migrates it; or delete it"
 
 # --- autopilot.conf -------------------------------------------------------------------------------------------------
-stale=30; isov=branch   # isov: the isolation the hook applies
+stale=30; isov=branch; signv=auto   # isov: the isolation the hook applies; signv: sign= as the start script reads it
 conf="$cfgdir/autopilot.conf"
 # confcheck <label>: checks settings lines on stdin (autopilot.conf, or the keys autopilot takes from the family
 # profile) and reports each problem with that label; sets stale and isov as the hook will read them.
@@ -327,6 +327,11 @@ confcheck() {
         case "$lc" in en|ru|zh-cn|zh|es|pt-br|pt|de|fr|it|ja|ko|tr|pl|uk|'') ;;
           *) warn "$lbl $lw $i: lang=$v is not a known label language, so English is used" "one of: en ru zh-CN es pt-BR de fr it ja ko tr pl uk" ;;
         esac ;;
+      sign)
+        lc="$(printf '%s' "${v//[[:space:]]/}" | tr 'A-Z' 'a-z')"
+        case "$lc" in auto|always|never) [ "$signv" = auto ] && signv="$lc" ;; '') ;;
+          *) warn "$lbl $lw $i: sign=$v is not auto, always or never, so auto is used" "sign=auto (the default) signs the run's commits only when your key signs without a person; always = sign as your git config says even if the key waits for you; never = the run's commits are never signed" ;;
+        esac ;;
       isolation)
         lc="$(printf '%s' "$v" | tr 'A-Z' 'a-z')"
         case "$lc" in worktree) isov=worktree ;; branch|'') ;;
@@ -355,7 +360,7 @@ confcheck() {
         elif [[ $n =~ $redigits ]] && [[ ${v#"$n"} =~ ^[.,][0-9]*$ ]]; then warn "$lbl $lw $i: daily_budget=$v is read as $((10#$n))" "write a whole number"
         else fail "$lbl $lw $i: daily_budget=\"$v\" is not a number, so the budget is off" "write the points of the weekly limit per day, e.g. daily_budget=7 (0 = off)"; fi ;;
       block_cap_set_by_autopilot) ;;
-      *) warn "$lbl $lw $i: unknown key \"$k\" is ignored (a typo?)" "known keys: five_hour_limit weekly_limit weekly_free_days idle_limit stale_minutes lang isolation flight_recorder daily_budget five_hour_action schedule taint lanes" ;;
+      *) warn "$lbl $lw $i: unknown key \"$k\" is ignored (a typo?)" "known keys: five_hour_limit weekly_limit weekly_free_days idle_limit stale_minutes lang isolation flight_recorder daily_budget five_hour_action schedule taint lanes sign" ;;
     esac
   done
   if [ -n "$sched" ]; then
@@ -382,7 +387,7 @@ confcat() {   # confcat [config folder, default $cfgdir] [autopilot.conf path, d
   local cd="${1:-$cfgdir}" ln k val h t sec=0 last="" ki=-1 ind=0 have=" " size=0 out="" cr=$'\r' bom=$'\xef\xbb\xbf' nl=$'\n'
   local f="${2:-$cd/autopilot.conf}" v="$cd/vobank.conf" limits=0 LC_ALL=C
   local up=ABCDEFGHIJKLMNOPQRSTUVWXYZ lo=abcdefghijklmnopqrstuvwxyz
-  local known=" five_hour_limit weekly_limit weekly_free_days idle_limit stale_minutes lang isolation flight_recorder daily_budget five_hour_action schedule taint lanes "
+  local known=" five_hour_limit weekly_limit weekly_free_days idle_limit stale_minutes lang isolation flight_recorder daily_budget five_hour_action schedule taint lanes sign "
   if [ -f "$f" ]; then
     while IFS= read -r ln || [ -n "$ln" ]; do
       [ "${3:-}" = only ] || printf '%s\n' "$ln"
@@ -815,6 +820,17 @@ else
 fi
 
 
+# --- commit signing: would the run's first commit wait for a person? (autopilot-sign.sh, the start's own check) ----
+if [ "$hasgit" = 1 ] && [ -f "$here/autopilot-sign.sh" ]; then
+  sres="$(bash "$here/autopilot-sign.sh" --setting "$signv" "$root" 2>/dev/null)"
+  sdec="$(printf '%s\n' "$sres" | sed -n 's/^sign=//p')"; srea="$(printf '%s\n' "$sres" | sed -n 's/^reason=//p')"
+  case "$sdec" in
+    none) ok "commit signing: off in your git config, nothing to wait for" ;;
+    on)   if [ "$signv" = always ]; then warn "commit signing: sign=always: ${srea}" "a key that asks waits for you at every commit of the run; sign=auto (the default) makes the run's commits unsigned instead"
+          else ok "commit signing: ${srea}; the run's commits will be signed"; fi ;;
+    off)  warn "commit signing: ${srea}: the run's commits will NOT be signed (sign=$signv)" "autopilot commits with git -c commit.gpgsign=false and never changes your git config; sign them when you merge (a signed squash merge, or git rebase --exec \"git commit --amend --no-edit -S\" <start tag>), or cache the passphrase / use a key that signs without a person" ;;
+  esac
+fi
 
 # --- family (--family): the rest of the Vobank family around the plugin ----------------------------------------------
 if [ "$family" = 1 ]; then
@@ -927,7 +943,7 @@ if [ "$family" = 1 ]; then
       case "$sec" in
         fresh-web) pfw="$pfw${pfw:+, }$k"; case " allow_private robots flag_injection browser searxng_url " in *" $k "*) fwweak="$fwweak${fwweak:+, }$k" ;; esac ;;
         arms) par="$par${par:+, }$k"; case "$armsafe" in *" $k "*) ;; *) armweak="$armweak${armweak:+, }$k" ;; esac ;;
-        autopilot) case " five_hour_limit weekly_limit weekly_free_days idle_limit stale_minutes lang isolation flight_recorder daily_budget five_hour_action schedule taint lanes " in
+        autopilot) case " five_hour_limit weekly_limit weekly_free_days idle_limit stale_minutes lang isolation flight_recorder daily_budget five_hour_action schedule taint lanes sign " in
             *" ${k//-/_} "*) ;; *) punk="$punk${punk:+, }$k" ;; esac ;;   # listed below from what autopilot actually takes
       esac
     done < "$vb"
@@ -939,7 +955,7 @@ if [ "$family" = 1 ]; then
     [ -z "$psecret" ] || warn "family profile has keys that look like secrets ($psecret): the products never take them" "fix: keep API keys and tokens in the environment, and delete them from $vb"
     [ -z "$fwweak" ] || warn "family profile sets fresh-web keys that can weaken safety: $fwweak" "check you want them: fresh-web takes them only from a file no other user can write (POSIX)"
     [ -z "$armweak" ] || warn "family profile sets arms keys that can weaken host safety: $armweak" "check you want them: arms takes them only from a file no other user can write (POSIX), and host control still needs Allow"
-    [ -z "$punk" ] || warn "family profile [autopilot] has unknown keys: $punk (a typo? autopilot ignores them)" "known keys: five_hour_limit weekly_limit weekly_free_days idle_limit stale_minutes lang isolation flight_recorder daily_budget five_hour_action schedule taint lanes"
+    [ -z "$punk" ] || warn "family profile [autopilot] has unknown keys: $punk (a typo? autopilot ignores them)" "known keys: five_hour_limit weekly_limit weekly_free_days idle_limit stale_minutes lang isolation flight_recorder daily_budget five_hour_action schedule taint lanes sign"
     pap=""; while IFS= read -r ln; do [ -n "$ln" ] && pap="$pap${pap:+, }${ln%%=*}"; done <<< "$pkeys"
     [ -z "$pap" ] || warn "family profile sets autopilot keys: $pap (autopilot.conf wins for every key it sets; on Linux/macOS only from a file no other user can write)" "check you want them: they can change limits and guards (see $cfgdir/autopilot.conf for what wins)"
     [ -z "$pother" ] || warn "family profile has sections no product reads: $pother" "fix: use [autopilot], [fresh-web], [arms]"

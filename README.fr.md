@@ -33,7 +33,7 @@ Autopilot is on. To pause: Esc, then "stop". To switch off: "turn off autopilot"
 - **Travaille jusqu'à ce que vous l'arrêtiez.** Un hook Stop renvoie Claude au travail. L'exécution se termine sur votre ordre, à une échéance, à une limite d'utilisation, ou quand deux revues indépendantes d'affilée ne trouvent que des détails.
 - **Planifie avant de construire.** D'abord l'architecture et un cahier des charges écrit de critères vérifiables, puis des tranches verticales vérifiées.
 - **Prouve son travail.** Vos contrôles qualité à chaque changement, un relecteur indépendant et un reçu de ce qui a réellement été exécuté.
-- **Protège votre code.** Sa propre branche avec un tag de retour arrière, des commits locaux uniquement, jamais de push.
+- **Protège votre code.** Sa propre branche avec un tag de retour arrière, des commits locaux uniquement, jamais de push. Une clé de signature qui demande une phrase secrète ou un contact ne le bloque pas : avec `sign=auto` (par défaut), les commits de l'exécution sont alors faits sans signature, votre configuration git reste intacte, et il vous dit comment les signer lors de la fusion.
 - **Respecte vos limites.** S'arrête aux seuils des 5 heures et de la semaine que vous fixez (70 % par défaut), ou à un chiffre que vous indiquez pour une exécution.
 
 ## Installation

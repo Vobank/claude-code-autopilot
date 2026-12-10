@@ -4,6 +4,15 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions follo
 
 ## [Unreleased]
 
+### Added
+
+- `sign=auto|always|never` in autopilot.conf (default `auto`): a commit-signing key that asks for a passphrase, a
+  touch or an approval no longer stalls a run at its first commit. The start (and `/autopilot:doctor`) tries one
+  signature in a temporary repository with stdin closed and a 10-second limit (`scripts/autopilot-sign.sh`); when the
+  key needs a person, the run's commits and tags are made with `-c commit.gpgsign=false -c tag.gpgsign=false` per
+  command, the user's git config is never changed, and the start message, the Stop hook, the review packet and its PR
+  description say the commits are unsigned and how to sign them when merging (#15).
+
 ### Changed
 
 - The marketplace installs fresh-web 0.1.2 (same code as 0.1.1, whose release did not publish; 0.1.2 also ships the

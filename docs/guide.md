@@ -346,6 +346,7 @@ checks never run from the Stop hook or the status line.
 | Weekly limit ≥ 70% | Asks first; only the reply `yes-yes-yes` (case, spaces and hyphens don't matter) unlocks it, for one run |
 | Sunday, or the weekly reset is < 24 h away | Weekly rule does not apply |
 | `five_hour_action=pause` | At the 5-hour threshold autopilot stays ON: one block "PAUSED until HH:MM", then silence until the window resets, unless you raise the threshold (a reset more than 5 h 10 min ahead gets the usual OFF instead) (`.claude/autopilot/.paused`); the weekly limit and `daily_budget` are checked first and still switch it off |
+| `sign=auto` (default), `always`, `never` | Commit signing. `auto`: when your git config signs commits, the start tries one signature in a temporary repository (stdin closed, 10 s); a key that signs without you is used as usual, a key that asks for a passphrase, a touch or an approval (or fails) makes the run's commits and tags unsigned — each git command gets `-c commit.gpgsign=false -c tag.gpgsign=false`, your git config is never changed — and the start message, the Stop hook, the review packet and its PR description say so, with how to sign them when you merge. `always`: sign as your config says even if the key waits for you at every commit. `never`: the run's commits are never signed. `/autopilot:doctor` runs the same check |
 | No limit data (API-key login, first seconds of a session) | Limit rules inactive; autopilot says so at start |
 
 With `schedule=` lines in `autopilot.conf` the thresholds can differ by time of day (see "Limits as a schedule" under Configuration).
@@ -499,6 +500,10 @@ See `scripts/autopilot-lessons.sh`.
 
 - **Nothing irreversible.** No push, deploy, deletions outside the project, purchases or messages.
   Such steps land in "Waiting for you" in the log.
+- **Commit signing never stalls a run.** If your key asks for a passphrase, a touch or an approval at every
+  commit, `sign=auto` (the default) makes the run's commits unsigned with `-c` options per command (your git config is
+  never changed) and says so: "The run's commits are not signed: your key asks for confirmation. Sign them when you
+  merge: a signed squash merge, or `git rebase --exec "git commit --amend --no-edit -S" <start tag>`."
 - **Rollback and branch.** Autopilot first creates and switches to the branch `autopilot/YYYYMMDD-HHMM`,
   commits your uncommitted changes to *tracked* files there as "State before autopilot" (untracked files
   are never committed; they are listed under "Waiting for you"), then tags `autopilot-start-…`. Your
