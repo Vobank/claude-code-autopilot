@@ -34,7 +34,7 @@ Autopilot is on. To pause: Esc, then "stop". To switch off: "turn off autopilot"
 - **Planifie avant de construire.** D'abord l'architecture et un cahier des charges écrit de critères vérifiables, puis des tranches verticales vérifiées.
 - **Prouve son travail.** Vos contrôles qualité à chaque changement, un relecteur indépendant et un reçu de ce qui a réellement été exécuté.
 - **Protège votre code.** Sa propre branche avec un tag de retour arrière, des commits locaux uniquement, jamais de push.
-- **Respecte vos limites.** S'arrête aux seuils des 5 heures et de la semaine que vous fixez (70 % par défaut), ou à un chiffre que vous indiquez pour une exécution.
+- **Respecte vos limites.** S'arrête aux seuils des 5 heures et de la semaine que vous fixez (70 % par défaut ; le seuil hebdomadaire ne s'applique pas le dimanche par défaut ni dans les 24 heures avant la remise à zéro hebdomadaire), ou à un chiffre que vous indiquez pour une exécution.
 
 ## Installation
 
@@ -51,7 +51,7 @@ disponible ([install.sh / install.ps1](https://github.com/Vobank/claude-code-aut
 Après le premier `enable autopilot`, lancez `/autopilot:doctor` : il vérifie que les données de limites et le hook Stop sont en place et indique une correction pour chaque problème. Un avertissement « pas encore de données de limites » est normal tant que la ligne d'état n'a pas tourné une fois.
 
 **Prérequis :** Claude Code avec prise en charge des plugins, bash (sous Windows : [Git for Windows](https://git-scm.com/download/win)),
-git pour le point de retour arrière, et une connexion claude.ai Pro ou Max pour les règles de limites. Windows, Linux et macOS.
+git pour le point de retour arrière, et une connexion claude.ai Pro ou Max pour les règles de limites. Windows, Linux et macOS. La session principale tourne sur Opus (Sonnet et Haiku fonctionnent, moins bien) ; il ne démarre pas sur Fable ou Mythos : passez à `/model opus`.
 
 **Mise à jour depuis 2.2.x :** le premier démarrage dans un projet déjà utilisé est refusé une fois. Autopilot met l'ancien
 état de côté et affiche une commande qui le remet en place.

@@ -30,7 +30,8 @@
 #      greeting/filler word and "please"; an optional duration; then the end of the prompt, "." or "!", or a new
 #      line): "enable|turn on|switch on|start|launch|activate (the) autopilot", "aktiviere (den) Autopilot",
 #      «включи|включай|запусти|запускай автопилот», «работай в автопилоте», «используй навык автопилот»,
-#      «увімкни|запусти автопілот» (Cyrillic: lower case, capitalised or all caps). So "Enable autopilot. Goal: …"
+#      «увімкни|запусти автопілот» (Cyrillic: lower case, capitalised or all caps); without a verb only with a duration:
+#      "autopilot for 3 hours", «автопилот на 3 часа» / «автопілот на 2 години». So "Enable autopilot. Goal: …"
 #      counts, while "Enable autopilot on the drone…", "Enable autopilot, nothing happens", «Включи автопилотный
 #      режим…» or «Включи автопилот, доведи проект» do not (the last one is then left to the skill).
 #   Everything else is left to the skill on purpose (the phrase later in the text, quoted, a question, negated,
@@ -334,6 +335,13 @@ if [ "$hit" = 0 ]; then
     re="^${dur_en}(${cap_en})?${send}"; [[ $after =~ $re ]] && hit=1
     re="^(${cap_en})${dur_en}${send}"; [[ $after =~ $re ]] && hit=1
   fi
+  # "autopilot for 3 hours" without a verb: only with a duration, the whole sentence (a bare "autopilot." is no command)
+  re="${lead}autopilot"
+  if [ "$hit" = 0 ] && [[ $p =~ $re ]]; then
+    after="${p:${#BASH_REMATCH[0]}}"
+    # without a verb the duration must end the whole prompt: "Autopilot for 2 hours. Then it stopped…" is a story
+    re="^${dur_en%\?}(${cap_en})?[[:space:]]*[.!]*[[:space:]]*$"; [[ $after =~ $re ]] && hit=1
+  fi
 fi
 shopt -u nocasematch
 # Russian/Ukrainian duration units, lower case, capitalised and all caps (no case folding for Cyrillic here)
@@ -366,6 +374,18 @@ if [ "$hit" = 0 ]; then
     [[ $after =~ $re ]] && hit=1
     re="^(${cap_ru})${dur_ru}[[:space:]]*([.!]+([[:space:]]|\$)|\$)"
     [[ $after =~ $re ]] && hit=1
+  fi
+  # «автопилот на 3 часа» without a verb: only with a duration, the whole sentence
+  if [ "$hit" = 0 ]; then
+    ph=""
+    for x in "автопилот" "Автопилот" "АВТОПИЛОТ" "автопілот" "Автопілот" "АВТОПІЛОТ"; do
+      case "$q" in "$x"[[:space:],]*) ph="$x"; break ;; esac
+    done
+    if [ -n "$ph" ]; then
+      after="${q:${#ph}}"
+      re="^${dur_ru%\?}(${cap_ru})?[[:space:]]*[.!]*[[:space:]]*\$"   # the duration ends the whole prompt
+      [[ $after =~ $re ]] && hit=1
+    fi
   fi
 fi
 [ "$hit" = 1 ] || miss

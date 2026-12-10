@@ -76,6 +76,19 @@ want_miss "Russian noun phrase"                 'посмотри, почему 
 want_miss "Russian: code of autopilot"          'посмотри код автопилота'
 want_miss "do it yourself never starts it"      'делай всё сам'
 want_miss "do it yourself (English)"            'do it yourself'
+# without a verb: only "autopilot" + a duration as the whole sentence
+want_hit  "no verb: autopilot for 90 minutes"   'autopilot for 90 minutes'
+want_hit  "no verb: Autopilot for 3 hours."     'Autopilot for 3 hours.'
+want_hit  "no verb: автопилот на 3 часа"        'автопилот на 3 часа'
+want_hit  "no verb: Автопілот на 2 години"      'Автопілот на 2 години'
+want_miss "no verb, no duration"                'autopilot'
+want_miss "no verb: for a thing, not a time"    'autopilot for the drone'
+want_miss "no verb: a bug report"               'autopilot for 3 hours fails on CI'
+want_miss "no verb: Russian bug report"         'автопилот на 3 часа сломался'
+want_miss "no verb: a longer Russian word"      'автопилотный режим на 3 часа'
+want_miss "no verb: a question"                 'what does autopilot for 3 hours do?'
+want_miss "no verb: a story after the duration" 'Autopilot for 2 hours. Then it stopped at 70% and I do not know why.'
+want_miss "no verb: more lines after it"        $'autopilot for 3 hours\nlog: it ran fine'
 
 # deadline parsing: only right after the command (each check takes its own clock: the block may run late in a suite)
 untilof() { sed -n 's/^until=//p' "$(PEND)" 2>/dev/null; }
@@ -86,6 +99,9 @@ case "$IOUT" in *"until=$u"*) ok "context names the deadline" ;; *) bad "context
 rm -f "$(PEND)"
 t=$(date +%s); intent 'Запусти автопилот на 3 часа'; u="$(untilof)"
 near "$u" "$t" 10800 && ok "на 3 часа -> until now+3 h" || bad "until 3 h" "got '$u'"
+rm -f "$(PEND)"
+t=$(date +%s); intent 'автопилот на 2 часа'; u="$(untilof)"
+near "$u" "$t" 7200 && ok "no verb: на 2 часа -> until now+2 h" || bad "until 2 h (no verb)" "got '$u'"
 rm -f "$(PEND)"
 t=$(date +%s); intent 'Please enable autopilot for the next 90 min'; u="$(untilof)"
 near "$u" "$t" 5400 && ok "for the next 90 min -> until now+90 min" || bad "until 90 min" "got '$u'"

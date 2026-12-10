@@ -34,7 +34,7 @@ Autopilot is on. To pause: Esc， then "stop". To switch off: "turn off autopilo
 - **先规划，再构建。** 先有架构和一份写明可检验标准的 Bar，再进行经过验证的纵向切片。
 - **用证据说话。** 每次改动都运行你的质量关卡，有独立评审者把关，并附上实际运行内容的凭据。
 - **保护你的代码。** 使用带回滚标签的专用分支，只做本地提交，绝不 push。
-- **尊重你的额度。** 在你设定的 5 小时和每周阈值(默认 70%)处停止，或在你为单次运行指定的数值处停止。
+- **尊重你的额度。** 在你设定的 5 小时和每周阈值(默认 70%;每周阈值默认在周日以及每周重置前的最后 24 小时内不生效)处停止，或在你为单次运行指定的数值处停止。
 
 ## 安装
 
@@ -51,7 +51,7 @@ Autopilot is on. To pause: Esc， then "stop". To switch off: "turn off autopilo
 第一次 `enable autopilot` 之后，运行 `/autopilot:doctor`：它会检查用量限制数据和 Stop 钩子是否已设置好，并为每个问题给出修复方法。在状态栏运行过一次之前，出现“还没有用量限制数据”的警告是正常的。
 
 **环境要求：** 支持插件的 Claude Code、bash（Windows 上为 [Git for Windows](https://git-scm.com/download/win)）、
-用于回滚点的 git，以及用于额度规则的 claude.ai Pro 或 Max 登录。支持 Windows、Linux 和 macOS。
+用于回滚点的 git，以及用于额度规则的 claude.ai Pro 或 Max 登录。支持 Windows、Linux 和 macOS。主会话使用 Opus(Sonnet 和 Haiku 也能用，但效果较差);在 Fable 或 Mythos 上不会启动，请用 `/model opus` 切换。
 
 **从 2.2.x 升级：** 在你以前运行过的项目中，首次启动会被拒绝一次。Autopilot 会把旧状态
 放到一边，并打印一条把它放回去的命令。

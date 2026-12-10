@@ -8,6 +8,25 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions follo
 
 - The marketplace installs fresh-web 0.1.2 (same code as 0.1.1, whose release did not publish; 0.1.2 also ships the
   MCPB bundle for Claude Desktop).
+- Start: a project that is the home directory, a filesystem root or a parent of the home directory is refused with
+  the way out (open the project's own folder) instead of starting without a rollback point. A project folder below
+  a dotfiles repository at `~`, and a machine without git, still start without one, with the note.
+- Phone app server (security review round 29): a reply is signed only for a request whose signature was accepted
+  (a signed 204/401 for an unsigned request let a man in the middle fake "sent / delivered"); starting the server
+  re-points the login autostart only from an installed plugin copy, never from a clone, a scratch copy or the tests
+  (`AUTOPILOT_REMOTE_NO_AUTOSTART=1`); `stop` and `paused-user` are written as new files renamed into place (not
+  through a hard link); security.md says what goes over plain HTTP and what the server reads and starts.
+- Phone web app: a `#pair=` link with another token no longer replaces a saved pairing unasked; it asks first (the
+  first pairing still needs no question). The Android app already asked.
+- The prompt hook also recognises a start without a verb when it carries a duration: "autopilot for 3 hours",
+  «автопилот на 3 часа», «автопілот на 2 години» (the whole first sentence; "autopilot for the drone" or a bug report
+  does not count). These forms were in the guide and the skill but were left to the model.
+- The run file records the branch checked out at the start (`from=`; a continued run keeps it), so the review packet
+  names the branch to merge back into instead of guessing (two branches at the start commit gave a placeholder).
+- Review packet, branch mode: a "Review and merge" section names the branch the run started from (`git diff`,
+  `git switch <yours>` · `git merge autopilot/…`, `git branch -d`), and Rollback offers going back to that branch
+  before the `git reset --hard` (now marked as the last resort). With a "State before autopilot" snapshot it says how
+  to bring those uncommitted changes back.
 
 ## [2.3.2] — 2026-12-08
 

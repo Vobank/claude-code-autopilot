@@ -107,7 +107,16 @@ confcat() {   # confcat [config folder, default $cfgdir] [autopilot.conf path, d
   done <<< "$rev"
   printf '%s' "$emit"
 }
+case "${1:-}" in
+  -h|--help) echo "usage: autopilot-report.sh [project dir]   writes <project>/.claude/autopilot/report.md and prints its path"; exit 0 ;;
+  -*) echo "usage: autopilot-report.sh [project dir] (unknown option: $1)" >&2; exit 2 ;;
+esac
 root="${1:-${CLAUDE_PROJECT_DIR:-$PWD}}"; root="${root%/}"; [ -n "$root" ] || root="/"
+# droot: the path as shown in the packet, as Windows tools and the start script show it (C:/…), not /c/… or /tmp/…
+droot="$root"
+case "$(uname -s 2>/dev/null)" in MINGW*|MSYS*|CYGWIN*)
+  [ "$root" != / ] && command -v cygpath >/dev/null 2>&1 && { wr="$(cygpath -m "$root" 2>/dev/null)"; [ -n "$wr" ] && droot="$wr"; } ;;
+esac
 d="$root/.claude/autopilot"; log="$d/log.md"; arch="$d/archive.md"; out="$d/report.md"
 die() { printf 'autopilot-report: %s\n' "$1" >&2; exit 1; }
 
@@ -358,7 +367,7 @@ if [ "$lang" = ru ]; then
   T_ncommits="Коммитов: %s"; T_dirty="Незакоммиченные изменения в %s отслеживаемых файлах: закоммитьте или откатите их перед слиянием."
   T_nolimits="Неизвестны (нет данных о лимитах)."; T_five="5 часов"; T_week="неделя"; T_resets="сброс"; T_asof="данные от"; T_stale="могли устареть"
   T_started="Начало"; T_now="сейчас"; T_total="итого"; T_notime="Неизвестно (нет тега autopilot-start-*)."
-  T_reset="Откатить весь прогон: \`git reset --hard %s\` — только после проверки."; T_added="Файлы, добавленные после тега (сброс удалит их с диска):"
+  T_reset="Откатить весь прогон на этой ветке (крайняя мера): \`git reset --hard %s\` — только после проверки."; T_added="Файлы, добавленные после тега (сброс удалит их с диска):"
   T_paste="Готово к вставке:"; P_sum="## Кратко"; P_chg="## Изменения"; P_test="## Проверка"; P_notes="## На что посмотреть"
   P_nogates="Команды проверок — в разделе «Проверки качества» лога."; T_readiness="Готовность"
   U_d="д"; U_h="ч"; U_min="мин"
@@ -371,7 +380,7 @@ if [ "$lang" = ru ]; then
   T_norollback="Прогон не менял вашу копию, сбрасывать нечего. Ветки прогона нет (слита или удалена?), отказываться тоже не от чего."
   T_untouched="Автопилот работал в своей рабочей копии (git worktree); ваша копия %s не менялась. Ничего не сливается автоматически."
   T_review="Посмотреть"; T_merge="Слить: в своей копии"; T_mergenote="(свои незакоммиченные изменения сначала закоммитьте или уберите в stash)"
-  T_cleanup="Убрать после слияния"; T_discard="Ваша копия не менялась, сбрасывать нечего. Отказаться от прогона: %s — это удалит работу прогона, только после проверки."; T_and="и"
+  T_yourbr="ВАША-ВЕТКА"; T_snapnote="Ваши незакоммиченные изменения на момент старта — в первом коммите прогона «State before autopilot» (\`git cherry-pick -n %s\` вернёт их в рабочую копию, подготовленными к коммиту).";  T_switchback="Вернуться на свою ветку без прогона (ветка прогона остаётся на потом): %s"; T_cleanup="Убрать после слияния"; T_discard="Ваша копия не менялась, сбрасывать нечего. Отказаться от прогона: %s — это удалит работу прогона, только после проверки."; T_and="и"
 else
   T_title="Autopilot review packet"; T_project="Project"; T_branch="Branch"; T_generated="Generated"
   H_goal="Goal"; H_ready="Readiness and bar"; H_done="What was done (newest first)"; H_commits="Commits since"
@@ -385,7 +394,7 @@ else
   T_ncommits="%s commit(s)"; T_dirty="Uncommitted changes to %s tracked file(s): commit or revert them before merging."
   T_nolimits="Not known (no limit data)."; T_five="5-hour"; T_week="weekly"; T_resets="resets"; T_asof="as of"; T_stale="may be out of date"
   T_started="Started"; T_now="now"; T_total="total"; T_notime="Unknown (no autopilot-start-* tag)."
-  T_reset="To undo the whole run: \`git reset --hard %s\` — only after review."; T_added="Files added since the tag (a reset deletes them from disk):"
+  T_reset="To undo the whole run on this branch (last resort): \`git reset --hard %s\` — only after review."; T_added="Files added since the tag (a reset deletes them from disk):"
   T_paste="Ready to paste:"; P_sum="## Summary"; P_chg="## Changes"; P_test="## Testing"; P_notes="## Notes for reviewers"
   P_nogates="The gate commands are in the log's Quality gates section."; T_readiness="Readiness"
   U_d="d"; U_h="h"; U_min="min"
@@ -398,7 +407,7 @@ else
   T_norollback="Your checkout was never changed by the run, so there is nothing to reset. The run's branch is gone (merged or deleted?), so there is nothing to discard either."
   T_untouched="Autopilot worked in its own git worktree; your checkout %s was not touched. Nothing is merged automatically."
   T_review="Review"; T_merge="Merge: in your checkout"; T_mergenote="(commit or stash your own uncommitted changes first)"
-  T_cleanup="Clean up after merging"; T_discard="Your checkout was never changed, so there is nothing to reset. To discard the run instead: %s — this deletes the run's work; only after review."; T_and="and"
+  T_yourbr="YOUR-BRANCH"; T_snapnote="Your uncommitted changes from before the start are in the run's first commit \"State before autopilot\" (\`git cherry-pick -n %s\` brings them back, staged).";  T_switchback="Back to your own branch without the run (the run's branch stays for later): %s"; T_cleanup="Clean up after merging"; T_discard="Your checkout was never changed, so there is nothing to reset. To discard the run instead: %s — this deletes the run's work; only after review."; T_and="and"
 fi
 fmt() { date -d "@$1" "+$2" 2>/dev/null || date -r "$1" "+$2" 2>/dev/null; }
 dur() {   # dur <seconds> -> R: "2 h 05 min" / "1 d 3 h" / "7 min"
@@ -558,7 +567,7 @@ section() { printf '\n## %s\n\n' "$1"; if [ -n "$2" ]; then bullets "$2"; else p
 tmp="$(mktemp "$d/.report.XXXXXX" 2>/dev/null)" || die "cannot create a file in $d"
 {
   printf '# %s\n\n' "$T_title"
-  printf '%s: `%s`' "$T_project" "$root"
+  printf '%s: `%s`' "$T_project" "$droot"
   [ -n "$br" ] && printf ' · %s: `%s`' "$T_branch" "$br"
   printf ' · %s: %s\n' "$T_generated" "$(fmt "$now" '%Y-%m-%d %H:%M')"
   if [ -n "$wt" ]; then
@@ -634,7 +643,7 @@ tmp="$(mktemp "$d/.report.XXXXXX" 2>/dev/null)" || die "cannot create a file in 
     sq "${wfrom:-HEAD}...$wbr"; qrange="$R"; sq "$wbr"; qbr="$R"; sq "$wt"; qwt="$R"
     printf '\n## %s\n\n' "$H_merge"
     # shellcheck disable=SC2059
-    printf "$T_untouched\n\n" "\`$root\`"
+    printf "$T_untouched\n\n" "\`$droot\`"
     printf -- '- %s: `git diff %s`%s\n' "$T_review" "$qrange" "$( [ "$wtok" = 1 ] && printf ' · `%s`' "$wt")"
     printf -- '- %s `git merge %s` %s\n' "$T_merge" "$qbr" "$T_mergenote"
     # The run's own worktree only (also a missing one: git then forgets just that registration) — never a global
@@ -649,13 +658,58 @@ tmp="$(mktemp "$d/.report.XXXXXX" 2>/dev/null)" || die "cannot create a file in 
     # Isolation, but the run's branch is gone (merged or deleted): nothing to reset — HEAD is the user's own work.
     printf '\n## %s\n\n%s\n' "$H_rollback" "$T_norollback"
   elif [ -n "$tag" ]; then
-    printf '\n## %s\n\n' "$H_rollback"
     sq "$tag"; qtag="$R"; sq "$tag..HEAD"; qrng="$R"
     # A reset only on the run's own autopilot/* branch, and never to a worktree run's start tag (it was put on the
     # user's own branch): anywhere else `git reset --hard` would discard the user's commits and uncommitted changes.
     # With a run file the run's own branch is known exactly: autopilot/<ts> of its tag, and the tag must be the run's.
     case "$br" in autopilot/*) onrun=1 ;; *) onrun=0 ;; esac
     if [ -n "$rmode" ] && { [ "$br" != "$runbr" ] || [ "$tag" != "$rtag" ]; }; then onrun=0; fi
+    if [ "$onrun" = 1 ] && ! recbase "$tag"; then
+      # Branch mode leaves the checkout on the run's branch: the non-destructive ways out come first (merge it into
+      # the branch the run started from, or go back to that branch and keep the run's branch), the reset last.
+      # The start branch: the one local branch besides autopilot/* that contains the start tag (as autopilot-deliver.sh).
+      # A start with uncommitted changes tagged its snapshot commit on the run's branch: "State before autopilot",
+      # with a "Staged before autopilot" commit under it when part of the changes was staged. The start branch
+      # contains the first commit below the snapshots (the base); the switch back leaves the changes in them, and
+      # cherry-picking base..tag brings all of them back.
+      sref="refs/tags/$tag"; snap=0; k=0
+      while [ "$k" -lt 3 ]; do
+        case "$(gw_ log -1 --format=%s "$sref" 2>/dev/null)" in
+          "State before autopilot"|"Staged before autopilot")
+            gw_ rev-parse -q --verify "$sref^" >/dev/null 2>&1 || break
+            sref="$sref^"; snap=1 ;;
+          *) break ;;
+        esac
+        k=$((k + 1))
+      done
+      sbase="$(gw_ rev-parse --short "$sref" 2>/dev/null)"
+      # %(refname), not :short: a tag named like the branch would make it "heads/<name>", which git switch refuses
+      obr="$(gw_ for-each-ref --format='%(refname)' --contains "$sref" refs/heads 2>/dev/null | sed 's|^refs/heads/||' | grep -v '^autopilot/')"
+      [ -n "$obr" ] && [ "$(printf '%s\n' "$obr" | wc -l | tr -d ' ')" = 1 ] || obr=""
+      # the run file's from= (the branch the start saw checked out) wins over the guess while that branch exists
+      rfrom=""; i=0
+      if [ -f "$d/run" ] && [ ! -L "$d/run" ]; then
+        while [ "$i" -lt 16 ] && { IFS= read -r -n 1024 ln || [ -n "$ln" ]; }; do
+          i=$((i + 1)); ln="${ln%"$cr"}"; case "$ln" in from=*) rfrom="${ln#from=}"; break ;; esac
+        done < "$d/run"
+      fi
+      if [ -n "$rfrom" ] && [ "$tag" = "$rtag" ] && gw_ show-ref --verify -q "refs/heads/$rfrom" 2>/dev/null; then obr="$rfrom"; fi
+      case "$obr" in -*|*[[:cntrl:]]*) obr="" ;; esac   # any other name is safe: sq quotes it
+      sq "$br"; qbr="$R"
+      if [ -n "$obr" ]; then sq "$obr"; qobr="$R"; else qobr="$T_yourbr"; fi
+      printf '\n## %s\n\n' "$H_merge"
+      printf -- '- %s: `git diff %s...%s`\n' "$T_review" "$qobr" "$qbr"
+      printf -- '- %s `git switch %s` · `git merge %s` %s\n' "$T_merge" "$qobr" "$qbr" "$T_mergenote"
+      printf -- '- %s: `git branch -d %s`\n' "$T_cleanup" "$qbr"
+      printf '\n## %s\n\n' "$H_rollback"
+      # shellcheck disable=SC2059
+      printf -- "- $T_switchback" "\`git switch $qobr\`"
+      # shellcheck disable=SC2059
+      if [ "$snap" = 1 ] && [ -n "$sbase" ]; then sq "$sbase..$tag"; printf " — $T_snapnote\n" "$R"; else printf '\n'; fi
+      printf -- '- '
+    else
+      printf '\n## %s\n\n' "$H_rollback"
+    fi
     # shellcheck disable=SC2059
     if recbase "$tag"; then printf "$T_noreset_rec\n" "$qtag" "$qrng"; added=""
     elif [ "$onrun" = 0 ]; then printf "$T_noreset_br\n" "\`$br\`" "$qtag" "$qrng"; added=""

@@ -38,6 +38,7 @@ const I18N = {
     pending: '{n} message(s) waiting for the next step', waiting: 'Waiting for you ({n})',
     connected: 'connected', offline: 'no connection', unauthorized: 'pairing expired',
     updated: 'updated {t}', repairHint: 'This computer no longer accepts the app: scan its pairing code again.',
+    pairReplace: 'This link pairs the app with a computer again and replaces the current pairing. Only accept it if you just scanned or copied this computer\'s pairing code yourself.',
     restarting: 'The computer just restarted the server: try again in a few seconds.',
     pairOther: 'Pair with another computer', wakeInfo: 'Turn on PC from anywhere: vobank-wake', wakeOpen: 'Computer off? Turn it on', none: '—', noProjects: 'No projects. Start the server with --project <folder>.',
     offHint: 'Autopilot is off here. Use Remote Control in the Claude app to talk to an idle session.',
@@ -91,6 +92,7 @@ const I18N = {
     pause: 'Пауза', resume: 'Продолжить', pausedBadge: 'на паузе', pausedHint: 'На паузе. Продолжить можно здесь или любым сообщением на компьютере.', pauseSent: 'Пауза запрошена. Автопилот доделает текущий шаг и будет ждать.', resumeSent: 'Пауза снята. Если Claude простаивает, напишите любое сообщение на компьютере.',
     pending: 'Ждут следующего шага: {n}', waiting: 'Ждёт вас ({n})',
     connected: 'на связи', offline: 'нет связи', unauthorized: 'нужно заново подключить',
+    pairReplace: 'Эта ссылка заново подключает приложение к компьютеру и заменяет текущее подключение. Соглашайтесь, только если вы сами только что отсканировали или скопировали код подключения этого компьютера.',
     updated: 'обновлено {t}', repairHint: 'Компьютер больше не принимает приложение: отсканируйте его код сопряжения заново.',
     restarting: 'На компьютере только что перезапустился сервер: попробуйте через несколько секунд.',
     pairOther: 'Подключить другой компьютер', wakeInfo: 'Включить ПК откуда угодно: vobank-wake', wakeOpen: 'Компьютер выключен? Включить', none: '—', noProjects: 'Нет проектов. Запустите сервер с --project <папка>.',
@@ -168,6 +170,7 @@ const I18N = {
     offline: '无连接',
     unauthorized: '配对已过期',
     updated: '更新于 {t}',
+    pairReplace: '此链接会让应用重新与一台电脑配对，并替换当前的配对。只有当你刚刚亲自扫描或复制了这台电脑的配对码时才接受。',
     repairHint: '这台电脑不再接受此应用:请重新扫描它的配对码。',
     restarting: '电脑刚刚重启了服务器:请几秒后重试。',
     pairOther: '配对另一台电脑', wakeInfo: '随时随地开启电脑:vobank-wake', wakeOpen: '电脑已关机?开机',
@@ -259,6 +262,7 @@ const I18N = {
     offline: 'sin conexión',
     unauthorized: 'emparejamiento caducado',
     updated: 'actualizado {t}',
+    pairReplace: 'Este enlace vuelve a emparejar la app con un ordenador y reemplaza el emparejamiento actual. Acéptalo solo si acabas de escanear o copiar tú mismo el código de emparejamiento de este ordenador.',
     repairHint: 'Este ordenador ya no acepta la app: escanea de nuevo su código de emparejamiento.',
     restarting: 'El ordenador acaba de reiniciar el servidor: inténtalo de nuevo en unos segundos.',
     pairOther: 'Emparejar con otro ordenador', wakeInfo: 'Enciende el PC desde cualquier lugar: vobank-wake', wakeOpen: '¿Ordenador apagado? Enciéndelo',
@@ -350,6 +354,7 @@ const I18N = {
     offline: 'sem conexão',
     unauthorized: 'pareamento expirado',
     updated: 'atualizado {t}',
+    pairReplace: 'Este link pareia o app com um computador de novo e substitui o pareamento atual. Aceite só se você mesmo acabou de escanear ou copiar o código de pareamento deste computador.',
     repairHint: 'Este computador não aceita mais o app: escaneie o código de pareamento dele novamente.',
     restarting: 'O computador acabou de reiniciar o servidor: tente novamente em alguns segundos.',
     pairOther: 'Parear com outro computador', wakeInfo: 'Ligue o PC de qualquer lugar: vobank-wake', wakeOpen: 'Computador desligado? Ligue-o',
@@ -441,6 +446,7 @@ const I18N = {
     offline: 'keine Verbindung',
     unauthorized: 'Kopplung abgelaufen',
     updated: 'aktualisiert {t}',
+    pairReplace: 'Dieser Link koppelt die App erneut mit einem Computer und ersetzt die aktuelle Kopplung. Nur annehmen, wenn du den Kopplungscode dieses Computers gerade selbst gescannt oder kopiert hast.',
     repairHint: 'Dieser Computer akzeptiert die App nicht mehr: Scanne seinen Kopplungscode erneut.',
     restarting: 'Der Computer hat den Server gerade neu gestartet: Versuche es in ein paar Sekunden erneut.',
     pairOther: 'Mit anderem Computer koppeln', wakeInfo: 'PC von überall einschalten: vobank-wake', wakeOpen: 'Computer aus? Einschalten',
@@ -532,6 +538,7 @@ const I18N = {
     offline: 'hors connexion',
     unauthorized: 'appairage expiré',
     updated: 'mis à jour {t}',
+    pairReplace: 'Ce lien associe à nouveau l\'app à un ordinateur et remplace l\'association actuelle. N\'acceptez que si vous venez de scanner ou de copier vous-même le code d\'association de cet ordinateur.',
     repairHint: 'Cet ordinateur n’accepte plus l’appli : scannez à nouveau son code d’appairage.',
     restarting: 'L’ordinateur vient de redémarrer le serveur : réessayez dans quelques secondes.',
     pairOther: 'Appairer un autre ordinateur', wakeInfo: 'Allumez le PC de n’importe où : vobank-wake', wakeOpen: 'Ordinateur éteint ? Allumez-le',
@@ -623,6 +630,7 @@ const I18N = {
     offline: 'senza connessione',
     unauthorized: 'abbinamento scaduto',
     updated: 'aggiornato {t}',
+    pairReplace: 'Questo link associa di nuovo l\'app a un computer e sostituisce l\'associazione attuale. Accetta solo se hai appena scansionato o copiato tu stesso il codice di associazione di questo computer.',
     repairHint: 'Questo computer non accetta più l’app: scansiona di nuovo il suo codice di abbinamento.',
     restarting: 'Il computer ha appena riavviato il server: riprova tra qualche secondo.',
     pairOther: 'Abbina un altro computer', wakeInfo: 'Accendi il PC da ovunque: vobank-wake', wakeOpen: 'Computer spento? Accendilo',
@@ -714,6 +722,7 @@ const I18N = {
     offline: '接続なし',
     unauthorized: 'ペアリングの期限切れ',
     updated: '{t} に更新',
+    pairReplace: 'このリンクはアプリをコンピューターと再びペアリングし、現在のペアリングを置き換えます。このコンピューターのペアリングコードを自分で今スキャンまたはコピーした場合にだけ承認してください。',
     repairHint: 'このパソコンはアプリを受け付けなくなりました。ペアリングコードをもう一度スキャンしてください。',
     restarting: 'パソコンがサーバーを再起動したところです。数秒後にもう一度お試しください。',
     pairOther: '別のパソコンとペアリング', wakeInfo: 'どこからでも PC の電源を入れる: vobank-wake', wakeOpen: 'PC の電源が切れていますか?電源を入れる',
@@ -805,6 +814,7 @@ const I18N = {
     offline: '연결 없음',
     unauthorized: '페어링 만료',
     updated: '{t} 업데이트',
+    pairReplace: '이 링크는 앱을 컴퓨터와 다시 페어링하고 현재 페어링을 바꿉니다. 이 컴퓨터의 페어링 코드를 방금 직접 스캔하거나 복사한 경우에만 수락하세요.',
     repairHint: '이 컴퓨터가 더 이상 앱을 받아들이지 않습니다. 페어링 코드를 다시 스캔하세요.',
     restarting: '컴퓨터가 방금 서버를 다시 시작했습니다. 몇 초 후 다시 시도하세요.',
     pairOther: '다른 컴퓨터와 페어링', wakeInfo: '어디서나 PC 켜기: vobank-wake', wakeOpen: '컴퓨터가 꺼져 있나요? 켜기',
@@ -896,6 +906,7 @@ const I18N = {
     offline: 'bağlantı yok',
     unauthorized: 'eşleştirme süresi doldu',
     updated: 'güncellendi {t}',
+    pairReplace: 'Bu bağlantı uygulamayı bir bilgisayarla yeniden eşler ve mevcut eşleşmenin yerini alır. Yalnızca bu bilgisayarın eşleme kodunu az önce kendiniz taradıysanız veya kopyaladıysanız kabul edin.',
     repairHint: 'Bu bilgisayar artık uygulamayı kabul etmiyor: eşleştirme kodunu yeniden tara.',
     restarting: 'Bilgisayar sunucuyu az önce yeniden başlattı: birkaç saniye sonra tekrar dene.',
     pairOther: 'Başka bir bilgisayarla eşleştir', wakeInfo: 'PC’yi her yerden aç: vobank-wake', wakeOpen: 'Bilgisayar kapalı mı? Aç',
@@ -987,6 +998,7 @@ const I18N = {
     offline: 'brak połączenia',
     unauthorized: 'parowanie wygasło',
     updated: 'zaktualizowano {t}',
+    pairReplace: 'Ten link ponownie paruje aplikację z komputerem i zastępuje obecne parowanie. Zaakceptuj tylko, jeśli przed chwilą sam zeskanowałeś lub skopiowałeś kod parowania tego komputera.',
     repairHint: 'Ten komputer już nie akceptuje aplikacji: zeskanuj jego kod parowania ponownie.',
     restarting: 'Komputer właśnie zrestartował serwer: spróbuj ponownie za kilka sekund.',
     pairOther: 'Sparuj z innym komputerem', wakeInfo: 'Włącz komputer z dowolnego miejsca: vobank-wake', wakeOpen: 'Komputer wyłączony? Włącz go',
@@ -1078,6 +1090,7 @@ const I18N = {
     offline: 'немає зв’язку',
     unauthorized: 'потрібно підключити знову',
     updated: 'оновлено {t}',
+    pairReplace: 'Це посилання знову під\'єднує застосунок до комп\'ютера і замінює поточне під\'єднання. Погоджуйтеся, лише якщо ви самі щойно відсканували або скопіювали код під\'єднання цього комп\'ютера.',
     repairHint: 'Комп’ютер більше не приймає застосунок: скануй його код сполучення ще раз.',
     restarting: 'На комп’ютері щойно перезапустився сервер: спробуй за кілька секунд.',
     pairOther: 'Підключити інший комп’ютер', wakeInfo: 'Увімкнути ПК звідки завгодно: vobank-wake', wakeOpen: 'Комп’ютер вимкнено? Увімкнути',
@@ -1188,6 +1201,13 @@ const clock = epoch => new Date(epoch * 1000).toLocaleString(lang, { weekday: 's
 function takePairingFromUrl() {
   const m = /[#&]pair=([A-Za-z0-9_-]{32,128})/.exec(location.hash);
   if (!m) return false;
+  // A link with another token would silently replace the pairing (login CSRF: any page can link here). With a
+  // pairing already saved, ask first; the first pairing needs no question (the user just scanned the code).
+  const cur = token();
+  if (cur && cur !== m[1] && !window.confirm(t('pairReplace'))) {
+    history.replaceState(null, '', location.pathname + location.search);   // drop the offered token, keep ?api=
+    return false;
+  }
   storage.set(m[1]);
   history.replaceState(null, '', location.pathname + location.search);   // drop the token, keep ?api=
   return true;
@@ -1244,7 +1264,9 @@ async function api(path, body, retried) {
   // Every reply is signed by the computer over our nonce, the status and the body. Without that a listener on
   // plain-HTTP Wi-Fi could rewrite what is shown (a made-up "Waiting for you" item). A 401 is judged by its
   // own signed clock below, so a forged one can at worst show "pairing expired".
-  if (res.status !== 401 && !ArSign.verifyReply(token(), headers['X-AR-Nonce'], res.status, buf, res.headers.get('X-AR-Reply-Sig'))) {
+  // 401 and 429 come before the request is verified, so the server does not sign them (round 29): they only ever
+  // make the app show an error, never data, so they are taken unsigned.
+  if (res.status !== 401 && res.status !== 429 && !ArSign.verifyReply(token(), headers['X-AR-Nonce'], res.status, buf, res.headers.get('X-AR-Reply-Sig'))) {
     // No signature header at all, from a server that names no version or an older one: it predates signed
     // replies, so say "update the server" instead of "tampering". A signature that is present but wrong
     // (or a header stripped from a current server's reply) stays the tampering message. Either way nothing is shown.

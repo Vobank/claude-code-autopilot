@@ -1,6 +1,6 @@
 ---
 name: try
-description: A 3-minute first-run proof card - runs the autopilot Stop hook and status line in a temporary home, and for fresh-web, arms, the panel and the remote server that are installed, a real read-only check; green when it works, red with one exact fix when not. Changes nothing.
+description: A two-minute first-run proof card - runs the autopilot Stop hook and status line in a temporary home, and for fresh-web, arms, the panel and the remote server that are installed, a real read-only check; green when it works, red with one exact fix when not. Changes nothing.
 disable-model-invocation: true
 ---
 

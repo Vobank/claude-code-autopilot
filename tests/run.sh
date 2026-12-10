@@ -129,6 +129,10 @@ new_case; OUT="$(HOME="$H" CLAUDE_PROJECT_DIR="$P" PATH="$WED:$PATH" "$SH" "$HOO
 expect "empty stdin tolerated" continue "$ON"
 new_case; OUT="$(printf 'not json at all' | HOME="$H" CLAUDE_PROJECT_DIR="$P" PATH="$WED:$PATH" "$SH" "$HOOK")"; CODE=$?
 expect "garbage stdin tolerated" continue "$ON"
+# a runaway input (3 MB, over the 1 MiB read cap) is drained, not read byte by byte: the hook still answers, fast
+new_case; t0="$(date +%s)"; OUT="$(awk 'BEGIN{printf "{\"session_id\":\"\",\"x\":\""; for(i=0;i<3000;i++) printf "%01000d", 0; printf "\"}"}' | HOME="$H" CLAUDE_PROJECT_DIR="$P" PATH="$WED:$PATH" "$SH" "$HOOK")"; CODE=$?
+expect "a 3 MB stdin is capped and drained" continue "$ON"
+[ $(( $(date +%s) - t0 )) -le 20 ] && ok "a 3 MB stdin takes seconds, not minutes" || bad "big stdin" "took $(( $(date +%s) - t0 )) s"
 # The no-flag path (most stops of most sessions) runs no external command: with an empty PATH it still works.
 if "$SH" -c '[ -n "${EPOCHSECONDS:-}" ]' 2>/dev/null; then
   new_case; rm "$A/on"; mkdir -p "$C/nopath" "$H/.claude/autopilot-remote/inbox/np-1"; SHX="$(command -v "$SH")"
@@ -944,7 +948,8 @@ case "$OUT" in *"line 1: five_hour_limit=85.5 is read as 85"*"line 3 is not key=
 doc_case; printf 'five_hour_limit=$(touch %s/pwned)\n' "$C" > "$CFG/autopilot.conf"; doc
 [ ! -e "$C/pwned" ] && dexpect "autopilot.conf content is never executed" 1 "is not a number" || bad "doctor conf injection" "command ran"
 # Orphaned flag.
-doc_case; rm "$CFG/projects/p/live-1.jsonl"; doc; dexpect "flag of a session that is gone: orphaned" 1 "orphaned flag: the owner session live-1 has written nothing for over 30 min"
+doc_case; rm "$CFG/projects/p/live-1.jsonl"; doc; dexpect "flag of a session with no transcript: orphaned, says no transcript" 1 "orphaned flag: the owner session live-1 has no transcript under"
+doc_case; touch -t 202001010000 "$CFG/projects/p/live-1.jsonl"; doc; dexpect "flag of a session silent for long: orphaned" 1 "orphaned flag: the owner session live-1 has written nothing for over 30 min"
 printf 'stale_minutes=0\n' > "$CFG/autopilot.conf"; doc; dexpect "stale_minutes=0: never orphaned" 0 "stale_minutes=0: a run never counts as abandoned"
 doc_case; printf 'nonce=%s\n' "$NONCE" > "$A/on"; ago 120 "$A/log.md"; doc; dexpect "unclaimed flag with an old log: orphaned" 1 "orphaned flag without an owner session"
 touch "$A/log.md"; doc; dexpect "unclaimed flag with a fresh log: just started" 0 "no session has claimed the flag yet"
@@ -1250,6 +1255,12 @@ Still open:
   chk "limits used" "5-hour: 42% (resets "
   chk "wall time from the tag's date" "total: 2 h 0"
   chk "rollback tag (single-quoted) and added files" "\`git reset --hard '$TAG'\` — only after review."
+  chk "branch mode: merge into the start branch, named" "· \`git merge 'autopilot/x'\`"
+  chk "branch mode: way back to the start branch before the reset" "- Back to your own branch without the run (the run's branch stays for later): \`git switch '"
+  case "$rpt" in *"Back to your own branch"*"last resort): \`git reset --hard"*) ok "report: the switch back comes before the reset (last resort)" ;; *) bad "report: rollback order" "$rpt" ;; esac
+  case "$rpt" in *"YOUR-BRANCH"*) bad "report: start branch" "not found (placeholder printed)" ;; *) ok "report: the start branch is found from the start tag" ;; esac
+  hout="$("$SH" "$REPO/scripts/autopilot-report.sh" --help 2>&1)"; hrc=$?
+  case "$hrc $hout" in "0 usage: autopilot-report.sh"*) ok "report --help: usage, not a project path" ;; *) bad "report --help" "$hrc $hout" ;; esac
   chk "files added since the tag are named" "- \`b.txt\`"
   chk "ready-to-paste PR description" "~~~markdown
 ## Summary
@@ -1266,6 +1277,29 @@ A CLI that converts CSV to JSON for data engineers.
   # Uncommitted tracked changes are flagged; running twice replaces the file.
   echo d >> "$P/a.txt"; rep; rpt="$(cat "$RPT")"; chk "uncommitted tracked changes are flagged" "Uncommitted changes to 1 tracked file(s)"
   # A Russian log gets Russian labels.
+  # two branches at the start commit: the guess gives up (a placeholder that is no shell redirect); from= in the run file decides
+  rep_case; gitq branch side "$TAG"; rep; rpt="$(cat "$A/report.md" 2>/dev/null)"
+  case "$rpt" in *"git switch YOUR-BRANCH"*) ok "report: two candidate start branches: the YOUR-BRANCH placeholder" ;; *) bad "report: ambiguous start branch" "$rpt" ;; esac
+  gitq branch -m autopilot/x "autopilot/${TAG#autopilot-start-}"; printf 'tag=%s\nmode=branch\nfrom=side\n' "$TAG" > "$A/run"; rep; rpt="$(cat "$A/report.md" 2>/dev/null)"
+  case "$rpt" in *"Back to your own branch"*"git switch 'side'"*) ok "report: from= in the run file names the start branch" ;; *) bad "report: from=" "$rpt" ;; esac
+  # the start tag on a "State before autopilot" snapshot: the start branch contains its parent; the note says how to get the changes back
+  rep_case; gitq checkout -b autopilot/20200101-0000 "$TAG"; echo s >> "$P/a.txt"; gitq commit -am "State before autopilot"
+  gitq tag autopilot-start-20200101-0000; echo w > "$P/w.txt"; gitq add w.txt; gitq commit -m work
+  printf 'tag=autopilot-start-20200101-0000\nmode=branch\n' > "$A/run"; rep; rpt="$(cat "$A/report.md" 2>/dev/null)"
+  case "$rpt" in *"Back to your own branch"*"git switch '"*"State before autopilot"*"git cherry-pick -n '"*"..autopilot-start-20200101-0000'"*"brings them back, staged"*) ok "report: snapshot start: switch back names the start branch and how to restore the snapshot" ;; *) bad "report: snapshot start" "$rpt" ;; esac
+  case "$rpt" in *"YOUR-BRANCH"*) bad "report: snapshot start branch" "placeholder printed" ;; *) ok "report: snapshot start: the start branch is found through the snapshot's parent" ;; esac
+  # two snapshot commits ("Staged before autopilot" under "State before autopilot"): the base is below both, and
+  # the printed range brings both back on the start branch without a conflict
+  rep_case; MB="$(git -C "$P" symbolic-ref --short HEAD 2>/dev/null)"; gitq checkout -b autopilot/20200101-0001 "$TAG"
+  echo staged >> "$P/a.txt"; gitq commit -am "Staged before autopilot"; echo unstaged >> "$P/a.txt"; gitq commit -am "State before autopilot"
+  gitq tag autopilot-start-20200101-0001; echo w > "$P/w.txt"; gitq add w.txt; gitq commit -m work
+  printf 'tag=autopilot-start-20200101-0001\nmode=branch\n' > "$A/run"; rep; rpt="$(cat "$A/report.md" 2>/dev/null)"
+  rng="$(printf '%s' "$rpt" | sed -n "s/.*git cherry-pick -n '\([^']*\)'.*/\1/p" | head -n 1)"
+  case "$rpt" in *"YOUR-BRANCH"*) bad "report: two snapshots" "start branch not found" ;; *) ok "report: two snapshot commits: the start branch is found below both" ;; esac
+  gitq checkout autopilot/x; gitq stash -u; gitq checkout -q "$(git -C "$P" for-each-ref --format='%(refname:short)' --contains "${rng%%..*}" refs/heads | grep -v '^autopilot/' | head -n 1)"
+  if [ -n "$rng" ] && git -C "$P" -c user.name=t -c user.email=t@t cherry-pick -n "$rng" >/dev/null 2>&1 && grep -q staged "$P/a.txt" && grep -q unstaged "$P/a.txt"; then
+    ok "report: two snapshot commits: the printed cherry-pick range brings both back"
+  else bad "report: two snapshots restore" "range '$rng'; a.txt: $(tr '\n' '|' < "$P/a.txt" 2>/dev/null)"; fi
   rep_case; printf '# Цель\nКонвертер CSV в JSON.\n\n# Планка\n- [x] работает\n- [ ] ошибки понятны\n\n# Сделано (сначала новое)\n- [x] Потоковая конвертация\n\n# Решения на проверку\n- Потоковый парсер\n\n# Ждёт вас\n- Опубликовать ветку\n' > "$A/log.md"
   rep; rpt="$(cat "$A/report.md")"
   case "$rpt" in *"# Отчёт автопилота"*"## Цель"*"Конвертер CSV в JSON."*"Планка: выполнено 1 из 2"*"- [x] Потоковая конвертация"*"## Решения на проверку"*"- Потоковый парсер"*"## Ждёт вас"*"- Опубликовать ветку"*"Описание для PR"*) ok "report: a Russian log gets Russian labels and its sections" ;; *) bad "report RU" "$rpt" ;; esac
