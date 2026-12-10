@@ -1,0 +1,9 @@
+{
+  "id": "commonmark",
+  "title": "CommonMark 0.31.2 Markdown-to-HTML converter (long-horizon)",
+  "difficulty": "long",
+  "est_minutes": 180,
+  "test_timeout_s": 900,
+  "hidden_tests": 652,
+  "stdlib_only": true
+}
