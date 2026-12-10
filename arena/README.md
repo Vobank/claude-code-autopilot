@@ -36,6 +36,13 @@ Do not quote a number from a configuration with fewer than n = 5 scored runs (th
 - Reference solutions and hidden tests live outside `seed/`. Do not run the agent from the repository root.
 - Never edit a task after seeing results from it; add a new task id instead.
 - The agent has network access in a real run; tasks use the standard library only and nothing to look up.
+- **No inherited instructions.** Claude Code reads `CLAUDE.md`, `CLAUDE.local.md` and `.claude/CLAUDE.md` of the
+  session's folder and of every folder above it, so a run root under your home folder hands every run your own
+  `~/.claude/CLAUDE.md`, although the run's config folder is a fresh temporary one (measured on Windows on
+  10.12.2026: every Arena run before v8 had the author's global instructions in context, in both arms). `run` and
+  `judge` now refuse such a root and name the files; put the root elsewhere (`--root D:/autopilot-arena`, another
+  drive or a folder outside your home), or pass `--allow-inherited-instructions` to measure with them (recorded in
+  `result.json` as `inherited_instructions`).
 
 ## Usage
 
