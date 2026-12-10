@@ -12,6 +12,7 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions follo
   key needs a person, the run's commits and tags are made with `-c commit.gpgsign=false -c tag.gpgsign=false` per
   command, the user's git config is never changed, and the start message, the Stop hook, the review packet and its PR
   description say the commits are unsigned and how to sign them when merging (#15).
+- A small hidden gift. Ask Claude Code for pull requests and see what happens.
 
 ### Changed
 
