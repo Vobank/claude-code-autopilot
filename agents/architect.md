@@ -44,3 +44,5 @@ Then reply with: the walking skeleton and slice order (each slice with acceptanc
 risks, and open questions with the assumption you recommend.
 
 Size the output to the project: a small tool deserves a page, not a treatise. No filler, no praise.
+
+**Processes:** stop only the processes you started, by their PID (`kill <pid>`, `taskkill /T /F /PID <pid>`, `Stop-Process -Id <pid>`). Never by name or pattern (`taskkill /IM`, `pkill`, `killall`, `Stop-Process -Name`): that kills the user's other programs too.

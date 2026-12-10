@@ -4,6 +4,13 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions follo
 
 ## [Unreleased]
 
+### Fixed
+
+- Stopping processes by name could kill the user's other programs: in the Arena an autopilot reviewer cleaned up with
+  `taskkill /IM python.exe` and killed every Python process on the machine. While autopilot is on, the PreToolUse guard
+  now denies kills by image name or pattern (`taskkill /IM`, `pkill`, `killall`, `Stop-Process -Name` or from
+  `Get-Process`, `wmic process … delete`) and says to stop one's own processes by PID; every agent says the same (#19).
+
 ### Changed
 
 - The marketplace installs fresh-web 0.1.2 (same code as 0.1.1, whose release did not publish; 0.1.2 also ships the

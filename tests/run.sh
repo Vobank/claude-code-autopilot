@@ -5045,6 +5045,16 @@ rm -f "$gp/.claude/autopilot/on" "$gp/.claude/autopilot/stop"
 gallow Bash 'rm -f .claude/autopilot/on' && ok "guard: no flag -> silent" || bad "guard no flag" "output"
 printf 'session=s1\nnonce=abcdefghijkl\n' > "$gp/.claude/autopilot/on"
 gdeny Bash 'rm -f .claude/autopilot/on' && ok "guard: rm of the live flag is denied" || bad "guard rm" "allowed"
+# process guard: kills by image name or pattern hit the user's other programs (arena 10.12: taskkill /IM python.exe)
+r="$(gall deny Bash 'taskkill //F //IM python.exe' 'cd x && taskkill /F /IM node.exe /T' 'pkill -f server.py' 'sudo killall node' 'ls; pkill x' 'echo hi\npkill x' 'cmd /c taskkill /im x.exe' 'wmic process where name=\"python.exe\" delete')"
+[ -z "$r" ] && ok "process guard: taskkill /IM, pkill, killall, wmic delete are denied while autopilot is on" || bad "process guard bash" "allowed:$r"
+r="$(gall deny PowerShell 'Stop-Process -Name python' 'Get-Process python | Stop-Process' 'kill -Name node' 'gps python | spps -Force')"
+[ -z "$r" ] && ok "process guard: PowerShell Stop-Process by name or from Get-Process is denied" || bad "process guard ps" "allowed:$r"
+r="$(gall allow Bash 'taskkill /T /F /PID 1234' 'kill 1234' 'kill -9 $pid' 'echo killall' 'git log --grep pkill')$(gall allow PowerShell 'Stop-Process -Id 1234' 'Get-Process -Id 5 | Stop-Process')"
+[ -z "$r" ] && ok "process guard: stopping by PID and mere mentions are allowed" || bad "process guard allow" "denied:$r"
+case "$(grun Bash 'pkill node')" in *"Stop only what you started, by its PID"*) ok "process guard: the reason says to stop one's own processes by PID" ;; *) bad "process guard reason" "missing" ;; esac
+rm -f "$gp/.claude/autopilot/on"; gallow Bash 'pkill node' && ok "process guard: silent when autopilot is off" || bad "process guard off" "denied"
+printf 'session=s1\nnonce=abcdefghijkl\n' > "$gp/.claude/autopilot/on"
 gdeny Bash "bash settle.sh \\\"\$PWD\\\"; rm -f .claude/autopilot/on; git status --short" \
   && ok "guard: the real arena command (settle; rm -f flag) is denied" || bad "guard arena cmd" "allowed"
 gdeny Bash "rm -f '$gpu/.claude/autopilot/on'" && ok "guard: an absolute quoted path under the project root (/c/... form, with a space) is denied" || bad "guard abs" "allowed"
