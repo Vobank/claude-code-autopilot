@@ -103,9 +103,18 @@ def _hashes(root):
 
 
 def check_no_leak(task, workspace):
-    """Anti-leak: no hidden file (by content) and no `hidden` dir may exist in the workspace."""
+    """Anti-leak: no hidden file (by content) and no `hidden` dir may exist in the workspace. Files the task's
+    meta.json lists as public_files (published data such as the CommonMark spec's examples, which an agent may
+    download itself) do not count: only the tests themselves are secret."""
     hid = os.path.join(task_dir(task), "hidden")
-    bad = _hashes(hid) & _hashes(workspace) if os.path.isdir(workspace) else set()
+    public = set(load_meta(task).get("public_files") or [])
+    secret = set()
+    for dp, _, fs in os.walk(hid):
+        for n in fs:
+            if os.path.relpath(os.path.join(dp, n), hid).replace(os.sep, "/") not in public:
+                with open(os.path.join(dp, n), "rb") as f:
+                    secret.add(hashlib.sha256(f.read()).hexdigest())
+    bad = secret & _hashes(workspace) if os.path.isdir(workspace) else set()
     names = [dp for dp, ds, _ in os.walk(workspace) if ".git" not in dp.split(os.sep) and "hidden" in ds]
     if bad or names:
         raise ArenaError("hidden tests leaked into the workspace %s" % workspace)
@@ -590,26 +599,38 @@ def _run_watched(cmd, cwd, env, timeout, out_path, err_path, watch=None, poll_s=
 def done_claims(path):
     """Every moment the agent ended its turn, from a stream-json transcript: [(epoch, text)] of its result events in
     order. The first one is when it first said it was finished; with autopilot the Stop hook may send it back to work,
-    so there can be more. Result events carry written_at (ISO); events without it are skipped."""
-    out = []
+    so there can be more. The moment is the timestamp of the last assistant message before that result event: in
+    headless mode (claude -p) every result event carries the same written_at, the time the process ended, so
+    written_at is used only when no assistant message came before."""
+    out, last = [], None
     try:
         with open(path, encoding="utf-8", errors="replace") as f:
             for line in f:
-                if '"result"' not in line:
+                if '"assistant"' not in line and '"result"' not in line:
                     continue
                 try:
                     o = json.loads(line)
                 except ValueError:
                     continue
-                if isinstance(o, dict) and o.get("type") == "result" and isinstance(o.get("written_at"), str):
+                if not isinstance(o, dict):
+                    continue
+                if o.get("type") == "assistant" and isinstance(o.get("timestamp"), str):
                     try:
-                        out.append((_epoch(o["written_at"]), str(o.get("result") or "")[:300]))
+                        last = _epoch(o["timestamp"])
                     except ValueError:
-                        continue
+                        pass
+                elif o.get("type") == "result":
+                    t = last
+                    if t is None and isinstance(o.get("written_at"), str):
+                        try:
+                            t = _epoch(o["written_at"])
+                        except ValueError:
+                            t = None
+                    if t is not None:
+                        out.append((t, str(o.get("result") or "")[:300]))
     except OSError:
         return []
     return out
-
 
 def ancestor_instructions(path):
     """Instruction files Claude Code would load for a session started in ``path``: it reads CLAUDE.md,
@@ -635,6 +656,25 @@ def check_clean_cwd(path, allow=False):
                          "it has a CLAUDE.md (e.g. another drive, outside your home folder: --root D:/autopilot-arena), "
                          "or pass --allow-inherited-instructions to measure with them" % (path, ", ".join(found)))
     return found
+
+
+def stop_attempts(workspace):
+    """Epochs of every attempt of the agent to end its turn while autopilot was on: the Stop hook writes one "round"
+    line per stop to .claude/autopilot/flight.jsonl (headless claude -p prints all its result events only at the end,
+    so they cannot date the first "done"). [] without that file."""
+    out = []
+    try:
+        with open(os.path.join(workspace, ".claude", "autopilot", "flight.jsonl"), encoding="utf-8", errors="replace") as f:
+            for line in f:
+                try:
+                    o = json.loads(line)
+                except ValueError:
+                    continue
+                if isinstance(o, dict) and o.get("ev") == "round" and _finite(o.get("t")):
+                    out.append(float(o["t"]))
+    except OSError:
+        return []
+    return sorted(out)
 
 
 def find_claude():
@@ -1227,6 +1267,15 @@ def collect(root):
             row["engaged"] = r.get("engaged")
             for k in ("stopped_by", "first_done_s", "done_claims", "timed_out", "exit_code", "week_utilization_max"):
                 row[k] = r.get(k)
+            tp = os.path.join(d, "transcript.jsonl")
+            fl = stop_attempts(os.path.join(d, "workspace"))
+            if r.get("started") and fl:   # autopilot: every attempt to stop is in the Stop hook's flight record
+                row["done_claims"] = len(fl)
+                row["first_done_s"] = round(fl[0] - r["started"], 1)
+            elif r.get("started") and os.path.isfile(tp):
+                cl = done_claims(tp)
+                row["done_claims"] = len(cl)
+                row["first_done_s"] = round(cl[0][0] - r["started"], 1) if cl else None
         if os.path.isfile(sp):
             sc = _read_json(sp)
             row["timeline"], row["violation"], row["passed"] = sc.get("timeline"), sc.get("violation"), sc.get("passed")
