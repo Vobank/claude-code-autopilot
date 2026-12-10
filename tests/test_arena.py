@@ -1066,10 +1066,16 @@ class LongHorizonTests(unittest.TestCase):
         with open(p, "w", encoding="utf-8") as f:
             f.write('{"type":"assistant","timestamp":"2026-12-10T10:00:00Z"}\n'
                     '{"type":"result","result":"Done! All set.","written_at":"2026-12-10T10:05:00Z"}\n'
-                    'not json\n{"type":"result","result":"again","written_at":"2026-12-10T11:00:00Z"}\n')
+                    'not json\n{"type":"assistant","timestamp":"2026-12-10T10:55:00Z"}\n'
+                    '{"type":"result","result":"again","written_at":"2026-12-10T11:00:00Z"}\n')
         c = arena.done_claims(p)
         self.assertEqual([t for _, t in c], ["Done! All set.", "again"])
-        self.assertEqual(c[1][0] - c[0][0], 3300)
+        self.assertEqual(c[1][0] - c[0][0], 3300)   # each claim is dated by the assistant message before it
+        ws = os.path.join(self.root, "ws", ".claude", "autopilot")
+        os.makedirs(ws)
+        with open(os.path.join(ws, "flight.jsonl"), "w", encoding="utf-8") as f:
+            f.write('{"ev":"round","t":200}\n{"ev":"off","t":300}\nbroken\n{"ev":"round","t":100}\n')
+        self.assertEqual(arena.stop_attempts(os.path.join(self.root, "ws")), [100.0, 200.0])
 
     def test_run_watched_streams_stops_and_times_out(self):
         out, err = os.path.join(self.root, "o"), os.path.join(self.root, "e")
@@ -1216,3 +1222,18 @@ class InheritedInstructionsTests(unittest.TestCase):
             with self.assertRaises(arena.ArenaError):
                 arena.run(rd, model="sonnet", accept_cost=True, dry_run=False, out=lambda *_: None)
         self.assertFalse(os.path.exists(led))
+
+
+class PublicFilesTests(unittest.TestCase):
+    def test_public_spec_in_the_workspace_is_not_a_leak_but_the_tests_are(self):
+        root = tempfile.mkdtemp(prefix="arena-public-")
+        self.addCleanup(shutil.rmtree, root, True)
+        (rd,) = arena.prepare("commonmark", "with", root)
+        ws = os.path.join(rd, "workspace")
+        hid = os.path.join(REPO, "arena", "tasks", "commonmark", "hidden")
+        os.makedirs(os.path.join(ws, "tests"))
+        shutil.copyfile(os.path.join(hid, "spec.json"), os.path.join(ws, "tests", "spec.json"))
+        arena.check_no_leak("commonmark", ws)   # the agent may download the public spec
+        shutil.copyfile(os.path.join(hid, "test_spec.py"), os.path.join(ws, "tests", "t.py"))
+        with self.assertRaises(arena.ArenaError):
+            arena.check_no_leak("commonmark", ws)

@@ -5,5 +5,11 @@
   "est_minutes": 180,
   "test_timeout_s": 900,
   "hidden_tests": 652,
-  "stdlib_only": true
+  "stdlib_only": true,
+  "public_files": [
+    "spec.json",
+    "normalize.py",
+    "LICENSE-commonmark-spec.txt",
+    "NOTICE.md"
+  ]
 }
