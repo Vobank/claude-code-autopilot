@@ -49,3 +49,5 @@ refuses if the run's branch or main moved while you ran.
 ## Reply
 Only: how many canaries you planted and that the canary file is written. **Do not describe the bugs** — the caller
 must stay blind until the review is scored, so it cannot leak them into the reviewer's brief.
+
+**Processes:** stop only the processes you started, by their PID (`kill <pid>`, `taskkill /T /F /PID <pid>`, `Stop-Process -Id <pid>`). Never by name or pattern (`taskkill /IM`, `pkill`, `killall`, `Stop-Process -Name`): that kills the user's other programs too.
