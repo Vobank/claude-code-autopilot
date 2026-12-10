@@ -847,3 +847,113 @@ class EfficiencyTests(unittest.TestCase):
         self.assertEqual(e2["solved_by"], "commit")
         self.assertLessEqual(len(seen), 5)                    # log2(16) + 1, not 16
         self.assertIn(shas[11], seen)
+
+
+GOOD_JUDGE = json.dumps({"type": "result", "total_cost_usd": 0.2, "result":
+                         'Here you go: {"scores": {"architecture": 8, "tests": 7, "error_handling": 6, '
+                         '"readability": 9, "docs": 5}, "overall": 7, "reason": "Solid."} thanks'})
+
+
+class JudgeTests(unittest.TestCase):
+    def setUp(self):
+        PaidRunTests.setUp(self)
+        self.snap = {}
+
+        def fake(cmd, cwd, env, timeout):
+            self.snap = {"cwd": cwd, "cmd": cmd, "files": sorted(
+                os.path.relpath(os.path.join(dp, f), cwd) for dp, _, fs in os.walk(cwd) for f in fs),
+                "dirs": [d for _, ds, _ in os.walk(cwd) for d in ds]}
+            return self.out, 0, False
+        self.out = GOOD_JUDGE
+        pa = mock.patch.object(arena, "_run_tree", fake)
+        pa.start()
+        self.addCleanup(pa.stop)
+
+    def prep(self, arm="with"):
+        (rd,) = arena.prepare("todo-cli", arm, self.root)
+        ws = os.path.join(rd, "workspace")
+        fake_agent("todo-cli", ws)
+        os.makedirs(os.path.join(ws, ".claude"), exist_ok=True)
+        for n, c in ((".claude/x.md", "x"), ("autopilot-log.md", "log"), ("notes.md", "run by Autopilot"),
+                     ("keep.txt", "fine")):
+            with open(os.path.join(ws, n), "w") as f:
+                f.write(c)
+        return rd
+
+    def go(self, rd, **kw):
+        return arena.judge(rd, model="sonnet", accept_cost=True, dry_run=False, out=lambda *_: None, **kw)
+
+    def test_writes_judge_json_and_blind_snapshot(self):
+        rd = self.prep()
+        rec = self.go(rd)
+        j = json.load(open(os.path.join(rd, "judge.json")))
+        self.assertEqual(j, rec)
+        self.assertEqual((j["overall"], j["scores"]["docs"], j["model"], j["cost_usd"]), (7.0, 5.0, "sonnet", 0.2))
+        files = self.snap["files"]
+        self.assertIn("keep.txt", files)
+        for bad in (".git" + os.sep, ".claude", "autopilot", "notes.md", "test_acceptance", "run.json", "prompt.md"):
+            self.assertFalse([f for f in files if bad in f], (bad, files))
+        self.assertFalse(set(self.snap["dirs"]) & {".git", ".claude"})
+        prompt = self.snap["cmd"][2].lower()
+        for word in ("sonnet", "todo-cli", "autopilot", "without", os.path.basename(rd).lower()):
+            self.assertNotIn(word, prompt)
+        self.assertNotIn("todo-cli", self.snap["cwd"])
+        self.assertEqual(arena.quality(rd), 0.7)
+
+    def test_ledger_reserve_and_settle(self):
+        rd = self.prep()
+        self.go(rd)
+        led = json.load(open(self.ledger))
+        (v,) = [v for k, v in led["runs"].items() if k.startswith("judge-")]
+        self.assertEqual((v["status"], v["cost_usd"]), ("done", 0.2))
+
+    def test_refuses_without_acceptance_and_dry_run_prints(self):
+        rd = self.prep()
+        lines = []
+        self.assertIsNone(arena.judge(rd, model="sonnet", dry_run=True, out=lines.append))
+        self.assertIsNone(arena.judge(rd, model="sonnet", accept_cost=False, dry_run=False, out=lines.append))
+        self.assertTrue(any("claude -p" in l for l in lines))
+        self.assertEqual(self.snap, {})
+        self.assertFalse(os.path.exists(os.path.join(rd, "judge.json")))
+
+    def test_malformed_output_records_error(self):
+        rd = self.prep()
+        for bad in ("garbage", json.dumps({"type": "result", "total_cost_usd": 0.1, "result": "no json"}),
+                    json.dumps({"type": "result", "total_cost_usd": 0.1, "result": '{"overall": 99}'})):
+            self.out = bad
+            try:
+                rec = self.go(rd)
+            except arena.ArenaError:   # garbage has no cost: recorded as unknown, batch stops (json still written)
+                rec = json.load(open(os.path.join(rd, "judge.json")))
+            self.assertIn("error", rec)
+            self.assertIn("error", json.load(open(os.path.join(rd, "judge.json"))))
+            self.assertIsNone(arena.quality(rd))
+
+    def test_table_and_markdown_with_quality(self):
+        def s(arm, solve, q):
+            return {"model": "sonnet", "task": "todo-cli", "arm": arm, "n": 5, "errors": 0, "mean_score": 1.0,
+                    "stdev_score": 0.0, "min_score": 1, "max_score": 1, "mean_wall_s": 1, "mean_tokens": 1,
+                    "cost_total_usd": 1, "cost_per_run_usd": 1.0, "unknown_costs": 0, "enough_runs": True,
+                    "mean_solve_s": solve, "mean_quality": q}
+        summ = [s("without", 100, 0.5), s("with", 50, 0.8)]
+        lines = arena.format_table(summ).splitlines()
+        head = lines[0].split()
+        self.assertIn("qual", head)
+        self.assertEqual(lines[1].split()[head.index("eff")], "x1.0")
+        self.assertEqual(lines[2].split()[head.index("eff")], "x3.2")   # (1*0.8/50) / (1*0.5/100)
+        for lang, col in (("en", "Effectiveness ×"), ("de", "Wirksamkeit ×"), ("ru", "Эффективность ×")):
+            md = arena.format_markdown(summ, lang)
+            self.assertIn(col, md)
+            self.assertIn("0.50 / 0.80 | x3.2 |", md)
+
+    def test_missing_judge_json_shows_dash(self):
+        rd = self.prep()
+        self.assertIsNone(arena.quality(rd))
+        summ = [{"model": "m", "task": "t", "arm": a, "n": 5, "errors": 0, "mean_score": 1.0, "stdev_score": 0,
+                 "min_score": 1, "max_score": 1, "mean_wall_s": 1, "mean_tokens": 1, "cost_total_usd": 1,
+                 "cost_per_run_usd": 1.0, "unknown_costs": 0, "enough_runs": True} for a in ("without", "with")]
+        t = arena.format_table(summ).splitlines()
+        h = t[0].split()
+        self.assertEqual(t[1].split()[h.index("qual")], "-")
+        self.assertEqual(t[2].split()[h.index("eff")], "-")
+        self.assertIn("- / - | - |", arena.format_markdown(summ, "en"))
