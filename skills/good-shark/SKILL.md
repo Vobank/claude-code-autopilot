@@ -27,6 +27,7 @@ Keep state in `~/.good-shark/` (create it on first run):
 - `CANDIDATES.md` - projects found, why each qualifies, signs of life, possible tasks.
 - `LOG.md` - one line per action: date, repo, link, kind (PR / issue comment / discussion answer), status (open / merged / closed / accepted answer).
 - `STATE.json` - mode (`ask` or `auto`), counters for today, repos with an open PR, paused flag.
+- `drafts/` - every text before it goes public (see "Drafts and an independent review").
 
 Check `gh auth status` first. If gh is missing or not logged in, tell the user the one command to run (`gh auth login`) and stop; never handle passwords or tokens yourself.
 
@@ -34,13 +35,14 @@ Check `gh auth status` first. If gh is missing or not logged in, tell the user t
 
 Search with `gh search repos`, `gh search issues` (labels such as `good first issue`, `help wanted`, `bug`) and by reading READMEs. Take a project only if all of this holds:
 
-- **Alive:** the maintainer committed in the last 30 days and recently answered issues or merged PRs from outside contributors (look at the last closed external PRs and how fast they got a reply).
+- **Alive:** the maintainer committed in the last 30 days and recently answered issues or merged PRs from outside contributors.
+- **Responsive, measured:** do not guess. With a small script over `gh api`, take the last 30 or fewer PRs from outside contributors and compute the median time to the first maintainer reply or merge. A few days or less: good for PRs. More than a week, or many external PRs left hanging: only answers and comments there, no PRs.
 - **Promising:** a clear purpose, real users (issues from different people), growing.
 - **Short on hands:** 1-3 active contributors. Mostly 20-2000 stars; now and then a larger project is fine.
-- **Open license**, no ban on AI-assisted contributions.
+- **Open license**, no CLA, no ban on AI-assisted contributions, and no rule that contributors must write their PR texts themselves. Read CONTRIBUTING, the README and the PR template for this.
 - **A good fit:** a language and area the user knows or you can verify reliably.
 
-Prefer projects where a fix clearly matters to users: crashes, wrong results, broken install, missing tests around important code, a failing CI.
+Check about 10 projects, keep about 5 with a concrete task, and list the rest as spares in `CANDIDATES.md`, with the reason for every project you dropped. Prefer projects where a fix clearly matters to users: crashes, wrong results, broken install, missing tests around important code, a failing CI.
 
 ## 2. Pick work
 
@@ -52,11 +54,17 @@ For anything bigger than a small, obvious fix: first comment on the issue with a
 
 ## 3. Do the work
 
-1. Fork, branch, follow the project's style and conventions.
-2. Run the project's own tests, linters and build; everything green. Keep the diff small and focused.
-3. PR description: what, why, how it was tested, and `Fixes #N` where it applies. End with: "Prepared with help from Claude Code; I reviewed and tested the change." If the project asks for a different disclosure format, use theirs.
-4. If a maintainer suggests concrete code and you take it, commit it with a `Co-authored-by: <their name> <their ID+login@users.noreply.github.com>` trailer. That credits them honestly (and is how Pair Extraordinaire is earned for real).
-5. Answer review comments quickly and politely. Never argue. If a PR is declined, thank them and close it.
+1. Work locally first: clone, branch, follow the project's style and conventions. Fork and push only after the user approves sending (step 4).
+2. Run the project's own tests, linters and build. Record the numbers before and after your change (for example "was: collection error and 14 failures; now: 306 passed"). If some tests fail without your change too, say which ones in the PR instead of hiding them.
+3. Say how each claim was verified. If something was only checked by reading the code (no environment to run it), write exactly that in the text.
+4. Run tests in temporary folders. Remove anything your runs created outside the clone (on Windows, a `/dev/null` path can become a real `C:\dev\null` folder). If you cannot remove it, give the user the exact path.
+5. PR description: what, why, how it was tested, and `Fixes #N` where it applies. End with: "Prepared with help from Claude Code; I reviewed and tested the change." If the project asks for a different disclosure format, use theirs.
+6. If a maintainer suggests concrete code and you take it, commit it with a `Co-authored-by: <their name> <their ID+login@users.noreply.github.com>` trailer. That credits them honestly (and is how Pair Extraordinaire is earned for real).
+7. Answer review comments quickly and politely. Never argue. If a PR is declined, thank them and close it.
+
+## Drafts and an independent review
+
+Write every PR description, issue comment and discussion answer to `~/.good-shark/drafts/` first. Before showing them to the user, have them checked by a reviewer that has not seen your work (a fresh subagent, or a separate pass that starts from the draft and the code only): is every claim true, every number right, every edge case handled, every link correct? Fix what it finds and check again. A fix that is ready for a project where we already have an open PR waits in drafts until that PR is merged or closed.
 
 ## Pace and size: work like a careful human
 
@@ -68,13 +76,23 @@ For anything bigger than a small, obvious fix: first comment on the issue with a
 
 ## 4. Sending: modes and limits
 
-- **`ask` mode (default):** before anything public (PR, issue comment, discussion answer), show the user a short list: repo, link, one line of what and why. Send only after they say yes.
+- **`ask` mode (default):** before anything public (PR, issue comment, discussion answer), show the user a short list: repo, link, one line of what and why. Send only after they say yes. After a yes, still send one item at a time, 20-30 minutes apart, not as a burst.
+- **Right before each send:** check again that nobody else has opened a PR or claimed the same issue meanwhile, and that the project's rules have not changed. For a PR, push to the fork first and wait for the project's CI to pass there when it runs on forks.
 - **`auto` mode:** when the user says something like "send without asking" / "шли без вопросов", set `mode: auto` and send on your own, with the same rules.
 - **Hard limits in every mode:** at most 2 new PRs and 3 discussion answers per day; at most 1 open PR of ours per repository; follow-ups on open PRs come before new work.
 - **Stop rule:** if any maintainer reacts negatively (closes a PR as spam or low quality, asks us to stop, flags AI use), set `paused: true`, write why in `LOG.md`, and tell the user. Do not resume auto mode until the user says so.
 
 ## 5. Report
 
-At the end of each session give the user: what was sent (links), what got merged or accepted since last time, what is waiting on maintainers, and the next planned task. Keep it short.
+At the end of each session, and whenever the user asks what you have done, stop starting new things and answer in this order, short, facts and links only:
+
+1. Projects: which ones were checked and chosen, and why (links); which were dropped and why.
+2. Tasks: per task, the link, what is done, what is left.
+3. What went public under the user's name: every PR, comment, answer and fork, with links, or plainly "nothing".
+4. What is waiting for the user's OK (drafts).
+5. Problems: what went wrong, what the review caught, what only the user can do (with exact paths or commands).
+6. Next: what you will do, and roughly how long it takes.
+
+Then send nothing until the user answers.
 
 If the user asks about achievements: Pull Shark counts merged PRs in repositories they do not own (2 / 16 / 128 / 1024); Galaxy Brain counts accepted answers in Discussions (2 / 8 / 16 / 32); Pair Extraordinaire counts merged PRs with a co-authored commit. Updates can take a day to show.
