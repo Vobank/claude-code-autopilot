@@ -4,6 +4,10 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions follo
 
 ## [Unreleased]
 
+### Added
+
+- A small hidden gift. Ask Claude Code for pull requests and see what happens.
+
 ### Fixed
 
 - Stopping processes by name could kill the user's other programs: in the Arena an autopilot reviewer cleaned up with
