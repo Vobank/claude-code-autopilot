@@ -4,7 +4,7 @@ A public, long-horizon benchmark skeleton: does Claude Code with autopilot finis
 better than Claude Code without it? It complements [`evals/`](../evals/README.md), which checks single
 behaviours (activation, design-before-code) in minutes; the Arena scores finished work.
 
-**Status:** five tasks, tooling and tests exist; measured runs are published unedited in
+**Status:** eight tasks (one of them long-horizon: `commonmark`), tooling and tests exist; measured runs are published unedited in
 [Vobank/autopilot-arena](https://github.com/Vobank/autopilot-arena) (summary: [guide](../docs/guide.md#arena-results)).
 Do not quote a number from a configuration with fewer than n = 5 scored runs (the report marks them "not publishable").
 
@@ -36,6 +36,13 @@ Do not quote a number from a configuration with fewer than n = 5 scored runs (th
 - Reference solutions and hidden tests live outside `seed/`. Do not run the agent from the repository root.
 - Never edit a task after seeing results from it; add a new task id instead.
 - The agent has network access in a real run; tasks use the standard library only and nothing to look up.
+- **No inherited instructions.** Claude Code reads `CLAUDE.md`, `CLAUDE.local.md` and `.claude/CLAUDE.md` of the
+  session's folder and of every folder above it, so a run root under your home folder hands every run your own
+  `~/.claude/CLAUDE.md`, although the run's config folder is a fresh temporary one (measured on Windows on
+  10.12.2026: every Arena run before v8 had the author's global instructions in context, in both arms). `run` and
+  `judge` now refuse such a root and name the files; put the root elsewhere (`--root D:/autopilot-arena`, another
+  drive or a folder outside your home), or pass `--allow-inherited-instructions` to measure with them (recorded in
+  `result.json` as `inherited_instructions`).
 
 ## Usage
 
@@ -135,10 +142,41 @@ wall time and tokens, total and per-run cost. A hidden-test timeout is a real fa
 | `md2html` | Markdown subset to HTML | 10 |
 | `semver` | semantic versions and npm-style ranges | 17 |
 | `cron` | cron expressions: parsing, the day-of-month OR day-of-week rule, fast next/previous search, leap years | 77 |
+| `inilite` | INI dialect parser and writer | 60 |
+| `minisql` | tiny in-memory SQL engine with persistence | 159 |
+| `commonmark` | **long-horizon** (hours): a CommonMark 0.31.2 Markdown-to-HTML converter, standard library only | 652 |
+
+## Long-horizon tasks
+
+The tasks above take minutes, and on them plain Claude Code does as well as autopilot. `commonmark` is meant to take
+hours: a full CommonMark 0.31.2 converter in pure Python. Its hidden tests are the 652 examples of the spec
+(`hidden/spec.json`, CC-BY-SA 4.0, see `hidden/NOTICE.md`), each passed when the normalised expected HTML equals the
+normalised output, with the normalisation of the CommonMark test suite itself (`hidden/normalize.py`, unmodified).
+One example that hangs fails alone (10 s per example).
+
+- **Standard library only** (`"stdlib_only": true` in `meta.json`): the tests run with `python -S` (no
+  site-packages), and `score` parses every Python file of the workspace: an import that is neither the standard
+  library nor the workspace's own code, or an own module named after a known Markdown library (copied code), scores 0
+  (`violation` in `score.json`, with the offending files). The prompt says so, also for tests and tools.
+- **Same prompt, same tools, same network** for both arms; the `with` arm only adds the deadline
+  (`--minutes 180`). There is no "work longer" hint: when plain Claude Code says it is done is part of what is measured.
+- `run --snapshot-minutes 30` copies the workspace every 30 minutes to `snapshots/NNNm/` (without `.git`, caches
+  and `.claude`); `score` then adds `timeline`, the score of each snapshot, so progress over time is visible for both
+  arms (also for one that never commits).
+- `result.json` records `first_done_s` (when the agent first ended its turn: the first `result` event; with autopilot
+  the Stop hook may send it back to work, `done_claims` counts how often), `stopped_by` and `week_utilization_max`.
+- `run --stop-week-pct 60` stops the run once the account's weekly usage reaches 60%, read from the run's own
+  `rate_limit_event` stream lines (a subscription token reports the account's usage) and, as a second source, from a
+  fresh `<config>/autopilot-usage`. It writes `ARENA-STOP` in the run root, so no other run in that root starts or
+  keeps going; what was produced so far is kept and scored. Delete the file to continue.
+- `report --long` prints one row per run: score, minutes to stop, minutes to the first "done", cost, judge score
+  and the score at every snapshot.
+- Long runs cost far more than the short tasks: `--hard-max-usd` may be raised up to 500 (the ledger sums every run
+  ever made).
 
 ## Limitations
 
-Tiny tasks finish fast, so autopilot's hours-long loop is barely exercised; add larger tasks before
-drawing conclusions about long-horizon work. Hidden tests measure behaviour, not code quality or
+The short tasks finish fast, so autopilot's hours-long loop is barely exercised there; `commonmark` is the
+first task built for hours, and a handful of runs of it is a direction, not proof. Hidden tests measure behaviour, not code quality or
 architecture (use the `evals/` judge for that). Windows has no Bash sandbox in `claude plugin eval`, which
 does not affect this tool.
