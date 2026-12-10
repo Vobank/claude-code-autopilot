@@ -98,7 +98,7 @@ confcat() {   # confcat [config folder, default $cfgdir] [autopilot.conf path, d
   local cd="${1:-$cfgdir}" ln k val h t sec=0 last="" ki=-1 ind=0 have=" " size=0 out="" cr=$'\r' bom=$'\xef\xbb\xbf' nl=$'\n'
   local f="${2:-$cd/autopilot.conf}" v="$cd/vobank.conf" limits=0 LC_ALL=C
   local up=ABCDEFGHIJKLMNOPQRSTUVWXYZ lo=abcdefghijklmnopqrstuvwxyz
-  local known=" five_hour_limit weekly_limit weekly_free_days idle_limit stale_minutes lang isolation flight_recorder daily_budget five_hour_action schedule taint lanes "
+  local known=" five_hour_limit weekly_limit weekly_free_days idle_limit stale_minutes lang isolation flight_recorder daily_budget five_hour_action schedule taint lanes sign "
   if [ -f "$f" ]; then
     while IFS= read -r ln || [ -n "$ln" ]; do
       [ "${3:-}" = only ] || printf '%s\n' "$ln"
@@ -165,7 +165,7 @@ confcat() {   # confcat [config folder, default $cfgdir] [autopilot.conf path, d
 d="$root/.claude/autopilot"; flag="$d/on"; log="$d/log.md"; runf="$d/run"
 
 # ---- settings: <config>/autopilot.conf, first occurrence of a key wins (same parsing as the Stop hook) ----
-stale=30; isolation=branch; free_days="7"; lanes=3; seen=" "
+stale=30; isolation=branch; free_days="7"; lanes=3; signset=auto; seen=" "
 conf="$cfg/autopilot.conf"; lim5=70; limw=70
 if [ -f "$conf" ] || [ -f "$cfg/vobank.conf" ]; then
   while IFS= read -r ln || [ -n "$ln" ]; do
@@ -183,6 +183,8 @@ if [ -f "$conf" ] || [ -f "$cfg/vobank.conf" ]; then
       weekly_limit)     [ -n "$n" ] && limw="$n" ;;
       lanes)            lv="${raw//[[:space:]]/}"   # 1-6; anything else keeps 3 (as the doctor says)
                         if [[ $lv =~ ^[0-9]{1,3}$ ]] && [ "$((10#$lv))" -ge 1 ] && [ "$((10#$lv))" -le 6 ]; then lanes="$((10#$lv))"; fi ;;
+      sign)             sv="$(printf '%s' "${raw//[[:space:]]/}" | tr 'A-Z' 'a-z')"   # auto|always|never; else auto
+                        case "$sv" in auto|always|never) signset="$sv" ;; esac ;;
       *) continue ;;
     esac
     seen="$seen$k "
@@ -231,7 +233,7 @@ gcommit() {
   # exec: the background pid IS git (not a subshell around it); set -m: git and the signer it starts get their own
   # process group, so a timeout stops both, and git can never finish the commit after the branch was put back
   set -m
-  ( exec git -c core.fsmonitor=false --literal-pathspecs -C "$root" "${hk[@]}" commit -q --no-verify "$@" > "$out" 2>&1 < /dev/null ) & pid=$!
+  ( exec git -c core.fsmonitor=false --literal-pathspecs -C "$root" "${hk[@]}" ${sgn[@]+"${sgn[@]}"} commit -q --no-verify "$@" > "$out" 2>&1 < /dev/null ) & pid=$!
   set +m
   while kill -0 "$pid" 2>/dev/null; do
     if [ $((SECONDS - t0)) -ge "$lim" ]; then
@@ -520,6 +522,19 @@ if [ -n "$wstop" ]; then
 fi
 
 # ---- 4. git ----
+# Commit signing (sign= in autopilot.conf, default auto): a key that asks for a passphrase, a touch or an approval at
+# every commit would stall an unattended run at its first commit. autopilot-sign.sh tries one signature in a temporary
+# repository (stdin closed, 10 s); with sign=off the run's commits and tags get -c commit.gpgsign=false -c
+# tag.gpgsign=false on each command (sgn). The user's git config is never changed.
+sgn=(); signdec=none; signwhy=""; signreason=""
+if [ "$havegit" = 1 ] && [ -f "$here/autopilot-sign.sh" ]; then
+  while IFS= read -r ln; do
+    case "$ln" in sign=*) signdec="${ln#sign=}" ;; reason=*) signreason="${ln#reason=}" ;; probe=*) signwhy="${ln#probe=}" ;; esac
+  done < <(bash "$here/autopilot-sign.sh" --setting "$signset" "$root" 2>/dev/null)
+  case "$signdec" in on|off|none) ;; *) signdec=none ;; esac
+  [ "$signset" = never ] && [ "$signdec" = off ] && signwhy=never
+  [ "$signdec" = off ] && sgn=(-c commit.gpgsign=false -c tag.gpgsign=false)
+fi
 ts=""; tag=""; branch=""; mode=branch; workin="$root"; verdict=STARTED
 isroot() {   # a filesystem root; the drive-letter forms (/c, C:) only on Windows shells, /w is an ordinary folder elsewhere
   case "$1" in /) return 0 ;; esac
@@ -827,7 +842,7 @@ else
         fi
         local m what tl; m="$(printf '%s' "$1" | head -n 2 | tr '\n' ' ')"; m="${m:-git exited with an error}"
         what="${snapwhat:-the snapshot commit failed}"; cause="${snaphint:-signing, identity, a hook or a ref problem}"
-        case "$1" in *"commit signing did not finish"*) cause="commit signing waited for a hardware key or a passphrase; sign with a key that needs no touch here, or turn signing off for this repository: git config commit.gpgsign false" ;; esac
+        case "$1" in *"commit signing did not finish"*) cause="commit signing waited for a hardware key or a passphrase; sign with a key that needs no touch here, or set sign=auto in autopilot.conf (the run's commits are then made unsigned when the key needs a person)" ;; esac
         tl="autopilot did not start and your branch and index are untouched."
         [ "${snapok:-0}" != 1 ] || tl="autopilot did not start; the \"State before autopilot\" commit of the repository this run created was kept."
         if [ "$lockhit" = 1 ]; then printf 'REFUSED: %s: %s (index.lock exists)\ntell user: git could not finish the snapshot on the new branch; autopilot did not start.%s\n' "$what" "$m" "$ixmsg"; exit 2; fi
@@ -1078,7 +1093,8 @@ for f in .stamp .idle .progress .paused stop; do rm -f "$d/$f"; done
 flag6="${nonce: -6}"
 rm -f "$flag"
 if [ -n "$tag" ]; then
-  rm -f "$runf"; printf 'tag=%s\nmode=%s\nflag=%s\n' "$tag" "$mode" "$flag6" > "$runf" || die "cannot write '$runf'"
+  rm -f "$runf"; printf 'tag=%s\nmode=%s\nflag=%s\nsign=%s\n' "$tag" "$mode" "$flag6" "$signdec" > "$runf" || die "cannot write '$runf'"
+  [ "$signdec" != off ] || printf 'signwhy=%s\n' "${signwhy:-fails}" >> "$runf"
 fi
 for ln in ${lognotes[@]+"${lognotes[@]}"}; do printf '%s\n' "$ln" >> "$log"; done
 [ -n "$tag" ] && printf 'Run-start: %s %s\n' "$tag" "$flag6" >> "$log"
@@ -1109,6 +1125,11 @@ printf 'mode: %s\n' "$mode"
 [ -n "$branch" ] && printf 'branch: %s\n' "$branch"
 printf 'work in: %s\n' "$workin"
 printf 'lanes: %s\n' "$lanes"   # the effective lanes= (autopilot.conf, else the family profile): references/parallel.md
+printf 'sign: %s%s\n' "$signdec" "${signreason:+ ($signreason)}"   # off: every commit and tag of the run with -c commit.gpgsign=false -c tag.gpgsign=false
+if [ "$signdec" = off ] && [ -n "$tag" ]; then
+  case "$signwhy" in asks) sc="your key asks for confirmation" ;; never) sc="sign=never is set in autopilot.conf" ;; *) sc="signing did not work without you" ;; esac
+  printf 'tell user: %s\n' "The run's commits are not signed: $sc. Sign them when you merge: a signed squash merge, or git rebase --exec \"git commit --amend --no-edit -S\" $tag"
+fi
 if [ "$logexisted" = 1 ]; then printf 'log: continue\n'; else printf 'log: new\n'; fi
 if [ "$logexisted" != 1 ] && [ -n "$projkey" ] && [ -d "$cfg/autopilot-untrusted" ] && [ ! -L "$cfg/autopilot-untrusted" ]; then
   old=""; for x in "$cfg/autopilot-untrusted"/*-"$projkey"; do [ -d "$x" ] && [ -n "$(ls -A "$x" 2>/dev/null)" ] && old="$x"; done

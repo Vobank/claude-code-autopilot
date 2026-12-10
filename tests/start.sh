@@ -8,7 +8,9 @@ echo
 echo "Deterministic start (autopilot-start.sh)"
 
 # failc '<shell>': every commit of the scenario fails after running <shell> (a failing signing program: --no-verify does not skip it)
-failc() { printf '#!/bin/sh\n%s\nexit 1\n' "$1" > "$C/gpgfail"; chmod +x "$C/gpgfail"; g config commit.gpgsign true; g config gpg.program "$C/gpgfail"; }
+# sign=always: these cases test the snapshot commit's failure path; with sign=auto the failing signer would only make
+# the run's commits unsigned (tests/sign.sh)
+failc() { printf '#!/bin/sh\n%s\nexit 1\n' "$1" > "$C/gpgfail"; chmod +x "$C/gpgfail"; g config commit.gpgsign true; g config gpg.program "$C/gpgfail"; printf 'sign=always\n' >> "$CF/autopilot.conf"; }
 # tagblock <dir that is or will be refs/tags>: a lock file for every tag name of this and the next two minutes, so `git tag` fails
 # tsin <seconds>: the minute stamp that many seconds from now (GNU date -d, BSD date -r)
 tsin() { local t=$(( $(date +%s) + $1 )); date -d "@$t" +%Y%m%d-%H%M 2>/dev/null || date -r "$t" +%Y%m%d-%H%M; }
@@ -190,11 +192,12 @@ scase; grepo; printf '#!/bin/sh
 echo $$ > "%s/signer.pid"
 exec sleep 30
 ' "$C" > "$C/slowsign"; chmod +x "$C/slowsign"
+printf 'sign=always\n' >> "$CF/autopilot.conf"   # sign=auto would find the wait at the trial and commit unsigned (tests/sign.sh)
 g config user.name t; g config user.email t@t; g config commit.gpgsign true; g config gpg.program "$C/slowsign"; printf 'two
 ' >> "$P/f.txt"
 t0=$SECONDS; AUTOPILOT_TEST=1 AUTOPILOT_SIGN_TIMEOUT=2 st; took=$((SECONDS - t0))
 want "signing that never finishes: REFUSED" 2 REFUSED
-okif "...within the time limit, naming the signing wait and the fix" '[ "$took" -lt 25 ] && case "$SOUT" in *"did not finish within 2 s"*"commit.gpgsign false"*) true ;; *) false ;; esac'
+okif "...within the time limit, naming the signing wait and the fix" '[ "$took" -lt 25 ] && case "$SOUT" in *"did not finish within 2 s"*"sign=auto"*) true ;; *) false ;; esac'
 okif "...the signer it started is stopped too (it cannot finish the commit after the rollback)" '[ -s "$C/signer.pid" ] && ! kill -0 "$(cat "$C/signer.pid")" 2>/dev/null'
 okif "...the branch, the index and the working tree are as before, no lock and no state left" '[ "$(g symbolic-ref --short HEAD)" = main ] && [ -z "$(g diff --cached --name-only)" ] && grep -q two "$P/f.txt" && [ ! -e "$P/.git/index.lock" ] && [ ! -e "$A/on" ] && [ -z "$(g tag)" ] && [ "$(g branch | wc -l | tr -d " ")" = 1 ]'
 

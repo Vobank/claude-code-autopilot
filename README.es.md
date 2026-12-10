@@ -33,7 +33,7 @@ Autopilot is on. To pause: Esc, then "stop". To switch off: "turn off autopilot"
 - **Trabaja hasta que lo detengas.** Un hook Stop devuelve a Claude al trabajo. La ejecución termina cuando tú lo dices, en una fecha límite, en un límite de uso o cuando dos revisiones independientes seguidas solo encuentran detalles menores.
 - **Planifica antes de construir.** Primero la arquitectura y un listón escrito de criterios comprobables, después porciones verticales verificadas.
 - **Demuestra su trabajo.** Tus controles de calidad en cada cambio, un revisor independiente y un recibo de lo que realmente se ejecutó.
-- **Mantiene tu código a salvo.** Su propia rama con una etiqueta de reversión, solo commits locales, nunca un push.
+- **Mantiene tu código a salvo.** Su propia rama con una etiqueta de reversión, solo commits locales, nunca un push. Una clave de firma que pide frase de contraseña o un toque no lo detiene: con `sign=auto` (por defecto) los commits de la ejecución se hacen sin firmar, sin tocar tu configuración de git, y te indica cómo firmarlos al fusionar.
 - **Respeta tus límites.** Se detiene en los umbrales de 5 horas y semanal que fijes (70 % por defecto), o en una cifra que indiques para una ejecución.
 
 ## Instalación

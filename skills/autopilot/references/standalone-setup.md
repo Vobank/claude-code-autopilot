@@ -122,7 +122,7 @@ confcat() {   # confcat [config folder, default $cfgdir] [autopilot.conf path, d
   local cd="${1:-$cfgdir}" ln k val h t sec=0 last="" ki=-1 ind=0 have=" " size=0 out="" cr=$'\r' bom=$'\xef\xbb\xbf' nl=$'\n'
   local f="${2:-$cd/autopilot.conf}" v="$cd/vobank.conf" limits=0 LC_ALL=C
   local up=ABCDEFGHIJKLMNOPQRSTUVWXYZ lo=abcdefghijklmnopqrstuvwxyz
-  local known=" five_hour_limit weekly_limit weekly_free_days idle_limit stale_minutes lang isolation flight_recorder daily_budget five_hour_action schedule taint lanes "
+  local known=" five_hour_limit weekly_limit weekly_free_days idle_limit stale_minutes lang isolation flight_recorder daily_budget five_hour_action schedule taint lanes sign "
   if [ -f "$f" ]; then
     while IFS= read -r ln || [ -n "$ln" ]; do
       [ "${3:-}" = only ] || printf '%s\n' "$ln"
@@ -889,6 +889,13 @@ runid() {
 # --- end runid ---
 wtok=0; wtnote=""; wtfix=""; wtf="$d/worktree"; runf="$d/run"
 runid "$d"
+# Commit signing decided at start (autopilot-sign.sh): sign=off in the run file means the user's key needs a person, so
+# every commit and tag of the run goes with -c options; repeated here because a compaction may have dropped the start
+# message. Read only from a regular run file of this run (rtag set by runid).
+signnote=""
+if [ -n "${rtag:-}" ] && [ -f "$runf" ] && [ ! -L "$runf" ] && grep -q '^sign=off' "$runf" 2>/dev/null; then
+  signnote=" Commit signing is off for this run (the user's key needs a person): commit and tag only with git -c commit.gpgsign=false -c tag.gpgsign=false …; never change the git config."
+fi
 wtuse=0
 if [ -n "$rmode" ]; then [ "$rmode" = worktree ] && wtuse=1
 elif [ "$hasrec" = 1 ] && [ "$isolation" = worktree ]; then wtuse=1; fi
@@ -1336,7 +1343,7 @@ if [ "$idle" = 0 ] && [ -n "$gitst" ] && [ -n "$rtag" ] && [ ! -L "$d/.churn" ];
   echo "$cn $clast $rtag" > "$d/.churn" 2>/dev/null
 fi
 
-block "AUTOPILOT IS ON: the user has not switched it off, so do not end your turn. They asked to switch it off ('turn off autopilot' / «выключи автопилот» / /autopilot:stop, or a message of theirs asking to switch autopilot off; if the hook refuses your stop, ask them to type /autopilot:stop) → section 9 of the autopilot skill (a bare stop/стоп only pauses: end the answer); a question → answer from the log and go on. Otherwise: the most valuable unfinished item in $logref (empty plan: strict review), build it, verify it for real against the quality gates, log it, commit only your files (rules forgotten after a compaction: reopen the autopilot skill). No questions, no reports, never say 'done' — the one exit is the Convergence rule of section 6 (write 'converged' to the stop file; the hook checks the recorded review). $flagref$convnote$wtnote$wtfix$limnote$dbnote$burnnote$churnnote"
+block "AUTOPILOT IS ON: the user has not switched it off, so do not end your turn. They asked to switch it off ('turn off autopilot' / «выключи автопилот» / /autopilot:stop, or a message of theirs asking to switch autopilot off; if the hook refuses your stop, ask them to type /autopilot:stop) → section 9 of the autopilot skill (a bare stop/стоп only pauses: end the answer); a question → answer from the log and go on. Otherwise: the most valuable unfinished item in $logref (empty plan: strict review), build it, verify it for real against the quality gates, log it, commit only your files (rules forgotten after a compaction: reopen the autopilot skill). No questions, no reports, never say 'done' — the one exit is the Convergence rule of section 6 (write 'converged' to the stop file; the hook checks the recorded review). $flagref$convnote$wtnote$wtfix$limnote$dbnote$burnnote$churnnote$signnote"
 ```
 <!-- end: scripts/autopilot-stop.sh -->
 
@@ -1369,7 +1376,7 @@ confcat() {   # confcat [config folder, default $cfgdir] [autopilot.conf path, d
   local cd="${1:-$cfgdir}" ln k val h t sec=0 last="" ki=-1 ind=0 have=" " size=0 out="" cr=$'\r' bom=$'\xef\xbb\xbf' nl=$'\n'
   local f="${2:-$cd/autopilot.conf}" v="$cd/vobank.conf" limits=0 LC_ALL=C
   local up=ABCDEFGHIJKLMNOPQRSTUVWXYZ lo=abcdefghijklmnopqrstuvwxyz
-  local known=" five_hour_limit weekly_limit weekly_free_days idle_limit stale_minutes lang isolation flight_recorder daily_budget five_hour_action schedule taint lanes "
+  local known=" five_hour_limit weekly_limit weekly_free_days idle_limit stale_minutes lang isolation flight_recorder daily_budget five_hour_action schedule taint lanes sign "
   if [ -f "$f" ]; then
     while IFS= read -r ln || [ -n "$ln" ]; do
       [ "${3:-}" = only ] || printf '%s\n' "$ln"

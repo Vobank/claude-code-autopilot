@@ -43,7 +43,7 @@ confcat() {   # confcat [config folder, default $cfgdir] [autopilot.conf path, d
   local cd="${1:-$cfgdir}" ln k val h t sec=0 last="" ki=-1 ind=0 have=" " size=0 out="" cr=$'\r' bom=$'\xef\xbb\xbf' nl=$'\n'
   local f="${2:-$cd/autopilot.conf}" v="$cd/vobank.conf" limits=0 LC_ALL=C
   local up=ABCDEFGHIJKLMNOPQRSTUVWXYZ lo=abcdefghijklmnopqrstuvwxyz
-  local known=" five_hour_limit weekly_limit weekly_free_days idle_limit stale_minutes lang isolation flight_recorder daily_budget five_hour_action schedule taint lanes "
+  local known=" five_hour_limit weekly_limit weekly_free_days idle_limit stale_minutes lang isolation flight_recorder daily_budget five_hour_action schedule taint lanes sign "
   if [ -f "$f" ]; then
     while IFS= read -r ln || [ -n "$ln" ]; do
       [ "${3:-}" = only ] || printf '%s\n' "$ln"
@@ -359,6 +359,8 @@ if [ "$lang" = ru ]; then
   T_nolimits="Неизвестны (нет данных о лимитах)."; T_five="5 часов"; T_week="неделя"; T_resets="сброс"; T_asof="данные от"; T_stale="могли устареть"
   T_started="Начало"; T_now="сейчас"; T_total="итого"; T_notime="Неизвестно (нет тега autopilot-start-*)."
   T_reset="Откатить весь прогон: \`git reset --hard %s\` — только после проверки."; T_added="Файлы, добавленные после тега (сброс удалит их с диска):"
+  T_unsigned='Коммиты прогона не подписаны: %s. Подпишите их при слиянии — squash-merge с подписью или `git rebase --exec "git commit --amend --no-edit -S" %s`.'
+  T_sig_asks="ваш ключ просит подтверждения"; T_sig_never="так задано в autopilot.conf (sign=never)"; T_sig_fails="подпись не сработала без вас"
   T_paste="Готово к вставке:"; P_sum="## Кратко"; P_chg="## Изменения"; P_test="## Проверка"; P_notes="## На что посмотреть"
   P_nogates="Команды проверок — в разделе «Проверки качества» лога."; T_readiness="Готовность"
   U_d="д"; U_h="ч"; U_min="мин"
@@ -386,6 +388,8 @@ else
   T_nolimits="Not known (no limit data)."; T_five="5-hour"; T_week="weekly"; T_resets="resets"; T_asof="as of"; T_stale="may be out of date"
   T_started="Started"; T_now="now"; T_total="total"; T_notime="Unknown (no autopilot-start-* tag)."
   T_reset="To undo the whole run: \`git reset --hard %s\` — only after review."; T_added="Files added since the tag (a reset deletes them from disk):"
+  T_unsigned='The run'"'"'s commits are not signed: %s. Sign them when you merge: a signed squash merge, or `git rebase --exec "git commit --amend --no-edit -S" %s`.'
+  T_sig_asks="your key asks for confirmation"; T_sig_never="sign=never is set in autopilot.conf"; T_sig_fails="signing did not work without you"
   T_paste="Ready to paste:"; P_sum="## Summary"; P_chg="## Changes"; P_test="## Testing"; P_notes="## Notes for reviewers"
   P_nogates="The gate commands are in the log's Quality gates section."; T_readiness="Readiness"
   U_d="d"; U_h="h"; U_min="min"
@@ -667,6 +671,15 @@ tmp="$(mktemp "$d/.report.XXXXXX" 2>/dev/null)" || die "cannot create a file in 
     fi
   fi
 
+  # Commit signing (autopilot-sign.sh at start): the run file of this run says sign=off when its commits are unsigned
+  unsigned=""
+  if [ -n "${rtag:-}" ] && [ -f "$d/run" ] && [ ! -L "$d/run" ] && grep -q '^sign=off' "$d/run" 2>/dev/null; then
+    case "$(sed -n 's/^signwhy=//p' "$d/run" | head -n 1 | tr -d '\r')" in asks) sw="$T_sig_asks" ;; never) sw="$T_sig_never" ;; *) sw="$T_sig_fails" ;; esac
+    # shellcheck disable=SC2059
+    unsigned="$(printf "$T_unsigned" "$sw" "$rtag")"
+    printf '\n%s\n' "$unsigned"
+  fi
+
   printf '\n## %s\n\n%s\n\n~~~markdown\n' "$H_pr" "$T_paste"
   printf '%s\n\n' "$P_sum"
   if [ -n "$goal" ]; then
@@ -688,6 +701,7 @@ tmp="$(mktemp "$d/.report.XXXXXX" 2>/dev/null)" || die "cannot create a file in 
   if [ -n "$ready" ]; then printf -- '- %s: %s\n' "$T_readiness" "$ready"
   elif [ "$total" -gt 0 ]; then printf -- '- %s: %s/%s\n' "$T_readiness" "$met" "$total"; fi
   [ -n "$vstat" ] && printf -- '- %s\n' "${vstat%%"$nl"*}"
+  [ -n "$unsigned" ] && printf -- '- %s\n' "$unsigned"
   if [ -n "$tag" ]; then
     # shellcheck disable=SC2059
     printf -- "- $T_ncommits" "$ncommits"; [ -n "$short" ] && printf ' · %s' "$short"; printf '\n'

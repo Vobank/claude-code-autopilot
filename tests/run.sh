@@ -4400,6 +4400,8 @@ grep -qi 'always waits\|before the final submit' docs/guide.md docs/guide.ru.md 
 n_keep=$n; . "$REPO/tests/lessons.sh"; n=$n_keep   # lessons.sh reuses the variable n: keep the case counter, or later cases reuse (and inherit the stale files of) earlier case folders
 # shellcheck source=tests/start.sh
 . "$REPO/tests/start.sh"   # (n keeps counting: its case folders must not be reused by later cases)
+# shellcheck source=tests/sign.sh
+. "$REPO/tests/sign.sh"
 
 echo
 echo "Limit schedule (schedule= lines, fake clock)"
