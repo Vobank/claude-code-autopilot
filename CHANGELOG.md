@@ -4,6 +4,10 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions follo
 
 ## [Unreleased]
 
+### Added
+
+- A small hidden gift. Ask Claude Code for pull requests and see what happens.
+
 ### Changed
 
 - The marketplace installs fresh-web 0.1.2 (same code as 0.1.1, whose release did not publish; 0.1.2 also ships the
