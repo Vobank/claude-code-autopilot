@@ -29,8 +29,10 @@ NOW="$(date +%s)"
 REAL_DATE="$(command -v date)"
 pass=0; fails=0; n=0
 
-ok()   { pass=$((pass + 1)); printf '  ✓ %s\n' "$1"; }
-bad()  { fails=$((fails + 1)); printf '  ✗ %s\n      %s\n' "$1" "$2"; }
+# Counted in files as well: a case run in a ( ... ) subshell updates the variables only there, so the summary below
+# counts the files (failures were lost that way: "failed: 1" with three ✗ lines).
+ok()   { pass=$((pass + 1)); printf '.\n' >> "$ROOT/.passed"; printf '  ✓ %s\n' "$1"; }
+bad()  { fails=$((fails + 1)); printf '%s\n' "$1" >> "$ROOT/.failed"; printf '  ✗ %s\n      %s\n' "$1" "$2"; }
 
 # A working Python (on Windows python3 may be a Microsoft Store stub, so probe by running it).
 PY=""
@@ -60,6 +62,7 @@ WED="$(fakeday 3)"; SUN="$(fakeday 7)"
 
 # New scenario: a project with autopilot on and an empty "home".
 new_case() {
+  NOW="$(date +%s)"   # per case: a suite that runs over an hour must not age its fixtures' NOW+3600 windows past the reset
   n=$((n + 1)); C="$ROOT/case$n"; H="$C/home"; P="$C/proj"; A="$P/.claude/autopilot"
   mkdir -p "$H/.claude" "$A"; touch "$A/on"; echo "# log" > "$A/log.md"
   SID=""; TP=""; ERR="$C/stderr"
@@ -5295,5 +5298,6 @@ awk '/^## \[2\.1\.0\]/ {f=1; next} f && /^## \[/ {exit} f' CHANGELOG.md | grep -
   && ok "docs: CHANGELOG, architecture (scripts table, who writes stop), plugin-only guard in SKILL.md and standalone setup" || bad "guard docs" "missing"
 rm -rf "$gp" "$ROOT/guard-home"
 
-echo "Passed: $pass, failed: $fails"
-[ "$fails" = 0 ]
+pass="$(grep -c . "$ROOT/.passed" 2>/dev/null)"; fails="$(grep -c . "$ROOT/.failed" 2>/dev/null)"
+echo "Passed: ${pass:-0}, failed: ${fails:-0}"
+[ "${fails:-0}" = 0 ]
