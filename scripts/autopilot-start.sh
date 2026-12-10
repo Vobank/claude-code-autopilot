@@ -1112,6 +1112,9 @@ fi
 for ln in ${lognotes[@]+"${lognotes[@]}"}; do printf '%s\n' "$ln" >> "$log"; done
 [ -n "$tag" ] && printf 'Run-start: %s %s\n' "$tag" "$flag6" >> "$log"
 [ -e "$log" ] || : > "$log"
+# Keep the log short (every compaction re-reads it): earlier runs' marker lines and Done items past the newest 12 move
+# to archive.md. Never fails the start; a standalone install without the script skips it.
+if [ -f "$here/autopilot-log-trim.sh" ]; then bash "$here/autopilot-log-trim.sh" "$root" >/dev/null 2>&1 || true; fi
 # This project is now known to this computer's autopilot (section 2b): its later logs are continued.
 if [ ! -L "$projrecs" ] && mkdir -p "$projrecs" 2>/dev/null; then
   rm -f "$projrec"; printf 'project=%s\n' "$d" > "$projrec" 2>/dev/null; chmod 600 "$projrec" 2>/dev/null

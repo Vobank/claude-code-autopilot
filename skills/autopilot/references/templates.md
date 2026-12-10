@@ -133,6 +133,8 @@ Updated: DD.MM HH:MM
 - [ ] [small stuff] batch: ... — ~N h
 
 # Done (newest first; older items move to archive.md)
+(over ~8 KB: `bash "${CLAUDE_PLUGIN_ROOT}/scripts/autopilot-log-trim.sh" "<project root>"` moves Done items past the
+newest 12 and earlier runs' marker lines to archive.md; every start does it too)
 - [x] ... — how verified — estimate N h, took M h (HH:MM–HH:MM)
 
 # Decisions to review
