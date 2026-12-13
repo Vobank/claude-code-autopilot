@@ -23,6 +23,8 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions follo
 - The process guard denied commands that only quoted a kill: a CHANGELOG line written through `cat <<EOF`, a commit
   message naming the WMI form. Heredoc bodies are data for it now, as for the flag guard, and the WMI form counts
   only at a command position, like the other forms.
+- "Turn off autopilot" / «выключи автопилот» now switches the run off at the next stop by itself; before, the Stop
+  hook waited for the model to write a stop file, so a model that kept working kept the run going.
 - Limit data stamped more than 5 minutes in the future (a clock change or a foreign file) counted as fresh forever in
   the Stop hook; it is now reported as stale, as `/autopilot:doctor` already did.
 

@@ -1037,6 +1037,9 @@ if [ -z "$stopreq" ] && [ -f "$stopf" ] && [ ! -L "$stopf" ]; then
     convok || convnote=" Your 'converged' stop file was NOT accepted and is removed: the last strict review recorded in this run is not exactly 'nits only' at HEAD, a commit of this run (commit nothing after the deciding review) (record the deciding review with autopilot-receipt.py review --verdict \"nits only\" after committing, per section 6, Convergence)."
   else rm -f "$stopf"; fi
 fi
+# The user's own stop request (the prompt hook's fresh record for this session; the flag guard never lets the model
+# write it) switches off by itself, also when the model kept working and wrote no stop file (review 33).
+if [ -z "$stopreq" ] && [ -n "$sid" ] && [ -f "$ureqf" ] && [ ! -L "$ureqf" ]; then stopreq=1; fi
 # Task mode (flag mode=task): its own finish rules and reason, in a sourced file that always ends in block or exit; nothing
 # below applies to a task. Without that file (a standalone install copies only this hook) a task cannot run: switch off
 # once with a note instead of falling into the project rules.

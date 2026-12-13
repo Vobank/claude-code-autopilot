@@ -273,6 +273,9 @@ for rq in "at=$((NOW - 2000))" "at=$((NOW + 3600))" ""; do
   expect "a stale stop request (${rq:-no time}) does not let a self-written stop file end the run" continue "$ON"
   [ ! -e "$(SRQ)" ] && ok "...and the stale stop request (${rq:-no time}) is removed" || bad "stale stopreq left" "${rq:-no time}"
 done
+new_case; printf 'session=su-3c\n' > "$A/on"; SID=su-3c; mkdir -p "$(dirname "$(SRQ)")"
+printf 'session=su-3c\nat=%s\n' "$NOW" > "$(SRQ)"; hook
+expect "the user's stop request alone (the model wrote no stop file): switched off" off "Stop was requested"
 new_case; printf 'session=su-4\n' > "$A/on"; : > "$A/stop"; mkdir -p "$H/.claude/autopilot-stopreq"
 printf 'session=other\n' > "$H/.claude/autopilot-stopreq/other"; SID=su-4; hook
 expect "another session's stop request does not count for this run" continue "$ON"
