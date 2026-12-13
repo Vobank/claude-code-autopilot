@@ -285,9 +285,33 @@ if [ -d "$cfgdir/autopilot-untrusted" ] && [ ! -L "$cfgdir/autopilot-untrusted" 
 fi
 [ -e "$root/.claude/autopilot.on" ] && warn "a v1 flag .claude/autopilot.on is left over" "the next \"enable autopilot\" migrates it; or delete it"
 
+# --- Python 3 (needed by the start for the settings edits: status line + block cap; without it no limit data) --------------
+# A Windows Store stub fails when run, so each candidate is probed like the start script does. With no Python and no limit
+# data at all the limits are unenforced: a problem. With limit data already there (set up by hand) it is a warning.
+pyok=""
+for c in python3 python py; do
+  command -v "$c" >/dev/null 2>&1 || continue
+  "$c" -I -c 'import json' >/dev/null 2>&1 && { pyok="$c"; break; }
+done
+if [ -n "$pyok" ]; then ok "python 3 found ($pyok): autopilot's start can register the status line and set the block cap"
+else
+  pyfix="fix: install Python 3.9+ from python.org (Windows: also turn off the Microsoft Store python alias if it shadows it), or brew/apt install python3; then run /autopilot:doctor again (or edit settings by hand, see the start's tell lines)"
+  if [ -f "$cfgdir/autopilot-usage" ]; then
+    warn "no working Python 3: autopilot's start cannot edit settings (status line, block cap), and the run receipt is skipped; limit data exists, so the status line was set up some other way" "$pyfix"
+  else
+    fail "no working Python 3 and no limit data: the status line is not registered, so the subscription limits (five_hour_limit, weekly_limit) are NOT enforced and the block cap is not raised (a run may end after about 8 rounds)" "$pyfix"
+  fi
+fi
+
 # --- autopilot.conf -------------------------------------------------------------------------------------------------
 stale=30; isov=branch   # isov: the isolation the hook applies
 conf="$cfgdir/autopilot.conf"
+# hooknum <value> -> HN: the number the Stop hook reads from a value (autopilot-stop.sh: n="${raw%%[.,]*}"; n="${n//[!0-9]/}",
+# then digits(): at most 12 digits, leading zeros dropped); empty = no number, the default applies. "70%", "07 0", "-5", "7x" -> 70, 70, 5, 7.
+hooknum() {
+  HN="${1%%[.,]*}"; HN="${HN//[!0-9]/}"; HN="${HN:0:12}"
+  if [ -n "$HN" ]; then HN="${HN#"${HN%%[!0]*}"}"; HN="${HN:-0}"; fi
+}
 # confcheck <label>: checks settings lines on stdin (autopilot.conf, or the keys autopilot takes from the family
 # profile) and reports each problem with that label; sets stale and isov as the hook will read them.
 confcheck() {
@@ -304,18 +328,14 @@ confcheck() {
     seen="$seen$k "
     case "$k" in
       five_hour_limit|weekly_limit|idle_limit|stale_minutes)
-        case "$v" in
-          ''|*[!0-9]*)
-            n="${v%%[.,]*}"; rest="${v#"$n"}"; frac="${rest#?}"
-            if [[ $n =~ $redigits ]] && [ -n "$rest" ] && [[ $frac =~ $refrac ]]; then   # "85.5" / "85,5"
-              warn "$lbl $lw $i: $k=$v is read as $((10#$n))" "write a whole number"
-              [ "$k" = stale_minutes ] && stale=$((10#$n))
-            else
-              def=70; [ "$k" = idle_limit ] && def=3; [ "$k" = stale_minutes ] && def=30
-              fail "$lbl $lw $i: $k=\"$v\" is not a number, so the default ($def) is used" "write a whole number, e.g. $k=$def (0 disables the rule)"
-            fi ;;
-          *) [ "$k" = stale_minutes ] && stale=$((10#${v:0:9})) ;;
-        esac ;;
+        hooknum "$v"   # the hook's own rule: integer part before ./, , every non-digit dropped, leading zeros dropped
+        if [ -z "$HN" ]; then
+          def=70; [ "$k" = idle_limit ] && def=3; [ "$k" = stale_minutes ] && def=30
+          fail "$lbl $lw $i: $k=\"$v\" is not a number, so the default ($def) is used" "write a whole number, e.g. $k=$def (0 disables the rule)"
+        else
+          [ "$HN" = "$v" ] || warn "$lbl $lw $i: $k=$v is read as $HN" "write a whole number"
+          [ "$k" = stale_minutes ] && stale=$((10#${HN:0:9}))
+        fi ;;
       weekly_free_days)
         w="${v//,/ }"
         case "$w" in
@@ -350,10 +370,9 @@ confcheck() {
           *) warn "$lbl $lw $i: flight_recorder=$v is neither 0 nor 1" "flight_recorder=1 (the default) records one line per stop in .claude/autopilot/flight.jsonl for tools/replay.py; 0 switches it off" ;;
         esac ;;
       daily_budget)
-        n="${v%%[.,]*}"
-        if [[ $v =~ $redigits ]]; then :
-        elif [[ $n =~ $redigits ]] && [[ ${v#"$n"} =~ ^[.,][0-9]*$ ]]; then warn "$lbl $lw $i: daily_budget=$v is read as $((10#$n))" "write a whole number"
-        else fail "$lbl $lw $i: daily_budget=\"$v\" is not a number, so the budget is off" "write the points of the weekly limit per day, e.g. daily_budget=7 (0 = off)"; fi ;;
+        hooknum "$v"
+        if [ -z "$HN" ]; then fail "$lbl $lw $i: daily_budget=\"$v\" is not a number, so the budget is off" "write the points of the weekly limit per day, e.g. daily_budget=7 (0 = off)"
+        elif [ "$HN" != "$v" ]; then warn "$lbl $lw $i: daily_budget=$v is read as $HN" "write a whole number"; fi ;;
       block_cap_set_by_autopilot) ;;
       *) warn "$lbl $lw $i: unknown key \"$k\" is ignored (a typo?)" "known keys: five_hour_limit weekly_limit weekly_free_days idle_limit stale_minutes lang isolation flight_recorder daily_budget five_hour_action schedule taint lanes" ;;
     esac
@@ -853,7 +872,7 @@ if [ "$family" = 1 ]; then
     v="$("$c" -I -c 'import sys; print("%d.%d" % sys.version_info[:2]) if sys.version_info >= (3, 9) else sys.exit(1)' 2>/dev/null)" && [ -n "$v" ] && { pyv="$v ($c)"; break; }
   done
   if [ -n "$pyv" ]; then ok "python $pyv (3.9 or newer, for remote, fresh-web and arms)"
-  else warn "no Python 3.9 or newer found: remote, fresh-web and arms need it" "fix: install Python 3.9+ from python.org (Windows: also turn off the Microsoft Store python alias if it shadows it), or brew/apt install python3"; fi
+  else warn "no Python 3.9 or newer found: autopilot's start cannot register the status line or set the block cap, so the subscription limits are NOT enforced (no limit data) and the run may end after about 8 rounds; the run receipt is skipped; remote, fresh-web and arms need it too" "fix: install Python 3.9+ from python.org (Windows: also turn off the Microsoft Store python alias if it shadows it), or brew/apt install python3"; fi
 
   # 4. a local Chrome or Edge for fresh-web's JavaScript rendering
   br=""

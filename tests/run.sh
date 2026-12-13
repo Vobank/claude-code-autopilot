@@ -943,6 +943,26 @@ dexpect "autopilot.conf: a non-number is a problem" 1 'line 2: weekly_limit="abc
 case "$OUT" in *"line 1: five_hour_limit=85.5 is read as 85"*"line 3 is not key=value"*"line 4: weekly_free_days"*"line 5: lang=xx"*"line 7 sets idle_limit again"*'line 8: unknown key "five_hour_lmit"'*) ok "autopilot.conf: decimals, junk lines, bad days, unknown lang, duplicates and typos each named by line" ;; *) bad "conf diagnostics" "$OUT" ;; esac
 doc_case; printf 'five_hour_limit=$(touch %s/pwned)\n' "$C" > "$CFG/autopilot.conf"; doc
 [ ! -e "$C/pwned" ] && dexpect "autopilot.conf content is never executed" 1 "is not a number" || bad "doctor conf injection" "command ran"
+# autopilot.conf numbers: the doctor reads them as the Stop hook does (digits of the integer part, leading zeros dropped)
+for cv in '70%:70' ' 70:' '70 # c:' '070:70' '7 0:70' '-5:5' '1e3:13' '85,5:85'; do
+  doc_case; printf 'five_hour_limit=%s\n' "${cv%%:*}" > "$CFG/autopilot.conf"; doc
+  want_n="${cv##*:}"
+  if [ -n "$want_n" ]; then dexpect "doctor conf: five_hour_limit='${cv%%:*}' is read as $want_n" 0 "is read as $want_n"
+  else case "$OUT" in *"is not a number"*|*"is read as"*) bad "doctor conf: five_hour_limit='${cv%%:*}' is plain" "$OUT" ;; *) dexpect "doctor conf: five_hour_limit='${cv%%:*}' is plain 70" 0 ;; esac; fi
+done
+doc_case; printf 'weekly_limit=\n' > "$CFG/autopilot.conf"; doc; dexpect "doctor conf: an empty number keeps the default (as the hook)" 1 'weekly_limit="" is not a number, so the default (70) is used'
+doc_case; printf 'daily_budget=7%%\n' > "$CFG/autopilot.conf"; doc; dexpect "doctor conf: daily_budget=7% is read as 7 (as the hook)" 0 "daily_budget=7% is read as 7"
+# Python missing: the doctor says what does not work
+doc_nopy() { local d out="" IFS=:; for d in $PATH; do [ -e "$d/python" ] || [ -e "$d/python.exe" ] || [ -e "$d/python3" ] || [ -e "$d/python3.exe" ] || [ -e "$d/py" ] || [ -e "$d/py.exe" ] || out="${out:+$out:}$d"; done; printf '%s' "$out"; }
+NOPYP="$(doc_nopy)"
+if PATH="$NOPYP" python3 -c 1 >/dev/null 2>&1 || PATH="$NOPYP" python -c 1 >/dev/null 2>&1; then ok "doctor without Python (skipped: could not hide python)"
+else
+  doc_case; OUT="$(PATH="$NOPYP" HOME="$H" CLAUDE_PROJECT_DIR="$P" CLAUDE_CONFIG_DIR="" CLAUDE_PLUGIN_ROOT="" "$SH" "$DOC" 2>>"$ERR")"; CODE=$?
+  dexpect "doctor: no Python but limit data present is a warning that says what does not work" 0 "no working Python 3: autopilot's start cannot edit settings"
+  case "$OUT" in *"install Python 3.9+"*) ok "doctor: no Python comes with the fix" ;; *) bad "doctor no-python fix" "$OUT" ;; esac
+  rm "$CFG/autopilot-usage"; OUT="$(PATH="$NOPYP" HOME="$H" CLAUDE_PROJECT_DIR="$P" CLAUDE_CONFIG_DIR="" CLAUDE_PLUGIN_ROOT="" "$SH" "$DOC" 2>>"$ERR")"; CODE=$?
+  dexpect "doctor: no Python and no limit data: a problem, limits are NOT enforced" 1 "the subscription limits (five_hour_limit, weekly_limit) are NOT enforced"
+fi
 # Orphaned flag.
 doc_case; rm "$CFG/projects/p/live-1.jsonl"; doc; dexpect "flag of a session that is gone: orphaned" 1 "orphaned flag: the owner session live-1 has written nothing for over 30 min"
 printf 'stale_minutes=0\n' > "$CFG/autopilot.conf"; doc; dexpect "stale_minutes=0: never orphaned" 0 "stale_minutes=0: a run never counts as abandoned"
