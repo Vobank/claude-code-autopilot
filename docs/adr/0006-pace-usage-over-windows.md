@@ -133,6 +133,14 @@ Pacing goes after the `.paused` hold and before the spinning check.
   > you continue after HH:MM as soon as they send any message. Tell the user briefly about the pause and that saying
   > 'use it all' (or «выжми») lifts pacing for this window, then end your turn.
 
+  As built (slice 3): when a cap shortened the pause (the reset or its relax span, the deadline, or the 5-hour chunk),
+  the reason says "when pacing is checked again" instead of "when it is back on pace", which would be untrue then.
+  Both windows far ahead read "the 5-hour window (…) and the week (…) are far ahead of pace". Until slice 4 lands,
+  the last sentence names the exit that exists, "putting pace=off in <autopilot.conf> switches pacing off" (one
+  variable, `paceexit`, that slice 4 replaces with the word): telling the user about a word the plugin does not yet
+  recognise would be false. The repeat for `told=0` (below) starts "Repeated because Claude Code may have dropped
+  this message at the previous stop; …" and gives the resume and wake-up times without the figures.
+
   If `.pace` cannot be written (a directory, or a read-only folder), the hook **fails open to the ahead note** with
   "(the pacing pause could not be recorded)". It does not switch off, and it does not re-announce at every stop, which
   would spin.
@@ -152,13 +160,23 @@ Pacing goes after the `.paused` hold and before the spinning check.
     pacing until HH:MM: answer the message, then end your turn; the pause continues)". A pause never swallows a user
     message. A message typed in the terminal starts its own turn and is answered normally.
   - Otherwise: `rm -f .stamp .idle` and exit 0 silently. No spin is counted.
+
+  As built (slice 3): "pacing still applies to its cause" also counts the weekly exclusions (daily_budget, a weekly
+  stop, the unlock, a free day), and a `both` marker holds only while both windows are still paced (otherwise it is
+  removed and the stop re-judged, which pauses again if one window is still far ahead). The phone pass-through leaves
+  `told` as it is. The marker's temporary file (`wstate`) is `..pace.XXXXXX`, which the start script's step 1 list
+  knows too.
 - **Cleanup**: `.pace` joins every list that names `.paused`:
   - `off()`, `claim()` and the cleanup without a flag in `autopilot-stop.sh`;
   - the known service files in `autopilot-start.sh` (step 1 list) and its liveness check (a pace-paused run is alive);
   - the doctor's orphan check;
   - `references/uninstall.md`.
 
-  A new run starts with no marker.
+  A new run starts with no marker. As built: `references/uninstall.md` names no file inside `.claude/autopilot/` (it
+  removes the folder), so `.pace` needs no line there; slice 4 adds `autopilot-pace-override/`. The documented lists
+  that do name `.paused` got `.pace` too (`start-manual.md`, `docs/design/start-script.md`, `SECURITY.md`, the state
+  table in `docs/architecture.md`). In slices 1-3 only the Stop hook carries `pacewin`; the start script and the
+  doctor read just the marker's resume epoch for liveness (their `pacewin` copies come with slice 5).
 
 ### The user's word (one window, captured by the prompt hook, never by the model)
 `autopilot-start-intent.sh` already runs on every prompt. One new branch is added, reached only when all of these hold:
@@ -268,6 +286,12 @@ Safety:
 18. Doctor: `pace=bogus` warns, `pace=off` is ok, and a pace-paused run is alive. The `pacewin` copies are identical,
     and so are the `confcat` and `schedule` copies.
 19. Cost: with a PATH shim that counts `date`/`mktemp`/`mv`, the ahead path forks nothing.
+
+As built (slices 1-3): the cost test runs on bash 5 only (bash 4 forks `date` for the clock, bash < 4.2 for the
+weekday). The free-day check reads the weekday from the hook's own clock (`printf '%(%u)T' "$now"`), while the
+weekly threshold still asks `date +%u`, which the older tests fake with a PATH shim; tests about thresholds whose
+figures are far ahead of pace (the 5-hour/weekly limit cases, the schedule and personal-policy fixtures, the
+threshold pause) therefore set `pace=off`, and pacing is tested on its own with a fake-clock weekday.
 
 ### Docs to update
 - `docs/guide.md` and `docs/guide.ru.md`: a "Pacing" row in Subscription limits, `pace=on` in Configuration, `nopace`

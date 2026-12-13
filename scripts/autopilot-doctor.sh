@@ -519,6 +519,14 @@ if [ "$foreign" = 0 ] && [ -f "$flag" ] && [ ! -L "$flag" ]; then
       idle="paused by the 5-hour limit until $(hhmm $((10#$pa))) (it resumes by itself after the window resets)"
     fi
   fi
+  # ... or paused for pacing (ADR 0006: .pace = "<resume> <cause> ...", the resume still ahead and at most 5 hours away)
+  pf="$d/.pace"
+  if [ -z "$idle" ] && [ "$fmode" != task ] && [ -f "$pf" ] && [ ! -L "$pf" ]; then
+    pa=""; read -r pa _ < "$pf" 2>/dev/null || :
+    if [[ $pa =~ $reep ]] && [ $((10#$pa)) -gt "$now" ] && [ $((10#$pa)) -le $((now + 18000)) ]; then
+      idle="paused for pacing until $(hhmm $((10#$pa))) (it resumes by itself)"
+    fi
+  fi
   tlib="${BASH_SOURCE[0]%/*}/autopilot-task-lib.sh"
   if [ "$fmode" = task ] && [ -f "$tlib" ]; then
     # shellcheck source=autopilot-task-lib.sh

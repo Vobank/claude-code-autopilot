@@ -379,6 +379,11 @@ if [ -f "$flag" ]; then
         pa=""; pb=""; read -r pa pb < "$d/.paused" || :; digits "$pa"; pa="${R:-0}"
         [ "$pa" -gt "$now" ] && [ "$pa" -le $((now + 18000)) ] && alive=1
       fi
+      # a run paused for pacing (ADR 0006: .pace = "<resume> <cause> ...") resumes by itself (resume ahead by at most 5 hours)
+      if [ -f "$d/.pace" ] && [ ! -L "$d/.pace" ]; then
+        pa=""; read -r pa _ < "$d/.pace" || :; digits "$pa"; pa="${R:-0}"
+        [ "$pa" -gt "$now" ] && [ "$pa" -le $((now + 18000)) ] && alive=1
+      fi
       # a task waiting for its user (under 12 hours)
       if [ "$omode" = task ]; then
         tst=""; tm="$d/task.md"
@@ -441,7 +446,7 @@ if ! known_project; then
   for f in "$d"/* "$d"/.[!.]* "$d"/..?*; do
     { [ -e "$f" ] || [ -L "$f" ]; } || continue
     [ -L "$f" ] || case "${f##*/}" in
-      .startlock|task.md|task-*|.task-*|.stamp|.idle|.progress|.paused|.churn|.flight|stop|paused-user|flight.jsonl|flight.*.jsonl|.offnote*|.claim.lock|.on.*) continue ;;
+      .startlock|task.md|task-*|.task-*|.stamp|.idle|.progress|.paused|.pace|..pace.*|.churn|.flight|stop|paused-user|flight.jsonl|flight.*.jsonl|.offnote*|.claim.lock|.on.*) continue ;;
       on) [ -n "$ownflag" ] && continue ;;
     esac
     [ "${f##*/}" = .startlock ] && continue
@@ -1115,7 +1120,7 @@ fi
 [ "$cap_set" = 1 ] && tell "this first run may end after about 8 rounds (the block cap takes effect in new sessions); resume with claude --continue"
 
 # ---- 6. the flag, LAST ----
-for f in .stamp .idle .progress .paused stop; do rm -f "$d/$f"; done
+for f in .stamp .idle .progress .paused .pace stop; do rm -f "$d/$f"; done
 [ "$unlocked" = 1 ] && { rm -f "$d/unlocked"; : > "$d/unlocked"; } || rm -f "$d/unlocked"
 flag6="${nonce: -6}"
 rm -f "$flag"

@@ -13,6 +13,14 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions follo
   command, the user's git config is never changed, and the start message, the Stop hook, the review packet and its PR
   description say the commits are unsigned and how to sign them when merging (#15).
 - A small hidden gift. Ask Claude Code for pull requests and see what happens.
+- Pacing, on by default (`pace=on|off` in autopilot.conf; ADR 0006): the Stop hook spreads usage over the 5-hour
+  window and the week so a run no longer burns a window in two hours and then sits off. Ahead of an even spend that
+  reaches the pacing budget at the reset, the continue reason carries a "Pacing" note with economy rules (one helper
+  at a time, the cheapest model, targeted tests); far ahead, autopilot stays ON and pauses until it is back on pace
+  (`.claude/autopilot/.pace`, at most 5 h at a time, announced again once if Claude Code dropped the announcement,
+  phone messages still delivered). Never with stale limit data, in task mode, on a free day or the week's last 24 h,
+  near a reset that only pauses, with `daily_budget`, a weekly stop or an unlock (week), or under a schedule rule with
+  `nopace` (new word), `burn` or `only`; every threshold still wins (#16).
 
 ### Fixed
 
