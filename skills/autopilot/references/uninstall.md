@@ -6,12 +6,26 @@
 2. Plugin install: `claude plugin uninstall autopilot@vobank` (or `/plugin` → Installed → uninstall).
    If `autopilot-panel` or `autopilot-remote` is installed, uninstall them too
    (`/plugin uninstall autopilot-panel@vobank`, `/plugin uninstall autopilot-remote@vobank`) before
-   removing the marketplace; stop a running autopilot-remote server first. Optionally `claude plugin marketplace remove vobank`.
+   removing the marketplace. **Before** removing `autopilot-remote`, stop its server and remove its login autostart
+   (the autostart entry points into the plugin's folder, so it is left dangling otherwise):
+   `"<plugin folder>/launcher/autopilot-remote" --stop` and `"<plugin folder>/launcher/autopilot-remote" --autostart off`
+   (`--autostart status` shows what is registered; the plugin folder is under `~/.claude/plugins/cache/`, in
+   `autopilot-remote/<version>/`). If the plugin is already gone, remove exactly what `--autostart on` created, only
+   the entry named here:
+   - Windows (PowerShell): `Remove-ItemProperty -Path 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Run' -Name VobankAutopilotRemote -ErrorAction SilentlyContinue`
+   - macOS: `launchctl unload -w ~/Library/LaunchAgents/com.vobank.autopilot-remote.plist; rm -f ~/Library/LaunchAgents/com.vobank.autopilot-remote.plist`
+   - Linux: `systemctl --user disable --now autopilot-remote.service; rm -f ~/.config/systemd/user/autopilot-remote.service ~/.config/autostart/autopilot-remote.desktop; systemctl --user daemon-reload`
+
+   Optionally `claude plugin marketplace remove vobank`.
 3. In `~/.claude/settings.json` (carefully, keeping everything else):
    - remove any `hooks.Stop` entry whose command runs `autopilot-stop.sh` (drop the now-empty `Stop`
      array or `hooks` object);
-   - `statusLine`: if `~/.claude/hooks/autopilot-statusline-orig.sh` exists, put its text back as the
-     `command`; otherwise remove `statusLine` entirely. In the project's `.claude/settings.local.json`
+   - `statusLine`: touch it only if its `command` is exactly the one autopilot wrote, `bash "<config dir>/hooks/autopilot-statusline.sh"`
+     (it contains `autopilot-statusline.sh`); a `statusLine` with any other command is the user's own: leave it.
+     If `~/.claude/hooks/autopilot-statusline-orig.sh` exists, put its text back as the
+     `command`; otherwise remove `statusLine` entirely. Copy-paste (run before step 4 deletes the `orig` file; set `CLAUDE_CONFIG_DIR` first if you use one):
+     `python3 -c "import json,os,sys;c=os.environ.get('CLAUDE_CONFIG_DIR') or os.path.expanduser('~/.claude');p=os.path.join(c,'settings.json');o=json.load(open(p,encoding='utf-8'));s=o.get('statusLine');ok=isinstance(s,dict) and 'autopilot-statusline.sh' in str(s.get('command'));f=os.path.join(c,'hooks','autopilot-statusline-orig.sh');ok and (s.update(command=open(f,encoding='utf-8').read()) if os.path.isfile(f) else o.pop('statusLine'));ok and json.dump(o,open(p,'w',encoding='utf-8'),indent=2);print('statusLine:','restored/removed' if ok else 'not ours, left alone')"`
+     (on Windows use `python` instead of `python3`; this rewrites the file with 2-space indentation). In the project's `.claude/settings.local.json`
      (where autopilot puts its status line when the shared settings have their own), remove a
      `statusLine` that runs `autopilot-statusline.sh`, so the project falls back to its own line. If the project's own line was replaced, its text is in `.claude/autopilot/originals/statusline-local.txt`: put it back as that `command`. Older
      versions edited the project's `.claude/settings.json` directly: restore it there the same way.
