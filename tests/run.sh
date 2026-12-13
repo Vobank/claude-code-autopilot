@@ -6,7 +6,7 @@
 #   SC2015: "cond && ok … || bad …" is safe (ok always succeeds); SC2016: literal $… in single quotes is intended
 #   (test data and grep patterns); SC2013: word-splitting file names that never contain spaces is intended
 set -u
-unset CLAUDE_CONFIG_DIR CLAUDE_PLUGIN_ROOT CLAUDE_PROJECT_DIR CLAUDE_CODE_STOP_HOOK_BLOCK_CAP   # hermetic: never read the developer's real config
+unset CLAUDE_CONFIG_DIR CLAUDE_PLUGIN_ROOT CLAUDE_PROJECT_DIR CLAUDE_CODE_STOP_HOOK_BLOCK_CAP CLAUDE_CODE_ENTRYPOINT   # hermetic: never read the developer's real config (or claude -p's entrypoint)
 cd "$(dirname "$0")/.." || exit 1
 REPO="$PWD"
 HOOK="$REPO/scripts/autopilot-stop.sh"
@@ -667,6 +667,21 @@ new_case; printf 'session=bg3\n' > "$A/on"; SID=bg3; TP="$C/bg3.jsonl"
 printf '%s\n' '{"type":"assistant","message":{"content":[{"type":"text","text":"\"status\":\"async_launched\",\"agentId\":\"zz9\""}]}}' > "$TP"
 printf '%s\n' '{"type":"user","toolUseResult":{"stdout":"Command running in background","backgroundTaskId":"b77"}}' >> "$TP"; bgspin 4
 [ "$res" = "NNWX" ] && ok "the model's own text and background shells (a dev server) are no wait" || bad "bg text" "got:$res"
+# Headless (claude -p, issue #24): the process exits after a let-through stop, so the stop is blocked with the
+# foreground-wait reason instead and counted (the spinning limit still switches a stuck run off).
+fgspin() { res=""; for _ in $(seq 1 "$1"); do sleep 0.05; hook; case "$OUT" in '') res="${res}-" ;; *"session is headless"*) res="${res}H" ;; *spinning*) res="${res}X" ;; *"without progress"*) res="${res}W" ;; *) res="${res}N" ;; esac; done; }
+new_case; printf 'session=hl1\nuntil=%s\n' $((NOW + 7200)) > "$A/on"; SID=hl1; TP="$C/hl1.jsonl"; : > "$TP"; launch h1
+export CLAUDE_CODE_ENTRYPOINT=sdk-cli; fgspin 4; unset CLAUDE_CODE_ENTRYPOINT
+[ "$res" = "NHHX" ] && ! flag_on && ok "headless (CLAUDE_CODE_ENTRYPOINT=sdk-cli) + background agent: blocked with the foreground-wait reason, counted" || bad "headless bg wait" "got:$res"
+grep -q '"why":"fgwait"' "$A/flight.jsonl" && ok "the flight recorder marks those stops as foreground waits" || bad "headless flight" "$(tail -1 "$A/flight.jsonl" 2>/dev/null)"
+new_case; printf 'session=hl2\n' > "$A/on"; SID=hl2; TP="$C/hl2.jsonl"
+printf '%s\n' '{"type":"user","entrypoint":"sdk-cli","message":{"role":"user","content":"go"}}' > "$TP"; launch h2
+export CLAUDE_CODE_ENTRYPOINT=cli; fgspin 2; unset CLAUDE_CODE_ENTRYPOINT
+[ "$res" = "NH" ] && case "$OUT" in *"TaskOutput"*"$A/on"*) true ;; *) false ;; esac && ok "headless by the transcript's entrypoint (inherited cli variable): blocked, names the flag" || bad "headless transcript" "got:$res $OUT"
+new_case; printf 'session=hl3\n' > "$A/on"; SID=hl3; TP="$C/hl3.jsonl"
+printf '%s\n' '{"type":"user","entrypoint":"cli","message":{"role":"user","content":"go"}}' > "$TP"; launch h3
+export CLAUDE_CODE_ENTRYPOINT=cli; fgspin 4; unset CLAUDE_CODE_ENTRYPOINT
+[ "$res" = "N---" ] && flag_on && ok "interactive (entrypoint cli): the wait is still let through, uncounted" || bad "interactive bg wait" "got:$res"
 SID=""; TP=""
 
 echo "Stop hook: limits"

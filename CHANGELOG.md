@@ -50,6 +50,11 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions follo
   before the `git reset --hard` (now marked as the last resort). With a "State before autopilot" snapshot it says how
   to bring those uncommitted changes back.
 
+### Fixed
+
+- Headless runs (`claude -p`, the Agent SDK) no longer end early while a background agent runs: the Stop hook blocks
+  such a stop (collect the agent in the foreground, counted toward the spin limit) instead of letting it through (#24).
+
 ## [2.3.2] — 2026-12-08
 
 The plugin's first start now sets up the limit data; the marketplace moves fresh-web to 0.1.1.
