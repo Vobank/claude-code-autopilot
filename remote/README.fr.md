@@ -29,8 +29,7 @@ Utilisez l’application Android (APK dans les [Releases](https://github.com/Vob
 
 ## Sécurité
 
-Chaque requête est signée avec un jeton qui ne circule jamais sur le réseau : elle ne peut donc être ni rejouée ni modifiée. Sur
-le réseau local, le trafic lui-même n’est pas chiffré ; hors de chez vous, utilisez Tailscale. Détails : [docs/security.md](docs/security.md).
+Le serveur parle en HTTP simple (sans TLS) et écoute par défaut sur toutes les interfaces réseau (`0.0.0.0`) : toute personne du même réseau peut donc l’atteindre. Chaque requête est signée avec un jeton qui n’est affiché que sur votre ordinateur (code QR) et ne circule jamais sur le réseau ; quelqu’un sur le réseau ne peut donc ni envoyer de commandes, ni rejouer ou modifier des requêtes. Mais **rien n’est chiffré** : l’état, le texte du journal, la session en direct et vos instructions peuvent être lus par quiconque écoute le réseau, et dans le navigateur du téléphone (pas dans l’appli Android) le code de la page n’est pas authentifié, si bien qu’un attaquant en position d’intermédiaire pourrait le remplacer et voler le jeton. Configurations sûres : un réseau domestique de confiance, ou `--local` (uniquement 127.0.0.1) derrière [Tailscale](https://tailscale.com) (`tailscale serve`) ou un autre tunnel/VPN. N’exposez jamais le serveur sur Internet. Détails : [docs/security.md](docs/security.md).
 
 ## Documentation
 

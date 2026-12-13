@@ -29,8 +29,7 @@ Nutze die Android-App (APK unter [Releases](https://github.com/Vobank/claude-cod
 
 ## Sicherheit
 
-Jede Anfrage wird mit einem Token signiert, das nie über das Netzwerk geht, sodass sie weder wiederholt noch verändert werden kann. Im
-lokalen Netzwerk ist der Datenverkehr selbst nicht verschlüsselt; unterwegs nutze Tailscale. Details: [docs/security.md](docs/security.md).
+Der Server spricht reines HTTP (kein TLS) und lauscht standardmäßig auf allen Netzwerkschnittstellen (`0.0.0.0`), sodass jeder im selben Netzwerk ihn erreichen kann. Jede Anfrage ist mit einem Token signiert, der nur auf deinem Computer angezeigt wird (QR-Code) und nie über das Netzwerk geht; wer im Netzwerk ist, kann also weder Befehle senden noch Anfragen wiederholen oder verändern. Aber **nichts ist verschlüsselt**: Status, Logtext, die Live-Sitzung und deine Anweisungen kann lesen, wer das Netzwerk mitschneidet, und im Handy-Browser (nicht in der Android-App) ist der Seitencode selbst nicht authentifiziert, sodass ein Man-in-the-Middle ihn ersetzen und den Token stehlen könnte. Sichere Varianten: ein vertrauenswürdiges Heimnetz oder `--local` (nur 127.0.0.1) hinter [Tailscale](https://tailscale.com) (`tailscale serve`) bzw. einem anderen Tunnel/VPN. Setze den Server nie dem Internet aus. Details: [docs/security.md](docs/security.md).
 
 ## Dokumentation
 

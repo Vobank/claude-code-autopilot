@@ -33,8 +33,7 @@ Use the Android app (APK from [Releases](https://github.com/Vobank/claude-code-a
 
 ## Security
 
-Every request is signed with a token that never travels over the network, so it cannot be replayed or altered. On
-the local network the traffic itself is not encrypted; away from home use Tailscale. Details: [docs/security.md](docs/security.md).
+The server speaks plain HTTP (no TLS) and by default listens on all network interfaces (`0.0.0.0`), so anyone on the same network can reach it. Every request is signed with a token that is only ever shown on your computer (QR code) and never sent over the network, so someone on the network cannot send commands, replay or alter requests. But **nothing is encrypted**: status, log text, the live session and your instructions can be read by anyone who can sniff the network, and in a phone browser (not in the Android app) the page code itself is unauthenticated, so a man in the middle could replace it and steal the token. Safe setups: a trusted home network; or `--local` (listen on 127.0.0.1 only) behind [Tailscale](https://tailscale.com) (`tailscale serve`) or another tunnel/VPN. Never expose the server to the internet. Details: [docs/security.md](docs/security.md).
 
 ## Documentation
 
