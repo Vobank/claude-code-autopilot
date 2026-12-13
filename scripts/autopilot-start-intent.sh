@@ -294,6 +294,112 @@ if [ -z "$notuser" ] && [ -n "$pwhole" ] && ownrun; then
     [ -n "$off" ] && [ -z "$neg" ] && [ -z "$st" ] && { stopreq; miss; }
   fi
 fi
+# The user's word lifting pacing for one window (docs/adr/0006-pace-usage-over-windows.md): the WHOLE message of the
+# user's own, in the session that owns the run here, is "use it all" / «выжми» or a close form, not a question. Phrases
+# (ASCII any case; Cyrillic lower case, capitalised or all caps): use it all|up, use (up) the rest, spend it all, burn
+# it (all), go all out, full speed, no pacing, stop pacing, don't pace, pace off; выжми (всё/все), выжимай, используй
+# всё/все, трать всё/все, жги, не экономь, без экономии. Optional window word before or after it (5-hour|five-hour|5h,
+# week|weekly, "for/of/in/on (the|this)", "window"/"limit"; пятичасов…, недел…) and an optional time clause (N min|h,
+# "left"/"to the reset"; до сброса N минут, N минут до сброса, осталось N минут), separated by , — – : ; or a space.
+# Window: the word decides; else with N minutes the week when its reset is within max(10 min, N/2) of now + N; else the
+# 5-hour window. Record: <config>/autopilot-pace-override/<session id> = window=, until=<that window's reset>, at=; the
+# Stop hook honours it for that window only (a week lifts both). Builtins until a phrase matched.
+pacew() {   # pacew <text> -> PW_W (five|week|"" = none named), PW_S (seconds of the time clause, "" = none); 1 = no phrase
+  local x="$1" i=0 cut cen tcl tcb ww tru wru u sep='([[:space:]]*[,:;.-]+[[:space:]]*|[[:space:]]+)' t=""
+  PW_W=""; PW_S=""
+  cen='(use[[:space:]]+it[[:space:]]+(all|up)|use[[:space:]]+(up[[:space:]]+)?the[[:space:]]+rest|spend[[:space:]]+it[[:space:]]+all|burn[[:space:]]+it([[:space:]]+all)?|go[[:space:]]+all[[:space:]]+out|full[[:space:]]+speed|no[[:space:]]+pacing|stop[[:space:]]+pacing|(don.?t|do[[:space:]]+not)[[:space:]]+pace|pace[[:space:]]+off)'
+  # a time clause with "left"/"to the reset" first: "5h left" is a time, a bare "5h" is the window word
+  tcl='[0-9]{1,4}[[:space:]]*(minutes|minute|mins|min|m|hours|hour|hrs|hr|h)[[:space:]]+(left|remaining|(to|until|till|before)[[:space:]]+(the[[:space:]]+)?reset)'
+  tcb='[0-9]{1,4}([[:space:]]*(minutes|minute|mins|min|m|hours|hour|hrs|hr)|[[:space:]]+h)'
+  ww='((for|of|in|on)[[:space:]]+)?((the|this)[[:space:]]+)?(5-hour|five-hour|five[[:space:]]+hour|5h|weekly|week)([[:space:]]+(window|limit))?'
+  local mu='(минут|минуты|минуту|мин|час|часа|часов|ч|МИНУТ|МИНУТЫ|МИНУТУ|МИН|ЧАС|ЧАСА|ЧАСОВ|Ч)'
+  tru="((до|До|ДО)[[:space:]]+(сброса|СБРОСА)[[:space:]]+[0-9]{1,4}[[:space:]]*${mu}|[0-9]{1,4}[[:space:]]*${mu}[[:space:]]+((до|ДО)[[:space:]]+(сброса|СБРОСА)|осталось|ОСТАЛОСЬ)|(осталось|Осталось|ОСТАЛОСЬ)[[:space:]]+[0-9]{1,4}[[:space:]]*${mu}([[:space:]]+(до|ДО)[[:space:]]+(сброса|СБРОСА))?)"
+  wru='((на|На|НА)[[:space:]]+)?((эту|этой|Эту|Этой|ЭТУ|ЭТОЙ)[[:space:]]+)?(пятичасов|Пятичасов|ПЯТИЧАСОВ|недел|Недел|НЕДЕЛ)[^[:space:],:;.!-]*([[:space:]]+(окно|лимит|ОКНО|ЛИМИТ))?'
+  local rls="^(${tcl})${sep}" rlb="^(${tcb})${sep}" rts="${sep}(${tcl})\$" rtb="${sep}(${tcb})\$" rlw="^(${ww})${sep}" rtw="${sep}(${ww})\$"
+  local rlr="^(${tru})${sep}" rtr="${sep}(${tru})\$" rlv="^(${wru})${sep}" rtv="${sep}(${wru})\$" rn='[0-9]+[[:space:]]*([^[:space:],:;.!0-9-]+)'
+  while [ "$i" -lt 4 ]; do   # strip at most a window word and a time clause, from either end
+    i=$((i + 1)); cut=""
+    shopt -s nocasematch
+    if [ -z "$PW_S" ] && { [[ $x =~ $rls ]] || [[ $x =~ $rlb ]]; }; then t="${BASH_REMATCH[1]}"; x="${x:${#BASH_REMATCH[0]}}"; cut=s
+    elif [ -z "$PW_S" ] && { [[ $x =~ $rts ]] || [[ $x =~ $rtb ]]; }; then t="${BASH_REMATCH[2]}"; x="${x%"${BASH_REMATCH[0]}"}"; cut=s
+    elif [ -z "$PW_W" ] && [[ $x =~ $rlw ]]; then t="${BASH_REMATCH[1]}"; x="${x:${#BASH_REMATCH[0]}}"; cut=w
+    elif [ -z "$PW_W" ] && [[ $x =~ $rtw ]]; then t="${BASH_REMATCH[2]}"; x="${x%"${BASH_REMATCH[0]}"}"; cut=w
+    fi
+    shopt -u nocasematch
+    if [ -z "$cut" ]; then   # Cyrillic regexes with nocasematch off (see the header)
+      if [ -z "$PW_S" ] && [[ $x =~ $rlr ]]; then t="${BASH_REMATCH[1]}"; x="${x:${#BASH_REMATCH[0]}}"; cut=s
+      elif [ -z "$PW_S" ] && [[ $x =~ $rtr ]]; then t="${BASH_REMATCH[2]}"; x="${x%"${BASH_REMATCH[0]}"}"; cut=s
+      elif [ -z "$PW_W" ] && [[ $x =~ $rlv ]]; then t="${BASH_REMATCH[1]}"; x="${x:${#BASH_REMATCH[0]}}"; cut=w
+      elif [ -z "$PW_W" ] && [[ $x =~ $rtv ]]; then t="${BASH_REMATCH[2]}"; x="${x%"${BASH_REMATCH[0]}"}"; cut=w
+      fi
+    fi
+    case "$cut" in
+      s) [[ $t =~ $rn ]] || break
+         u="${BASH_REMATCH[1]}"; PW_S="${BASH_REMATCH[0]%%[!0-9]*}"; PW_S="${PW_S#"${PW_S%%[!0]*}"}"; PW_S=$(( ${PW_S:-0} * 60 ))
+         case "$u" in [Mm]|[Mm][Ii][Nn]*|мин*|Мин*|МИН*) ;; *) PW_S=$((PW_S * 60)) ;; esac   # else hours
+         [ "$PW_S" -gt 0 ] || PW_S="" ;;
+      w) case "$t" in *[Ww][Ee][Ee][Kk]*|*недел*|*Недел*|*НЕДЕЛ*) PW_W=week ;; *) PW_W=five ;; esac ;;
+      *) break ;;
+    esac
+  done
+  local rc="^${cen}\$"
+  shopt -s nocasematch; if [[ $x =~ $rc ]]; then shopt -u nocasematch; return 0; fi; shopt -u nocasematch
+  case "$x" in
+    выжми|Выжми|ВЫЖМИ|выжимай|Выжимай|ВЫЖИМАЙ|"выжми всё"|"выжми все"|"Выжми всё"|"Выжми все"|"ВЫЖМИ ВСЁ"|"ВЫЖМИ ВСЕ"|\
+    "используй всё"|"используй все"|"Используй всё"|"Используй все"|"ИСПОЛЬЗУЙ ВСЁ"|"ИСПОЛЬЗУЙ ВСЕ"|\
+    "трать всё"|"трать все"|"Трать всё"|"Трать все"|"ТРАТЬ ВСЁ"|"ТРАТЬ ВСЕ"|жги|Жги|ЖГИ|\
+    "не экономь"|"Не экономь"|"НЕ ЭКОНОМЬ"|"без экономии"|"Без экономии"|"БЕЗ ЭКОНОМИИ") return 0 ;;
+  esac
+  return 1
+}
+if [ -z "$notuser" ] && [ -z "$notstart" ] && [ -n "$pwhole" ] && [ "${#p}" -le 120 ]; then
+  sq_="'"; x="${p//$'\xe2\x80\x99'/$sq_}"
+  x="${x%"${x##*[![:space:].!\"]}"}"; x="${x#"${x%%[![:space:]\"]*}"}"   # the closing ". ! quotes" and opening quotes
+  while [[ $x == *"  "* ]]; do x="${x//  / }"; done
+  case "$x" in *'?'*|*$'\xef\xbc\x9f'*) x="" ;; esac   # a question ("use it all?") asks about it; it is not the word
+  if [ -n "$x" ] && pacew "$x" && ownrun; then
+    now="${EPOCHSECONDS:-}"; [ -n "$now" ] || now="$(date +%s)"
+    case "${AUTOPILOT_TEST_NOW:-}" in ''|*[!0-9]*) ;; *) [ "${AUTOPILOT_TEST:-}" = 1 ] && now="$AUTOPILOT_TEST_NOW" ;; esac
+    uf="$cfg/autopilot-usage"; ufr=0; uwr=0
+    if [ -f "$uf" ] && [ ! -L "$uf" ]; then
+      while IFS= read -r -n 128 ln || [ -n "$ln" ]; do
+        ln="${ln%$'\r'}"; v="${ln#*=}"; v="${v%%.*}"; v="${v//[!0-9]/}"; v="${v:0:12}"; v="${v#"${v%%[!0]*}"}"
+        case "$ln" in five_reset=*) ufr="${v:-0}" ;; week_reset=*) uwr="${v:-0}" ;; esac
+      done < "$uf"
+    fi
+    # a reset is trusted while it is ahead (a window's reset does not move, even when the figures are old)
+    { [ "$ufr" -gt "$now" ] && [ "$ufr" -le $((now + 18600)) ]; } || ufr=0
+    { [ "$uwr" -gt "$now" ] && [ "$uwr" -le $((now + 608400)) ]; } || uwr=0
+    win="$PW_W"
+    if [ -z "$win" ] && [ -n "$PW_S" ] && [ "$uwr" -gt 0 ]; then
+      dw=$((uwr - now - PW_S)); [ "$dw" -lt 0 ] && dw=$((-dw)); tw=$((PW_S / 2)); [ "$tw" -ge 600 ] || tw=600
+      [ "$dw" -le "$tw" ] && win=week
+    fi
+    win="${win:-five}"; wr_="$ufr"; wn="the current 5-hour window"
+    [ "$win" = week ] && { wr_="$uwr"; wn="the current week (both windows)"; }
+    od="$cfg/autopilot-pace-override"; of="$od/$sid"; done_=""
+    if [ "$wr_" -gt 0 ] && [ ! -L "$od" ] && mkdir -p "$od" 2>/dev/null && [ ! -L "$od" ] && [ ! -d "$of" ]; then
+      tmp="$od/.$sid.$$"; rm -f "$tmp" 2>/dev/null
+      { printf 'window=%s\nuntil=%s\nat=%s\n' "$win" "$wr_" "$now" > "$tmp" && mv -f "$tmp" "$of"; } 2>/dev/null && done_=1
+      [ -n "$done_" ] || rm -f "$tmp" 2>/dev/null
+    fi
+    if [ -n "$done_" ]; then
+      fm='+%H:%M'; [ "$win" = week ] && fm='+%a %H:%M'
+      t="$(date -d "@$wr_" "$fm" 2>/dev/null || date -r "$wr_" "$fm" 2>/dev/null)"
+      msg="[autopilot] The user lifted pacing for $wn until ${t:-its reset} (recognised by the plugin, not by you): use the rest of it — no economy, lanes up to the lanes limit; the limit thresholds still apply."
+      fa=""; [ -f "$cfg/autopilot.conf" ] && while IFS= read -r ln || [ -n "$ln" ]; do
+        ln="${ln%%#*}"; ln="${ln//[[:space:]]/}"; case "$ln" in five_hour_action=*) fa="${ln#*=}"; break ;; esac
+      done < "$cfg/autopilot.conf"
+      case "$fa" in [Pp][Aa][Uu][Ss][Ee]) ;; *) msg="$msg Under five_hour_action=off the 5-hour threshold still switches autopilot OFF when it is reached." ;; esac
+    elif [ "$wr_" -gt 0 ]; then
+      msg="[autopilot] The user asked to lift pacing for $wn, but the plugin could not record it ($od is not writable or is a link), so pacing still applies; tell the user in one line."
+    else
+      msg="[autopilot] The user asked to lift pacing for $wn, but there is no limit data with that window's reset (the autopilot status line or panel writes it), so nothing was recorded; pacing does not run without that data anyway. Tell the user so in one line."
+    fi
+    printf '%s\n' "$msg"
+    miss
+  fi
+fi
 # 1. the slash command, typed or expanded by Claude Code (a new line after it became ". ")
 shopt -s nocasematch
 re='^/(autopilot:)?autopilot([[:space:]]|\.+([[:space:]]|$)|$)'   # "/autopilot.sh …" is not the command

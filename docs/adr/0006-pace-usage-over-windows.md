@@ -230,6 +230,21 @@ Safety:
   `autopilot-stopreq`. A forged override only removes the spreading of usage within the thresholds, which still
   apply. Slice 6 below closes the gap for all user records.
 
+As built (slice 4):
+- Phrases also take `do not pace`, `five hour`, `remaining` and `until|till|before the reset`, and «N минут осталось».
+  A glued `5h` alone is the window word; `5h left` or `5 h` is a time clause. The message must be read whole and be at
+  most 120 bytes; a notification anywhere in the input (`notstart`) excludes it too. A matching message also lifts a
+  bare-"stop" pause and drops a pending start record, like any other prompt.
+- The context line under `five_hour_action=off` does not give N%: the prompt hook does not compute the effective cap
+  (schedule rules, the family profile). It reads only `five_hour_action` from `autopilot.conf` and leaves the OFF
+  sentence out when that says `pause`.
+- The Stop hook compares `until` with the current reset only when the usage file gives one. Without limit data, the
+  record's own bounds apply (`now < until ≤ at + span`). A record inside a linked folder is neither read nor removed.
+- `paceexit` is set per pause cause: a 5-hour pause names 'use it all' (or «выжми»), while a weekly or both-window
+  pause names 'use it all this week' (or «выжми неделю»), because a bare word lifts only the 5-hour window. Each
+  version still adds "and pace=off in <autopilot.conf> switches it off". A standalone install has no prompt hook next to
+  the Stop hook, so it names only pace=off.
+
 ### Configuration and doctor
 - `pace=on` (default) or `pace=off`. `0` also counts as off; any other value counts as on and the doctor warns.
 - `pace` is added to the `known=` list in **all eight** `confcat` copies (the identity test enforces this) and to the

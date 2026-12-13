@@ -130,13 +130,13 @@ join() { local IFS=; J="${OUT[*]}"; }  # OUT -> J
 jn="${bs}n"; t="${bs}r$jn"; cmd=${cmd//"$t"/$jn}
 if [ "$ps" = 1 ]; then cmd=${cmd//"$bt$jn"/ }; else cmd=${cmd//"$B$jn"/ }; fi   # line continuations
 cmd=${cmd//"$jn"/$N}; cmd=${cmd//"${bs}r"/ }; cmd=${cmd//"${bs}t"/ }; cmd=${cmd//"$bs$sl"/$sl}; cmd=${cmd//$Q/$dq}
-# The user's own records (the prompt hook writes them: stop requests, task start tokens) are never the model's to
-# touch, and the panel's and phone app's stop=1 is never the model's to write unless the user asked to stop. A
-# tripwire against mistakes and naive instructions like the rest of this guard, not a barrier (SECURITY.md).
+# The user's own records (the prompt hook writes them: stop requests, task start tokens, the word lifting pacing) are
+# never the model's to touch, and the panel's and phone app's stop=1 is never the model's to write unless the user asked
+# to stop. A tripwire against mistakes and naive instructions like the rest of this guard, not a barrier (SECURITY.md).
 gdeny() { printf '{"hookSpecificOutput":{"hookEventName":"PreToolUse","permissionDecision":"deny","permissionDecisionReason":"%s"}}\n' "$1"; exit 0; }
 shopt -s nocasematch
-case "$cmd" in *autopilot-stopreq*|*autopilot-task-tokens*)
-  gdeny "Autopilot flag guard: autopilot-stopreq and autopilot-task-tokens hold the user's own stop and task requests; only the prompt hook writes them. Leave them alone." ;;
+case "$cmd" in *autopilot-stopreq*|*autopilot-task-tokens*|*autopilot-pace-override*)
+  gdeny "Autopilot flag guard: autopilot-stopreq, autopilot-task-tokens and autopilot-pace-override hold the user's own stop and task requests and the user's word lifting pacing; only the prompt hook writes them. Leave them alone." ;;
 esac
 ws_="weekstop="; cmd_s="${cmd//$ws_/}"   # weekstop=1x (the run's usage stop) is not the panel's stop=1
 if [ "$ureq" != 1 ]; then

@@ -544,3 +544,50 @@ rm -f "$A/on" "$A/paused-user"; sl
 [ "$OUT" = "autopilot: off · 5h: 7%" ] && ok "status line: off (a log, no flag)" || bad "status line off" "$OUT"
 rm -f "$A/log.md"; sl
 [ "$OUT" = "5h: 7%" ] && ok "status line: no log, no flag: no indicator" || bad "status line none" "$OUT"
+# The user's word lifting pacing (ADR 0006): the whole message of the run's own session, never a question; the record
+# <config>/autopilot-pace-override/<session> carries that window's reset (the Stop hook side is tested with pacing)
+OVR() { printf '%s' "$H/.claude/autopilot-pace-override/$SID"; }
+povr() {   # povr <name> <prompt> <expected record without at=, "" = none> [context fragment]
+  rm -f "$(OVR)"; intent "$2"
+  if [ -z "$3" ]; then
+    if [ ! -e "$(OVR)" ]; then ok "$1"; else bad "$1" "record written: $(cat "$(OVR)")"; fi
+  elif [ "$(grep -v '^at=' "$(OVR)" 2>/dev/null | tr '\n' ' ')" = "$3" ] && grep -q '^at=[0-9]' "$(OVR)"; then
+    case "$IOUT" in *"${4:-lifted pacing}"*) ok "$1" ;; *) bad "$1" "context: $IOUT" ;; esac
+  else bad "$1" "record: '$(cat "$(OVR)" 2>/dev/null)' != '$3'"; fi
+}
+new_case; SID=po1; printf 'session=po1\n' > "$A/on"; usage 30 3600 20 400000; F5=$((NOW + 3600)); FW=$((NOW + 400000))
+povr "pacing word: 'use it all' records the 5-hour window with its reset" 'use it all' "window=five until=$F5 " "The user lifted pacing for the current 5-hour window until"
+case "$IOUT" in *"the limit thresholds still apply."*"Under five_hour_action=off the 5-hour threshold still switches autopilot OFF"*) ok "pacing word: ... the context names what still applies" ;; *) bad "pacing word context" "$IOUT" ;; esac
+[ ! -e "$(PEND)" ] && ok "pacing word: ... and it is no start command" || bad "pacing word pending" "written"
+povr "pacing word: «Выжми!»" 'Выжми!' "window=five until=$F5 "
+povr "pacing word: 'Use it all.' (any case, a full stop)" 'Use it all.' "window=five until=$F5 "
+povr "pacing word: 'no pacing'" 'no pacing' "window=five until=$F5 "
+povr "pacing word: 'use it all this week' records the week" 'use it all this week' "window=week until=$FW " "for the current week (both windows)"
+povr "pacing word: «выжми неделю» records the week" 'выжми неделю' "window=week until=$FW "
+povr "pacing word: 'weekly: burn it all'" 'weekly: burn it all' "window=week until=$FW "
+povr "pacing word: '5h: use it all' (the window word)" '5h: use it all' "window=five until=$F5 "
+povr "pacing word: 'use it all, 50 min to the reset' (the 5-hour reset is nearer)" 'use it all, 50 min to the reset' "window=five until=$F5 "
+usage 30 3600 20 1500; FW=$((NOW + 1500))
+povr "pacing word: «до сброса 20 минут — выжми» with the week resetting in 25 min selects the week" 'до сброса 20 минут — выжми' "window=week until=$FW "
+povr "pacing word: '20 min left, use it all' too" '20 min left, use it all' "window=week until=$FW "
+usage 30 3600 20 400000
+printf 'five_hour_action=pause\n' > "$H/.claude/autopilot.conf"
+povr "pacing word: under five_hour_action=pause" 'use it all' "window=five until=$F5 "
+case "$IOUT" in *"switches autopilot OFF"*) bad "pacing word pause context" "$IOUT" ;; *) ok "pacing word: ... no OFF line under five_hour_action=pause" ;; esac
+rm -f "$H/.claude/autopilot.conf"
+for pq in 'use it all?' 'use it all and fix the tests' 'please check why use it all fails' 'выжми максимум из тестов' 'burn it all?!' 'stop pacing please'; do
+  povr "pacing word: not the whole message or a question: «$pq»" "$pq" ""
+done
+rm -f "$(OVR)"; IOUT="$(SRC_PROMPT 'use it all' | HOME="$H" CLAUDE_PROJECT_DIR="$P" "$SH" "$INTENT" 2>/dev/null)"
+[ ! -e "$(OVR)" ] && [ -z "$IOUT" ] && ok "pacing word: a scheduler fire (source) records nothing" || bad "pacing word source" "$IOUT"
+povr "pacing word: a task notification records nothing" '<task-notification>use it all</task-notification>' ""
+printf 'session=other\n' > "$A/on"; povr "pacing word: another session's run: nothing" 'use it all' ""
+rm -f "$A/on"; povr "pacing word: no run on: nothing" 'use it all' ""
+printf 'session=po1\n' > "$A/on"; rm -f "$H/.claude/autopilot-usage"; povr "pacing word: no limit data: nothing recorded" 'use it all' ""
+case "$IOUT" in *"there is no limit data"*) ok "pacing word: ... and the model is told so in one line" ;; *) bad "pacing word no data" "$IOUT" ;; esac
+usage 30 -60 20 400000; povr "pacing word: a 5-hour reset in the past is unknown: nothing" 'use it all' ""
+usage 30 3600 20 400000; rm -rf "$H/.claude/autopilot-pace-override"; mkdir -p "$C/elsewhere"
+if mklink "$C/elsewhere" "$H/.claude/autopilot-pace-override"; then
+  intent 'use it all'
+  [ -z "$(ls -A "$C/elsewhere")" ] && ok "pacing word: never written into a linked folder" || bad "pacing word link" "$(ls -A "$C/elsewhere")"
+fi
