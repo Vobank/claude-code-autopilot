@@ -51,7 +51,7 @@ ebenfalls ([install.sh / install.ps1](https://github.com/Vobank/claude-code-auto
 Führe nach dem ersten `enable autopilot` `/autopilot:doctor` aus: Es prüft, ob die Limit-Daten und der Stop-Hook eingerichtet sind, und nennt für jedes Problem eine Lösung. Eine Warnung, dass noch keine Limit-Daten vorliegen, ist normal, bis die Statuszeile einmal gelaufen ist.
 
 **Voraussetzungen:** Claude Code mit Plugin-Unterstützung, bash (unter Windows: [Git for Windows](https://git-scm.com/download/win)),
-git für den Rollback-Punkt und ein claude.ai-Login mit Pro oder Max für die Limit-Regeln. Windows, Linux und macOS.
+git für den Rollback-Punkt, Python 3 (der Start nutzt es, um die Statuszeile zu registrieren, die Ihre Limits erfasst, und die Block-Obergrenze zu setzen; ohne Python werden die Limits nicht durchgesetzt) und ein claude.ai-Login mit Pro oder Max für die Limit-Regeln. Windows, Linux und macOS.
 
 **Update von 2.2.x:** Der erste Start in einem Projekt, in dem du schon gearbeitet hast, wird einmal abgelehnt. Autopilot legt den
 alten Zustand beiseite und gibt einen Befehl aus, der ihn zurückholt.

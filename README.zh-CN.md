@@ -51,7 +51,7 @@ Autopilot is on. To pause: Esc， then "stop". To switch off: "turn off autopilo
 第一次 `enable autopilot` 之后，运行 `/autopilot:doctor`：它会检查用量限制数据和 Stop 钩子是否已设置好，并为每个问题给出修复方法。在状态栏运行过一次之前，出现“还没有用量限制数据”的警告是正常的。
 
 **环境要求：** 支持插件的 Claude Code、bash（Windows 上为 [Git for Windows](https://git-scm.com/download/win)）、
-用于回滚点的 git，以及用于额度规则的 claude.ai Pro 或 Max 登录。支持 Windows、Linux 和 macOS。
+用于回滚点的 git、Python 3（启动时用它注册记录额度的状态栏并设置拦截上限；没有它额度规则不会生效），以及用于额度规则的 claude.ai Pro 或 Max 登录。支持 Windows、Linux 和 macOS。
 
 **从 2.2.x 升级：** 在你以前运行过的项目中，首次启动会被拒绝一次。Autopilot 会把旧状态
 放到一边，并打印一条把它放回去的命令。

@@ -1058,7 +1058,18 @@ if [ -n "$pr" ] && [ -f "$pr/scripts/autopilot-statusline.sh" ]; then
   PY=""
   for c in python3 python; do if "$c" -c 'import json' >/dev/null 2>&1; then PY="$c"; break; fi; done
   if [ -z "$PY" ]; then
-    tell "python3 is missing, so settings were not edited: set statusLine in $cfg/settings.json to {\"type\":\"command\",\"command\":\"bash \\\"$cfg/hooks/autopilot-statusline.sh\\\"\"} and env.CLAUDE_CODE_STOP_HOOK_BLOCK_CAP=\"1000\" in $root/.claude/settings.local.json by hand"
+    # Python is only needed for these JSON edits (the status line and the hook are plain bash). Without it the status line is
+    # never registered, so no ~/.claude/autopilot-usage is written and the limit rules have no data; the block cap is not set
+    # either. Decision: START, but say so plainly (not refuse): the hook already works without limit data, a refusal would lock
+    # out newcomers for a fixable chore, and a user who did the two edits by hand must not be blocked. The warning is skipped
+    # when both entries are already there (done by hand earlier).
+    hs=0; hc=0
+    [ -f "$cfg/settings.json" ] && grep -q 'autopilot-statusline' "$cfg/settings.json" 2>/dev/null && hs=1
+    { [ -n "${CLAUDE_CODE_STOP_HOOK_BLOCK_CAP:-}" ] || { [ -f "$root/.claude/settings.local.json" ] && grep -q 'CLAUDE_CODE_STOP_HOOK_BLOCK_CAP' "$root/.claude/settings.local.json" 2>/dev/null; }; } && hc=1
+    if [ "$hs" = 1 ] && [ "$hc" = 1 ]; then :
+    else
+      tell "Python 3 is missing or does not run, so settings were not edited: the subscription limits (five_hour_limit, weekly_limit) are NOT enforced because the status line that records them is not registered, and the Stop-hook block cap is not raised (the run may end after about 8 rounds). Install Python 3.9+ and run /autopilot:doctor, or by hand: set statusLine in $cfg/settings.json to {\"type\":\"command\",\"command\":\"bash \\\"$cfg/hooks/autopilot-statusline.sh\\\"\"} and env.CLAUDE_CODE_STOP_HOOK_BLOCK_CAP=\"1000\" in $root/.claude/settings.local.json"
+    fi
   else
     cfgword="\$HOME/.claude"; [ -n "${CLAUDE_CONFIG_DIR:-}" ] && cfgword="$cfg"
     skl=0   # a settings.local.json that git tracks is the user's (and shared): not edited, the manual step is told

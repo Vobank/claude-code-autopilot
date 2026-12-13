@@ -51,7 +51,7 @@ mevcut ([install.sh / install.ps1](https://github.com/Vobank/claude-code-autopil
 İlk `enable autopilot` komutundan sonra `/autopilot:doctor` komutunu çalıştırın: limit verilerinin ve Stop hook'unun kurulu olduğunu kontrol eder ve her sorun için bir çözüm söyler. Durum satırı bir kez çalışana kadar henüz limit verisi olmadığına dair bir uyarı normaldir.
 
 **Gereksinimler:** Eklenti desteği olan Claude Code, bash (Windows'ta: [Git for Windows](https://git-scm.com/download/win)),
-geri alma noktası için git ve sınır kuralları için claude.ai Pro veya Max girişi. Windows, Linux ve macOS.
+geri alma noktası için git, Python 3 (başlatma, sınırlarınızı kaydeden durum satırını kaydetmek ve engelleme üst sınırını ayarlamak için onu kullanır; o olmadan sınırlar uygulanmaz) ve sınır kuralları için claude.ai Pro veya Max girişi. Windows, Linux ve macOS.
 
 **2.2.x'ten yükseltme:** Daha önce çalıştırdığınız bir projedeki ilk başlatma bir kez reddedilir. Autopilot eski durumu kenara
 alır ve onu geri koyan tek bir komut yazdırır.

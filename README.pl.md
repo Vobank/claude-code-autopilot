@@ -51,7 +51,7 @@ instalator z przewodnikiem ([install.sh / install.ps1](https://github.com/Vobank
 Po pierwszym `enable autopilot` wykonaj `/autopilot:doctor`: sprawdza, czy dane o limitach i hook Stop są skonfigurowane, i podaje poprawkę dla każdego problemu. Ostrzeżenie, że nie ma jeszcze danych o limitach, jest normalne, dopóki linia statusu nie uruchomi się raz.
 
 **Wymagania:** Claude Code z obsługą wtyczek, bash (w Windows: [Git for Windows](https://git-scm.com/download/win)),
-git dla punktu wycofania oraz konto claude.ai Pro lub Max dla reguł limitów. Windows, Linux i macOS.
+git dla punktu wycofania, Python 3 (start używa go do zarejestrowania paska stanu, który zapisuje Twoje limity, i do ustawienia limitu blokad; bez niego limity nie są egzekwowane) oraz konto claude.ai Pro lub Max dla reguł limitów. Windows, Linux i macOS.
 
 **Aktualizacja z 2.2.x:** pierwszy start w projekcie, z którego korzystałeś wcześniej, zostaje raz odrzucony. Autopilot odkłada
 stary stan na bok i wypisuje jedno polecenie, które go przywraca.
