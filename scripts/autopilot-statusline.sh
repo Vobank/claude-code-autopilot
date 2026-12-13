@@ -152,6 +152,7 @@ if [ -n "$proj" ] && [ -f "$proj/.claude/autopilot/on" ] && [ ! -L "$proj/.claud
   if { [ -n "$owner" ] && [ "$owner" = "$me" ]; } || { [ -z "$owner" ] && [ -z "$me" ]; }; then
     own=1; ind="${esc}[2;32m●${esc}[0m autopilot: on"   # one marker only: the left indicator (a "▶ autopilot" on the right repeated it)
     [ -f "$proj/.claude/autopilot/paused-user" ] && [ ! -L "$proj/.claude/autopilot/paused-user" ] && ind="autopilot: paused"   # the user said a bare "stop"
+    [ -f "$proj/.claude/autopilot/api-error" ] && [ ! -L "$proj/.claude/autopilot/api-error" ] && ind="autopilot: stalled (API error)"   # StopFailure (#33); the next Stop round clears it
   fi
   # Verified vs claimed bar criteria, from the last autopilot-verify-bar.sh run (header lines only, bounded).
   bs="$proj/.claude/autopilot/bar-status"

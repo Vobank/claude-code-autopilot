@@ -14,6 +14,11 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions follo
   key needs a person, the run's commits and tags are made with `-c commit.gpgsign=false -c tag.gpgsign=false` per
   command, the user's git config is never changed, and the start message, the Stop hook, the review packet and its PR
   description say the commits are unsigned and how to sign them when merging (#15).
+- A `StopFailure` hook (`scripts/autopilot-stop-failure.sh`): a turn that ends on an API error (rate limit, server
+  error, login…) fires no Stop hook, so the run used to go quiet with no trace. Now, in the session that owns the run,
+  it leaves an `api-error` marker (the status line shows "autopilot: stalled (API error)"), adds one line to the log
+  (the phone app and the panel show it) and a flight-recorder line; the next Stop round clears the marker and tells the
+  model the previous turn was cut (#33).
 - A small hidden gift. Ask Claude Code for pull requests and see what happens.
 - Pacing, on by default (`pace=on|off` in autopilot.conf; ADR 0006): the Stop hook spreads usage over the 5-hour
   window and the week so a run no longer burns a window in two hours and then sits off. Ahead of an even spend that

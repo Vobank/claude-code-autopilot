@@ -4496,6 +4496,8 @@ n_keep=$n; . "$REPO/tests/lessons.sh"; n=$n_keep   # lessons.sh reuses the varia
 . "$REPO/tests/start.sh"   # (n keeps counting: its case folders must not be reused by later cases)
 # shellcheck source=tests/log-trim.sh
 . "$REPO/tests/log-trim.sh"
+# shellcheck source=tests/stop-failure.sh
+. "$REPO/tests/stop-failure.sh"
 # shellcheck source=tests/sign.sh
 . "$REPO/tests/sign.sh"
 

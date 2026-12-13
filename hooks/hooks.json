@@ -7,6 +7,13 @@
         ]
       }
     ],
+    "StopFailure": [
+      {
+        "hooks": [
+          { "type": "command", "command": "bash \"${CLAUDE_PLUGIN_ROOT}/scripts/autopilot-stop-failure.sh\"", "timeout": 10 }
+        ]
+      }
+    ],
     "PostToolUse": [
       {
         "matcher": "^(WebFetch|WebSearch|Bash|PowerShell|mcp__(plugin_fresh-web_)?fresh-web__.+|mcp__(plugin_arms_)?arms__.+|mcp__claude-in-chrome__.+|mcp__(remote-devices__)?Claude_Browser__.+|mcp__computer-use__.+|mcp__remote-devices__computer_.+)$",

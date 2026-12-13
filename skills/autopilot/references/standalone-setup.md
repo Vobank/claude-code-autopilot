@@ -730,6 +730,18 @@ flight() {   # flight <event> [why]
 inbox_collect
 
 flagref="Autopilot flag: $flag."
+# The StopFailure hook (autopilot-stop-failure.sh, issue #33) leaves api-error when a turn ended on an API error: a Stop
+# round now means the run is alive again, so the marker goes and the continue reasons say what happened.
+apif="$d/api-error"
+if [ -f "$apif" ] && [ ! -L "$apif" ]; then
+  ak=""; aat=""; i=0
+  while [ "$i" -lt 4 ] && { IFS= read -r -n 64 ln || [ -n "$ln" ]; }; do
+    i=$((i + 1)); case "$ln" in error=*) ak="${ln#error=}" ;; at=*) aat="${ln#at=}" ;; esac
+  done < "$apif"
+  case "$ak" in *[!a-z_]*|'') ak=unknown ;; esac; digits "$aat"; aat="$R"
+  rm -f "$apif"
+  flagref="$flagref Note: the previous turn ended on an API error (${ak}${aat:+ at $(date -d "@$aat" +%H:%M 2>/dev/null || date -r "$aat" +%H:%M 2>/dev/null)}); no stop was checked then — continue from where the log says you were."
+fi
 logref="the autopilot log ($log)"
 
 # Settings: <config>/autopilot.conf, key=value lines; '#' starts a comment; the first occurrence of a key wins.
@@ -1691,6 +1703,7 @@ if [ -n "$proj" ] && [ -f "$proj/.claude/autopilot/on" ] && [ ! -L "$proj/.claud
   if { [ -n "$owner" ] && [ "$owner" = "$me" ]; } || { [ -z "$owner" ] && [ -z "$me" ]; }; then
     own=1; ind="${esc}[2;32m●${esc}[0m autopilot: on"   # one marker only: the left indicator (a "▶ autopilot" on the right repeated it)
     [ -f "$proj/.claude/autopilot/paused-user" ] && [ ! -L "$proj/.claude/autopilot/paused-user" ] && ind="autopilot: paused"   # the user said a bare "stop"
+    [ -f "$proj/.claude/autopilot/api-error" ] && [ ! -L "$proj/.claude/autopilot/api-error" ] && ind="autopilot: stalled (API error)"   # StopFailure (#33); the next Stop round clears it
   fi
   # Verified vs claimed bar criteria, from the last autopilot-verify-bar.sh run (header lines only, bounded).
   bs="$proj/.claude/autopilot/bar-status"
