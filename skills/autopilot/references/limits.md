@@ -11,7 +11,8 @@ Defaults: 70% for both limits, free day — Sunday. The user can change them in
 `weekly_limit` (percent; 0 disables the rule), `weekly_free_days` (weekdays separated by spaces,
 1 = Mon … 7 = Sun; empty — no free days), `idle_limit` (stop attempts in a row without progress —
 a log entry plus a real change to the project — before autopilot switches off; 0 disables; while a background
-subagent of this session runs, such a stop is let through uncounted and its completion notice resumes you),
+subagent of this session runs, such a stop is let through uncounted and its completion notice resumes you; headless
+`claude -p`/SDK: blocked and counted instead, collect the agent in the foreground),
 `stale_minutes` (when another session's run counts as abandoned, start step 2 of `references/start-manual.md`; 0 — never take over),
 `lang` (the language of the panel labels, one of 13 codes, `en` by default; the status line supports `en` and `ru`),
 `isolation` (`branch` by default; `worktree` — work in a git worktree of its own, start step 4 of the manual),

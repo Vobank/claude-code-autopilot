@@ -13,6 +13,11 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions follo
 - The marketplace installs fresh-web 0.1.2 (same code as 0.1.1, whose release did not publish; 0.1.2 also ships the
   MCPB bundle for Claude Desktop).
 
+### Fixed
+
+- Headless runs (`claude -p`, the Agent SDK) no longer end early while a background agent runs: the Stop hook blocks
+  such a stop (collect the agent in the foreground, counted toward the spin limit) instead of letting it through (#24).
+
 ## [2.3.2] — 2026-12-08
 
 The plugin's first start now sets up the limit data; the marketplace moves fresh-web to 0.1.1.

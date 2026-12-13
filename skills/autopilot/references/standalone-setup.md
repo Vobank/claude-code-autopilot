@@ -1291,10 +1291,30 @@ $(tail -c 4000000 "$tpath" 2>/dev/null | grep -oE '"subtype":"task_notification"
   done
   return 1
 }
+# Headless sessions (claude -p, the Agent SDK) are the exception (Arena v8, 10.12, issue #24): there the process exits
+# after a stop that is let through, the completion notice never resumes it, and a run with a deadline ended hours
+# early. So there the stop is blocked instead (the model collects the agent in the foreground) and counted as usual:
+# the spinning limit below still bounds it. The signal: CLAUDE_CODE_ENTRYPOINT, which Claude Code sets for its own
+# process and so for its hooks (cli and the IDE/desktop names interactively, sdk-cli under -p, sdk-ts/sdk-py under
+# the SDK; the Stop input has no such field); when it is not sdk-*, the "entrypoint" Claude Code records in this
+# session's transcript (the same value; a launch from inside another session can inherit that session's variable).
+# Either one saying sdk-* is enough: a wrong guess costs a block, never an early end.
+headless() {
+  case "${CLAUDE_CODE_ENTRYPOINT:-}" in sdk-*) return 0 ;; esac
+  [ -n "$tpath" ] && [ -f "$tpath" ] && [ ! -L "$tpath" ] || return 1
+  case "$(tail -c 200000 "$tpath" 2>/dev/null | grep -oE '"entrypoint":"[A-Za-z0-9_-]{1,32}"' 2>/dev/null | tail -n 1)" in
+    *'"sdk-'*) return 0 ;;
+  esac
+  return 1
+}
+fgwait=0
 if { [ "$logmoved" = 0 ] || [ "$gitmoved" = 0 ]; } && bgwait; then
-  [ -n "$gitst" ] && printf '%s' "$gitst" > "$progf"
-  : > "$stamp"; fidle="$idle"; fprog=false; flight round wait
-  exit 0
+  if headless; then fgwait=1
+  else
+    [ -n "$gitst" ] && printf '%s' "$gitst" > "$progf"
+    : > "$stamp"; fidle="$idle"; fprog=false; flight round wait
+    exit 0
+  fi
 fi
 if [ "$logmoved" = 1 ] && [ "$gitmoved" = 1 ]; then idle=0; else idle=$((idle + 1)); fi
 [ -n "$gitst" ] && printf '%s' "$gitst" > "$progf"
@@ -1303,6 +1323,11 @@ fidle="$idle"; fprog=false; [ "$idle" = 0 ] && fprog=true
 
 if [ "$idlemax" -gt 0 ] && [ "$idle" -ge "$idlemax" ]; then
   offblock "$idle stop attempts in a row without progress (no log entry or no change to the project's files): autopilot is spinning and is now OFF to save limits. Update $logref and briefly explain to the user, in their language, what blocks progress and what you need from them."
+fi
+if [ "$fgwait" = 1 ]; then
+  flight round fgwait
+  spin=""; [ "$idlemax" -gt 0 ] && spin=" Stops without progress still count: $idle of $idlemax in a row so far, and at $idlemax autopilot switches off."
+  block "AUTOPILOT IS ON and a background agent of this session is still running, but this session is headless (claude -p or the SDK): if you end your turn, the process exits, the agent's completion notice never arrives and the run ends early. Do not end your turn: wait for the agent in the foreground — collect its result (TaskOutput with block=true on its id), or take other unfinished items from $logref meanwhile and collect it after — then go on with the plan.$spin $flagref$convnote$wtnote$wtfix$limnote$dbnote$burnnote"
 fi
 flight round
 if [ "$idlemax" -gt 0 ] && [ "$idle" -ge $(((idlemax + 1) / 2)) ]; then

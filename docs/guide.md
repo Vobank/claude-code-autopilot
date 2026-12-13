@@ -529,7 +529,9 @@ See `scripts/autopilot-lessons.sh`.
   stop (a new commit, or any changed or untracked file modified since the previous stop — editing the
   same file again counts); editing only the log does not count. Waiting for a background subagent of the
   same session is not spinning: while one is running, a stop without progress is let through and not counted, and
-  the agent's completion notice wakes the session up (background shells such as a dev server do not count).
+  the agent's completion notice wakes the session up (background shells such as a dev server do not count). In a
+  headless session (`claude -p`, the Agent SDK) the process would exit instead, so there the stop is blocked: the model
+  is told to collect the agent in the foreground, and such stops count toward the spin limit.
 - **Scoped.** The hook never pulls another session into autopilot; it holds only the owning session — and, at most twice, a turn whose own prompt was your explicit autopilot command but which ended without starting (sure start).
   If the flag has no owner (no session id was available, e.g. the skill was uploaded to claude.ai), it binds only a session
   whose own tool call wrote the flag's random nonce (reading the flag is not enough). It reads a few small state files, never executes
