@@ -32,6 +32,10 @@ sonnet building, opus only hard design).
 Full suite, builds, long benchmarks: only in the main session, in the background, at most one at a time. Lanes run
 targeted tests only. Never poll a lane: its completion wakes you.
 
+**Headless (`claude -p`, the SDK):** a finished background task does not wake an ended turn there — the process exits.
+Run lanes and long commands in the foreground, or keep working and collect each one with a blocking wait before ending
+the turn (the Stop hook blocks a stop while one runs and says so).
+
 ## Integrating
 
 Verify each return yourself (diff, targeted test) before merging; run the gates once on the merged result, then commit

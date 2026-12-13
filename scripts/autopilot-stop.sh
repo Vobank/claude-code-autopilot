@@ -1280,7 +1280,7 @@ fi
 if [ "$fgwait" = 1 ]; then
   flight round fgwait
   spin=""; [ "$idlemax" -gt 0 ] && spin=" Stops without progress still count: $idle of $idlemax in a row so far, and at $idlemax autopilot switches off."
-  block "AUTOPILOT IS ON and a background agent of this session is still running, but this session is headless (claude -p or the SDK): if you end your turn, the process exits, the agent's completion notice never arrives and the run ends early. Do not end your turn: wait for the agent in the foreground — collect its result (TaskOutput with block=true on its id), or take other unfinished items from $logref meanwhile and collect it after — then go on with the plan.$spin $flagref$convnote$wtnote$wtfix$limnote$dbnote$burnnote"
+  block "AUTOPILOT IS ON and a background agent of this session is still running, but this session is headless (claude -p or the SDK): if you end your turn, the process exits, the agent's completion notice never arrives and the run ends early. Do not end your turn: wait for the agent in the foreground — with a blocking wait your tools offer (TaskOutput with block=true on its id; or Monitor until its output file shows it finished), or take other unfinished items from $logref meanwhile and collect it after — then go on with the plan, and in this headless session start further agents in the foreground (no run_in_background).$spin $flagref$convnote$wtnote$wtfix$limnote$dbnote$burnnote"
 fi
 flight round
 if [ "$idlemax" -gt 0 ] && [ "$idle" -ge $(((idlemax + 1) / 2)) ]; then

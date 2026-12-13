@@ -1152,8 +1152,9 @@ if [ -f "$u" ]; then
   daybase "$wpr" "$wr"
   sched_apply "$wr"
   fivecap "$fr"
-  if [ -z "$upd" ] || [ $((now - upd)) -gt "$stalemax" ]; then
-    age="an unknown time"; [ -n "$upd" ] && age="$(( (now - upd) / 60 )) min"
+  # a stamp more than 5 min ahead of the clock (clock change, hand-edited or foreign file) is not fresh: as in the doctor
+  if [ -z "$upd" ] || [ $((now - upd)) -gt "$stalemax" ] || [ $((upd - now)) -gt 300 ]; then
+    age="an unknown time"; [ -n "$upd" ] && [ "$upd" -le "$now" ] && age="$(( (now - upd) / 60 )) min"
     limnote=" Note: the subscription-limit data ($u) was last refreshed $age ago — the autopilot status line or panel refreshes it while it is visible — so the usage may have grown or its window moved and a limit threshold may already be crossed unnoticed; if this persists, mention it under 'Waiting for you'."
   fi
   pause5=0
@@ -1336,7 +1337,7 @@ fi
 if [ "$fgwait" = 1 ]; then
   flight round fgwait
   spin=""; [ "$idlemax" -gt 0 ] && spin=" Stops without progress still count: $idle of $idlemax in a row so far, and at $idlemax autopilot switches off."
-  block "AUTOPILOT IS ON and a background agent of this session is still running, but this session is headless (claude -p or the SDK): if you end your turn, the process exits, the agent's completion notice never arrives and the run ends early. Do not end your turn: wait for the agent in the foreground — collect its result (TaskOutput with block=true on its id), or take other unfinished items from $logref meanwhile and collect it after — then go on with the plan.$spin $flagref$convnote$wtnote$wtfix$limnote$dbnote$burnnote"
+  block "AUTOPILOT IS ON and a background agent of this session is still running, but this session is headless (claude -p or the SDK): if you end your turn, the process exits, the agent's completion notice never arrives and the run ends early. Do not end your turn: wait for the agent in the foreground — with a blocking wait your tools offer (TaskOutput with block=true on its id; or Monitor until its output file shows it finished), or take other unfinished items from $logref meanwhile and collect it after — then go on with the plan, and in this headless session start further agents in the foreground (no run_in_background).$spin $flagref$convnote$wtnote$wtfix$limnote$dbnote$burnnote"
 fi
 flight round
 if [ "$idlemax" -gt 0 ] && [ "$idle" -ge $(((idlemax + 1) / 2)) ]; then
