@@ -4806,6 +4806,7 @@ for f in start statusline taint report canary verify-bar doctor; do
 done
 [ "$(sed -n '/^  confcat() {/,/^  }/p' "$REPO/scripts/autopilot-schedule.sh" | sed 's/^  //')" = "$ccref" ] || ccbad="$ccbad schedule"
 CCX "lanes is a known key" '[autopilot]\nlanes = 4\n' "lanes=4"
+CCX "pace is a known key" '[autopilot]\npace = off\n' "pace=off"
 [ "$(wc -c < "$SKILL" | tr -d ' ')" -le 16879 ] && ok "skill: SKILL.md stays within 16879 bytes" || bad "SKILL size" "$(wc -c < "$SKILL") bytes"
 grep -q 'references/parallel.md' "$SKILL" && [ -f "$REPO/skills/autopilot/references/parallel.md" ] && ok "skill: SKILL.md points to references/parallel.md" || bad "parallel.md" "not referenced or missing"
 [ -n "$ccref" ] && [ -z "$ccbad" ] && ok "every autopilot.conf reader carries the same confcat" || bad "confcat copies differ" "$ccbad"
@@ -5071,6 +5072,33 @@ if [ "$HASGIT" = 1 ]; then
   case "$OUT" in *"five_hour_action=sleep is neither pause nor off"*) ok "doctor: a bad five_hour_action is named" ;; *) bad "doctor bad five_hour_action" "$OUT" ;; esac
 fi
 
+
+# --- pacing (ADR 0006): the formula, pacewin, on its own ---
+# pw <args of pacewin...> -> PWO = "<level> <lead s> <resume - now> <budget tenths> <elapsed s>" at now = 1000000
+pw() { PWO="$("$SH" -c 'eval "$(sed -n "/^# >>> pacewin/,/^# <<< pacewin/p" "$1")"; now=1000000; shift; pacewin "$@"; r=0; [ "$PW_RES" -gt 0 ] && r=$((PW_RES - now)); echo "$PW_LV $PW_LEAD $r $PW_B10 $PW_EL"' _ "$HOOK" "$@")"; }
+pweq() { if [ "$PWO" = "$2" ]; then ok "$1"; else bad "$1" "got '$PWO', want '$2'"; fi; }
+pw five 300 $((1000000 + 14400)) 70 1 0; pweq "pacewin: the ADR's worked example (off, cap 70, 30% after 1 h): far ahead, lead 5662 s, pause 3862 s, budget 58.3" "3 5662 3862 583 3600"
+pw five 100 $((1000000 + 14400)) 70 1 0; pweq "pacewin: 10% after 1 h is on pace" "1 -513 0 583 3600"
+pw five 200 $((1000000 + 14400)) 70 1 0; pweq "pacewin: 20% after 1 h is ahead (30-60 min), no pause" "2 2574 0 583 3600"
+pw five 300 $((1000000 + 14400)) 70 0 1800; pweq "pacewin: under five_hour_action=pause the budget is the cap itself (70.0)" "3 4114 2314 700 3600"
+pw five 300 $((1000000 + 14400)) 0 1 0; pweq "pacewin: no cap: the budget is 100% (30% after 1 h is on pace)" "1 1800 0 1000 3600"
+pw five 150 $((1000000 + 17400)) 70 1 0; pweq "pacewin: the floor (10 min into the window): no judgement" "0 0 0 1000 600"
+pw five 900 $((1000000 + 1200)) 70 0 1800; pweq "pacewin: the relax span near the reset: no judgement" "0 0 0 1000 0"
+pw five 700 $((1000000 + 1200)) 70 1 0; pweq "pacewin: no relax span under off: the pause is capped at the reset" "3 4812 1200 583 16800"
+pw five 300 $((1000000 + 18601)) 70 1 0; pweq "pacewin: a reset more than 5 h 10 min ahead is no window" "0 0 0 1000 0"
+pw five 300 $((1000000 - 5)) 70 1 0; pweq "pacewin: a reset in the past is no window" "0 0 0 1000 0"
+pw five 300 $((1000000 + 14400)) 70 1 0 $((1000000 + 300)); pweq "pacewin: a deadline 5 min ahead caps the pause under 10 min: ahead, no pause" "2 5662 300 583 3600"
+pw five 300 $((1000000 + 14400)) 70 1 0 $((1000000 + 1200)); pweq "pacewin: a deadline inside the pause caps the resume time" "3 5662 1200 583 3600"
+pw week 300 $((1000000 + 432000)) 70 1 86400; pweq "pacewin: the week far ahead pauses in a chunk of 5 h at most" "3 138417 18000 583 172800"
+pw week 300 $((1000000 + 590400)) 70 1 86400; pweq "pacewin: the week's floor (4 h into it): no judgement" "0 0 0 1000 14400"
+pw week 300 $((1000000 + 80000)) 70 1 86400; pweq "pacewin: the week's last 24 h: no judgement" "0 0 0 1000 0"
+pw week 300 $((1000000 + 604800 + 3601)) 70 1 86400; pweq "pacewin: a weekly reset more than 7 d 1 h ahead is no window" "0 0 0 1000 0"
+if [ "$HASGIT" = 1 ]; then
+  doc_case; printf 'pace=off\n' >> "$CFG/autopilot.conf"; doc
+  case "$OUT" in *"pace="*|*'"pace"'*) bad "doctor pace=off" "reported: $OUT" ;; *) ok "doctor: pace=off is a known key and a valid value" ;; esac
+  doc_case; printf 'pace=bogus\n' >> "$CFG/autopilot.conf"; doc
+  case "$OUT" in *"pace=bogus is neither on nor off, so on is used"*) ok "doctor: a bad pace value warns (on is used)" ;; *) bad "doctor bad pace" "$OUT" ;; esac
+fi
 # --- grammar of the new conditions ---
 for bad_line in 'present away five<=50' 'present present' 'alone alone' 'five-last five<=50' 'five-last 30 five<=50' 'five-last 30m five-last 40m' \
     'five-resets-by 25:00' 'five-resets-by' 'five-resets-by 07:10 five-resets-by 08:00' 'present until 19:00' 'alone 02:00-06:30' 'five-last 5x'; do

@@ -67,7 +67,7 @@ confcat() {   # confcat [config folder, default $cfgdir] [autopilot.conf path, d
   local cd="${1:-$cfgdir}" ln k val h t sec=0 last="" ki=-1 ind=0 have=" " size=0 out="" cr=$'\r' bom=$'\xef\xbb\xbf' nl=$'\n'
   local f="${2:-$cd/autopilot.conf}" v="$cd/vobank.conf" limits=0 LC_ALL=C
   local up=ABCDEFGHIJKLMNOPQRSTUVWXYZ lo=abcdefghijklmnopqrstuvwxyz
-  local known=" five_hour_limit weekly_limit weekly_free_days idle_limit stale_minutes lang isolation flight_recorder daily_budget five_hour_action schedule taint lanes sign "
+  local known=" five_hour_limit weekly_limit weekly_free_days idle_limit stale_minutes lang isolation flight_recorder daily_budget five_hour_action schedule taint lanes sign pace "
   if [ -f "$f" ]; then
     while IFS= read -r ln || [ -n "$ln" ]; do
       [ "${3:-}" = only ] || printf '%s\n' "$ln"
@@ -134,6 +134,7 @@ confcat() {   # confcat [config folder, default $cfgdir] [autopilot.conf path, d
 root="${CLAUDE_PROJECT_DIR:-${cwd:-$PWD}}"
 d="$root/.claude/autopilot"
 flag="$d/on"; log="$d/log.md"; stamp="$d/.stamp"; idlef="$d/.idle"; progf="$d/.progress"; unl="$d/unlocked"; pausef="$d/.paused"
+pacef="$d/.pace"   # pacing pause (ADR 0006): "<resume> <five|week|both> <five_reset> <week_reset> <told 0|1>"
 pauseu="$d/paused-user"   # the user paused the answer with a bare "stop" (prompt hook): the turn may end, autopilot stays on
 stopf="$d/stop"   # a stop request: the panel's or phone app's Stop, /autopilot:stop, the skill's section 9
 
@@ -176,9 +177,9 @@ sched_dt() {   # sched_dt YYYY-MM-DD -> R as the integer YYYYMMDD ("" = invalid)
   fi
 }
 sched_pick() {   # sched_pick <now> <weekly reset epoch or 0>; reads $sched
-  SCH_RULE=""; SCH_5=""; SCH_W=""; SCH_ONLY=0; SCH_BURN=0; SCH_BAD=""
+  SCH_RULE=""; SCH_5=""; SCH_W=""; SCH_ONLY=0; SCH_BURN=0; SCH_NOPACE=0; SCH_BAD=""
   [ -n "${sched:-}" ] || return 0
-  local now="$1" wr="${2:-0}" t="" tod=0 day=0 tv=1 hit=0 li=0 first ln txt w wa wb ok c5 cw burn only ex cp ca fl fb midn
+  local now="$1" wr="${2:-0}" t="" tod=0 day=0 tv=1 hit=0 li=0 first ln txt w wa wb ok c5 cw burn only np ex cp ca fl fb midn
   local fr="${SCH_FR:-0}" pres="${SCH_PRES:-0}" oth="${SCH_OTH:-0}"   # context from sched_ctx (defaults: unknown reset, away, alone)
   local redur='^([0-9]{1,5})([mhd])$' recap='^[0-9]{1,3}$' rerng='^([0-9]{1,2}:[0-9]{2})-([0-9]{1,2}:[0-9]{2})$'
   local retm='^[0-9]{2} [0-9]{2} [0-9]{8}$'
@@ -201,7 +202,7 @@ sched_pick() {   # sched_pick <now> <weekly reset epoch or 0>; reads $sched
     [ -n "$ln" ] || continue
     li=$((li + 1))
     set -f; set -- $ln; set +f
-    txt="$*"; w=always; wa=0; wb=0; ok=1; c5=""; cw=""; burn=0; only=0; ex=0; first=1; cp=""; ca=0; fl=""; fb=""
+    txt="$*"; w=always; wa=0; wb=0; ok=1; c5=""; cw=""; burn=0; only=0; np=0; ex=0; first=1; cp=""; ca=0; fl=""; fb=""
     while [ $# -gt 0 ] && [ "$ok" = 1 ]; do
       case "$1" in
         always)   [ "$first" = 1 ] || ok=0; w=always ;;
@@ -223,6 +224,7 @@ sched_pick() {   # sched_pick <now> <weekly reset epoch or 0>; reads $sched
         week\<=*) [ -z "$cw" ] || ok=0; cw="${1#*<=}"; if [[ $cw =~ $recap ]] && [ $((10#$cw)) -le 100 ]; then cw=$((10#$cw)); else ok=0; fi ;;
         burn)     [ "$burn" = 0 ] || ok=0; burn=1 ;;
         only)     [ "$only" = 0 ] || ok=0; only=1 ;;
+        nopace)   [ "$np" = 0 ] || ok=0; np=1 ;;
         present|away) [ -z "$cp" ] || ok=0; cp="$1" ;;
         alone)    [ "$ca" = 0 ] || ok=0; ca=1 ;;
         five-last) [ -z "$fl" ] && [ $# -ge 2 ] || { ok=0; break; }
@@ -241,7 +243,7 @@ sched_pick() {   # sched_pick <now> <weekly reset epoch or 0>; reads $sched
       first=0; shift
     done
     if [ "$ok" != 1 ]; then
-      SCH_RULE=""; SCH_5=""; SCH_W=""; SCH_ONLY=0; SCH_BURN=0; SCH_BAD="schedule line $li does not parse: $txt"
+      SCH_RULE=""; SCH_5=""; SCH_W=""; SCH_ONLY=0; SCH_BURN=0; SCH_NOPACE=0; SCH_BAD="schedule line $li does not parse: $txt"
       return 0
     fi
     [ "$hit" = 0 ] && [ "$tv" = 1 ] || continue
@@ -258,7 +260,7 @@ sched_pick() {   # sched_pick <now> <weekly reset epoch or 0>; reads $sched
     [ "$ca" = 0 ] || [ "$oth" = 0 ] || continue
     [ -z "$fl" ] || { [ "$fr" -gt "$now" ] && [ $((fr - now)) -le "$fl" ]; } || continue
     [ -z "$fb" ] || { [ "$fr" -gt "$now" ] && [ "$fr" -le $((midn + fb * 60)) ]; } || continue
-    hit=1; SCH_RULE="$txt"; SCH_5="$c5"; SCH_W="$cw"; SCH_ONLY="$only"; SCH_BURN="$burn"   # keep reading: later lines are still checked
+    hit=1; SCH_RULE="$txt"; SCH_5="$c5"; SCH_W="$cw"; SCH_ONLY="$only"; SCH_BURN="$burn"; SCH_NOPACE=$((np | burn | only))   # keep reading: later lines are still checked
   done <<< "$sched"
   return 0
 }
@@ -674,7 +676,7 @@ flagref="Autopilot flag: $flag."
 logref="the autopilot log ($log)"
 
 # Settings: <config>/autopilot.conf, key=value lines; '#' starts a comment; the first occurrence of a key wins.
-five_hour_limit=70; weekly_limit=70; weekly_free_days=7; idle_limit=3; isolation=branch; flight_recorder=1; daily_budget=0; five_hour_action=off; seen=" "; sched=""
+five_hour_limit=70; weekly_limit=70; weekly_free_days=7; idle_limit=3; isolation=branch; flight_recorder=1; daily_budget=0; five_hour_action=off; pace=on; seen=" "; sched=""
 conf="$cfgdir/autopilot.conf"
 if [ -f "$conf" ] || [ -f "$cfgdir/vobank.conf" ]; then
   while IFS= read -r ln || [ -n "$ln" ]; do
@@ -694,6 +696,7 @@ if [ -f "$conf" ] || [ -f "$cfgdir/vobank.conf" ]; then
       daily_budget)     [ -n "$n" ] && daily_budget="$n" ;;
       five_hour_action) case "${raw//[[:space:]]/}" in [Pp][Aa][Uu][Ss][Ee]) five_hour_action=pause ;; esac ;;   # else off: the 5-hour limit switches autopilot off
       isolation)        case "${raw//[[:space:]]/}" in [Ww][Oo][Rr][Kk][Tt][Rr][Ee][Ee]) isolation=worktree ;; esac ;;   # else branch
+      pace)             case "${raw//[[:space:]]/}" in [Oo][Ff][Ff]|0) pace=off ;; esac ;;   # else on (ADR 0006: any other value counts as on)
       *) continue ;;
     esac
     seen="$seen$k "
@@ -996,6 +999,39 @@ fivecap() {   # fivecap <five reset epoch>: sets lim5
   [ $((10#$ca)) -le 100 ] && [ $((10#$cb)) -le 100 ] && [ "$now" -lt $((10#$ce)) ] || return 0
   if [ "$1" -le $((10#$ct)) ]; then lim5=$((10#$ca)); else lim5=$((10#$cb)); fi
 }
+# >>> pacewin
+# Pacing (docs/adr/0006-pace-usage-over-windows.md): how far one window's usage runs ahead of an even spend that reaches the
+# pacing budget at the reset. Integer arithmetic, builtins only (no fork); reads $now.
+# pacewin <five|week> <used, tenths of a point> <reset epoch> <cap %, 0 = none> <1 = crossing the cap ends the run>
+#         <relax span s before the reset, 0 = none> [<latest resume epoch, 0 = none: the deadline>]
+# -> PW_LV   0 = not judged (window unknown, in the floor at its start, or in the relax span), 1 = on pace, 2 = ahead,
+#            3 = far ahead (a pause of 10 min or more)
+#    PW_L / PW_EL  the window's length and elapsed seconds; PW_B10  the pacing budget in tenths of a point
+#    PW_LEAD seconds ahead of the clock; PW_RES  the resume epoch (levels 2-3 when far ahead by the lead, else 0)
+pacewin() {
+  local L=18000 tol=600 flo=900 U="$2" R="$3" C="$4" rx="$6" left el b a res
+  if [ "$1" = week ]; then L=604800; tol=3600; flo=28800; fi
+  PW_LV=0; PW_L=$L; PW_EL=0; PW_B10=1000; PW_LEAD=0; PW_RES=0
+  left=$((R - now))
+  { [ "$left" -gt 0 ] && [ "$left" -le $((L + tol)) ]; } || return 0   # a reset in the past or too far ahead: no window
+  [ "$rx" -gt 0 ] && [ "$left" -le "$rx" ] && return 0                   # relaxation near the reset
+  el=$((L - left)); [ "$el" -lt 0 ] && el=0; PW_EL=$el
+  [ "$el" -ge "$flo" ] || return 0                                       # the floor: noise at the start of a window
+  if [ "$C" -le 0 ]; then b=1000; elif [ "$5" = 1 ]; then b=$((C * 50 / 6)); else b=$((C * 10)); fi   # 5/6: see the ADR
+  [ "$b" -gt 0 ] || b=1
+  PW_B10=$b; PW_LEAD=$((U * L / b - el)); a=$((L / 10))
+  if [ "$PW_LEAD" -le "$a" ]; then PW_LV=1; return 0; fi
+  PW_LV=2
+  [ "$PW_LEAD" -gt $((L / 5)) ] || return 0
+  res=$((now + PW_LEAD - a))                                             # back on pace if spending stops
+  [ "$res" -le $((R - rx)) ] || res=$((R - rx))
+  [ "${7:-0}" -gt 0 ] && [ "$res" -gt "$7" ] && res="$7"
+  [ "$res" -le $((now + 18000)) ] || res=$((now + 18000))                # a long pause is taken in chunks of 5 h at most
+  PW_RES=$res
+  [ $((res - now)) -lt 600 ] || PW_LV=3                                  # a pause under 10 min is not worth a turn
+  return 0
+}
+# <<< pacewin
 # Whose stop file is it? The panel's/phone app's ("stop=1"), or one written after the user's own stop request in this
 # session (the prompt hook's record <config>/autopilot-stopreq/<session id>) counts: stopreq=1. Any other stop file
 # was written by the model on its own and is removed. Only the owner session gets here; project runs and tasks alike.
