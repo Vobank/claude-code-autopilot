@@ -11,7 +11,7 @@ $Z.Version = '1.0.0'
 $Z.Market = 'vobank'
 $Z.MarketSrc = 'Vobank/claude-code-autopilot'
 $Z.ApkUrl = 'https://github.com/Vobank/claude-code-autopilot/releases/latest'
-$Z.All = @('autopilot', 'autopilot-panel', 'autopilot-remote', 'fresh-web', 'arms')
+$Z.All = @('autopilot', 'autopilot-panel', 'autopilot-remote', 'fresh-web', 'arms', 'wake')
 $Z.Recommended = @('autopilot', 'autopilot-panel', 'fresh-web')
 $Z.PanelMin = [version]'2.1.330'
 $Z.Rc = 0
@@ -26,7 +26,7 @@ $S = @{
         'claude_old' = 'Claude Code {0} is older than {1} (needed by autopilot-panel)'
         'claude_old_fix' = 'Update it with: claude update'
         'git_ok' = 'git {0}'
-        'git_missing' = 'git not found (autopilot uses it for the rollback point; fresh-web and arms are fetched from GitHub)'
+        'git_missing' = 'git not found (autopilot uses it for the rollback point; fresh-web, arms and wake are fetched from GitHub)'
         'git_fix' = 'Install git: https://git-scm.com/downloads'
         'py_ok' = 'Python {0} (needed by {1})'
         'py_missing' = 'Python 3.9+ not found (needed by {0})'
@@ -45,7 +45,7 @@ $S = @{
         'preset_rec' = 'Recommended'
         'preset_rec_d' = 'autopilot + panel + fresh-web'
         'preset_all' = 'Everything'
-        'preset_all_d' = 'all five plugins'
+        'preset_all_d' = 'all six plugins'
         'preset_custom' = 'Custom'
         'preset_custom_d' = 'pick plugins one by one'
         'list_title' = 'Choose plugins'
@@ -60,6 +60,7 @@ $S = @{
         'd_autopilot-remote' = 'Phone app: watch the run, send instructions (PWA + APK)'
         'd_fresh-web' = 'Keyless web search and page reading (Python)'
         'd_arms' = 'Screenshots, mouse, keyboard in a sandbox (Windows)'
+        'd_wake' = 'Turn your PC on from anywhere: Wake-on-LAN, Remote Desktop only via Tailscale (Windows)'
         'plan' = 'Plan'
         'v_install' = 'install'
         'v_update' = 'update (already installed)'
@@ -102,6 +103,7 @@ $S = @{
         'next_remote' = 'autopilot-remote: pair the phone as described in remote/README.md'
         'next_web' = 'fresh-web: ask Claude to search the web, no API key is needed.'
         'next_arms' = 'arms: see its guide (https://github.com/Vobank/claude-arms/blob/main/docs/guide.md) to choose a world. Task mode (/autopilot:task) needs arms with Windows Sandbox (Windows Pro or Enterprise).'
+        'next_wake' = 'wake: run /wake:setup to set up turning this PC on from anywhere (https://github.com/Vobank/vobank-wake).'
         'phone' = 'Phone app (Android APK, or any phone browser as a PWA): {0}'
         'phone_open' = 'Open the phone-app download page in your browser? [y/N] '
         'removed_note' = 'Per-project files stay in .claude/autopilot/ (see Uninstall in docs/guide.md).'
@@ -117,7 +119,7 @@ $S = @{
         'claude_old' = 'Claude Code {0} старше {1} (нужен для autopilot-panel)'
         'claude_old_fix' = 'Обновите: claude update'
         'git_ok' = 'git {0}'
-        'git_missing' = 'git не найден (autopilot делает с ним точку отката; fresh-web и arms берутся с GitHub)'
+        'git_missing' = 'git не найден (autopilot делает с ним точку отката; fresh-web, arms и wake берутся с GitHub)'
         'git_fix' = 'Установите git: https://git-scm.com/downloads'
         'py_ok' = 'Python {0} (нужен для {1})'
         'py_missing' = 'Python 3.9+ не найден (нужен для {0})'
@@ -136,7 +138,7 @@ $S = @{
         'preset_rec' = 'Рекомендуемый'
         'preset_rec_d' = 'autopilot + panel + fresh-web'
         'preset_all' = 'Всё'
-        'preset_all_d' = 'все пять плагинов'
+        'preset_all_d' = 'все шесть плагинов'
         'preset_custom' = 'Свой выбор'
         'preset_custom_d' = 'отметить плагины по одному'
         'list_title' = 'Выберите плагины'
@@ -151,6 +153,7 @@ $S = @{
         'd_autopilot-remote' = 'Приложение для телефона: следить и слать задачи (PWA + APK)'
         'd_fresh-web' = 'Поиск в вебе и чтение страниц без ключей (Python)'
         'd_arms' = 'Скриншоты, мышь и клавиатура в песочнице (Windows)'
+        'd_wake' = 'Включайте ПК откуда угодно: Wake-on-LAN, Удалённый рабочий стол только через Tailscale (Windows)'
         'plan' = 'План'
         'v_install' = 'установить'
         'v_update' = 'обновить (уже установлен)'
@@ -193,6 +196,7 @@ $S = @{
         'next_remote' = 'autopilot-remote: свяжите телефон, как описано в remote/README.md'
         'next_web' = 'fresh-web: попросите Claude поискать в вебе, ключ API не нужен.'
         'next_arms' = 'arms: выбор мира - в руководстве (https://github.com/Vobank/claude-arms/blob/main/docs/guide.md). Режим заданий (/autopilot:task) требует arms с Windows Sandbox (Windows Pro или Enterprise).'
+        'next_wake' = 'wake: выполните /wake:setup, чтобы настроить включение этого ПК откуда угодно (https://github.com/Vobank/vobank-wake).'
         'phone' = 'Приложение для телефона (Android APK или любой браузер как PWA): {0}'
         'phone_open' = 'Открыть страницу загрузки приложения в браузере? [y/N] '
         'removed_note' = 'Файлы проектов остаются в .claude/autopilot/ (см. раздел «Удаление» в docs/guide.ru.md).'
@@ -208,7 +212,7 @@ $S = @{
         'claude_old' = 'Claude Code {0} ist älter als {1} (nötig für autopilot-panel)'
         'claude_old_fix' = 'Aktualisiere mit: claude update'
         'git_ok' = 'git {0}'
-        'git_missing' = 'git nicht gefunden (autopilot nutzt es für den Rücksetzpunkt; fresh-web und arms kommen von GitHub)'
+        'git_missing' = 'git nicht gefunden (autopilot nutzt es für den Rücksetzpunkt; fresh-web, arms und wake kommen von GitHub)'
         'git_fix' = 'git installieren: https://git-scm.com/downloads'
         'py_ok' = 'Python {0} (nötig für {1})'
         'py_missing' = 'Python 3.9+ nicht gefunden (nötig für {0})'
@@ -227,7 +231,7 @@ $S = @{
         'preset_rec' = 'Empfohlen'
         'preset_rec_d' = 'autopilot + panel + fresh-web'
         'preset_all' = 'Alles'
-        'preset_all_d' = 'alle fünf Plugins'
+        'preset_all_d' = 'alle sechs Plugins'
         'preset_custom' = 'Eigene Auswahl'
         'preset_custom_d' = 'Plugins einzeln wählen'
         'list_title' = 'Plugins wählen'
@@ -242,6 +246,7 @@ $S = @{
         'd_autopilot-remote' = 'Handy-App: Lauf beobachten, Anweisungen senden (PWA + APK)'
         'd_fresh-web' = 'Websuche und Seiten lesen ohne API-Schlüssel (Python)'
         'd_arms' = 'Screenshots, Maus, Tastatur in einer Sandbox (Windows)'
+        'd_wake' = 'Schalte deinen PC von überall ein: Wake-on-LAN, Remotedesktop nur über Tailscale (Windows)'
         'plan' = 'Plan'
         'v_install' = 'installieren'
         'v_update' = 'aktualisieren (schon installiert)'
@@ -284,6 +289,7 @@ $S = @{
         'next_remote' = 'autopilot-remote: koppele das Handy wie in remote/README.md beschrieben'
         'next_web' = 'fresh-web: bitte Claude, im Web zu suchen, ein API-Schlüssel ist nicht nötig.'
         'next_arms' = 'arms: eine Welt wählst du laut Anleitung (https://github.com/Vobank/claude-arms/blob/main/docs/guide.md). Der Aufgabenmodus (/autopilot:task) braucht arms mit Windows Sandbox (Windows Pro oder Enterprise).'
+        'next_wake' = 'wake: führe /wake:setup aus, um das Einschalten dieses PCs von überall einzurichten (https://github.com/Vobank/vobank-wake).'
         'phone' = 'Handy-App (Android-APK oder jeder Handy-Browser als PWA): {0}'
         'phone_open' = 'Download-Seite der Handy-App im Browser öffnen? [j/N] '
         'removed_note' = 'Projektdateien bleiben in .claude/autopilot/ (siehe Abschnitt Uninstall in docs/guide.md).'
@@ -299,7 +305,7 @@ $S = @{
         'claude_old' = 'Claude Code {0} старіший за {1} (потрібен для autopilot-panel)'
         'claude_old_fix' = 'Оновіть: claude update'
         'git_ok' = 'git {0}'
-        'git_missing' = 'git не знайдено (autopilot робить із ним точку відкату; fresh-web і arms беруться з GitHub)'
+        'git_missing' = 'git не знайдено (autopilot робить із ним точку відкату; fresh-web, arms і wake беруться з GitHub)'
         'git_fix' = 'Встановіть git: https://git-scm.com/downloads'
         'py_ok' = 'Python {0} (потрібен для {1})'
         'py_missing' = 'Python 3.9+ не знайдено (потрібен для {0})'
@@ -318,7 +324,7 @@ $S = @{
         'preset_rec' = 'Рекомендований'
         'preset_rec_d' = 'autopilot + panel + fresh-web'
         'preset_all' = 'Усе'
-        'preset_all_d' = 'усі п''ять плагінів'
+        'preset_all_d' = 'усі шість плагінів'
         'preset_custom' = 'Свій вибір'
         'preset_custom_d' = 'позначити плагіни по одному'
         'list_title' = 'Виберіть плагіни'
@@ -333,6 +339,7 @@ $S = @{
         'd_autopilot-remote' = 'Застосунок для телефона: стежити й надсилати завдання (PWA + APK)'
         'd_fresh-web' = 'Пошук у вебі й читання сторінок без ключів (Python)'
         'd_arms' = 'Знімки екрана, миша й клавіатура в пісочниці (Windows)'
+        'd_wake' = 'Вмикайте ПК звідки завгодно: Wake-on-LAN, Віддалений робочий стіл лише через Tailscale (Windows)'
         'plan' = 'План'
         'v_install' = 'встановити'
         'v_update' = 'оновити (уже встановлений)'
@@ -375,6 +382,7 @@ $S = @{
         'next_remote' = 'autopilot-remote: з''єднайте телефон, як описано в remote/README.md'
         'next_web' = 'fresh-web: попросіть Claude пошукати у вебі, ключ API не потрібен.'
         'next_arms' = 'arms: вибір світу - у посібнику (https://github.com/Vobank/claude-arms/blob/main/docs/guide.md). Режим завдань (/autopilot:task) потребує arms з Windows Sandbox (Windows Pro або Enterprise).'
+        'next_wake' = 'wake: виконайте /wake:setup, щоб налаштувати вмикання цього ПК звідки завгодно (https://github.com/Vobank/vobank-wake).'
         'phone' = 'Застосунок для телефона (Android APK або будь-який браузер як PWA): {0}'
         'phone_open' = 'Відкрити сторінку завантаження застосунку в браузері? [y/N] '
         'removed_note' = 'Файли проєктів залишаються в .claude/autopilot/ (див. розділ Uninstall у docs/guide.md).'
@@ -410,7 +418,7 @@ Usage: install.ps1 [options]     (one or two dashes: -yes or --yes)
 
   --yes, -y            do not ask; install --plugins (default: the Recommended preset)
   --plugins a,b,c      plugins to install or remove: autopilot, autopilot-panel, autopilot-remote,
-                       fresh-web, arms (also: all, recommended)
+                       fresh-web, arms, wake (also: all, recommended)
   --dry-run            print every command that would run; change nothing (read-only queries still run)
   --uninstall          remove plugins instead (choose them; with --yes: --plugins is required)
   --lang en|ru|de|uk   language (default: from the OS locale, else en)
@@ -971,6 +979,7 @@ function Invoke-Installer([object[]]$argv) {
                 'autopilot-remote' { Write-Host "  $n. $(T 'next_remote')"; $n++ }
                 'fresh-web' { Write-Host "  $n. $(T 'next_web')"; $n++ }
                 'arms' { Write-Host "  $n. $(T 'next_arms')"; $n++ }
+                'wake' { Write-Host "  $n. $(T 'next_wake')"; $n++ }
             }
         }
         if ($todo -contains 'autopilot-remote') {
