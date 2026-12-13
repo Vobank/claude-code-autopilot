@@ -787,6 +787,10 @@ EOF
   [ "$(fj head)" = "\"$(git -C "$P" rev-parse HEAD)\"" ] && ok "HEAD of the measured checkout recorded (no git fork for it)" || bad "flight head" "$(fj head)"
   [ "$(fj ready)" = 42 ] && [ "$(fj item)" = '"[major] Parse \"quoted\" \\ input with a tab — ~2 h"' ] \
     && ok "readiness and the first open plan item from the log (quotes, backslash, tab escaped)" || bad "flight log fields" "ready=$(fj ready) item=$(fj item)"
+  # a Russian log: «Планка» (the bar) comes before «План» and is not the plan (its criteria are not plan items)
+  ( flcase; printf '# Планка готового продукта\n- [ ] критерий планки\n\n# План (самое ценное — сверху)\n- [ ] пункт плана\n' > "$A/log.md"
+    printf 'pace=off\n' > "$H/.claude/autopilot.conf"; hook
+    [ "$(fj item)" = '"пункт плана"' ] && ok "flight item: «План», never «Планка» (the bar)" || bad "flight item ru" "$(fj item)" )
   [ "$(fj five)" = 45 ] && [ "$(fj week)" = 30 ] && [ "$(fj lim_age)" != null ] && ok "limit figures recorded" || bad "flight limits" "$(cat "$(FL)")"
   sleep 1.1; hook
   [ "$(flines)" = 2 ] && [ "$(fj round)" = 2 ] && [ "$(fj progress)" = false ] && [ "$(fj idle)" = 1 ] && [ "$(fj dt)" -ge 1 ] 2>/dev/null \

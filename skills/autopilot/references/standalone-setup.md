@@ -703,7 +703,7 @@ flight() {   # flight <event> [why]
       case "$ln" in
         '#'*) [ -n "$it" ] && [ "$ry" != null ] && break
               t="${ln#"${ln%%[!#]*}"}"; t="${t#"${t%%[![:space:]]*}"}"; sec=""
-              case "$t" in [Pp]lan|[Pp]lan[[:space:]:\(]*|План*|план*) sec=plan ;; esac ;;
+              case "$t" in [Pp]lan|[Pp]lan[[:space:]:\(]*|План|план|План[[:space:]:\(]*|план[[:space:]:\(]*) sec=plan ;; esac ;;   # not «Планка» (the bar); no [Пп]: bytes under LC_ALL=C
         *) if [ "$ry" = null ] && [[ $ln =~ $re ]]; then digits "${BASH_REMATCH[2]}"; ry="${R:-null}"
            elif [ "$sec" = plan ] && [ -z "$it" ]; then
              t="${ln#"${ln%%[![:space:]]*}"}"
