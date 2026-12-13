@@ -670,6 +670,16 @@ new_case; printf 'session=bg3\n' > "$A/on"; SID=bg3; TP="$C/bg3.jsonl"
 printf '%s\n' '{"type":"assistant","message":{"content":[{"type":"text","text":"\"status\":\"async_launched\",\"agentId\":\"zz9\""}]}}' > "$TP"
 printf '%s\n' '{"type":"user","toolUseResult":{"stdout":"Command running in background","backgroundTaskId":"b77"}}' >> "$TP"; bgspin 4
 [ "$res" = "NNWX" ] && ok "the model's own text and background shells (a dev server) are no wait" || bad "bg text" "got:$res"
+# An interim notice ("is waiting on its own background work") is not the end; a SendMessage resume reopens a finished agent
+new_case; printf 'session=bg4\n' > "$A/on"; SID=bg4; TP="$C/bg4.jsonl"; : > "$TP"; launch w1
+printf '%s\n' '{"type":"queue-operation","operation":"enqueue","timestamp":"t","content":"<task-notification>\n<task-id>w1</task-id>\n<status>completed</status>\n<summary>Agent \"x\" is waiting on its own background work</summary>"}' >> "$TP"; bgspin 3
+[ "$res" = "N--" ] && [ "$(cat "$A/.idle")" = 0 ] && ok "an interim notice (agent waiting on its own background work) keeps the wait" || bad "bg interim" "got:$res"
+new_case; printf 'session=bg5\n' > "$A/on"; SID=bg5; TP="$C/bg5.jsonl"; : > "$TP"; launch w2
+printf '%s\n' '{"type":"queue-operation","operation":"enqueue","timestamp":"t","content":"<agent-message from=\"w2\">\nreport"}' >> "$TP"
+printf '%s\n' '{"type":"user","toolUseResult":{"success":true,"message":"Resuming agent w2","resumedAgentId":"w2"}}' >> "$TP"; bgspin 3
+[ "$res" = "N--" ] && ok "a finished agent resumed through SendMessage is waited for again" || bad "bg resume" "got:$res"
+printf '%s\n' '{"type":"queue-operation","operation":"enqueue","timestamp":"t","content":"<task-notification>\n<task-id>w2</task-id>\n<status>completed</status>"}' >> "$TP"; bgspin 2
+[ "$res" = "NW" ] && ok "...until its next final notice" || bad "bg resume done" "got:$res"
 # Headless (claude -p, issue #24): the process exits after a let-through stop, so the stop is blocked with the
 # foreground-wait reason instead and counted (the spinning limit still switches a stuck run off).
 fgspin() { res=""; for _ in $(seq 1 "$1"); do sleep 0.05; hook; case "$OUT" in '') res="${res}-" ;; *"session is headless"*) res="${res}H" ;; *spinning*) res="${res}X" ;; *"without progress"*) res="${res}W" ;; *) res="${res}N" ;; esac; done; }

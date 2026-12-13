@@ -1401,18 +1401,29 @@ digits "$idle"; idle="${R:-0}"
 # never finish. Unknown format or no transcript: counted as before.
 bgwait() {
   [ -n "$tpath" ] && [ -f "$tpath" ] && [ ! -L "$tpath" ] || return 1
-  local ids fin id x
-  ids="$(tail -c 4000000 "$tpath" 2>/dev/null | grep -oE '"status":"async_launched","agentId":"[A-Za-z0-9_-]{1,64}"' 2>/dev/null)" || return 1
-  [ -n "$ids" ] || return 1
-  fin="$(tail -c 4000000 "$tpath" 2>/dev/null | grep -E '^\{"type":"queue-operation","operation":"enqueue"' 2>/dev/null \
-    | grep -oE '<task-id>[A-Za-z0-9_-]{1,64}</task-id>|<agent-message from=\\"[A-Za-z0-9_-]{1,64}\\"' 2>/dev/null)"
-  fin="$fin
-$(tail -c 4000000 "$tpath" 2>/dev/null | grep -oE '"subtype":"task_notification","task_id":"[A-Za-z0-9_-]{1,64}"' 2>/dev/null)"
-  for x in $ids; do
-    id="${x##*\"agentId\":\"}"; id="${id%\"}"
-    case "$fin" in *"<task-id>$id</task-id>"*|*"from=\\\"$id\\\""*|*"\"task_id\":\"$id\""*) ;; *) return 0 ;; esac
-  done
-  return 1
+  # In transcript order, the last event per agent decides: a launch ("async_launched") or a resume through SendMessage
+  # ("resumedAgentId") opens a wait; its final notice closes it — a queued <task-notification> or hand-back
+  # (<agent-message from=...>) or a task_notification record. A queued notice that only says the agent "is waiting on
+  # its own background work" is interim and closes nothing (seen 14.12: such notices made the hook count the stops of a
+  # session whose agents were still working). Background shells are no wait (a dev server never ends).
+  tail -c 4000000 "$tpath" 2>/dev/null | awk '
+    { line = $0
+      s = line
+      while (match(s, /"status":"async_launched","agentId":"[A-Za-z0-9_-]+"|"resumedAgentId":"[A-Za-z0-9_-]+"/)) {
+        m = substr(s, RSTART, RLENGTH); s = substr(s, RSTART + RLENGTH)
+        sub(/"$/, "", m); sub(/.*"/, "", m); st[m] = 1 }
+      if (index(line, "{\"type\":\"queue-operation\",\"operation\":\"enqueue\"") == 1 && index(line, "waiting on its own background work") == 0) {
+        s = line
+        while (match(s, /<task-id>[A-Za-z0-9_-]+<\/task-id>|<agent-message from=\\"[A-Za-z0-9_-]+\\"/)) {
+          m = substr(s, RSTART, RLENGTH); s = substr(s, RSTART + RLENGTH)
+          gsub(/<task-id>|<\/task-id>|<agent-message from=\\"|\\"/, "", m); st[m] = 0 }
+      }
+      s = line
+      while (match(s, /"subtype":"task_notification","task_id":"[A-Za-z0-9_-]+"/)) {
+        m = substr(s, RSTART, RLENGTH); s = substr(s, RSTART + RLENGTH)
+        sub(/"$/, "", m); sub(/.*"/, "", m); st[m] = 0 }
+    }
+    END { for (k in st) if (st[k] == 1) exit 0; exit 1 }' 2>/dev/null
 }
 # Headless sessions (claude -p, the Agent SDK) are the exception (Arena v8, 10.12, issue #24): there the process exits
 # after a stop that is let through, the completion notice never resumes it, and a run with a deadline ended hours

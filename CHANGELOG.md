@@ -43,6 +43,10 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions follo
 - The process guard denied commands that only quoted a kill: a CHANGELOG line written through `cat <<EOF`, a commit
   message naming the WMI form. Heredoc bodies are data for it now, as for the flag guard, and the WMI form counts
   only at a command position, like the other forms.
+- The Stop hook's wait for a background agent ended too early: an interim notice ("waiting on its own background
+  work") counted as the agent's end, and an agent resumed through SendMessage was not waited for, so the stops of a
+  session whose agents were still working were counted as spinning. The transcript is now read in order and the last
+  event per agent decides.
 - "Turn off autopilot" / «выключи автопилот» now switches the run off at the next stop by itself; before, the Stop
   hook waited for the model to write a stop file, so a model that kept working kept the run going.
 - Limit data stamped more than 5 minutes in the future (a clock change or a foreign file) counted as fresh forever in
