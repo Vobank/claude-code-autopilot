@@ -554,7 +554,7 @@ def verdict(info: dict, speed: dict | None, rules: dict | None, me: str | None, 
     """Combine everything into GO (PRs welcome), ANSWERS (answers and comments only) or SKIP, with reasons."""
     skip, notes, answers_only = [], [], []
     if me and (info.get("owner") or "").lower() == me.lower():
-        skip.append("your own repository: GitHub does not count PRs here, and it would be farming")
+        skip.append("your own repository: Good Shark helps other people's projects; PRs here are your normal work")
     if info.get("archived"):
         skip.append("archived")
     if not info.get("license") or info.get("license") == "NOASSERTION":
@@ -835,17 +835,19 @@ def fetch_answers(me: str) -> int | None:
 
 
 def fetch_progress(me: str) -> dict:
+    merged_all = search_count(f"is:pr is:merged author:{me}")
     merged = search_count(f"is:pr is:merged author:{me} -user:{me}")
     open_ = search_count(f"is:pr is:open author:{me} -user:{me}")
     closed = search_count(f"is:pr is:closed is:unmerged author:{me} -user:{me}")
     answers = fetch_answers(me)
     done = merged + closed
     return {
-        "user": me, "pull_shark": tier(merged, PULL_SHARK), "open_prs": open_, "closed_unmerged": closed,
+        "user": me, "pull_shark": tier(merged_all, PULL_SHARK), "merged_elsewhere": merged, "open_prs": open_,
+        "closed_unmerged": closed,
         "merge_rate": round(merged / done, 2) if done else None,
         "galaxy_brain": tier(answers, GALAXY_BRAIN) if answers is not None else None,
-        "notes": ["Pull Shark here counts PRs merged into repositories the user does not own (GitHub does not publish "
-                  "the exact rule; PRs merged into your own repositories are widely reported not to count).",
+        "notes": ["Pull Shark counts every merged PR the user opened, their own repositories included; Good Shark's "
+                  "share is the PRs merged in other people's projects.",
                   "Achievements can take up to a day to appear: https://github.com/" + me + "?tab=achievements"]
         + ([] if answers is not None else ["Galaxy Brain count needs GitHub GraphQL, which is not available here."]),
     }
@@ -1113,8 +1115,9 @@ def cmd_progress(args) -> int:
     def show(d):
         ps = d["pull_shark"]
         nxt = f", {ps['to_next']} more to level {ps['level'] + 1} ({ps['next']})" if ps["next"] else ", max level"
-        print(f"Pull Shark: {ps['count']} merged PR(s) in other people's repositories, level {ps['level']}{nxt}")
-        print(f"  open now: {d['open_prs']}, closed without merge: {d['closed_unmerged']}, merge rate: "
+        print(f"Pull Shark: {ps['count']} merged PR(s), level {ps['level']}{nxt}")
+        print(f"  in other people's projects: {d['merged_elsewhere']} merged, {d['open_prs']} open, "
+              f"{d['closed_unmerged']} closed without merge, merge rate: "
               f"{'n/a' if d['merge_rate'] is None else str(int(d['merge_rate'] * 100)) + '%'}")
         gb = d["galaxy_brain"]
         if gb:

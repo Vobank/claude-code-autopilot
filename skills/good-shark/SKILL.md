@@ -44,7 +44,7 @@ Every command takes `--json`. Prefer the helper over hand-written API calls, bec
 
 ## Never (this is what "farming" means here)
 
-- PRs to the user's own repositories, to repositories of their other accounts, or between accounts they control. GitHub does not count them for Pull Shark anyway, and alt-account activity breaks GitHub's terms.
+- PRs to the user's own repositories, to repositories of their other accounts, or between accounts they control. Merged PRs in their own repositories do count for Pull Shark, but those are their normal work, not this skill's; making PRs there for the count is farming, and alt-account activity breaks GitHub's terms.
 - Trivial PRs made for the count: lone typo fixes, whitespace, reformatting, renames, "update README" with nothing new, dependency bumps without a reason (a reported vulnerability or a broken build is a reason).
 - Splitting one change into several PRs. The same change sent to many repositories. Duplicating work someone already claimed.
 - Entries in curated link lists ("awesome-..."), and advertising the user's projects anywhere in other people's repositories.
@@ -109,4 +109,4 @@ If any maintainer reacts negatively (closes a PR as spam or low quality, asks us
 
 ## Achievements, if the user asks
 
-Pull Shark counts merged PRs in repositories you do not own (2 / 16 / 128 / 1024). Galaxy Brain counts accepted answers in Discussions (2 / 8 / 16 / 32). Pair Extraordinaire counts merged PRs with a co-authored commit. GitHub does not publish the exact rules, and updates can take a day to show. `gs.py progress` gives the numbers it can see.
+Pull Shark counts merged pull requests the user opened, in their own repositories too (2 / 16 / 128 / 1024). Galaxy Brain counts accepted answers in Discussions (2 / 8 / 16 / 32). Pair Extraordinaire counts merged PRs with a co-authored commit. GitHub does not publish the exact rules, and updates can take a day to show. `gs.py progress` gives the numbers it can see.
