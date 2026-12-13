@@ -25,8 +25,8 @@ supported; fixes ship as a new release with a note in CHANGELOG.md.
   expression: the flag's random nonce must sit inside one Bash, PowerShell or Write tool call; each
   transcript line is first cut at every `"type":"` marker so a match cannot run into a neighbouring block). It
   never reads other sessions' transcripts. (`~/.claude` is `$CLAUDE_CONFIG_DIR` when that is set.) Writes:
-  inside `<project>/.claude/autopilot/` (`on`, `.stamp`, `.idle`, `.progress`, `.paused`, `.offnote`; temporary files come
-  from `mktemp`: `.on.XXXXXX`, `.status.XXXXXX`, `.offnote.XXXXXX`; it deletes `stop`, `unlocked` and those
+  inside `<project>/.claude/autopilot/` (`on`, `.stamp`, `.idle`, `.progress`, `.paused`, `.pace`, `.offnote`; temporary files come
+  from `mktemp`: `.on.XXXXXX`, `.status.XXXXXX`, `.offnote.XXXXXX`, `..pace.XXXXXX`; it deletes `stop`, `unlocked` and those
   files when a run ends; a linked service file is replaced, never written through), in the config
   folder (`~/.claude/autopilot-daybase`, `autopilot-lastseen` and `autopilot-other`: the `daily_budget=` baseline
   and the "someone else uses the subscription" markers, each a one-line file written through a temporary file and a rename,

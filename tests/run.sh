@@ -688,14 +688,14 @@ export CLAUDE_CODE_ENTRYPOINT=cli; fgspin 4; unset CLAUDE_CODE_ENTRYPOINT
 SID=""; TP=""
 
 echo "Stop hook: limits"
-new_case; usage 45 3600 30 432000; hook; expect "5h 45%, week 30%: keeps working" continue "$ON"
+new_case; usage 45 3600 30 432000; printf 'pace=off\n' > "$H/.claude/autopilot.conf"; hook; expect "5h 45%, week 30%: keeps working" continue "$ON"
 new_case; usage 70 5400 30 432000; hook; expect "5h exactly 70%: switches off" off "5-hour limit is 70% used"
 case "$OUT" in *"resets at "[0-9][0-9]:[0-9][0-9]*) ok "message has the reset time";; *) bad "reset time" "$OUT";; esac
-new_case; usage 95 -60 30 432000; hook; expect "5h 95% but window already reset: keeps working" continue "$ON"
+new_case; usage 95 -60 30 432000; printf 'pace=off\n' > "$H/.claude/autopilot.conf"; hook; expect "5h 95% but window already reset: keeps working" continue "$ON"
 new_case; usage 10 3600 80 259200; hook; expect "[Wed] week 80% without unlock: switches off" off "weekly limit is 80% used"
 new_case; usage 10 3600 80 259200; touch "$A/unlocked"; hook; expect "[Wed] week 80% with unlock: keeps working" continue "$ON"
 new_case; usage 10 3600 80 36000; hook; expect "[Wed] week 80%, reset in 10 h: keeps working" continue "$ON"
-new_case; usage 10 3600 85 259200; DAYDIR="$SUN" hook; expect "[Sun] week 85%: keeps working" continue "$ON"
+new_case; usage 10 3600 85 259200; printf 'pace=off\n' > "$H/.claude/autopilot.conf"; DAYDIR="$SUN" hook; expect "[Sun] week 85%: keeps working" continue "$ON"
 new_case; usage 75 3600 80 259200; touch "$A/unlocked"; hook; expect "5h 75% stops even with unlock" off "5-hour limit"
 new_case; hook; expect "no limit data: keeps working" continue "$ON"
 case "$OUT" in *"no subscription-limit data"*"autopilot-usage is missing"*) ok "missing limit data is said in the reason" ;; *) bad "missing limit data note" "$OUT" ;; esac
@@ -716,9 +716,9 @@ expect "garbage in usage file: no crash" continue "$ON"
 echo "Stop hook: ~/.claude/autopilot.conf"
 new_case; usage 75 3600 10 432000; printf 'five_hour_limit=90\n' > "$H/.claude/autopilot.conf"; hook
 expect "5h threshold 90%: works at 75%" continue "$ON"
-new_case; usage 99 3600 99 432000; printf 'five_hour_limit = 0\nweekly_limit=0\n' > "$H/.claude/autopilot.conf"; hook
+new_case; usage 99 3600 99 432000; printf 'five_hour_limit = 0\nweekly_limit=0\npace=off\n' > "$H/.claude/autopilot.conf"; hook
 expect "thresholds 0: rules disabled" continue "$ON"
-new_case; usage 10 3600 80 259200; printf '# Wednesday is free\nweekly_free_days=3 6\n' > "$H/.claude/autopilot.conf"; hook
+new_case; usage 10 3600 80 259200; printf '# Wednesday is free\nweekly_free_days=3 6\npace=off\n' > "$H/.claude/autopilot.conf"; hook
 expect "custom free day (Wednesday)" continue "$ON"
 new_case; usage 10 3600 80 259200; printf 'weekly_free_days=\n' > "$H/.claude/autopilot.conf"; DAYDIR="$SUN" hook
 expect "no free days: Sunday does not help" off "weekly limit"
@@ -737,7 +737,7 @@ expect "empty / non-numeric values keep the safe defaults" off "(threshold 70%)"
 new_case; printf 'idle_limit=08\n' > "$H/.claude/autopilot.conf"; res=""
 for _ in 1 2 3 4 5 6 7 8 9; do sleep 0.05; hook; case "$OUT" in *spinning*) res="${res}X" ;; *"without progress"*) res="${res}W" ;; *) res="${res}N" ;; esac; done
 [ "$res" = NNNNWWWWX ] && [ ! -s "$ERR" ] && ok "idle_limit=08 is decimal 8 (no octal error)" || bad "leading zero" "got $res; $(head -2 "$ERR")"
-new_case; usage 10 3600 80 259200; printf 'weekly_free_days=3,6\n' > "$H/.claude/autopilot.conf"; hook
+new_case; usage 10 3600 80 259200; printf 'weekly_free_days=3,6\npace=off\n' > "$H/.claude/autopilot.conf"; hook
 expect "comma-separated free days" continue "$ON"
 new_case; usage 75 3600 10 432000; printf 'five_hour_limit=90\nfive_hour_limit=50\n' > "$H/.claude/autopilot.conf"; hook
 expect "duplicate key: first occurrence wins" continue "$ON"
@@ -745,7 +745,7 @@ new_case; usage 90 3600 10 432000; printf 'five_hour_limit=85.5\n' > "$H/.claude
 expect "fractional threshold 85.5 means 85 (not 855)" off "(threshold 85%)"
 new_case; usage 90 3600 10 432000; printf 'five_hour_limit=85,5\n' > "$H/.claude/autopilot.conf"; hook
 expect "decimal comma 85,5 means 85 too" off "(threshold 85%)"
-new_case; usage 10 3600 80 259200; printf 'weekly_free_days=Sat Sun\n' > "$H/.claude/autopilot.conf"; DAYDIR="$SUN" hook
+new_case; usage 10 3600 80 259200; printf 'weekly_free_days=Sat Sun\npace=off\n' > "$H/.claude/autopilot.conf"; DAYDIR="$SUN" hook
 expect "unparseable free days keep the default (Sunday free)" continue "$ON"
 new_case; printf 'five_pct=95\nfive_reset=%s.0\nweek_pct=10\nweek_reset=%s\n' $((NOW - 60)) $((NOW + 432000)) > "$H/.claude/autopilot-usage"; hook
 expect "fractional reset time in the past: window ignored" continue "$ON"
@@ -779,7 +779,7 @@ Readiness: 42% (5 of 12 bar criteria met)
 - [ ] [major] Parse "quoted" \ input	with a tab — ~2 h
 - [ ] the next one
 EOF
-  usage 45 3600 30 432000; hook
+  usage 45 3600 30 432000; printf 'pace=off\n' > "$H/.claude/autopilot.conf"; hook   # pace=off: the week is far ahead of pace here (pacing has its own tests)
   expect "flight recorder: the stop's decision is unchanged" continue "$ON"
   [ "$(flines)" = 1 ] && fvalid && ok "one valid JSON line per stop" || bad "flight line" "$(cat "$(FL)" 2>&1)"
   [ "$(fj round)" = 1 ] && [ "$(fj ev)" = '"round"' ] && [ "$(fj progress)" = true ] && [ "$(fj dt)" = null ] \
@@ -1004,6 +1004,10 @@ printf '%s\n' $((NOW + 3600)) > "$A/.paused"; doc; dexpect "a one-field (legacy)
 printf '%s 70\n' $((NOW + 30000)) > "$A/.paused"; doc; dexpect "a pause reset more than 5 hours ahead: still orphaned" 1 "orphaned flag: the owner session live-1"
 printf 'nonce=%s\n' "$NONCE" > "$A/on"; ago 120 "$A/log.md"; printf '%s 70\n' $((NOW + 3600)) > "$A/.paused"; doc
 dexpect "an unclaimed flag of a paused run with an old log: not orphaned" 0 "not claimed by a session yet: paused by the 5-hour limit"
+doc_case; rm "$CFG/projects/p/live-1.jsonl"; printf '%s five %s %s 1\n' $((NOW + 3600)) $((NOW + 3600)) $((NOW + 400000)) > "$A/.pace"; doc
+dexpect "a run paused for pacing (resume ahead): not orphaned" 0 "paused for pacing until"
+printf '%s five 1 1 1\n' $((NOW - 60)) > "$A/.pace"; doc; dexpect "a pacing pause that has ended: orphaned again" 1 "orphaned flag: the owner session live-1"
+printf '%s five 1 1 1\n' $((NOW + 30000)) > "$A/.pace"; doc; dexpect "a pacing pause more than 5 hours ahead: still orphaned" 1 "orphaned flag: the owner session live-1"
 doc_case; rm "$CFG/projects/p/live-1.jsonl"; printf 'session=live-1\nnonce=%s\nmode=task\n' "$NONCE" > "$A/on"
 printf 'goal=g\nstatus=waiting\n\n## Checklist\n- [ ] a\n' > "$A/task.md"; printf 'started=%s\nended=\nwait_at=%s\n' $((NOW - 900)) $((NOW - 600)) > "$A/task-state"; doc
 dexpect "a task waiting for its user (under 12 h): not orphaned" 0 "a task waiting for its user since"
@@ -3674,6 +3678,7 @@ fill_report() { sedi 's/TODO[^|]*/filled in/' "$A/task-report.md"; }
 # Flag parsing: mode=task next to session/until/nonce; the legacy bare deadline still means a deadline only.
 task_case; hook; expect "task flag: keeps working with the task reason" continue "TASK MODE: continue the task"
 case "$OUT" in *"check the links"*) ok "task reason names the goal" ;; *) bad "task goal" "$OUT" ;; esac
+task_case; usage 30 14400 30 432000; hook; case "$OUT" in *Pacing*|*PACING*) bad "task pacing" "$OUT" ;; *) expect "task mode is never paced (far-ahead figures)" continue "TASK MODE" ;; esac; [ ! -e "$A/.pace" ] || bad "task .pace" "written"
 task_case; printf 'session=ts1\nmode= task \nnonce=tasknonce1234\n' > "$A/on"; hook; expect "mode= with spaces is still task mode" continue "TASK MODE"
 task_case; printf 'session=ts1\nuntil=%s\nmode=task\nnonce=tasknonce1234\n' $((NOW - 5)) > "$A/on"; hook
 expect "task flag with until= passed: the task is over, report asked, flag stays for it" continue "reason: deadline"
@@ -4499,7 +4504,7 @@ T0="$(date -u -d '2026-11-23 18:00' +%s 2>/dev/null || date -u -j -f '%Y-%m-%d %
 sched_case() {
   new_case; export AUTOPILOT_TEST=1 AUTOPILOT_TEST_NOW=$((T0 + $1))
   printf 'five_pct=%s\nfive_reset=%s\nweek_pct=%s\nweek_reset=%s\nupdated=%s\n' "$2" $((AUTOPILOT_TEST_NOW + $3)) "$4" $((AUTOPILOT_TEST_NOW + $5)) "$AUTOPILOT_TEST_NOW" > "$H/.claude/autopilot-usage"
-  printf '%b' "$6" > "$H/.claude/autopilot.conf"
+  printf '%bpace=off\n' "$6" > "$H/.claude/autopilot.conf"   # pace=off: threshold tests (pacing has its own, further down)
 }
 sched_case 0 80 3600 10 432000 'schedule=until 18:40 five<=90\n'; hook
 expect "until 18:40 five<=90 at 18:00: 80% is below the rule's 90 (default 70 would stop)" continue "$ON"
@@ -4667,7 +4672,7 @@ echo
 echo "Personal limit policy (daily_budget, present/away/alone/five-last/five-resets-by, autopilot-five-cap; fake clock)"
 # Ported from a hand-written v1 hook's policy tests: the same scenarios against the plugin hook with the policy below.
 export TZ=UTC AUTOPILOT_TEST=1
-POLICY='daily_budget=7\nschedule= 02:00-06:30 alone five<=90\nschedule= 02:00-07:10 alone five-resets-by 07:10 five<=90\nschedule= five-last 30m five<=90\nschedule= five-last 60m alone five<=75\nschedule= present five<=70\nschedule= five<=60\n'
+POLICY='pace=off\ndaily_budget=7\nschedule= 02:00-06:30 alone five<=90\nschedule= 02:00-07:10 alone five-resets-by 07:10 five<=90\nschedule= five-last 30m five<=90\nschedule= five-last 60m alone five<=75\nschedule= present five<=70\nschedule= five<=60\n'
 ep() { date -u -d "$1" +%s 2>/dev/null || date -u -j -f '%Y-%m-%d %H:%M' "$1" +%s; }
 PC="" # the config dir of the current scenario
 pfresh() {   # a project with autopilot on (owner session pa1), the policy conf, the user nearby until far in the future
@@ -4806,6 +4811,7 @@ for f in start statusline taint report canary verify-bar doctor; do
 done
 [ "$(sed -n '/^  confcat() {/,/^  }/p' "$REPO/scripts/autopilot-schedule.sh" | sed 's/^  //')" = "$ccref" ] || ccbad="$ccbad schedule"
 CCX "lanes is a known key" '[autopilot]\nlanes = 4\n' "lanes=4"
+CCX "pace is a known key" '[autopilot]\npace = off\n' "pace=off"
 [ "$(wc -c < "$SKILL" | tr -d ' ')" -le 16879 ] && ok "skill: SKILL.md stays within 16879 bytes" || bad "SKILL size" "$(wc -c < "$SKILL") bytes"
 grep -q 'references/parallel.md' "$SKILL" && [ -f "$REPO/skills/autopilot/references/parallel.md" ] && ok "skill: SKILL.md points to references/parallel.md" || bad "parallel.md" "not referenced or missing"
 [ -n "$ccref" ] && [ -z "$ccbad" ] && ok "every autopilot.conf reader carries the same confcat" || bad "confcat copies differ" "$ccbad"
@@ -4991,7 +4997,7 @@ read -r lt _ < "$PC/autopilot-lastseen"; [ $((lt - RR)) -ge 0 ] && [ $((lt - RR)
 pfile "real clock: baseline date" "$PC/autopilot-daybase" "$(date +%F) 5 $((RR + 500000))"
 
 # --- five_hour_action=pause: the 5-hour threshold pauses instead of switching off ---
-pause_fresh() { pfresh; printf 'five_hour_action=pause\n' > "$PC/autopilot.conf"; }
+pause_fresh() { pfresh; printf 'five_hour_action=pause\npace=off\n' > "$PC/autopilot.conf"; }   # pace=off: threshold tests (pacing has its own below)
 pause_fresh; pusage 70 $FR 5 $WR; prun "$N"
 expect "pause: first hit keeps the flag, says PAUSED until the reset" continue "PAUSED until 15:00"
 case "$OUT" in *"autopilot stays ON"*"wake-up at 15:02"*"CronCreate"*"continue autopilot: the 5-hour window has reset"*"will not hold you again"*) ok "pause: the reason names the wake time (reset + 2 min), the tool and the prompt" ;; *) bad "pause message" "$OUT" ;; esac
@@ -5071,6 +5077,157 @@ if [ "$HASGIT" = 1 ]; then
   case "$OUT" in *"five_hour_action=sleep is neither pause nor off"*) ok "doctor: a bad five_hour_action is named" ;; *) bad "doctor bad five_hour_action" "$OUT" ;; esac
 fi
 
+
+# --- pacing (ADR 0006): the formula, pacewin, on its own ---
+# pw <args of pacewin...> -> PWO = "<level> <lead s> <resume - now> <budget tenths> <elapsed s>" at now = 1000000
+pw() { PWO="$("$SH" -c 'eval "$(sed -n "/^# >>> pacewin/,/^# <<< pacewin/p" "$1")"; now=1000000; shift; pacewin "$@"; r=0; [ "$PW_RES" -gt 0 ] && r=$((PW_RES - now)); echo "$PW_LV $PW_LEAD $r $PW_B10 $PW_EL"' _ "$HOOK" "$@")"; }
+pweq() { if [ "$PWO" = "$2" ]; then ok "$1"; else bad "$1" "got '$PWO', want '$2'"; fi; }
+pw five 300 $((1000000 + 14400)) 70 1 0; pweq "pacewin: the ADR's worked example (off, cap 70, 30% after 1 h): far ahead, lead 5662 s, pause 3862 s, budget 58.3" "3 5662 3862 583 3600"
+pw five 100 $((1000000 + 14400)) 70 1 0; pweq "pacewin: 10% after 1 h is on pace" "1 -513 0 583 3600"
+pw five 200 $((1000000 + 14400)) 70 1 0; pweq "pacewin: 20% after 1 h is ahead (30-60 min), no pause" "2 2574 0 583 3600"
+pw five 300 $((1000000 + 14400)) 70 0 1800; pweq "pacewin: under five_hour_action=pause the budget is the cap itself (70.0)" "3 4114 2314 700 3600"
+pw five 300 $((1000000 + 14400)) 0 1 0; pweq "pacewin: no cap: the budget is 100% (30% after 1 h is on pace)" "1 1800 0 1000 3600"
+pw five 150 $((1000000 + 17400)) 70 1 0; pweq "pacewin: the floor (10 min into the window): no judgement" "0 0 0 1000 600"
+pw five 900 $((1000000 + 1200)) 70 0 1800; pweq "pacewin: the relax span near the reset: no judgement" "0 0 0 1000 0"
+pw five 700 $((1000000 + 1200)) 70 1 0; pweq "pacewin: no relax span under off: the pause is capped at the reset" "3 4812 1200 583 16800"
+pw five 300 $((1000000 + 18601)) 70 1 0; pweq "pacewin: a reset more than 5 h 10 min ahead is no window" "0 0 0 1000 0"
+pw five 300 $((1000000 - 5)) 70 1 0; pweq "pacewin: a reset in the past is no window" "0 0 0 1000 0"
+pw five 300 $((1000000 + 14400)) 70 1 0 $((1000000 + 300)); pweq "pacewin: a deadline 5 min ahead caps the pause under 10 min: ahead, no pause" "2 5662 300 583 3600"
+pw five 300 $((1000000 + 14400)) 70 1 0 $((1000000 + 1200)); pweq "pacewin: a deadline inside the pause caps the resume time" "3 5662 1200 583 3600"
+pw week 300 $((1000000 + 432000)) 70 1 86400; pweq "pacewin: the week far ahead pauses in a chunk of 5 h at most" "3 138417 18000 583 172800"
+pw week 300 $((1000000 + 590400)) 70 1 86400; pweq "pacewin: the week's floor (4 h into it): no judgement" "0 0 0 1000 14400"
+pw week 300 $((1000000 + 80000)) 70 1 86400; pweq "pacewin: the week's last 24 h: no judgement" "0 0 0 1000 0"
+pw week 300 $((1000000 + 604800 + 3601)) 70 1 86400; pweq "pacewin: a weekly reset more than 7 d 1 h ahead is no window" "0 0 0 1000 0"
+if [ "$HASGIT" = 1 ]; then
+  doc_case; printf 'pace=off\n' >> "$CFG/autopilot.conf"; doc
+  case "$OUT" in *"pace="*|*'"pace"'*) bad "doctor pace=off" "reported: $OUT" ;; *) ok "doctor: pace=off is a known key and a valid value" ;; esac
+  doc_case; printf 'pace=bogus\n' >> "$CFG/autopilot.conf"; doc
+  case "$OUT" in *"pace=bogus is neither on nor off, so on is used"*) ok "doctor: a bad pace value warns (on is used)" ;; *) bad "doctor bad pace" "$OUT" ;; esac
+fi
+
+# --- pacing (ADR 0006): the ahead note and the exclusions (a Wednesday noon; a 5-hour window 1 h old, a week 2 days old) ---
+pace_fresh() { pfresh; printf '%b' "${1:-}" > "$PC/autopilot.conf"; export AUTOPILOT_TEST_NOW="$N"; }   # defaults: pace on, OFF at 70%
+PF=$((N + 14400)); PW=$((N + 432000))   # the 5-hour window resets in 4 h (1 h elapsed); the week in 5 days (2 elapsed)
+nopacing() { case "$OUT" in *Pacing*|*PACING*) bad "$1" "pacing in the reason: $OUT" ;; *) expect "$1" continue "$ON" ;; esac; }
+pace_fresh; pusage 10 $PF 5 $PW; prun "$N"; nopacing "pacing: on pace (10% after 1 h, week 5%): no Pacing note"
+pace_fresh; pusage 20 $PF 5 $PW; prun "$N"
+expect "pacing: 5-hour window ahead (20% after 1 h): a note on the continue reason" continue "$ON"
+case "$OUT" in *"Pacing: the 5-hour window is ahead of pace (20% used at 20% of its time; pacing budget 58%; back on pace in about 13 min if spending stops). Economise until then: at most one helper agent at a time"*"never opus"*"targeted tests, not the full suite"*"This is not a reason to stop."*) ok "pacing: the note gives the figures, the time back to pace and the economy rules" ;; *) bad "pacing note text" "$OUT" ;; esac
+[ ! -e "$A/.pace" ] && ok "pacing: ahead is not paused (no .pace)" || bad "pacing ahead marker" "$(cat "$A/.pace")"
+pace_fresh; pusage 10 $PF 25 $PW; prun "$N"
+case "$OUT" in *"the week is ahead of pace (25% used at 28% of its time; pacing budget 58%; back on pace in about 7 h if spending stops)"*) ok "pacing: the week ahead gets the note too (hours when far off)" ;; *) bad "pacing week note" "$OUT" ;; esac
+pace_fresh 'idle_limit=2\n'; pusage 20 $PF 5 $PW; prun "$N"; hook
+case "$OUT" in *"without progress"*"Pacing: the 5-hour window is ahead"*) ok "pacing: the note rides on the 'without progress' nudge too" ;; *) bad "pacing nudge" "$OUT" ;; esac
+pace_fresh; pusage 80 $PF 5 $PW; prun "$N"; case "$OUT" in *Pacing*) bad "pacing on OFF" "$OUT" ;; *) expect "pacing: never on an OFF reason (the 5-hour threshold)" off "(threshold 70%)" ;; esac
+for pv in off 0 ' OFF '; do
+  pace_fresh "pace=$pv\n"; pusage 30 $PF 30 $PW; prun "$N"; nopacing "pacing: pace=$pv: no note and no pause at far-ahead figures"
+  [ ! -e "$A/.pace" ] || bad "pace=$pv marker" "written"
+done
+pace_fresh 'pace=maybe\n'; pusage 20 $PF 5 $PW; prun "$N"; expect "pacing: any other pace value counts as on" continue "Pacing: the 5-hour window is ahead"
+# stale, future-stamped and missing data: no pacing at all (the existing note says why)
+pace_fresh; pusage 20 $PF 5 $PW; sedi "s/^updated=.*/updated=$((N - 1200))/" "$PC/autopilot-usage"; prun "$N"
+nopacing "pacing: data 20 min old: no pacing"; case "$OUT" in *"last refreshed 20 min ago"*) ok "pacing: ... the stale-data note is there" ;; *) bad "stale note" "$OUT" ;; esac
+pace_fresh; pusage 20 $PF 5 $PW; sedi "s/^updated=.*/updated=$((N + 600))/" "$PC/autopilot-usage"; prun "$N"; nopacing "pacing: data stamped 10 min ahead: no pacing"
+pace_fresh; prun "$N"; nopacing "pacing: no usage file: no pacing"
+# the floor and the relax span
+pace_fresh; pusage 15 $((N + 17400)) 5 $PW; prun "$N"; nopacing "pacing: 10 min into the window with 15% used: no judgement (the floor)"
+pace_fresh 'five_hour_action=pause\n'; pusage 65 $((N + 1200)) 5 $PW; prun "$N"; nopacing "pacing: reset in 20 min under five_hour_action=pause: the last 30 min are free"
+# the week: free days, the last 24 h, an explicit week<=N
+NS=$(ep "2026-11-29 12:00")   # a Sunday (weekly_free_days=7 by default)
+pace_fresh; export AUTOPILOT_TEST_NOW="$NS"; pusage 5 $((NS + 14400)) 25 $((NS + 432000)); prun "$NS"; nopacing "pacing: a free day (Sunday): no weekly pacing"
+pace_fresh 'schedule=week<=70\n'; export AUTOPILOT_TEST_NOW="$NS"; pusage 5 $((NS + 14400)) 25 $((NS + 432000)); prun "$NS"
+expect "pacing: an explicit week<=N rule paces the week on a free day too" continue "the week is ahead of pace"
+pace_fresh; pusage 5 $PF 60 $((N + 80000)); prun "$N"; nopacing "pacing: the week's last 24 h: no weekly pacing"
+pace_fresh 'schedule=week<=70\n'; pusage 5 $PF 60 $((N + 80000)); prun "$N"; expect "pacing: ... unless an explicit week<=N rule is in force" continue "the week is ahead of pace"
+# exclusions: the user's own weekly pacing, a one-off weekly stop, the unlock, and the schedule words
+pace_fresh 'daily_budget=7\n'; pusage 5 $PF 25 $PW; prun "$N"; nopacing "pacing: daily_budget: no weekly pacing"
+pace_fresh; pusage 5 $PF 25 $PW; printf 'session=pa1\nweekstop=50\n' > "$A/on"; prun "$N"; nopacing "pacing: weekstop= in the flag: no weekly pacing"
+pace_fresh; pusage 5 $PF 25 $PW; touch "$A/unlocked"; prun "$N"; nopacing "pacing: unlocked: no weekly pacing"
+pace_fresh; pusage 20 $PF 25 $PW; touch "$A/unlocked"; prun "$N"; expect "pacing: ... the 5-hour window is still paced" continue "Pacing: the 5-hour window is ahead"
+for rule in nopace burn 'only five<=70' 'until 23:59 nopace'; do
+  pace_fresh "schedule=$rule\n"; pusage 20 $PF 25 $PW; prun "$N"; nopacing "pacing: a matching '$rule' rule lifts both windows"
+done
+pace_fresh 'schedule=until 06:00 nopace\n'; pusage 20 $PF 5 $PW; prun "$N"; expect "pacing: a nopace rule that does not match lifts nothing" continue "Pacing: the 5-hour window is ahead"
+pace_fresh 'schedule=nopace nopace\n'; pusage 20 $PF 5 $PW; prun "$N"; expect "pacing: nopace twice in a line fails closed like any schedule error" off "schedule line 1 does not parse: nopace nopace"
+pace_fresh 'schedule=nopace\n'; pusage 20 $PF 5 $PW; show $((N - T0)); case "$OUT" in *"pace=off"*) ok "--show: pace=off while a nopace rule matches" ;; *) bad "--show nopace" "$OUT" ;; esac
+pace_fresh 'schedule=five<=90\n'; pusage 20 $PF 5 $PW; show $((N - T0)); case "$OUT" in *"pace=off"*) bad "--show pace" "$OUT" ;; *) ok "--show: no pace line for a rule that keeps pacing" ;; esac
+# cost: the ahead path forks no date, mktemp or mv (bash 5: EPOCHSECONDS and printf %()T are builtins)
+if [ "$SHV" -ge 5 ]; then
+  SHIM="$ROOT/forkshim"; mkdir -p "$SHIM"
+  for t in date mktemp mv; do
+    printf '#!/bin/sh\necho %s >> "%s/forks"\nexec "%s" "$@"\n' "$t" "$ROOT" "$(command -v "$t")" > "$SHIM/$t"; chmod +x "$SHIM/$t"
+  done
+  pace_fresh; pusage 20 $PF 25 $PW; rm -f "$ROOT/forks"; DAYDIR="$SHIM" prun "$N"
+  expect "pacing cost: the ahead path still notes" continue "Pacing: the 5-hour window is ahead"
+  [ ! -s "$ROOT/forks" ] && ok "pacing cost: no date, mktemp or mv on the ahead path" || bad "pacing forks" "$(sort "$ROOT/forks" | uniq -c | tr '\n' ' ')"
+fi
+
+# --- pacing (ADR 0006): far ahead pauses (.pace), told, phone messages, precedence, fail open ---
+pace_fresh; pusage 30 $PF 5 $PW; prun "$N"
+expect "pacing: far ahead (30% after 1 h, OFF at 70%): PAUSES until the computed time, the flag stays" continue "PACING: the 5-hour window is far ahead of pace (30% used at 20% of its time; pacing budget 58%), so autopilot PAUSES until 13:04, when it is back on pace; autopilot stays ON."
+case "$OUT" in *"wake-up at 13:05 (the CronCreate tool, non-recurring, prompt 'continue autopilot: back on pace')"*"as soon as they send any message"*"then end your turn."*) ok "pacing: the pause names the wake-up (resume + 1 min), the tool and the prompt" ;; *) bad "pacing pause text" "$OUT" ;; esac
+pfile "pacing: .pace holds the resume epoch (N + 3862), the cause, both resets and told=0" "$A/.pace" "$((N + 3862)) five $PF $PW 0"
+tail -n 1 "$A/flight.jsonl" 2>/dev/null | grep -q '"ev":"pause","why":"pace"' && ok "pacing: the flight line is pause/pace" || bad "pacing flight" "$(tail -n 1 "$A/flight.jsonl" 2>/dev/null)"
+prun "$((N + 60))" true; expect "pacing: the turn the pause started ends silently" release
+pfile "pacing: ... the announcement arrived: told=1" "$A/.pace" "$((N + 3862)) five $PF $PW 1"
+[ ! -e "$A/.idle" ] && ok "pacing: ... no spinning count" || bad "pacing idle" "$(cat "$A/.idle")"
+for i in 1 2 3 4 5 6; do prun "$((N + 100 + i))"; done
+expect "pacing: many silent stops while paused never switch autopilot off" release
+flag_on && pfile "pacing: ... the flag and the marker stay" "$A/.pace" "$((N + 3862)) five $PF $PW 1" || bad "pacing flag" "gone"
+prun "$((N + 3870))"; expect "pacing: after the resume time the run goes on (the marker expired)" continue "$ON"
+[ ! -e "$A/.pace" ] && ok "pacing: ... and the expired marker is removed" || bad "pacing expired marker" "$(cat "$A/.pace")"
+pace_fresh; pusage 30 $PF 5 $PW; prun "$N"; prun "$((N + 60))"
+expect "pacing: a fresh turn while told=0 (the announcement may be lost): repeated once" continue "Repeated because Claude Code may have dropped this message"
+case "$OUT" in *"PACING: the 5-hour window is far ahead of pace, so autopilot PAUSES until 13:04; autopilot stays ON."*"wake-up at 13:05"*) ok "pacing: ... the repeat names the resume and wake-up times" ;; *) bad "pacing repeat text" "$OUT" ;; esac
+pfile "pacing: ... told=1 after the repeat" "$A/.pace" "$((N + 3862)) five $PF $PW 1"
+prun "$((N + 120))"; expect "pacing: ... then silent" release
+pace_fresh; pusage 30 $PF 5 $PW; prun "$N"; mkdir -p "$PC/autopilot-remote/inbox/pa1"; printf 'please check the docs' > "$PC/autopilot-remote/inbox/pa1/1.msg"; prun "$((N + 60))" true
+expect "pacing: a phone message while paused is handed over" continue "please check the docs"
+case "$OUT" in *"(autopilot is paused for pacing until 13:04: answer the message, then end your turn; the pause continues)"*) ok "pacing: ... with the pause's note" ;; *) bad "pacing phone" "$OUT" ;; esac
+[ -f "$A/.pace" ] && ok "pacing: ... and the marker is kept" || bad "pacing phone marker" "gone"
+prun "$((N + 120))" true; expect "pacing: ... the next stop is silent again" release
+# a valid marker holds with stale or missing data; a new window, pace=off or a nopace rule ends it
+pace_fresh; pusage 30 $PF 5 $PW; prun "$N"; prun "$((N + 60))" true
+pusage 30 $PF 5 $PW; sedi "s/^updated=.*/updated=$((N - 1200))/" "$PC/autopilot-usage"; prun "$((N + 120))"; expect "pacing: stale data: the pause still holds" release
+rm -f "$PC/autopilot-usage"; prun "$((N + 180))"; expect "pacing: no data: the pause still holds" release
+export AUTOPILOT_TEST_NOW=$((N + 240)); pusage 5 $((PF + 18000)) 5 $PW; prun "$((N + 240))"; expect "pacing: a new 5-hour window ends the pause" continue "$ON"
+[ ! -e "$A/.pace" ] && ok "pacing: ... the marker of the old window is removed" || bad "pacing new window" "$(cat "$A/.pace")"
+for cf in 'pace=off' 'schedule=nopace'; do
+  pace_fresh; pusage 30 $PF 5 $PW; prun "$N"; printf '%s\n' "$cf" > "$PC/autopilot.conf"; prun "$((N + 60))"
+  expect "pacing: $cf while paused: the marker no longer holds, the run goes on" continue "$ON"; [ ! -e "$A/.pace" ] || bad "pacing $cf marker" "kept"
+done
+# the relax span: none under off (the pause ends at the reset); the week; both windows
+pace_fresh; pusage 69 $((N + 1200)) 5 $PW; prun "$N"
+expect "pacing: reset in 20 min under off (69%): pauses, capped at the reset" continue "PAUSES until 12:20, when pacing is checked again"
+pace_fresh; pusage 5 $PF 30 $PW; prun "$N"
+expect "pacing: the week far ahead: a pause of 5 h at most" continue "PACING: the week is far ahead of pace (30% used at 28% of its time; pacing budget 58%), so autopilot PAUSES until 17:00, when pacing is checked again"
+pfile "pacing: ... marker with cause week" "$A/.pace" "$((N + 18000)) week $PF $PW 0"
+pace_fresh; pusage 30 $PF 30 $PW; prun "$N"
+expect "pacing: both windows far ahead: both named, the later resume wins" continue "the 5-hour window (30% used at 20% of its time; pacing budget 58%) and the week (30% used at 28% of its time; pacing budget 58%) are far ahead of pace, so autopilot PAUSES until 17:00"
+pfile "pacing: ... marker with cause both" "$A/.pace" "$((N + 18000)) both $PF $PW 0"
+pace_fresh; export AUTOPILOT_TEST_NOW="$NS"; pusage 5 $((NS + 14400)) 30 $((NS + 432000)); prun "$NS"; nopacing "pacing: the week far ahead on a free day: no pause"
+# precedence
+pace_fresh; pusage 30 $PF 5 $PW; prun "$N"; pusage 30 $PF 75 $PW; prun "$((N + 60))"
+expect "pacing: the weekly threshold switches OFF despite a valid .pace" off "weekly limit is 75% used"
+[ ! -e "$A/.pace" ] && ok "pacing: ... switching off removes .pace" || bad "pacing off marker" "kept"
+pace_fresh 'five_hour_action=pause\n'; printf '%s 70\n' "$PF" > "$A/.paused"; pusage 30 $PF 5 $PW; prun "$N"
+expect "pacing: a .paused hold beats pacing (silent)" release; [ ! -e "$A/.pace" ] && ok "pacing: ... no .pace written" || bad "paused vs pace" "$(cat "$A/.pace")"
+pace_fresh; printf 'session=pa1\nuntil=%s\n' $((N + 1200)) > "$A/on"; pusage 30 $PF 5 $PW; prun "$N"
+expect "pacing: a deadline inside the pause caps the resume time" continue "PAUSES until 12:20, when pacing is checked again"
+prun "$((N + 1300))"; expect "pacing: ... and a deadline that passes while paused switches OFF" off "deadline has passed"
+# fail open, and markers that are not the hook's own
+pace_fresh; mkdir "$A/.pace"; pusage 30 $PF 5 $PW; prun "$N"
+expect "pacing: .pace cannot be written: fails open to the note, autopilot stays on" continue "$ON"
+case "$OUT" in *"Pacing: the 5-hour window is far ahead of pace"*"(the pacing pause could not be recorded)"*) ok "pacing: ... the note says the pause could not be recorded" ;; *) bad "pacing fail open" "$OUT" ;; esac
+prun "$((N + 60))"; expect "pacing: ... and again at the next stop: no OFF, no loop" continue "could not be recorded"
+pace_fresh; pusage 10 $PF 5 $PW; if mklink "$C/elsewhere" "$A/.pace"; then printf '%s five %s %s 1\n' $((N + 600)) "$PF" "$PW" > "$C/elsewhere"; prun "$N"
+  expect "pacing: a linked .pace is not trusted" continue "$ON"
+  [ ! -L "$A/.pace" ] && [ -f "$C/elsewhere" ] && ok "pacing: ... the link is removed, its target left alone" || bad "pacing link" "$(ls -lA "$A")"
+fi
+pace_fresh; pusage 10 $PF 5 $PW; printf '%s five %s %s 1\n' $((N + 20000)) "$PF" "$PW" > "$A/.pace"; prun "$N"
+expect "pacing: a marker resuming more than 5 h ahead is ignored" continue "$ON"; [ ! -e "$A/.pace" ] && ok "pacing: ... and removed" || bad "pacing far marker" "kept"
+pace_fresh; pusage 10 $PF 5 $PW; printf 'garbage\n' > "$A/.pace"; prun "$N"; expect "pacing: a malformed marker is ignored" continue "$ON"
+pace_fresh; touch "$A/.pace"; rm -f "$A/on"; hook; [ ! -e "$A/.pace" ] && ok "pacing: no flag: .pace is cleaned up" || bad "pacing no-flag cleanup" "kept"
 # --- grammar of the new conditions ---
 for bad_line in 'present away five<=50' 'present present' 'alone alone' 'five-last five<=50' 'five-last 30 five<=50' 'five-last 30m five-last 40m' \
     'five-resets-by 25:00' 'five-resets-by' 'five-resets-by 07:10 five-resets-by 08:00' 'present until 19:00' 'alone 02:00-06:30' 'five-last 5x'; do

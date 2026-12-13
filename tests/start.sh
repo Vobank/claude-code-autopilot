@@ -215,6 +215,11 @@ scase; grepo; mkdir -p "$A" "$CF/projects/x"; printf 'session=other-sess\nnonce=
 want "stale_minutes=0 never takes over" 2 REFUSED
 scase; grepo; mkdir -p "$A"; printf 'session=gone-sess\nnonce=ownerown1234\n' > "$A/on"; printf '%s 70\n' $((NOW + 3600)) > "$A/.paused"; st
 want "a run paused by the 5-hour limit is alive" 2 REFUSED
+scase; grepo; mkdir -p "$A"; printf 'session=gone-sess\nnonce=ownerown1234\n' > "$A/on"; printf '%s five 1 1 1\n' $((NOW + 3600)) > "$A/.pace"; st
+want "a run paused for pacing is alive" 2 REFUSED
+scase; grepo; mkdir -p "$A"; printf 'session=gone-sess\nnonce=ownerown1234\n' > "$A/on"; printf '%s five 1 1 1\n' $((NOW - 60)) > "$A/.pace"; st
+want "a pacing pause that has ended: the stale run is taken over" 0 STARTED
+okif "...and the new run starts without the old .pace marker" '[ ! -e "$A/.pace" ]'
 scase; grepo; mkdir -p "$A"; printf 'session=gone-sess\nnonce=ownerown1234\nmode=task\n' > "$A/on"; st
 okif "a stale task flag: a project run starts, with a note" '[ "$SCODE" = 0 ] && printf "%s" "$SOUT" | grep -q "^tell user:.*task"'
 

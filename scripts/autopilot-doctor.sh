@@ -362,6 +362,11 @@ confcheck() {
         case "$lc" in pause|off) ;;
           *) warn "$lbl $lw $i: five_hour_action=$v is neither pause nor off, so off is used" "five_hour_action=off (the default) switches autopilot off at the 5-hour threshold; pause keeps it on and waits for the window reset" ;;
         esac ;;
+      pace)   # the Stop hook's rule: off or 0 switches pacing off, any other value counts as on (ADR 0006)
+        lc="$(printf '%s' "${v//[[:space:]]/}" | tr 'A-Z' 'a-z')"
+        case "$lc" in on|off|0) ;;
+          *) warn "$lbl $lw $i: pace=$v is neither on nor off, so on is used" "pace=on (the default) spreads usage over the 5-hour window and the week (a note when ahead of pace, a pause when far ahead); pace=off switches pacing off" ;;
+        esac ;;
       taint)
         lc="$(printf '%s' "$v" | tr 'A-Z' 'a-z')"
         case "$lc" in on|off|1|0|yes|no|true|false|'') ;;
@@ -379,7 +384,7 @@ confcheck() {
         if [ -z "$HN" ]; then fail "$lbl $lw $i: daily_budget=\"$v\" is not a number, so the budget is off" "write the points of the weekly limit per day, e.g. daily_budget=7 (0 = off)"
         elif [ "$HN" != "$v" ]; then warn "$lbl $lw $i: daily_budget=$v is read as $HN" "write a whole number"; fi ;;
       block_cap_set_by_autopilot) ;;
-      *) warn "$lbl $lw $i: unknown key \"$k\" is ignored (a typo?)" "known keys: five_hour_limit weekly_limit weekly_free_days idle_limit stale_minutes lang isolation flight_recorder daily_budget five_hour_action schedule taint lanes sign" ;;
+      *) warn "$lbl $lw $i: unknown key \"$k\" is ignored (a typo?)" "known keys: five_hour_limit weekly_limit weekly_free_days idle_limit stale_minutes lang isolation flight_recorder daily_budget five_hour_action schedule taint lanes sign pace" ;;
     esac
   done
   if [ -n "$sched" ]; then
@@ -406,7 +411,7 @@ confcat() {   # confcat [config folder, default $cfgdir] [autopilot.conf path, d
   local cd="${1:-$cfgdir}" ln k val h t sec=0 last="" ki=-1 ind=0 have=" " size=0 out="" cr=$'\r' bom=$'\xef\xbb\xbf' nl=$'\n'
   local f="${2:-$cd/autopilot.conf}" v="$cd/vobank.conf" limits=0 LC_ALL=C
   local up=ABCDEFGHIJKLMNOPQRSTUVWXYZ lo=abcdefghijklmnopqrstuvwxyz
-  local known=" five_hour_limit weekly_limit weekly_free_days idle_limit stale_minutes lang isolation flight_recorder daily_budget five_hour_action schedule taint lanes sign "
+  local known=" five_hour_limit weekly_limit weekly_free_days idle_limit stale_minutes lang isolation flight_recorder daily_budget five_hour_action schedule taint lanes sign pace "
   if [ -f "$f" ]; then
     while IFS= read -r ln || [ -n "$ln" ]; do
       [ "${3:-}" = only ] || printf '%s\n' "$ln"
@@ -512,6 +517,14 @@ if [ "$foreign" = 0 ] && [ -f "$flag" ] && [ ! -L "$flag" ]; then
     pa=""; pb=""; read -r pa pb < "$pf" 2>/dev/null || :
     if [[ $pa =~ $reep ]] && [[ $pb =~ $reep ]] && [ $((10#$pa)) -gt "$now" ] && [ $((10#$pa)) -le $((now + 18000)) ]; then
       idle="paused by the 5-hour limit until $(hhmm $((10#$pa))) (it resumes by itself after the window resets)"
+    fi
+  fi
+  # ... or paused for pacing (ADR 0006: .pace = "<resume> <cause> ...", the resume still ahead and at most 5 hours away)
+  pf="$d/.pace"
+  if [ -z "$idle" ] && [ "$fmode" != task ] && [ -f "$pf" ] && [ ! -L "$pf" ]; then
+    pa=""; read -r pa _ < "$pf" 2>/dev/null || :
+    if [[ $pa =~ $reep ]] && [ $((10#$pa)) -gt "$now" ] && [ $((10#$pa)) -le $((now + 18000)) ]; then
+      idle="paused for pacing until $(hhmm $((10#$pa))) (it resumes by itself)"
     fi
   fi
   tlib="${BASH_SOURCE[0]%/*}/autopilot-task-lib.sh"
@@ -965,7 +978,7 @@ if [ "$family" = 1 ]; then
       case "$sec" in
         fresh-web) pfw="$pfw${pfw:+, }$k"; case " allow_private robots flag_injection browser searxng_url " in *" $k "*) fwweak="$fwweak${fwweak:+, }$k" ;; esac ;;
         arms) par="$par${par:+, }$k"; case "$armsafe" in *" $k "*) ;; *) armweak="$armweak${armweak:+, }$k" ;; esac ;;
-        autopilot) case " five_hour_limit weekly_limit weekly_free_days idle_limit stale_minutes lang isolation flight_recorder daily_budget five_hour_action schedule taint lanes sign " in
+        autopilot) case " five_hour_limit weekly_limit weekly_free_days idle_limit stale_minutes lang isolation flight_recorder daily_budget five_hour_action schedule taint lanes sign pace " in
             *" ${k//-/_} "*) ;; *) punk="$punk${punk:+, }$k" ;; esac ;;   # listed below from what autopilot actually takes
       esac
     done < "$vb"
@@ -977,7 +990,7 @@ if [ "$family" = 1 ]; then
     [ -z "$psecret" ] || warn "family profile has keys that look like secrets ($psecret): the products never take them" "fix: keep API keys and tokens in the environment, and delete them from $vb"
     [ -z "$fwweak" ] || warn "family profile sets fresh-web keys that can weaken safety: $fwweak" "check you want them: fresh-web takes them only from a file no other user can write (POSIX)"
     [ -z "$armweak" ] || warn "family profile sets arms keys that can weaken host safety: $armweak" "check you want them: arms takes them only from a file no other user can write (POSIX), and host control still needs Allow"
-    [ -z "$punk" ] || warn "family profile [autopilot] has unknown keys: $punk (a typo? autopilot ignores them)" "known keys: five_hour_limit weekly_limit weekly_free_days idle_limit stale_minutes lang isolation flight_recorder daily_budget five_hour_action schedule taint lanes sign"
+    [ -z "$punk" ] || warn "family profile [autopilot] has unknown keys: $punk (a typo? autopilot ignores them)" "known keys: five_hour_limit weekly_limit weekly_free_days idle_limit stale_minutes lang isolation flight_recorder daily_budget five_hour_action schedule taint lanes sign pace"
     pap=""; while IFS= read -r ln; do [ -n "$ln" ] && pap="$pap${pap:+, }${ln%%=*}"; done <<< "$pkeys"
     [ -z "$pap" ] || warn "family profile sets autopilot keys: $pap (autopilot.conf wins for every key it sets; on Linux/macOS only from a file no other user can write)" "check you want them: they can change limits and guards (see $cfgdir/autopilot.conf for what wins)"
     [ -z "$pother" ] || warn "family profile has sections no product reads: $pother" "fix: use [autopilot], [fresh-web], [arms]"

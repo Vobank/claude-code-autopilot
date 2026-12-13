@@ -38,7 +38,7 @@ in one call, identically every time, and the skill keeps only a short "run the s
    none there), delete the old flag.
 2. Another session: if .claude/autopilot/on exists, read only session=/until=/mode= lines. Alive per the SKILL rules
    (transcript <config>/projects/*/<id>.jsonl modified within stale_minutes; paused run with .paused reset ahead
-   ≤ 5 h; task waiting for its user < 12 h) and not ours → REFUSED unless --takeover. stale_minutes=0 → never take
+   ≤ 5 h; a run paused for pacing with its .pace resume ahead ≤ 5 h; task waiting for its user < 12 h) and not ours → REFUSED unless --takeover. stale_minutes=0 → never take
    over. A stale task flag (mode=task) → note "old task left behind", start a project run.
 3. Limits: run scripts/autopilot-schedule.sh --show (existing helper) or read <config>/autopilot-usage the same way
    the Stop hook does; 5-hour ≥ threshold → REFUSED with reset time; weekly ≥ threshold without --unlocked and not a
@@ -67,7 +67,7 @@ in one call, identically every time, and the skill keeps only a short "run the s
    autopilot-statusline; project .claude/settings.json statusLine → write to settings.local.json; block cap
    env.CLAUDE_CODE_STOP_HOOK_BLOCK_CAP="1000" in the project's settings.local.json + marker block-cap-set).
    A leftover standalone hooks.Stop entry running autopilot-stop.sh in <config>/settings.json → remove it.
-6. Flag (LAST): rm -f .stamp .idle .progress .paused stop (+ unlocked unless --unlocked); rm -f on; write
+6. Flag (LAST): rm -f .stamp .idle .progress .paused .pace stop (+ unlocked unless --unlocked); rm -f on; write
    `session=<id>\nnonce=<nonce>\n[until=<epoch>\n]`; rewrite run file with tag=, mode=, flag=<last 6 of nonce>;
    append `Run-start: <tag> <flag6>` to log.md (create if needed). Never print the flag.
 
