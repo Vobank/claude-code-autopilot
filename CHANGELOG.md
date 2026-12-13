@@ -6,6 +6,8 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions follo
 
 ### Added
 
+- The installers (`install.sh`, `install.ps1`) offer `wake`, the sixth plugin of the family, in the full list (not in the
+  Recommended preset), with its description and `/wake:setup` hint in all four languages.
 - `sign=auto|always|never` in autopilot.conf (default `auto`): a commit-signing key that asks for a passphrase, a
   touch or an approval no longer stalls a run at its first commit. The start (and `/autopilot:doctor`) tries one
   signature in a temporary repository with stdin closed and a 10-second limit (`scripts/autopilot-sign.sh`); when the

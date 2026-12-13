@@ -58,6 +58,19 @@ for fl in $flavours; do
     && ! has 'plugin install arms@vobank' && ! has 'autopilot-remote@vobank'; tcase "$fl" "--yes alone is the Recommended preset" $? "$OUT"
   it "$fl" --dry-run --yes --plugins all
   has 'install autopilot-remote@vobank' && has 'install arms@vobank'; tcase "$fl" "--plugins all" $? "$OUT"
+  has 'install wake@vobank'; tcase "$fl" "--plugins all includes wake" $? "$OUT"
+  it "$fl" --dry-run --yes --plugins recommended
+  ! has 'wake@vobank'; tcase "$fl" "the Recommended preset does not include wake" $? "$OUT"
+  for lg in en ru de uk; do
+    it "$fl" --dry-run --yes --plugins wake --lang "$lg"
+    has 'plugin install wake@vobank' && has '/wake:setup' && has 'Vobank/vobank-wake'; tcase "$fl" "wake next step in --lang $lg" $? "$OUT"
+  done
+  # every language block has d_wake and next_wake
+  if [ "$fl" = sh ]; then
+    [ "$(grep -c '^    d_wake)' "$REPO/install/install.sh")" = 4 ] && [ "$(grep -c '^    next_wake)' "$REPO/install/install.sh")" = 4 ]; tcase sh "d_wake and next_wake exist in all four languages" $? ""
+  else
+    [ "$(grep -c "^        'd_wake' =" "$REPO/install/install.ps1")" = 4 ] && [ "$(grep -c "^        'next_wake' =" "$REPO/install/install.ps1")" = 4 ]; tcase ps "d_wake and next_wake exist in all four languages" $? ""
+  fi
 
   # installed plugin: update, marketplace present: no add, marketplace refresh
   export STUB_LIST='[{"id": "autopilot@vobank", "scope": "user"}]' STUB_MKT='[{"name":"vobank"}]'; it "$fl" --dry-run --yes --plugins autopilot,arms; unset STUB_LIST STUB_MKT
