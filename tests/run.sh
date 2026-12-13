@@ -5099,6 +5099,63 @@ if [ "$HASGIT" = 1 ]; then
   doc_case; printf 'pace=bogus\n' >> "$CFG/autopilot.conf"; doc
   case "$OUT" in *"pace=bogus is neither on nor off, so on is used"*) ok "doctor: a bad pace value warns (on is used)" ;; *) bad "doctor bad pace" "$OUT" ;; esac
 fi
+
+# --- pacing (ADR 0006): the ahead note and the exclusions (a Wednesday noon; a 5-hour window 1 h old, a week 2 days old) ---
+pace_fresh() { pfresh; printf '%b' "${1:-}" > "$PC/autopilot.conf"; export AUTOPILOT_TEST_NOW="$N"; }   # defaults: pace on, OFF at 70%
+PF=$((N + 14400)); PW=$((N + 432000))   # the 5-hour window resets in 4 h (1 h elapsed); the week in 5 days (2 elapsed)
+nopacing() { case "$OUT" in *Pacing*|*PACING*) bad "$1" "pacing in the reason: $OUT" ;; *) expect "$1" continue "$ON" ;; esac; }
+pace_fresh; pusage 10 $PF 5 $PW; prun "$N"; nopacing "pacing: on pace (10% after 1 h, week 5%): no Pacing note"
+pace_fresh; pusage 20 $PF 5 $PW; prun "$N"
+expect "pacing: 5-hour window ahead (20% after 1 h): a note on the continue reason" continue "$ON"
+case "$OUT" in *"Pacing: the 5-hour window is ahead of pace (20% used at 20% of its time; pacing budget 58%; back on pace in about 13 min if spending stops). Economise until then: at most one helper agent at a time"*"never opus"*"targeted tests, not the full suite"*"This is not a reason to stop."*) ok "pacing: the note gives the figures, the time back to pace and the economy rules" ;; *) bad "pacing note text" "$OUT" ;; esac
+[ ! -e "$A/.pace" ] && ok "pacing: ahead is not paused (no .pace)" || bad "pacing ahead marker" "$(cat "$A/.pace")"
+pace_fresh; pusage 10 $PF 25 $PW; prun "$N"
+case "$OUT" in *"the week is ahead of pace (25% used at 28% of its time; pacing budget 58%; back on pace in about 7 h if spending stops)"*) ok "pacing: the week ahead gets the note too (hours when far off)" ;; *) bad "pacing week note" "$OUT" ;; esac
+pace_fresh 'idle_limit=2\n'; pusage 20 $PF 5 $PW; prun "$N"; hook
+case "$OUT" in *"without progress"*"Pacing: the 5-hour window is ahead"*) ok "pacing: the note rides on the 'without progress' nudge too" ;; *) bad "pacing nudge" "$OUT" ;; esac
+pace_fresh; pusage 80 $PF 5 $PW; prun "$N"; case "$OUT" in *Pacing*) bad "pacing on OFF" "$OUT" ;; *) expect "pacing: never on an OFF reason (the 5-hour threshold)" off "(threshold 70%)" ;; esac
+for pv in off 0 ' OFF '; do
+  pace_fresh "pace=$pv\n"; pusage 30 $PF 30 $PW; prun "$N"; nopacing "pacing: pace=$pv: no note and no pause at far-ahead figures"
+  [ ! -e "$A/.pace" ] || bad "pace=$pv marker" "written"
+done
+pace_fresh 'pace=maybe\n'; pusage 20 $PF 5 $PW; prun "$N"; expect "pacing: any other pace value counts as on" continue "Pacing: the 5-hour window is ahead"
+# stale, future-stamped and missing data: no pacing at all (the existing note says why)
+pace_fresh; pusage 20 $PF 5 $PW; sedi "s/^updated=.*/updated=$((N - 1200))/" "$PC/autopilot-usage"; prun "$N"
+nopacing "pacing: data 20 min old: no pacing"; case "$OUT" in *"last refreshed 20 min ago"*) ok "pacing: ... the stale-data note is there" ;; *) bad "stale note" "$OUT" ;; esac
+pace_fresh; pusage 20 $PF 5 $PW; sedi "s/^updated=.*/updated=$((N + 600))/" "$PC/autopilot-usage"; prun "$N"; nopacing "pacing: data stamped 10 min ahead: no pacing"
+pace_fresh; prun "$N"; nopacing "pacing: no usage file: no pacing"
+# the floor and the relax span
+pace_fresh; pusage 15 $((N + 17400)) 5 $PW; prun "$N"; nopacing "pacing: 10 min into the window with 15% used: no judgement (the floor)"
+pace_fresh 'five_hour_action=pause\n'; pusage 65 $((N + 1200)) 5 $PW; prun "$N"; nopacing "pacing: reset in 20 min under five_hour_action=pause: the last 30 min are free"
+# the week: free days, the last 24 h, an explicit week<=N
+NS=$(ep "2026-11-29 12:00")   # a Sunday (weekly_free_days=7 by default)
+pace_fresh; export AUTOPILOT_TEST_NOW="$NS"; pusage 5 $((NS + 14400)) 25 $((NS + 432000)); prun "$NS"; nopacing "pacing: a free day (Sunday): no weekly pacing"
+pace_fresh 'schedule=week<=70\n'; export AUTOPILOT_TEST_NOW="$NS"; pusage 5 $((NS + 14400)) 25 $((NS + 432000)); prun "$NS"
+expect "pacing: an explicit week<=N rule paces the week on a free day too" continue "the week is ahead of pace"
+pace_fresh; pusage 5 $PF 60 $((N + 80000)); prun "$N"; nopacing "pacing: the week's last 24 h: no weekly pacing"
+pace_fresh 'schedule=week<=70\n'; pusage 5 $PF 60 $((N + 80000)); prun "$N"; expect "pacing: ... unless an explicit week<=N rule is in force" continue "the week is ahead of pace"
+# exclusions: the user's own weekly pacing, a one-off weekly stop, the unlock, and the schedule words
+pace_fresh 'daily_budget=7\n'; pusage 5 $PF 25 $PW; prun "$N"; nopacing "pacing: daily_budget: no weekly pacing"
+pace_fresh; pusage 5 $PF 25 $PW; printf 'session=pa1\nweekstop=50\n' > "$A/on"; prun "$N"; nopacing "pacing: weekstop= in the flag: no weekly pacing"
+pace_fresh; pusage 5 $PF 25 $PW; touch "$A/unlocked"; prun "$N"; nopacing "pacing: unlocked: no weekly pacing"
+pace_fresh; pusage 20 $PF 25 $PW; touch "$A/unlocked"; prun "$N"; expect "pacing: ... the 5-hour window is still paced" continue "Pacing: the 5-hour window is ahead"
+for rule in nopace burn 'only five<=70' 'until 23:59 nopace'; do
+  pace_fresh "schedule=$rule\n"; pusage 20 $PF 25 $PW; prun "$N"; nopacing "pacing: a matching '$rule' rule lifts both windows"
+done
+pace_fresh 'schedule=until 06:00 nopace\n'; pusage 20 $PF 5 $PW; prun "$N"; expect "pacing: a nopace rule that does not match lifts nothing" continue "Pacing: the 5-hour window is ahead"
+pace_fresh 'schedule=nopace nopace\n'; pusage 20 $PF 5 $PW; prun "$N"; expect "pacing: nopace twice in a line fails closed like any schedule error" off "schedule line 1 does not parse: nopace nopace"
+pace_fresh 'schedule=nopace\n'; pusage 20 $PF 5 $PW; show $((N - T0)); case "$OUT" in *"pace=off"*) ok "--show: pace=off while a nopace rule matches" ;; *) bad "--show nopace" "$OUT" ;; esac
+pace_fresh 'schedule=five<=90\n'; pusage 20 $PF 5 $PW; show $((N - T0)); case "$OUT" in *"pace=off"*) bad "--show pace" "$OUT" ;; *) ok "--show: no pace line for a rule that keeps pacing" ;; esac
+# cost: the ahead path forks no date, mktemp or mv (bash 5: EPOCHSECONDS and printf %()T are builtins)
+if [ "$SHV" -ge 5 ]; then
+  SHIM="$ROOT/forkshim"; mkdir -p "$SHIM"
+  for t in date mktemp mv; do
+    printf '#!/bin/sh\necho %s >> "%s/forks"\nexec "%s" "$@"\n' "$t" "$ROOT" "$(command -v "$t")" > "$SHIM/$t"; chmod +x "$SHIM/$t"
+  done
+  pace_fresh; pusage 20 $PF 25 $PW; rm -f "$ROOT/forks"; DAYDIR="$SHIM" prun "$N"
+  expect "pacing cost: the ahead path still notes" continue "Pacing: the 5-hour window is ahead"
+  [ ! -s "$ROOT/forks" ] && ok "pacing cost: no date, mktemp or mv on the ahead path" || bad "pacing forks" "$(sort "$ROOT/forks" | uniq -c | tr '\n' ' ')"
+fi
 # --- grammar of the new conditions ---
 for bad_line in 'present away five<=50' 'present present' 'alone alone' 'five-last five<=50' 'five-last 30 five<=50' 'five-last 30m five-last 40m' \
     'five-resets-by 25:00' 'five-resets-by' 'five-resets-by 07:10 five-resets-by 08:00' 'present until 19:00' 'alone 02:00-06:30' 'five-last 5x'; do

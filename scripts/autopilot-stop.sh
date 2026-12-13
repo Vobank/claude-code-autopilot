@@ -708,6 +708,8 @@ free=" $weekly_free_days "                     # weekdays without the weekly rul
 digits "$idle_limit";      idlemax="${R:-0}"   # stop attempts without progress; 0 disables the check
 digits "$flight_recorder"; frec="${R:-1}"      # 0: no flight.jsonl lines
 digits "$daily_budget";    dbud="${R:-0}"      # points of the weekly limit per calendar day; 0 = off
+dbudc="$dbud"                                  # as configured (a one-off weekly stop suspends dbud below, not this)
+ufresh=0                                       # 1: the limit data is fresh (pacing judges only then)
 
 # Isolation: a run started with isolation=worktree works in a git worktree of this project, recorded by the skill
 # (scripts/autopilot-worktree.sh) as worktree=<absolute path> in $d/worktree, while the state folder stays here. Which
@@ -1007,11 +1009,12 @@ fivecap() {   # fivecap <five reset epoch>: sets lim5
 # -> PW_LV   0 = not judged (window unknown, in the floor at its start, or in the relax span), 1 = on pace, 2 = ahead,
 #            3 = far ahead (a pause of 10 min or more)
 #    PW_L / PW_EL  the window's length and elapsed seconds; PW_B10  the pacing budget in tenths of a point
-#    PW_LEAD seconds ahead of the clock; PW_RES  the resume epoch (levels 2-3 when far ahead by the lead, else 0)
+#    PW_LEAD seconds ahead of the clock; PW_RES  the resume epoch (levels 2-3 when far ahead by the lead, else 0);
+#    PW_CAP=1  the resume epoch was capped (by the reset, the deadline or now + 5 h): not yet back on pace then
 pacewin() {
   local L=18000 tol=600 flo=900 U="$2" R="$3" C="$4" rx="$6" left el b a res
   if [ "$1" = week ]; then L=604800; tol=3600; flo=28800; fi
-  PW_LV=0; PW_L=$L; PW_EL=0; PW_B10=1000; PW_LEAD=0; PW_RES=0
+  PW_LV=0; PW_L=$L; PW_EL=0; PW_B10=1000; PW_LEAD=0; PW_RES=0; PW_CAP=0
   left=$((R - now))
   { [ "$left" -gt 0 ] && [ "$left" -le $((L + tol)) ]; } || return 0   # a reset in the past or too far ahead: no window
   [ "$rx" -gt 0 ] && [ "$left" -le "$rx" ] && return 0                   # relaxation near the reset
@@ -1027,6 +1030,7 @@ pacewin() {
   [ "$res" -le $((R - rx)) ] || res=$((R - rx))
   [ "${7:-0}" -gt 0 ] && [ "$res" -gt "$7" ] && res="$7"
   [ "$res" -le $((now + 18000)) ] || res=$((now + 18000))                # a long pause is taken in chunks of 5 h at most
+  [ "$res" = $((now + PW_LEAD - a)) ] || PW_CAP=1
   PW_RES=$res
   [ $((res - now)) -lt 600 ] || PW_LV=3                                  # a pause under 10 min is not worth a turn
   return 0
@@ -1134,9 +1138,10 @@ if [ -f "$u" ]; then
   daybase "$wpr" "$wr"
   sched_apply "$wr"
   fivecap "$fr"
+  ufresh=1
   # a stamp more than 5 min ahead of the clock (clock change, hand-edited or foreign file) is not fresh: as in the doctor
   if [ -z "$upd" ] || [ $((now - upd)) -gt "$stalemax" ] || [ $((upd - now)) -gt 300 ]; then
-    age="an unknown time"; [ -n "$upd" ] && [ "$upd" -le "$now" ] && age="$(( (now - upd) / 60 )) min"
+    ufresh=0; age="an unknown time"; [ -n "$upd" ] && [ "$upd" -le "$now" ] && age="$(( (now - upd) / 60 )) min"
     limnote=" Note: the subscription-limit data ($u) was last refreshed $age ago — the autopilot status line or panel refreshes it while it is visible — so the usage may have grown or its window moved and a limit threshold may already be crossed unnoticed; if this persists, mention it under 'Waiting for you'."
   fi
   pause5=0
@@ -1198,6 +1203,59 @@ else
   limnote=" Note: there is no subscription-limit data ($u is missing; the autopilot status line or panel writes it), so the limit thresholds are not enforced; if this persists, mention it under 'Waiting for you'."
 fi
 [ "$lim5" -gt 0 ] || [ "$limw" -gt 0 ] || [ "$dbud" -gt 0 ] || [ -n "$wson" ] || limnote=""   # all rules disabled: nothing to warn about (the daily budget needs fresh data too)
+
+# Pacing (docs/adr/0006-pace-usage-over-windows.md): spread the usage over the 5-hour window and the week, so that no
+# window reaches its cap long before its reset. Every threshold and the .paused hold above run first and win; pacing never
+# switches autopilot off and never moves a threshold. Ahead of pace: a note with economy rules on the continue reason.
+# Only with fresh limit data (the stale or missing data note above already says why there is none). Builtins only.
+pacenote=""; p5lv=0; pwlv=0; p5res=0; pwres=0; p5cap=0; pwcap=0; pd5=""; pdw=""; p5back=0; pwback=0
+paceovr() { PO=none; }   # the user's word lifting pacing for one window (ADR 0006, slice 4): none recorded yet
+paceovr
+p5ok=0; pwok=0
+if [ "$pace" = on ] && [ "${SCH_NOPACE:-0}" = 0 ] && [ "$PO" != week ]; then   # a week override lifts both windows
+  [ "$PO" = five ] || p5ok=1
+  pwok=1
+  # The week is not paced while the user paces it themselves (daily_budget), a one-off weekly stop holds, it is unlocked,
+  # or on a free day (the weekly threshold's own exemption; an explicit week<=N rule beats the free days as there).
+  if [ "$dbudc" -gt 0 ] || [ -n "$wson" ] || { [ -f "$unl" ] && [ ! -L "$unl" ]; }; then pwok=0
+  elif [ -z "$SCH_W" ] && [ -n "${free// /}" ]; then
+    pwday=""; if printf '%(%u)T' 0 >/dev/null 2>&1; then printf -v pwday '%(%u)T' "$now"; else pwday="$(date +%u)"; fi
+    case "$free" in *" $pwday "*) pwok=0 ;; esac
+  fi
+fi
+if [ "$ufresh" = 1 ]; then
+  if [ "$p5ok" = 1 ] && [[ $fpr =~ $repct ]]; then
+    tenths pu "$fpr"; pe=0; prx=1800   # crossing the cap only pauses (or there is none): the last 30 min are free
+    if [ "$lim5" -gt 0 ] && [ "$five_hour_action" = off ]; then pe=1; prx=0; fi
+    pacewin five "$pu" "$fr" "$lim5" "$pe" "$prx" "${deadline:-0}"
+    p5lv=$PW_LV; p5res=$PW_RES; p5cap=$PW_CAP; p5back=$((PW_LEAD - PW_L / 10))
+    pd5="$((pu / 10))% used at $((PW_EL * 100 / PW_L))% of its time; pacing budget $((PW_B10 / 10))%"
+  fi
+  if [ "$pwok" = 1 ] && [[ $wpr =~ $repct ]]; then
+    tenths pu "$wpr"; pe=0; prx=86400   # the last 24 h are free, as for the weekly threshold, unless week<=N says otherwise
+    [ "$limw" -gt 0 ] && pe=1; [ -n "$SCH_W" ] && prx=0
+    pacewin week "$pu" "$wr" "$limw" "$pe" "$prx" "${deadline:-0}"
+    pwlv=$PW_LV; pwres=$PW_RES; pwcap=$PW_CAP; pwback=$((PW_LEAD - PW_L / 10))
+    pdw="$((pu / 10))% used at $((PW_EL * 100 / PW_L))% of its time; pacing budget $((PW_B10 / 10))%"
+  fi
+fi
+pacefail=""
+paceabout() {   # paceabout <seconds> -> R: "about N min" or "about N h"
+  local m=$(( ($1 + 59) / 60 )); [ "$m" -ge 1 ] || m=1
+  if [ "$m" -gt 90 ]; then R="about $(( (m + 30) / 60 )) h"; else R="about $m min"; fi
+}
+if [ "$p5lv" -ge 2 ] || [ "$pwlv" -ge 2 ]; then
+  pn=""
+  if [ "$p5lv" -ge 2 ]; then
+    lw="ahead"; [ "$p5lv" = 3 ] && lw="far ahead"; paceabout "$p5back"
+    pn="the 5-hour window is $lw of pace ($pd5; back on pace in $R if spending stops)"
+  fi
+  if [ "$pwlv" -ge 2 ]; then
+    lw="ahead"; [ "$pwlv" = 3 ] && lw="far ahead"; paceabout "$pwback"
+    pn="${pn:+$pn; }the week is $lw of pace ($pdw; back on pace in $R if spending stops)"
+  fi
+  pacenote=" Pacing: $pn.$pacefail Economise until then: at most one helper agent at a time, only for work that cannot wait, on the cheapest model that will certainly cope (haiku for mechanical work, never opus); targeted tests, not the full suite; read only what you need (grep, line ranges, no whole-file dumps, no re-reading what you know); no optional reviews, research or refactors; fewer, larger steps. This is not a reason to stop."
+fi
 
 # Spinning: stop attempts in a row without progress. Progress = the log changed AND, in a git repository,
 # the project's files changed since the previous stop: the status (HEAD, set of changed paths) differs, or a
@@ -1323,7 +1381,7 @@ if [ "$fgwait" = 1 ]; then
 fi
 flight round
 if [ "$idlemax" -gt 0 ] && [ "$idle" -ge $(((idlemax + 1) / 2)) ]; then
-  block "Autopilot is ON, but you are trying to stop without progress ($idle attempts in a row; progress means real changes to the project plus a log entry). Do not stop: take the most valuable plan item or run a strict review and find new work. If something depends on the user, put it under 'Waiting for you' and do what does not. $flagref$convnote$wtnote$wtfix$limnote$dbnote$burnnote"
+  block "Autopilot is ON, but you are trying to stop without progress ($idle attempts in a row; progress means real changes to the project plus a log entry). Do not stop: take the most valuable plan item or run a strict review and find new work. If something depends on the user, put it under 'Waiting for you' and do what does not. $flagref$convnote$wtnote$wtfix$limnote$dbnote$burnnote$pacenote"
 fi
 
 # Oscillation check (rare, bounded, never fatal): scripts/autopilot-churn.sh looks for code that keeps flipping across the
@@ -1353,4 +1411,4 @@ if [ "$idle" = 0 ] && [ -n "$gitst" ] && [ -n "$rtag" ] && [ ! -L "$d/.churn" ];
   echo "$cn $clast $rtag" > "$d/.churn" 2>/dev/null
 fi
 
-block "AUTOPILOT IS ON: the user has not switched it off, so do not end your turn. They asked to switch it off ('turn off autopilot' / «выключи автопилот» / /autopilot:stop, or a message of theirs asking to switch autopilot off; if the hook refuses your stop, ask them to type /autopilot:stop) → section 9 of the autopilot skill (a bare stop/стоп only pauses: end the answer); a question → answer from the log and go on. Otherwise: the most valuable unfinished item in $logref (empty plan: strict review), build it, verify it for real against the quality gates, log it, commit only your files (rules forgotten after a compaction: reopen the autopilot skill). No questions, no reports, never say 'done' — the one exit is the Convergence rule of section 6 (write 'converged' to the stop file; the hook checks the recorded review). $flagref$convnote$wtnote$wtfix$limnote$dbnote$burnnote$churnnote$signnote"
+block "AUTOPILOT IS ON: the user has not switched it off, so do not end your turn. They asked to switch it off ('turn off autopilot' / «выключи автопилот» / /autopilot:stop, or a message of theirs asking to switch autopilot off; if the hook refuses your stop, ask them to type /autopilot:stop) → section 9 of the autopilot skill (a bare stop/стоп only pauses: end the answer); a question → answer from the log and go on. Otherwise: the most valuable unfinished item in $logref (empty plan: strict review), build it, verify it for real against the quality gates, log it, commit only your files (rules forgotten after a compaction: reopen the autopilot skill). No questions, no reports, never say 'done' — the one exit is the Convergence rule of section 6 (write 'converged' to the stop file; the hook checks the recorded review). $flagref$convnote$wtnote$wtfix$limnote$dbnote$burnnote$pacenote$churnnote$signnote"

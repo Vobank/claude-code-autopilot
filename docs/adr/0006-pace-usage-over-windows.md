@@ -119,6 +119,11 @@ Pacing goes after the `.paused` hold and before the spinning check.
   > wait, on the cheapest model that will certainly cope (haiku for mechanical work, never opus); targeted tests, not
   > the full suite; read only what you need (grep, line ranges, no whole-file dumps, no re-reading what you know); no
   > optional reviews, research or refactors; fewer, larger steps. This is not a reason to stop.
+
+  As built (slice 2): a time back to pace over 90 min is given in hours ("in about 7 h", as the week needs); when
+  both windows are ahead, both are named in the one note ("…; the week is ahead of pace (…)"); a window that is far
+  ahead but cannot pause (no marker could be written, or slice 2 alone) says "far ahead of pace". Percentages are
+  whole points, rounded down.
 - **Far ahead**: the hook writes `.pace` atomically (`wstate`, never through a link) and blocks once. It calls `flight
   pause pace` and removes `.stamp` and `.idle`, as the threshold pause does. The block reason:
   > PACING: the 5-hour window is far ahead of pace (30% used at 20% of its time; pacing budget 58%), so autopilot
