@@ -1685,6 +1685,12 @@ class WakeExtra(unittest.TestCase):
         for f in HERE.parent.glob("README*.md"):
             self.assertIn("vobank-wake", f.read_text("utf-8"), f.name)
 
+    def test_every_remote_readme_states_the_bind_address_and_local_option(self):
+        for f in HERE.parent.glob("README*.md"):
+            t = f.read_text("utf-8")
+            self.assertIn("0.0.0.0", t, f.name)
+            self.assertIn("--local", t, f.name)
+
     def test_manifest_registers_the_wake_scheme(self):
         self.assertIn('android:scheme="vobank-wake"', (self.MAIN / "AndroidManifest.xml").read_text("utf-8"))
 

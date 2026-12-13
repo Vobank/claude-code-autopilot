@@ -29,8 +29,7 @@ Use o app Android (APK em [Releases](https://github.com/Vobank/claude-code-autop
 
 ## Segurança
 
-Cada requisição é assinada com um token que nunca trafega pela rede, então não pode ser repetida nem alterada. Na
-rede local o tráfego em si não é criptografado; fora de casa, use o Tailscale. Detalhes: [docs/security.md](docs/security.md).
+O servidor fala HTTP puro (sem TLS) e, por padrão, escuta em todas as interfaces de rede (`0.0.0.0`), então qualquer pessoa na mesma rede pode alcançá-lo. Cada requisição é assinada com um token que só aparece no seu computador (QR code) e nunca trafega pela rede, por isso quem está na rede não consegue enviar comandos nem repetir ou alterar requisições. Mas **nada é criptografado**: status, texto do log, a sessão ao vivo e suas instruções podem ser lidos por quem espionar a rede, e no navegador do celular (não no app Android) o código da página não é autenticado, então um man-in-the-middle poderia substituí-lo e roubar o token. Configurações seguras: uma rede doméstica confiável, ou `--local` (somente 127.0.0.1) atrás do [Tailscale](https://tailscale.com) (`tailscale serve`) ou de outro túnel/VPN. Nunca exponha o servidor à internet. Detalhes: [docs/security.md](docs/security.md).
 
 ## Documentação
 

@@ -15,9 +15,11 @@ Everything in detail. The [README](../README.md) is the short version.
    `/autopilot-remote:start`). Claude starts the server in the background.
 3. A pairing page opens in the browser on the computer. Scan its QR code with the phone camera.
 
-**The phone must be on the same Wi-Fi as the computer (or both on [Tailscale](https://tailscale.com)).** On
-the local network the traffic is plain HTTP, but every request is HMAC-signed with a token that never
-travels over the network, so it cannot be replayed or altered; away from home use Tailscale (encrypted).
+**The phone must be on the same Wi-Fi as the computer (or both on [Tailscale](https://tailscale.com)).** The
+server speaks plain HTTP (no TLS) and by default listens on all interfaces (`0.0.0.0`). Every request is
+HMAC-signed with a token that never travels over the network, so it cannot be replayed or altered by someone on
+the network, but nothing is encrypted: they can read status, logs and instructions. Use a trusted home network, or
+`--local` behind Tailscale or another tunnel/VPN.
 Summary below, details in [docs/security.md](security.md).
 
 - **Android app** (APK from [GitHub Releases](https://github.com/Vobank/claude-code-autopilot/releases)) or
@@ -118,7 +120,7 @@ A switched-off computer cannot answer the phone. [vobank-wake](https://github.co
 ## Security (summary)
 
 - **Signed requests, no token on the wire.** The 256-bit token is shared once through the pairing QR code; after that every API call carries an HMAC-SHA256 signature, valid for 120 s and accepted once, so someone listening on the Wi-Fi cannot replay or alter requests.
-- **Not encrypted on the LAN.** Status, log text and your instructions travel as plain HTTP and can be read by someone sniffing the Wi-Fi. Away from home, or on networks you do not trust, use Tailscale (encrypted); prefer the Android app over the browser there. Never expose the server to the public internet.
+- **Not encrypted on the LAN.** The server listens on `0.0.0.0` by default (`--local` limits it to 127.0.0.1) and speaks plain HTTP: status, log text, the live session and your instructions can be read by someone sniffing the Wi-Fi, and in a browser the page code is not authenticated (a man in the middle could steal the token). Away from home, or on networks you do not trust, use Tailscale (encrypted); prefer the Android app over the browser there. Never expose the server to the public internet.
 - **Narrow reach.** The server writes only message files (outside the project) and `stop`, `paused-user`, never runs commands, and whoever holds the token can instruct Claude: treat the pairing page and `~/.claude/autopilot-remote.json` like a password; `--new-token` revokes every phone.
 
 Full details, the data-flow diagram and every rule: [docs/security.md](security.md).

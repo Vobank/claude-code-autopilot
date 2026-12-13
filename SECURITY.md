@@ -169,7 +169,7 @@ supported; fixes ship as a new release with a note in CHANGELOG.md.
   It ignores a symlinked `.claude` folder, state directory or file, never writes `stop` through a link, and
   makes no network calls.
 - The **phone app server** (`autopilot-remote`, optional third plugin) is the only component that listens on the
-  network (plain HTTP on the local network by default; `--local` limits it to 127.0.0.1). Threat model, in short:
+  network (plain HTTP, no TLS, on all interfaces `0.0.0.0` by default; `--local` limits it to 127.0.0.1). Threat model, in short:
   a random 256-bit token (`~/.claude/autopilot-remote.json`, mode 600) is shared once through the pairing QR code and
   never travels over the network again: every API call is signed (`X-AR-Time`, `X-AR-Nonce`, `X-AR-Sig` =
   HMAC-SHA256 over method, path, time, nonce and body hash; valid 120 s after signing and at most 10 s ahead of the computer's clock; each nonce accepted once; 401 replies carry a server clock signed with the token, and for about 10 s after every (re)start all requests are refused, so nothing signed before the start can be replayed; only one server can hold a port, also on Windows, so `--new-token` really revokes once the old server is stopped), so a listener

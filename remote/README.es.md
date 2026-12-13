@@ -29,8 +29,7 @@ Usa la app de Android (APK en [Releases](https://github.com/Vobank/claude-code-a
 
 ## Seguridad
 
-Cada solicitud se firma con un token que nunca viaja por la red, así que no se puede repetir ni alterar. En
-la red local el tráfico en sí no está cifrado; fuera de casa usa Tailscale. Detalles: [docs/security.md](docs/security.md).
+El servidor habla HTTP plano (sin TLS) y por defecto escucha en todas las interfaces de red (`0.0.0.0`), así que cualquiera en la misma red puede alcanzarlo. Cada petición va firmada con un token que solo se muestra en tu ordenador (código QR) y nunca viaja por la red, por lo que alguien en la red no puede enviar órdenes ni repetir o alterar peticiones. Pero **nada está cifrado**: el estado, el texto del registro, la sesión en vivo y tus instrucciones pueden ser leídos por quien espíe la red, y en el navegador del teléfono (no en la app de Android) el código de la página no está autenticado, así que un atacante intermedio podría sustituirlo y robar el token. Configuraciones seguras: una red doméstica de confianza, o `--local` (solo 127.0.0.1) detrás de [Tailscale](https://tailscale.com) (`tailscale serve`) u otro túnel/VPN. No expongas nunca el servidor a internet. Detalles: [docs/security.md](docs/security.md).
 
 ## Documentación
 
