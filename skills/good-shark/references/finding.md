@@ -5,17 +5,18 @@
 Start with the helper, then widen by hand when it runs dry.
 
 ```
-gs.py scan                                  # languages from PROFILE.md, 20..2000 stars, pushed in the last 30 days
+gs.py scan                                  # languages from PROFILE.md; people who asked for help in the last 30 days
 gs.py scan --lang Python --lang Kotlin      # several languages
 gs.py scan --query "topic:cli"              # narrow to a topic: cli, education, accessibility, privacy, science
 gs.py scan --stars 2000..20000 --limit 5    # now and then a bigger project
+gs.py scan --asked-days 45                  # a slightly wider window when the list is short
 ```
 
 By hand, with the GitHub CLI:
 
 ```
-gh search issues --label "help wanted" --language python --state open --no-assignee --sort updated --limit 30
-gh search issues --label bug --language python --state open --no-assignee --comments="<5" --sort updated
+gh search issues --label "help wanted" --language python --state open --no-assignee --created ">=<date 30 days ago>" --sort created --limit 30
+gh search issues --label bug --language python --state open --no-assignee --comments="<5" --created ">=<date 30 days ago>" --sort created
 gh search issues "is:issue is:open label:bug reproduction" --language kotlin --sort updated
 ```
 
@@ -32,7 +33,7 @@ Best first, roughly:
 3. Missing tests around important, fragile code, when the maintainer asked for them or the code just broke.
 4. Documentation that is wrong (not just short) for a real feature: verify against the code.
 5. A question in Discussions (Q&A) or an issue that you can answer completely, checked by reading the code or
-   running it. Prefer recent questions whose author is still active: only the author can mark an answer accepted.
+   running it. Only questions from the last 30 days: the author still needs it, and only they can accept it.
 
 Size each one before starting: small (about 15 minutes for a person), medium (about an hour), large (half a day or
 more). Prefer small and medium. Take a large one only after the maintainer agreed to the plan.

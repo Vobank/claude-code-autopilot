@@ -209,6 +209,48 @@ class VerdictTests(Base):
         self.assertFalse(gs.is_list_repo({"name": "topydo", "topics": ["todo"]}))
 
 
+class RecentHelpTests(Base):
+    def issue(self, n, days, labels=(), assignees=(), repo="o/r", pr=False):
+        it = {"number": n, "title": f"issue {n}", "created_at": at(days), "updated_at": at(days), "comments": 0,
+              "html_url": f"https://github.com/{repo}/issues/{n}", "labels": [{"name": l} for l in labels],
+              "assignees": [{"login": a} for a in assignees],
+              "repository_url": f"https://api.github.com/repos/{repo}"}
+        if pr:
+            it["pull_request"] = {}
+        return it
+
+    def test_issue_rows_keep_recent_only(self):
+        items = [self.issue(1, 3, ["bug"]), self.issue(2, 150, ["bug"]), self.issue(3, 5, ["good first issue"]),
+                 self.issue(4, 2, assignees=["bob"]), self.issue(5, 1, pr=True), self.issue(6, 10, ["wontfix"]),
+                 self.issue(7, 20)]
+        rows, too_old, newcomers = gs.issue_rows(items, NOW, 30)
+        self.assertEqual([r["number"] for r in rows], [1, 7])  # bug first, then the unlabelled one
+        self.assertEqual(too_old, 1)
+        self.assertEqual(newcomers, 1)
+        rows, too_old, _ = gs.issue_rows(items, NOW, 0)  # 0 = any age
+        self.assertEqual(too_old, 0)
+        self.assertIn(2, [r["number"] for r in rows])
+
+    def test_group_help_issues(self):
+        items = [self.issue(1, 3, repo="a/x"), self.issue(2, 10, repo="a/x"), self.issue(3, 1, repo="me/mine"),
+                 self.issue(4, 2, repo="b/y", assignees=["z"])]
+        g = gs.group_help_issues(items, "me", NOW)
+        self.assertEqual(set(g), {"a/x"})
+        self.assertEqual(g["a/x"]["recent_help"], 2)
+        self.assertAlmostEqual(g["a/x"]["newest_days"], 3, places=3)
+
+    def test_recent_requests_rank_first(self):
+        asked = gs.score_repo(300, 5, 2, True, recent_help=2)
+        quiet = gs.score_repo(300, 5, 2, True, recent_help=0)
+        self.assertGreater(asked, quiet)
+        self.assertEqual(gs.score_repo(300, 5, 2, None), gs.score_repo(300, 5, 2, True) - 1)  # unknown license: neutral
+
+    def test_parse_range(self):
+        self.assertEqual(gs.parse_range("20..2000"), (20, 2000))
+        self.assertEqual(gs.parse_range("*..500"), (None, 500))
+        self.assertEqual(gs.parse_range("nonsense"), (None, None))
+
+
 class DupesTests(Base):
     def test_claims(self):
         comments = [
