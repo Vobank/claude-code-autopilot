@@ -356,7 +356,7 @@ fi
 case "$lang" in [Rr][Uu]) lang=ru ;; *) getval lang && lang=ru || lang=en ;; esac
 if [ "$lang" = ru ]; then
   T_title="Отчёт автопилота для проверки"; T_project="Проект"; T_branch="Ветка"; T_generated="Создан"
-  H_goal="Цель"; H_ready="Готовность и планка"; H_done="Что сделано (сначала новое)"; H_commits="Коммиты с"
+  H_barchg="Изменения планки за прогон"; H_goal="Цель"; H_ready="Готовность и планка"; H_done="Что сделано (сначала новое)"; H_commits="Коммиты с"
   H_tests="Тесты и проверки качества"; H_dec="Решения на проверку"; H_wait="Ждёт вас"; H_stuck="Не получилось"
   H_limits="Лимиты (на момент отчёта)"; H_time="Время работы"; H_rollback="Откат"; H_pr="Описание для PR"
   T_readylog="Готовность (по логу)"; T_bar="Планка: выполнено %s из %s критериев."; T_open="Ещё открыто:"; T_nobar="В логе нет критериев планки."
@@ -385,7 +385,7 @@ if [ "$lang" = ru ]; then
   T_yourbr="ВАША-ВЕТКА"; T_snapnote="Ваши незакоммиченные изменения на момент старта — в первом коммите прогона «State before autopilot» (\`git cherry-pick -n %s\` вернёт их в рабочую копию, подготовленными к коммиту).";  T_switchback="Вернуться на свою ветку без прогона (ветка прогона остаётся на потом): %s"; T_cleanup="Убрать после слияния"; T_discard="Ваша копия не менялась, сбрасывать нечего. Отказаться от прогона: %s — это удалит работу прогона, только после проверки."; T_and="и"
 else
   T_title="Autopilot review packet"; T_project="Project"; T_branch="Branch"; T_generated="Generated"
-  H_goal="Goal"; H_ready="Readiness and bar"; H_done="What was done (newest first)"; H_commits="Commits since"
+  H_barchg="Bar changes during the run"; H_goal="Goal"; H_ready="Readiness and bar"; H_done="What was done (newest first)"; H_commits="Commits since"
   H_tests="Tests and quality gates"; H_dec="Decisions to review"; H_wait="Waiting for you"; H_stuck="Stuck"
   H_limits="Limits (at report time)"; H_time="Wall time"; H_rollback="Rollback"; H_pr="PR description"
   T_readylog="Readiness (from the log)"; T_bar="Bar: %s of %s criteria met."; T_open="Still open:"; T_nobar="No bar criteria in the log."
@@ -469,6 +469,11 @@ sect stuck 10; stuck="$R"
 vstat=""; case "$0" in */*) vb="${0%/*}/autopilot-verify-bar.sh" ;; *) vb="autopilot-verify-bar.sh" ;; esac
 if [ "$total" -gt 0 ] && [ -f "$vb" ]; then
   vstat="$(CLAUDE_CONFIG_DIR="$cfgdir" "${BASH:-bash}" "$vb" --status --lang "$lang" "$root" 2>/dev/null)" || vstat=""
+fi
+# Criteria or checks removed, reworded or changed since the run's bar ledger first saw them (report only; read-only).
+vchg=""
+if [ -f "$vb" ]; then
+  vchg="$(CLAUDE_CONFIG_DIR="$cfgdir" "${BASH:-bash}" "$vb" --changes --lang "$lang" "$root" 2>/dev/null)" || vchg=""
 fi
 
 # --- git ------------------------------------------------------------------------------------------------------------------
@@ -596,6 +601,7 @@ tmp="$(mktemp "$d/.report.XXXXXX" 2>/dev/null)" || die "cannot create a file in 
     [ -n "$openl" ] && { printf '\n%s\n\n' "$T_open"; printf '%s' "$openl"; }
     [ -n "$vstat" ] && printf '\n%s\n' "$vstat"
   else printf '%s\n' "$T_nobar"; fi
+  [ -n "$vchg" ] && printf '\n## %s\n\n%s\n' "$H_barchg" "$vchg"
 
   printf '\n## %s\n\n' "$H_done"
   if [ -n "$done_items" ]; then printf '%s' "$done_items"; else printf '%s\n' "$T_none"; fi

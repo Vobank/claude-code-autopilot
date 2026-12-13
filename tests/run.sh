@@ -1562,6 +1562,99 @@ grep -q 'autopilot-verify-bar.sh' "$SKILL" && grep -q 'autopilot-verify-bar.sh' 
   && grep -q '^  check: ' skills/autopilot/references/templates.md && grep -q '^  judged by: review #' skills/autopilot/references/templates.md \
   && ok "skill, stop/status skills and the log template use check: / judged by: and the verify script" || bad "verify wiring" "missing in SKILL.md, stop/status skills or templates.md"
 
+# The bar ledger: what a run first saw, compared with the bar now (report only: nothing is blocked).
+bl_log() {   # bl_log <bar lines>: the log with just this bar
+  printf '# Goal\nA CLI.\n\n# Bar (definition of a finished professional product)\n%s\n\n# Plan\n- [ ] [major] x\n' "$1" > "$A/log.md"
+}
+BL_ALL='- [x] Tests pass
+  check: test -f in-root
+- [x]   Lint   is clean
+  check: true
+- [ ] Docs complete
+  judged by: review #2'
+vb_case; printf 'tag=autopilot-start-1\nmode=branch\n' > "$A/run"; bl_log "$BL_ALL"; vb "$P"
+[ -f "$A/bar-ledger" ] && [ ! -L "$A/bar-ledger" ] && grep -q '^tag=autopilot-start-1$' "$A/bar-ledger" \
+  && grep -q "^C$(printf '\t')1$(printf '\t')1$(printf '\t')Tests pass$" "$A/bar-ledger" && grep -q "^C$(printf '\t')1$(printf '\t')2$(printf '\t')Lint is clean$" "$A/bar-ledger" \
+  && grep -q "^K$(printf '\t')test -f in-root$" "$A/bar-ledger" && ! grep -q '\[x\]' "$A/bar-ledger" \
+  && grep -q '^removed=0$' "$A/bar-status" && grep -q '^changed=0$' "$A/bar-status" && ! grep -q 'bar changed' <<< "$OUT" \
+  && ok "ledger: the first run builds it (normalized text, checks; no checkbox state), counts are zero" || bad "ledger first run" "$(cat "$A/bar-ledger" 2>&1)"
+vb "$P"; [ "$(grep -c '^C' "$A/bar-ledger")" = 3 ] && ok "ledger: a second run with the same bar changes nothing" || bad "ledger idempotent" ""
+# a removed criterion (the bar is lowered: stays reported on later runs)
+bl_log '- [x] Tests pass
+  check: test -f in-root
+- [ ] Docs complete
+  judged by: review #2'; vb "$P"
+grep -q '^removed=1$' "$A/bar-status" && grep -q '^changed=0$' "$A/bar-status" && grep -q '^reworded=0$' "$A/bar-status" \
+  && grep -q 'bar changed: 1 (removed 1, check changed 0)' <<< "$OUT" && ok "ledger: a removed criterion is counted and shown" || bad "ledger removed" "$OUT"
+vb "$P"; grep -q '^removed=1$' "$A/bar-status" && ok "ledger: a removed criterion stays reported on the next run" || bad "ledger removed persists" ""
+OUT="$(cd "$C" && HOME="$H" CLAUDE_PROJECT_DIR="$P" "$SH" "$VB" --changes "$P" 2>/dev/null)"
+[ "$OUT" = '- removed: "Lint is clean" (check: true)' ] && ok "ledger: --changes lists the old text and check" || bad "ledger --changes" "$OUT"
+OUT="$(cd "$C" && HOME="$H" CLAUDE_PROJECT_DIR="$P" "$SH" "$VB" --status "$P" 2>/dev/null)"
+grep -q 'bar changed: 1 (removed 1, check changed 0)' <<< "$OUT" && ok "ledger: --status prints the count (reads the ledger, runs nothing)" || bad "ledger --status" "$OUT"
+# a changed check
+vb_case; printf 'tag=autopilot-start-1\n' > "$A/run"; bl_log "$BL_ALL"; vb "$P"
+bl_log '- [x] Tests pass
+  check: true
+- [x]   Lint   is clean
+  check: true
+- [ ] Docs complete
+  judged by: review #2'; vb "$P"
+grep -q '^changed=1$' "$A/bar-status" && grep -q '^removed=0$' "$A/bar-status" && grep -q 'bar changed: 1 (removed 0, check changed 1)' <<< "$OUT" \
+  && ok "ledger: a changed check command is counted" || bad "ledger changed" "$OUT"
+OUT="$(cd "$C" && HOME="$H" CLAUDE_PROJECT_DIR="$P" "$SH" "$VB" --changes "$P" 2>/dev/null)"
+[ "$OUT" = '- check changed: "Tests pass" (check: test -f in-root -> true)' ] && ok "ledger: --changes shows old check -> new" || bad "ledger --changes changed" "$OUT"
+# a reworded criterion (same check) is one reworded, not removed + new; also after a later run
+vb_case; printf 'tag=autopilot-start-1\n' > "$A/run"; bl_log "$BL_ALL"; vb "$P"
+bl_log '- [x] Test suite passes
+  check: test -f in-root
+- [x]   Lint   is clean
+  check: true
+- [ ] Docs complete
+  judged by: review #2'; vb "$P"
+grep -q '^reworded=1$' "$A/bar-status" && grep -q '^removed=0$' "$A/bar-status" && grep -q 'reworded 1)' <<< "$OUT" && ok "ledger: a reworded criterion is paired by its check" || bad "ledger reworded" "$OUT"
+vb "$P"; grep -q '^reworded=1$' "$A/bar-status" && grep -q '^removed=0$' "$A/bar-status" && ok "ledger: the pairing holds on a later run" || bad "ledger reworded later" ""
+OUT="$(cd "$C" && HOME="$H" CLAUDE_PROJECT_DIR="$P" "$SH" "$VB" --changes "$P" 2>/dev/null)"
+[ "$OUT" = '- reworded: "Tests pass" -> "Test suite passes" (check: test -f in-root)' ] && ok "ledger: --changes shows old -> new text" || bad "ledger --changes reworded" "$OUT"
+# reworded with no check pairs only at the same place; a moved unchecked one is removed
+vb_case; printf 'tag=autopilot-start-1\n' > "$A/run"; bl_log "$BL_ALL"; vb "$P"
+bl_log '- [x] Tests pass
+  check: test -f in-root
+- [x]   Lint   is clean
+  check: true
+- [ ] Documentation is complete
+  judged by: review #2'; vb "$P"
+grep -q '^reworded=1$' "$A/bar-status" && ok "ledger: a reworded criterion without checks pairs by its place" || bad "ledger reworded place" "$OUT"
+# a new criterion is fine (raising the bar), also a later one removed again is noticed
+vb_case; printf 'tag=autopilot-start-1\n' > "$A/run"; bl_log "$BL_ALL"; vb "$P"
+bl_log "$BL_ALL
+- [ ] Fast startup
+  check: true"; vb "$P"
+grep -q '^removed=0$' "$A/bar-status" && grep -q '^changed=0$' "$A/bar-status" && grep -q '^reworded=0$' "$A/bar-status" && ! grep -q 'bar changed' <<< "$OUT" \
+  && [ "$(grep -c '^C' "$A/bar-ledger")" = 4 ] && ok "ledger: a new criterion is added and not flagged" || bad "ledger new criterion" "$OUT"
+bl_log "$BL_ALL"; vb "$P"; grep -q '^removed=1$' "$A/bar-status" && ok "ledger: a criterion added during the run and later removed is noticed" || bad "ledger added then removed" ""
+# a new run tag resets the ledger
+printf 'tag=autopilot-start-2\n' > "$A/run"; vb "$P"
+grep -q '^tag=autopilot-start-2$' "$A/bar-ledger" && grep -q '^removed=0$' "$A/bar-status" && [ "$(grep -c '^C' "$A/bar-ledger")" = 3 ] \
+  && ok "ledger: a new run tag resets it" || bad "ledger reset" "$(cat "$A/bar-ledger")"
+# a linked ledger is never followed (neither read nor written)
+vb_case; printf 'tag=autopilot-start-1\n' > "$A/run"; bl_log "$BL_ALL"; printf 'victim\n' > "$C/victim"
+if mklink "$C/victim" "$A/bar-ledger" && [ -L "$A/bar-ledger" ]; then
+  vb "$P"
+  [ "$(cat "$C/victim")" = victim ] && [ ! -L "$A/bar-ledger" ] && [ -f "$A/bar-ledger" ] && grep -q '^tag=autopilot-start-1$' "$A/bar-ledger" \
+    && ok "ledger: a linked ledger is replaced, never followed" || bad "ledger link" "$(cat "$C/victim")"
+else ok "ledger: (symbolic links unavailable here; link case skipped)"; fi
+# the review packet lists the changes
+if [ "$HASGIT" = 1 ]; then
+  rep_case; mkdir -p "$H/.claude/autopilot-projects"; printf 'project=%s\n' "$A" > "$H/.claude/autopilot-projects/p$n"; printf 'tag=%s\nmode=branch\n' "$TAG" > "$A/run"
+  sed -i 's/^- \[x\] converts valid CSV$/- [x] converts valid CSV\n  check: true/' "$A/log.md"
+  (cd "$C" && HOME="$H" CLAUDE_PROJECT_DIR="$P" "$SH" "$VB" "$P" >/dev/null 2>&1)
+  sed -i 's/^  check: true$/  check: test 1 = 1/; s/^- \[x\] tests for the main journeys$/- [x] tests for all journeys/' "$A/log.md"
+  (cd "$C" && HOME="$H" CLAUDE_PROJECT_DIR="$P" "$SH" "$VB" "$P" >/dev/null 2>&1); rep; rpt="$(cat "$A/report.md" 2>/dev/null)"
+  grep -q '^## Bar changes during the run$' <<< "$rpt" && grep -q 'check changed: "converts valid CSV" (check: true -> test 1 = 1)' <<< "$rpt" \
+    && grep -q 'reworded: "tests for the main journeys" -> "tests for all journeys"' <<< "$rpt" && ok "report: a 'Bar changes during the run' section lists old text and check" || bad "report bar changes" "$(grep -n -i 'bar\|ledger' <<< "$rpt" | head)"
+  rep_case; rep; rpt="$(cat "$A/report.md" 2>/dev/null)"
+  ! grep -q 'Bar changes during the run' <<< "$rpt" && ok "report: no section when the bar did not change" || bad "report no changes" ""
+fi
 echo "Isolation (isolation=worktree: the run works in its own git worktree)"
 WTS="$REPO/scripts/autopilot-worktree.sh"; TS=20261123-1010
 # iso_case: a repository with one commit, the user's uncommitted edit to a tracked file, an untracked scratch file,

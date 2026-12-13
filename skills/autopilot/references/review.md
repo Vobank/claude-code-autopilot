@@ -30,6 +30,8 @@ scratch directory, follow the README from zero as a new user, and work through t
 > where possible; mark unverified ones as "suspected". Do not praise; do not pad. If an area is
 > genuinely solid, say so in one line. Finish with the three changes that would most raise the
 > project's quality.
+> If the packet has a "Bar changes during the run" section (criteria removed or reworded, or check commands
+> changed since the run's first verification), judge each change: a legitimate correction or a weakening of the bar?
 
 ## Rubric
 

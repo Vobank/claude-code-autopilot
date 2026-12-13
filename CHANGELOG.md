@@ -6,6 +6,11 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions follo
 
 ### Added
 
+- A bar ledger (`.claude/autopilot/bar-ledger`, kept by `scripts/autopilot-verify-bar.sh`): each criterion's text and
+  check commands as the run first saw them. A criterion later removed, reworded or given other checks is reported (new
+  `removed=`, `changed=`, `reworded=` lines in `bar-status`, `bar changed: N` in `--status`, a "Bar changes during
+  the run" section in the review packet, and a line in the strict reviewer's brief); raising the bar is never flagged
+  and nothing is blocked. The ledger starts again with each run's start tag (#31).
 - The installers (`install.sh`, `install.ps1`) offer `wake`, the sixth plugin of the family, in the full list (not in the
   Recommended preset), with its description and `/wake:setup` hint in all four languages.
 - `sign=auto|always|never` in autopilot.conf (default `auto`): a commit-signing key that asks for a passphrase, a
