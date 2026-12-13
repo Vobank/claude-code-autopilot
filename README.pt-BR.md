@@ -51,7 +51,7 @@ guiado ([install.sh / install.ps1](https://github.com/Vobank/claude-code-autopil
 Depois do primeiro `enable autopilot`, execute `/autopilot:doctor`: ele verifica se os dados de limite e o hook Stop estão configurados e indica uma correção para cada problema. Um aviso de que ainda não há dados de limite é normal até a linha de status rodar uma vez.
 
 **Requisitos:** Claude Code com suporte a plugins, bash (no Windows: [Git for Windows](https://git-scm.com/download/win)),
-git para o ponto de reversão e um login claude.ai Pro ou Max para as regras de limite. Windows, Linux e macOS. A sessão principal roda no Opus (Sonnet e Haiku funcionam, pior); no Fable ou Mythos ele não inicia — troque com `/model opus`.
+git para o ponto de reversão, Python 3 (o início o usa para registrar a linha de status que anota seus limites e para definir o teto de bloqueios; sem ele os limites não são aplicados) e um login claude.ai Pro ou Max para as regras de limite. Windows, Linux e macOS. A sessão principal roda no Opus (Sonnet e Haiku funcionam, pior); no Fable ou Mythos ele não inicia — troque com `/model opus`.
 
 **Atualização a partir da 2.2.x:** a primeira inicialização em um projeto que você já usou é recusada uma vez. O Autopilot guarda o
 estado antigo de lado e imprime um comando que o coloca de volta.

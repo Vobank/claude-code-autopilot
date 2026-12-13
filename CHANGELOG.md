@@ -28,6 +28,10 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions follo
 
 ### Changed
 
+- `autopilot-start.sh` without a working Python 3 still starts but now says plainly that the subscription limits are not
+  enforced and the block cap is not raised (the README lists Python 3 as a requirement).
+- `autopilot-doctor.sh` checks for Python 3 (a problem when there is also no limit data) and reads the numbers in
+  `autopilot.conf` exactly as the Stop hook does (`70%`, `070`, `7 0`, empty), reporting the value the hook will use.
 - The marketplace installs fresh-web 0.1.2 (same code as 0.1.1, whose release did not publish; 0.1.2 also ships the
   MCPB bundle for Claude Desktop).
 - Start: a project that is the home directory, a filesystem root or a parent of the home directory is refused with

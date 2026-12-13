@@ -51,7 +51,7 @@ Claude Code에서:
 처음 `enable autopilot`을 실행한 뒤 `/autopilot:doctor`를 실행하세요. 사용량 한도 데이터와 Stop 훅이 설정되었는지 확인하고 문제마다 해결 방법을 알려 줍니다. 상태 표시줄이 한 번 실행되기 전까지는 한도 데이터가 아직 없다는 경고가 나와도 정상입니다.
 
 **요구 사항:** 플러그인을 지원하는 Claude Code, bash(Windows에서는 [Git for Windows](https://git-scm.com/download/win)),
-롤백 지점을 위한 git, 한도 규칙을 위한 claude.ai Pro 또는 Max 로그인. Windows, Linux, macOS에서 동작합니다. 메인 세션은 Opus에서 실행합니다(Sonnet과 Haiku도 되지만 덜 좋습니다). Fable이나 Mythos에서는 시작하지 않으니 `/model opus`로 바꾸세요.
+롤백 지점을 위한 git, Python 3(시작할 때 한도를 기록하는 상태 표시줄을 등록하고 차단 상한을 설정하는 데 사용하며, 없으면 한도가 적용되지 않습니다), 한도 규칙을 위한 claude.ai Pro 또는 Max 로그인. Windows, Linux, macOS에서 동작합니다. 메인 세션은 Opus에서 실행합니다(Sonnet과 Haiku도 되지만 덜 좋습니다). Fable이나 Mythos에서는 시작하지 않으니 `/model opus`로 바꾸세요.
 
 **2.2.x에서 업그레이드:** 이전에 실행한 적 있는 프로젝트에서의 첫 시작은 한 번 거부됩니다. Autopilot은 이전 상태를
 따로 치워 두고, 그것을 되돌리는 명령 하나를 출력합니다.

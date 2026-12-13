@@ -51,7 +51,7 @@ Claude Code で:
 最初に `enable autopilot` を実行したあと、`/autopilot:doctor` を実行してください。上限データと Stop フックが設定されているかを確認し、問題ごとに修正方法を示します。ステータスラインが一度実行されるまでは、上限データがまだないという警告が出ても正常です。
 
 **必要なもの:** プラグインに対応した Claude Code、bash(Windows では [Git for Windows](https://git-scm.com/download/win))、
-ロールバック地点のための git、上限ルールのための claude.ai の Pro または Max のログイン。Windows、Linux、macOS に対応しています。メインセッションは Opus で動かします(Sonnet と Haiku でも動きますが劣ります)。Fable や Mythos では起動しません。`/model opus` で切り替えてください。
+ロールバック地点のための git、Python 3(開始時に、上限を記録するステータスラインの登録とブロック上限の設定に使います。なければ上限は適用されません)、上限ルールのための claude.ai の Pro または Max のログイン。Windows、Linux、macOS に対応しています。メインセッションは Opus で動かします(Sonnet と Haiku でも動きますが劣ります)。Fable や Mythos では起動しません。`/model opus` で切り替えてください。
 
 **2.2.x からのアップグレード:** 以前に実行したことのあるプロジェクトでの最初の起動は、一度だけ拒否されます。Autopilot は古い状態を
 別の場所に退避し、それを元に戻すコマンドを 1 つ表示します。

@@ -55,7 +55,7 @@ available ([install.sh / install.ps1](https://github.com/Vobank/claude-code-auto
 After your first `enable autopilot`, run `/autopilot:doctor`: it checks that the limit data and the Stop hook are set up and names a fix for each problem. A warning that there is no limit data yet is normal until the status line has run once.
 
 **Requirements:** Claude Code with plugin support, bash (on Windows: [Git for Windows](https://git-scm.com/download/win)),
-git for the rollback point, and a claude.ai Pro or Max login for the limit rules. Windows, Linux and macOS. The main
+git for the rollback point, Python 3 (the start uses it to register the status line that records your limits and to set the block cap; without it the limits are not enforced), and a claude.ai Pro or Max login for the limit rules. Windows, Linux and macOS. The main
 session runs on Opus (Sonnet and Haiku work, less well); it does not start on Fable or Mythos — switch with `/model opus`.
 
 **Upgrading from 2.2.x:** the first start in a project you ran before is refused once. Autopilot sets the old state aside

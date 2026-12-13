@@ -419,6 +419,29 @@ if [ -n "$PY" ]; then
   chmod 644 "$P/.claude/settings.local.json" 2>/dev/null
 fi
 
+# Python is a hidden requirement of the plugin-install chores: without it the status line is not registered (no limit data),
+# the block cap is not set. The start still runs, but says so plainly in a tell line.
+nopy_path() {   # PATH without any folder that holds python, python3 or py
+  local d out="" IFS=:
+  for d in $PATH; do
+    [ -e "$d/python" ] || [ -e "$d/python.exe" ] || [ -e "$d/python3" ] || [ -e "$d/python3.exe" ] || [ -e "$d/py" ] || [ -e "$d/py.exe" ] || out="${out:+$out:}$d"
+  done
+  printf '%s' "$out"
+}
+NOPY="$(nopy_path)"
+if PATH="$NOPY" python -c 1 >/dev/null 2>&1 || PATH="$NOPY" python3 -c 1 >/dev/null 2>&1; then ok "no-python start cases (skipped: could not hide python)"
+else
+  scase; grepo; PLUG="$REPO"; PATH="$NOPY" st
+  want "no Python: the start still STARTS" 0 STARTED
+  okif "no Python: the tell line says limits are NOT enforced and the block cap is not raised" 'printf "%s" "$SOUT" | grep -q "^tell user: Python 3 is missing.*limits.*NOT enforced.*block cap"'
+  okif "no Python: settings were not touched" '[ ! -e "$CF/settings.json" ] && [ ! -e "$P/.claude/settings.local.json" ]'
+  scase; grepo; PLUG="$REPO"; mkdir -p "$P/.claude"
+  printf '{"statusLine":{"type":"command","command":"bash \\"$HOME/.claude/hooks/autopilot-statusline.sh\\""}}\n' > "$CF/settings.json"
+  printf '{"env":{"CLAUDE_CODE_STOP_HOOK_BLOCK_CAP":"1000"}}\n' > "$P/.claude/settings.local.json"; PATH="$NOPY" st
+  want "no Python but both settings done by hand: STARTED" 0 STARTED
+  okif "no Python but both settings done by hand: no warning" '! printf "%s" "$SOUT" | grep -q "Python 3 is missing"'
+fi
+
 # 17. review round 2: each case below failed on the first review-fixed version of the script
 tracked_all() { local f; for f in "$@"; do g ls-files | grep -qxF -- "$f" || return 1; done; return 0; }
 tracked_none() { local f; for f in "$@"; do g ls-files | grep -qxF -- "$f" && return 1; done; return 0; }
