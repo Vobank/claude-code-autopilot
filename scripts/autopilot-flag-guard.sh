@@ -93,11 +93,25 @@ t=""
 # too. Seen in the Arena (10.12.2026): a reviewer subagent ran `taskkill //F //IM python.exe` to clean up its test
 # servers and killed every Python process on the machine. Denied: taskkill with /IM, pkill, killall, Stop-Process by
 # -Name or fed from Get-Process (no -Id), wmic process ... delete/terminate. Stopping by PID stays allowed.
-lcmd="$(printf '%s' "$cmd" | tr 'A-Z' 'a-z')"
+# Heredoc bodies are data here as in the flag guard below (a CHANGELOG line written through cat <<EOF that quotes
+# `wmic process ... delete` was denied as a kill): newlines (JSON \n) to $N, each body cut, then back.
+pg="${cmd//"$bs"n/$N}"
+k=0; while [ "$k" -lt 8 ] && [[ $pg == *"$N "* ]]; do k=$((k + 1)); pg=${pg//"$N "/$N}; done
+re="(^|[^<])<<-?[[:space:]]*[$sq$dq$Q$B]?([A-Za-z_][A-Za-z0-9_]*)[$sq$dq$Q]?"; k=0
+while [ "$k" -lt 8 ] && [[ $pg =~ $re ]]; do
+  k=$((k + 1)); w="${BASH_REMATCH[0]}"; c="${BASH_REMATCH[2]}"
+  pre="${pg%%"$w"*}"; t="${pg:${#pre}+${#w}}"; pre="$pre${BASH_REMATCH[1]} "
+  l1="${t%%"$N"*}"; [ "$l1" != "$t" ] || { pg="$pre$t"; continue; }
+  t="${t:${#l1}}$N"; c2="${t%%"$N$c$N"*}"
+  if [ "$c2" != "$t" ]; then t="${t:${#c2}+${#c}+1}"; else t=""; fi
+  pg="$pre$l1$t"
+done
+pg=${pg//"$N"/"$bs"n}
+lcmd="$(printf '%s' "$pg" | tr 'A-Z' 'a-z')"; pg=""
 # at a command position: the start, or after ; & | ( ` or a JSON-escaped newline; sudo/command/exec/cmd /c may precede
 cpos='(^|[&;|(`]|\\n|cmd(\.exe)?[[:space:]]+/c)[[:space:]]*((sudo|command|exec|start)[[:space:]]+)?'
 kre="${cpos}(pkill|killall)([[:space:]]|\$)"; tre="${cpos}taskkill(\.exe)?[^&;|]*[[:space:]](/|//|-)im([[:space:]:\"']|\$)"
-wre='wmic.*process.*(delete|terminate)'
+wre="${cpos}wmic(\.exe)?[^&;|]*[[:space:]]process[^&;|]*[[:space:]](delete|terminate)"   # at a command position, as the others
 nre='(stop-process|spps|(^|[^a-z0-9_.-])kill)[^|&;]*[[:space:]]-(process)?name([[:space:]:]|$)'
 gre='(get-process|(^|[^a-z0-9_.-])(gps|ps))([^|&;]*)[|][^&;]*(stop-process|spps|(^|[^a-z0-9_.-])kill)'
 pkdeny=0

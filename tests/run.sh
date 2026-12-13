@@ -688,6 +688,8 @@ expect "limit data 20 min old: keeps working" continue "$ON"
 case "$OUT" in *"last refreshed 20 min ago"*"threshold may already be crossed"*) ok "stale limit data (20 min) is said in the reason" ;; *) bad "stale limit note" "$OUT" ;; esac
 new_case; printf 'five_pct=10\nfive_reset=%s\n' $((NOW + 60)) > "$H/.claude/autopilot-usage"; hook
 case "$OUT" in *"last refreshed an unknown time ago"*) ok "limit data without updated= counts as stale" ;; *) bad "no updated= note" "$OUT" ;; esac
+new_case; usage 45 3600 30 432000; sed "s/^updated=.*/updated=$(($(date +%s) + 86400))/" "$H/.claude/autopilot-usage" > "$C/u" && mv "$C/u" "$H/.claude/autopilot-usage"; hook
+case "$OUT" in *"last refreshed an unknown time ago"*) ok "limit data stamped a day ahead counts as stale" ;; *) bad "future updated= note" "$OUT" ;; esac
 new_case; printf 'five_hour_limit=0\nweekly_limit=0\n' > "$H/.claude/autopilot.conf"; hook
 case "$OUT" in *"subscription-limit data"*) bad "limit note with rules off" "$OUT" ;; *) ok "both limit rules off: no limit-data warning" ;; esac
 new_case; printf 'five_pct=abc\nfive_reset=%s\n' $((NOW + 60)) > "$H/.claude/autopilot-usage"; hook
@@ -5101,6 +5103,10 @@ r="$(gall deny PowerShell 'Stop-Process -Name python' 'Get-Process python | Stop
 [ -z "$r" ] && ok "process guard: PowerShell Stop-Process by name or from Get-Process is denied" || bad "process guard ps" "allowed:$r"
 r="$(gall allow Bash 'taskkill /T /F /PID 1234' 'kill 1234' 'kill -9 $pid' 'echo killall' 'git log --grep pkill')$(gall allow PowerShell 'Stop-Process -Id 1234' 'Get-Process -Id 5 | Stop-Process')"
 [ -z "$r" ] && ok "process guard: stopping by PID and mere mentions are allowed" || bad "process guard allow" "denied:$r"
+r="$(gall allow Bash 'cat >> CHANGELOG.md <<'"'"'EOF'"'"'\n- denies `taskkill /IM`, `pkill`, `wmic process … delete`\nEOF' 'python - <<EOF\nprint(\"pkill x; Get-Process | Stop-Process\")\nEOF\nls' 'git commit -m \"guard: wmic process delete is denied\"')"
+[ -z "$r" ] && ok "process guard: heredoc bodies and a commit message that quote a kill are allowed" || bad "process guard false deny" "denied:$r"
+r="$(gall deny Bash 'cat > x <<EOF\ndata\nEOF\npkill node' 'wmic.exe process where name=x call terminate')"
+[ -z "$r" ] && ok "process guard: a kill after a heredoc, wmic … call terminate are still denied" || bad "process guard after heredoc" "allowed:$r"
 case "$(grun Bash 'pkill node')" in *"Stop only what you started, by its PID"*) ok "process guard: the reason says to stop one's own processes by PID" ;; *) bad "process guard reason" "missing" ;; esac
 rm -f "$gp/.claude/autopilot/on"; gallow Bash 'pkill node' && ok "process guard: silent when autopilot is off" || bad "process guard off" "denied"
 printf 'session=s1\nnonce=abcdefghijkl\n' > "$gp/.claude/autopilot/on"
