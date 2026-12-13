@@ -72,6 +72,11 @@ Segui un'esecuzione dal telefono con l'[app per telefono](remote/README.md), opp
 
 Consenti i comandi di routine o cambia la modalità dei permessi (Shift+Tab), altrimenti autopilot resta in attesa delle tue approvazioni. Le esecuzioni lunghe consumano molti token: per questo ci sono le regole sui limiti. Per rimuoverlo: [Uninstall](docs/guide.md#uninstall).
 
+## FAQ
+
+**Cosa fa quando un test continua a fallire?**
+Prova un approccio diverso e annulla ciò che non è servito. Dopo 3 tentativi falliti registra la voce sotto "Stuck" con il motivo e passa ad altro lavoro. Non indebolisce né elimina mai un test o un controllo di qualità per ottenere il verde. Le voci bloccate compaiono nel log e nel rapporto finale. Se non progredisce per diversi stop di fila (`idle_limit`, 3 per impostazione predefinita), l'hook Stop spegne l'autopilot.
+
 ## Documentazione
 
 - [Guida](docs/guide.md) (in inglese): configurazione, limiti, lezioni, sicurezza, risoluzione dei problemi, disinstallazione, sviluppo

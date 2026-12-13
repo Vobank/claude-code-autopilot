@@ -78,6 +78,11 @@ Follow a run from your phone with the [phone app](remote/README.md), or next to 
 Allow routine commands or switch the permission mode (Shift+Tab), or autopilot waits for your approvals. Long runs
 use a lot of tokens: the limit rules exist for that. To remove it: [Uninstall](docs/guide.md#uninstall).
 
+## FAQ
+
+**What does it do when a test keeps failing?**
+It tries a different approach and reverts whatever did not help. After 3 failed attempts it records the item under "Stuck" with the reason and moves on to other work. It never weakens or deletes a test or a quality gate to get green. Stuck items appear in the log and in the final report. If it makes no progress for several stops in a row (`idle_limit`, default 3), the Stop hook switches autopilot off.
+
 ## Documentation
 
 - [Guide](docs/guide.md): configuration, limits, lessons, safety, troubleshooting, uninstall, development

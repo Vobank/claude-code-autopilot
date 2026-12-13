@@ -72,6 +72,11 @@ Sigue una ejecución desde el móvil con la [app móvil](remote/README.md), o ju
 
 Permite los comandos habituales o cambia el modo de permisos (Shift+Tab); si no, autopilot esperará tus aprobaciones. Las ejecuciones largas consumen muchos tokens: para eso están las reglas de límites. Para quitarlo: [Uninstall](docs/guide.md#uninstall).
 
+## FAQ
+
+**¿Qué hace cuando una prueba sigue fallando?**
+Prueba otro enfoque y revierte lo que no ayudó. Tras 3 intentos fallidos anota el elemento en "Stuck" con el motivo y pasa a otro trabajo. Nunca debilita ni elimina una prueba o una puerta de calidad para ponerse en verde. Los elementos atascados aparecen en el registro y en el informe final. Si no avanza durante varias paradas seguidas (`idle_limit`, 3 por defecto), el hook Stop apaga el autopilot.
+
 ## Documentación
 
 - [Guía](docs/guide.md) (en inglés): configuración, límites, lecciones, seguridad, resolución de problemas, desinstalación, desarrollo

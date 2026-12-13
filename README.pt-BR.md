@@ -72,6 +72,11 @@ Acompanhe uma execução pelo celular com o [app de celular](remote/README.md), 
 
 Permita os comandos de rotina ou mude o modo de permissões (Shift+Tab); caso contrário, o autopilot fica esperando suas aprovações. Execuções longas consomem muitos tokens: é para isso que existem as regras de limite. Para remover: [Uninstall](docs/guide.md#uninstall).
 
+## FAQ
+
+**O que ele faz quando um teste continua falhando?**
+Tenta outra abordagem e reverte o que não ajudou. Após 3 tentativas fracassadas, registra o item em "Stuck" com o motivo e segue para outro trabalho. Nunca enfraquece nem apaga um teste ou uma barreira de qualidade para ficar verde. Os itens travados aparecem no log e no relatório final. Se não avançar durante várias paradas seguidas (`idle_limit`, padrão 3), o hook Stop desliga o autopilot.
+
 ## Documentação
 
 - [Guia](docs/guide.md) (em inglês): configuração, limites, lições, segurança, solução de problemas, desinstalação, desenvolvimento

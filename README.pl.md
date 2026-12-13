@@ -72,6 +72,11 @@ stary stan na bok i wypisuje jedno polecenie, które go przywraca.
 
 Zezwól na rutynowe polecenia lub przełącz tryb uprawnień (Shift+Tab), inaczej autopilot będzie czekał na Twoje zatwierdzenia. Długie przebiegi zużywają dużo tokenów: do tego służą reguły limitów. Usuwanie: [Uninstall](docs/guide.md#uninstall).
 
+## FAQ
+
+**Co robi, gdy test wciąż nie przechodzi?**
+Próbuje innego podejścia i cofa to, co nie pomogło. Po 3 nieudanych próbach zapisuje pozycję w sekcji "Stuck" wraz z powodem i przechodzi do innej pracy. Nigdy nie osłabia ani nie usuwa testu czy bramki jakości, żeby uzyskać zielony wynik. Zablokowane pozycje trafiają do dziennika i raportu końcowego. Jeśli przez kilka kolejnych zatrzymań nie ma postępu (`idle_limit`, domyślnie 3), hook Stop wyłącza autopilota.
+
 ## Dokumentacja
 
 - [Przewodnik](docs/guide.md) (po angielsku): konfiguracja, limity, lekcje, bezpieczeństwo, rozwiązywanie problemów, odinstalowanie, rozwój

@@ -72,6 +72,11 @@ Verfolge einen Lauf auf dem Handy mit der [Handy-App](remote/README.md) oder neb
 
 Erlaube Routinebefehle oder wechsle den Berechtigungsmodus (Shift+Tab), sonst wartet Autopilot auf deine Bestätigungen. Lange Läufe verbrauchen viele Tokens: Dafür gibt es die Limit-Regeln. Entfernen: [Uninstall](docs/guide.md#uninstall).
 
+## FAQ
+
+**Was passiert, wenn ein Test immer wieder fehlschlägt?**
+Es versucht einen anderen Ansatz und macht zurück, was nicht geholfen hat. Nach 3 gescheiterten Versuchen trägt es den Punkt mit dem Grund unter "Stuck" ein und arbeitet an anderem weiter. Es schwächt oder löscht nie einen Test oder ein Qualitätstor, nur um grün zu werden. Steckengebliebene Punkte stehen im Protokoll und im Abschlussbericht. Kommt es mehrere Stopps in Folge nicht voran (`idle_limit`, Standard 3), schaltet der Stop-Hook den Autopiloten ab.
+
 ## Dokumentation
 
 - [Guide](docs/guide.md) (Englisch): Konfiguration, Limits, Lessons, Sicherheit, Fehlerbehebung, Deinstallation, Entwicklung

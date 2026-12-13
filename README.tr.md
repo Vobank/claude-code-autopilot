@@ -72,6 +72,11 @@ Bir çalıştırmayı [telefon uygulaması](remote/README.md) ile telefonunuzdan
 
 Rutin komutlara izin verin veya izin modunu değiştirin (Shift+Tab); aksi halde autopilot onaylarınızı bekler. Uzun çalışmalar çok token harcar: limit kuralları bunun için var. Kaldırmak için: [Uninstall](docs/guide.md#uninstall).
 
+## SSS
+
+**Bir test sürekli başarısız olursa ne yapar?**
+Farklı bir yaklaşım dener ve işe yaramayanı geri alır. 3 başarısız denemeden sonra maddeyi nedeniyle birlikte "Stuck" altına kaydeder ve başka işe geçer. Yeşil almak için hiçbir testi ya da kalite kapısını zayıflatmaz veya silmez. Takılan maddeler günlükte ve son raporda görünür. Art arda birkaç durmada ilerleme olmazsa (`idle_limit`, varsayılan 3), Stop kancası otomatik pilotu kapatır.
+
 ## Belgeler
 
 - [Kılavuz](docs/guide.md) (İngilizce): yapılandırma, sınırlar, dersler, güvenlik, sorun giderme, kaldırma, geliştirme

@@ -72,6 +72,11 @@ Autopilot is on. To pause: Esc， then "stop". To switch off: "turn off autopilo
 
 请允许常规命令或切换权限模式（Shift+Tab），否则 autopilot 会一直等待你的确认。长时间运行会消耗大量 token：这正是限额规则的用途。卸载方法：[Uninstall](docs/guide.md#uninstall)。
 
+## 常见问题
+
+**测试一直失败时它会怎么做?**
+它会换一种方法,并撤销没有帮助的改动。失败 3 次后,它把该项连同原因记入 "Stuck",然后转去做其他工作。它绝不会为了变绿而削弱或删除测试或质量关卡。卡住的项目会出现在日志和最终报告中。如果连续多次停止都没有进展(`idle_limit`,默认 3),Stop 钩子会关闭自动驾驶。
+
 ## 文档
 
 - [指南](docs/guide.md)（英文）：配置、额度、经验教训、安全、故障排查、卸载、开发

@@ -72,6 +72,11 @@ Suivez une exécution depuis votre téléphone avec l'[application mobile](remot
 
 Autorisez les commandes courantes ou changez de mode d'autorisation (Shift+Tab), sinon autopilot attend vos validations. Les longues exécutions consomment beaucoup de tokens : c'est le rôle des règles de limites. Pour le retirer : [Uninstall](docs/guide.md#uninstall).
 
+## FAQ
+
+**Que fait-il quand un test échoue sans cesse ?**
+Il essaie une autre approche et annule ce qui n'a pas aidé. Après 3 tentatives ratées, il note l'élément sous « Stuck » avec la raison et passe à autre chose. Il n'affaiblit ni ne supprime jamais un test ou un contrôle qualité pour passer au vert. Les éléments bloqués figurent dans le journal et dans le rapport final. S'il ne progresse pas pendant plusieurs arrêts de suite (`idle_limit`, 3 par défaut), le hook Stop éteint l'autopilot.
+
 ## Documentation
 
 - [Guide](docs/guide.md) (en anglais) : configuration, limites, leçons, sécurité, dépannage, désinstallation, développement
