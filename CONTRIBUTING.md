@@ -26,4 +26,4 @@ after.
 
 ## Releases
 Bump the version in `.claude-plugin/plugin.json`, `skills/autopilot/SKILL.md`, both script headers and
-`CHANGELOG.md` (tests enforce they agree), then `git tag vX.Y.Z && git push --tags`.
+`CHANGELOG.md` (tests enforce they agree), then `git tag vX.Y.Z && git push origin vX.Y.Z` (push only that tag: `--tags` would also publish the local `autopilot-start-*` rollback tags).
