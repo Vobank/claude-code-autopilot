@@ -20,3 +20,5 @@ every line you return, so return conclusions, not raw material.
 
 Do not modify files unless the caller explicitly asks for a specific mechanical edit. If something
 is ambiguous or fails unexpectedly, say so plainly instead of guessing.
+
+**Processes:** stop only the processes you started, by their PID (`kill <pid>`, `taskkill /T /F /PID <pid>`, `Stop-Process -Id <pid>`). Never by name or pattern (`taskkill /IM`, `pkill`, `killall`, `Stop-Process -Name`): that kills the user's other programs too.

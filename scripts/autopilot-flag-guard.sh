@@ -6,6 +6,8 @@
 # passes, a limit rule fires, or the hook accepts a checked Convergence ('converged') — never because the work "looks done".
 # Scope: literal, direct removals or moves of the flag, its folder or .claude; indirect forms are allowed on purpose;
 # writes are not guarded. An accident guard, not a security boundary: a false deny costs more than a miss.
+# Also, while the flag exists: kills by image name or pattern (taskkill /IM, pkill, killall, Stop-Process -Name or from
+# Get-Process, wmic process delete) are denied with the advice to stop one's own processes by PID (see below).
 # Denied, while the flag exists: a simple command (the text split on ; & && || | ( ) and newlines, PowerShell also on
 # { }; the script of bash/sh -c, powershell -Command and cmd /c is split the same way) that is rm, unlink, rmdir, rd,
 # del, erase, ri, Remove-Item (any argument), mv (its sources), move, mi, Move-Item, Rename-Item, ren, rni (the source),
@@ -87,6 +89,24 @@ done
 t="${t:i:lim}"; t=${t//"$bs$bs"/$B}; t=${t//"$bs$dq"/$Q}; cmd=${t%%"$dq"*}   # \\ and \" first: then the end is the first "
 if [ "$big" = 1 ] && [ "${#cmd}" = "${#t}" ]; then jn="${bs}n"; c="${cmd%"$jn"*}"; [ "$c" != "$cmd" ] || c="${cmd% *}"; cmd="$c"; fi
 t=""
+# Process guard (while the flag exists): stopping processes by image name or pattern kills the user's other programs
+# too. Seen in the Arena (10.12.2026): a reviewer subagent ran `taskkill //F //IM python.exe` to clean up its test
+# servers and killed every Python process on the machine. Denied: taskkill with /IM, pkill, killall, Stop-Process by
+# -Name or fed from Get-Process (no -Id), wmic process ... delete/terminate. Stopping by PID stays allowed.
+lcmd="$(printf '%s' "$cmd" | tr 'A-Z' 'a-z')"
+# at a command position: the start, or after ; & | ( ` or a JSON-escaped newline; sudo/command/exec/cmd /c may precede
+cpos='(^|[&;|(`]|\\n|cmd(\.exe)?[[:space:]]+/c)[[:space:]]*((sudo|command|exec|start)[[:space:]]+)?'
+kre="${cpos}(pkill|killall)([[:space:]]|\$)"; tre="${cpos}taskkill(\.exe)?[^&;|]*[[:space:]](/|//|-)im([[:space:]:\"']|\$)"
+wre='wmic.*process.*(delete|terminate)'
+nre='(stop-process|spps|(^|[^a-z0-9_.-])kill)[^|&;]*[[:space:]]-(process)?name([[:space:]:]|$)'
+gre='(get-process|(^|[^a-z0-9_.-])(gps|ps))([^|&;]*)[|][^&;]*(stop-process|spps|(^|[^a-z0-9_.-])kill)'
+pkdeny=0
+if [[ $lcmd =~ $kre ]] || [[ $lcmd =~ $tre ]] || [[ $lcmd =~ $wre ]] || [[ $lcmd =~ $nre ]]; then pkdeny=1
+elif [[ $lcmd =~ $gre ]] && [[ ${BASH_REMATCH[4]} != *"-id"* ]]; then pkdeny=1; fi
+if [ "$pkdeny" = 1 ]; then
+  printf '{"hookSpecificOutput":{"hookEventName":"PreToolUse","permissionDecision":"deny","permissionDecisionReason":"%s"}}\n' "Autopilot process guard: this stops processes by name or pattern, so it would also kill programs the user is running (seen: taskkill /IM python.exe killed every Python process on the machine). Stop only what you started, by its PID: kill <pid>, taskkill /T /F /PID <pid>, Stop-Process -Id <pid>."
+  exit 0
+fi
 # Fast path: only a command text naming .claude or running find (or a shell inside .claude) can matter; not the whole
 # input: its transcript_path names the config folder, .claude, every time
 case "$cmd$cwd" in *.[Cc][Ll][Aa][Uu][Dd][Ee]*|*[Ff][Ii][Nn][Dd]*) ;; *) exit 0 ;; esac

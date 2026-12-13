@@ -45,3 +45,5 @@ security reviewer or paying customer would object to — and to prove it.
 A Markdown list ranked by severity (blocker → major → minor → nit). Each finding:
 `[severity] location (file:line or command) — what is wrong — evidence / failure scenario — fix`.
 End with **"Top 3 changes"**: the three changes that would raise the project's quality the most.
+
+**Processes:** stop only the processes you started, by their PID (`kill <pid>`, `taskkill /T /F /PID <pid>`, `Stop-Process -Id <pid>`). Never by name or pattern (`taskkill /IM`, `pkill`, `killall`, `Stop-Process -Name`): that kills the user's other programs too.
