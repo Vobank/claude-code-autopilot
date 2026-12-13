@@ -5,9 +5,9 @@ Standard library only. Talks to GitHub through the GitHub CLI (`gh api`, REST on
 GraphQL is unavailable). Works on Windows, macOS and Linux. State lives in ~/.good-shark (or $GOOD_SHARK_HOME).
 
   init                          create the workspace; detect the GitHub user and their languages
-  scan [--lang L ...]           find small, active projects that have help-wanted / good-first issues
+  scan [--lang L ...]           find small, active projects where people asked for help recently
   vet OWNER/REPO                one verdict: basics, maintainer response time, contribution rules
-  issues OWNER/REPO             open, unassigned issues worth a look
+  issues OWNER/REPO [--days N]  recent (default 30 days), open, unassigned issues worth a look
   dupes OWNER/REPO N            is issue N already claimed, assigned or fixed by an open PR?
   followups                     our open PRs and threads: what needs an answer, a fix, a ping, or nothing
   progress                      Pull Shark / Galaxy Brain progress and merge rate
@@ -33,7 +33,7 @@ from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 from urllib.parse import quote, urlencode
 
-VERSION = "1.1.0"
+VERSION = "1.2.0"
 MAINTAINER = {"OWNER", "MEMBER", "COLLABORATOR"}
 EXTERNAL = {"CONTRIBUTOR", "FIRST_TIME_CONTRIBUTOR", "FIRST_TIMER", "NONE", "MANNEQUIN"}
 PULL_SHARK = (2, 16, 128, 1024)
@@ -601,13 +601,18 @@ def is_list_repo(r: dict) -> bool:
     return name.startswith("awesome") or bool(topics & {"awesome", "awesome-list", "list", "curated-list"})
 
 
-def score_repo(stars: int, days_since_push: float, committers: int | None, has_license: bool) -> int:
+def score_repo(stars: int, days_since_push: float, committers: int | None, has_license: bool | None,
+               recent_help: int = 0) -> int:
+    """Higher is better. recent_help: how many people asked for help there recently (the strongest signal)."""
     score = 0
     score += 3 if days_since_push <= 7 else 2 if days_since_push <= 14 else 1 if days_since_push <= 30 else -5
     if committers is not None:
         score += 3 if 1 <= committers <= 3 else 1 if committers <= 6 else 0
     score += 1 if 20 <= (stars or 0) <= 2000 else 0
-    score += 1 if has_license else -5
+    if has_license is not None:
+        score += 1 if has_license else -5
+    if recent_help:
+        score += min(4, 2 + recent_help)
     return score
 
 
@@ -914,6 +919,32 @@ def cmd_init(args) -> int:
     return 0
 
 
+def parse_range(text: str) -> tuple:
+    m = re.match(r"^\s*(\d*|\*)\s*\.\.\s*(\d*|\*)\s*$", text or "")
+    if not m:
+        return (None, None)
+    lo, hi = m.group(1), m.group(2)
+    return (int(lo) if lo.isdigit() else None, int(hi) if hi.isdigit() else None)
+
+
+def group_help_issues(items: list[dict], me: str | None, moment: datetime) -> dict:
+    """Recent, unassigned help requests grouped by repository: count, newest age, a few examples."""
+    out: dict[str, dict] = {}
+    for it in items:
+        if "pull_request" in it or it.get("assignees"):
+            continue
+        repo = repo_of(it)
+        if not repo or (me and repo.split("/")[0].lower() == me.lower()):
+            continue
+        d = out.setdefault(repo, {"recent_help": 0, "newest_days": None, "examples": []})
+        d["recent_help"] += 1
+        age = days_between(ts(it["created_at"]), moment)
+        d["newest_days"] = age if d["newest_days"] is None else min(d["newest_days"], age)
+        if len(d["examples"]) < 3:
+            d["examples"].append(f"#{it['number']} {(it.get('title') or '')[:70]} ({age:.0f}d)")
+    return out
+
+
 def cmd_scan(args) -> int:
     me = None
     try:
@@ -929,54 +960,91 @@ def cmd_scan(args) -> int:
                 langs = [x.strip() for x in m.group(1).split(",")
                          if x.strip() and x.strip() not in NOT_SCAN_LANGS][:2]
     langs = langs or ["Python"]
-    since = (date.today() - timedelta(days=args.days)).isoformat()
+    moment = now_utc()
+    pushed_since = (date.today() - timedelta(days=args.days)).isoformat()
+    asked_since = (date.today() - timedelta(days=args.asked_days)).isoformat()
+    lo, hi = parse_range(args.stars)
     seen_text = ""
     for name in ("CANDIDATES.md", "LOG.md"):
         f = home() / name
         if f.exists():
             seen_text += f.read_text(encoding="utf-8").lower()
-    repos: dict[str, dict] = {}
+
+    # 1. People who asked for help recently: open, unassigned "help wanted" and bug issues opened in the window.
+    asked: list[dict] = []
     for lang in langs:
-        for extra in ("help-wanted-issues:>0", "good-first-issues:>0"):
-            q = f"language:{lang} stars:{args.stars} pushed:>={since} archived:false is:public {extra} {args.query}"
-            data = gh_json("search/repositories", {"q": q.strip(), "sort": "updated", "order": "desc",
-                                                    "per_page": 40}) or {}
-            for r in data.get("items", []):
-                if r.get("fork") or (me and r["owner"]["login"].lower() == me.lower()) or is_list_repo(r):
-                    continue
-                if not args.include_seen and r["full_name"].lower() in seen_text:
-                    continue
-                repos.setdefault(r["full_name"], r)
-    moment = now_utc()
+        for label in ("help wanted", "bug"):
+            q = (f'is:issue is:open no:assignee archived:false label:"{label}" language:{lang} '
+                 f"created:>={asked_since} {args.query}")
+            data = gh_json("search/issues", {"q": q.strip(), "sort": "created", "order": "desc", "per_page": 50}) or {}
+            asked.extend(data.get("items", []))
+    help_by_repo = group_help_issues(asked, me, moment)
+
+    # 2. Small active repositories with labelled issues, to fill the list (no bonus without a recent request).
+    repos: dict[str, dict | None] = {name: None for name in help_by_repo}
+    for lang in langs:
+        q = (f"language:{lang} stars:{args.stars} pushed:>={pushed_since} archived:false is:public "
+             f"help-wanted-issues:>0 {args.query}")
+        data = gh_json("search/repositories", {"q": q.strip(), "sort": "updated", "order": "desc",
+                                                "per_page": 30}) or {}
+        for r in data.get("items", []):
+            repos.setdefault(r["full_name"], r)
+
     rows = []
-    for name, r in list(repos.items())[: args.limit * 2]:
+    ordered = sorted(repos, key=lambda n: -(help_by_repo.get(n) or {}).get("recent_help", 0))
+    for name in ordered:
+        if len(rows) >= args.limit * 2:
+            break
+        if not args.include_seen and name.lower() in seen_text:
+            continue
+        r = repos[name]
+        if r is None:
+            try:
+                r = gh_json(f"repos/{name}") or {}
+            except GhError:
+                r = {}
+        if r.get("fork") or r.get("archived") or (me and name.split("/")[0].lower() == me.lower()) \
+                or is_list_repo(r or {"name": name.split("/")[-1]}):
+            continue
+        stars = r.get("stargazers_count")
+        if stars is not None and ((lo is not None and stars < lo) or (hi is not None and stars > hi)):
+            continue
         committers = None
         try:
-            commits = gh_pages(f"repos/{name}/commits",
-                               {"since": iso(moment - timedelta(days=90))}, max_pages=1)
+            commits = gh_pages(f"repos/{name}/commits", {"since": iso(moment - timedelta(days=90))}, max_pages=1)
             committers = len(active_committers(commits))
         except GhError:
             pass
-        pushed = days_between(ts(r["pushed_at"]), moment)
-        lic = (r.get("license") or {}).get("spdx_id")
-        has_license = bool(lic and lic != "NOASSERTION")
-        rows.append({"repo": name, "score": score_repo(r.get("stargazers_count") or 0, pushed, committers, has_license),
-                     "stars": r.get("stargazers_count"), "pushed_days": round(pushed, 1), "committers_90d": committers,
-                     "license": lic, "language": r.get("language"), "description": (r.get("description") or "")[:90],
-                     "url": r.get("html_url")})
-    rows.sort(key=lambda x: (-x["score"], x["pushed_days"]))
+        pushed = days_between(ts(r["pushed_at"]), moment) if r.get("pushed_at") else None
+        lic = (r.get("license") or {}).get("spdx_id") if r else None
+        has_license = None if not r else bool(lic and lic != "NOASSERTION")
+        help_info = help_by_repo.get(name) or {"recent_help": 0, "newest_days": None, "examples": []}
+        rows.append({"repo": name, "score": score_repo(stars or 0, pushed if pushed is not None else 0, committers,
+                                                       has_license, help_info["recent_help"]),
+                     "stars": stars, "pushed_days": None if pushed is None else round(pushed, 1),
+                     "committers_90d": committers, "license": lic, "recent_help": help_info["recent_help"],
+                     "newest_request_days": None if help_info["newest_days"] is None
+                     else round(help_info["newest_days"]), "examples": help_info["examples"],
+                     "description": (r.get("description") or "")[:90], "url": f"https://github.com/{name}"})
+    rows.sort(key=lambda x: (-x["score"], x["newest_request_days"] if x["newest_request_days"] is not None else 999))
     rows = rows[: args.limit]
 
     def show(data):
         if not data:
-            print("nothing new found: try another --lang, a wider --stars range or --include-seen")
+            print("nothing new found: try another --lang, a wider --stars range, --asked-days 45 or --include-seen")
             return
-        print(f"{'score':>5}  {'stars':>5}  {'push':>5}  {'devs':>4}  repo")
+        print(f"{'score':>5}  {'stars':>5}  {'asked':>5}  {'devs':>4}  repo")
         for x in data:
             devs = "?" if x["committers_90d"] is None else str(x["committers_90d"])
-            print(f"{x['score']:>5}  {x['stars']:>5}  {x['pushed_days']:>4.0f}d  {devs:>4}  {x['repo']}  "
-                  f"[{x['license'] or 'no license'}] {x['description']}")
-        print("\nnext: gs.py vet OWNER/REPO for the top ones (devs = active committers in 90 days)")
+            stars = "?" if x["stars"] is None else str(x["stars"])
+            asked_txt = "-" if not x["recent_help"] else f"{x['recent_help']}x"
+            print(f"{x['score']:>5}  {stars:>5}  {asked_txt:>5}  {devs:>4}  {x['repo']}  "
+                  f"[{x['license'] or '?'}] {x['description']}")
+            for e in x["examples"]:
+                print(f"{'':>26}{e}")
+        print(f"\nasked = open, unassigned help-wanted / bug issues opened in the last {args.asked_days} days; "
+              "devs = active committers in 90 days")
+        print("next: gs.py vet OWNER/REPO for the top ones, then gs.py issues OWNER/REPO")
 
     emit(rows, args.json, show)
     return 0
@@ -1021,11 +1089,10 @@ def cmd_vet(args) -> int:
     return 0
 
 
-def cmd_issues(args) -> int:
-    repo = check_repo_arg(args.repo)
-    moment = now_utc()
-    items = gh_pages(f"repos/{repo}/issues", {"state": "open", "sort": "updated", "direction": "desc"}, max_pages=2)
-    rows = []
+def issue_rows(items: list[dict], moment: datetime, days: int) -> tuple:
+    """Open, unassigned issues opened within `days` (0 = any age), useful kinds first, newest first.
+    good-first-issue tasks are left to newcomers. Returns (rows, how many were too old, how many left to newcomers)."""
+    rows, too_old, newcomers = [], 0, 0
     for i in items:
         if "pull_request" in i or i.get("assignees"):
             continue
@@ -1033,26 +1100,40 @@ def cmd_issues(args) -> int:
         low = {l.lower() for l in labels}
         if low & SKIP_LABELS:
             continue
+        age = days_between(ts(i["created_at"]), moment)
+        if days and age > days:
+            too_old += 1
+            continue
+        if any("good first" in l or "beginner" in l or "first-timer" in l for l in low):
+            newcomers += 1
+            continue
         good = any(any(g in l for g in GOOD_LABELS) for l in low)
         rows.append({"number": i["number"], "title": i["title"][:100], "labels": labels, "comments": i["comments"],
-                     "age_days": round(days_between(ts(i["created_at"]), moment)),
-                     "updated_days": round(days_between(ts(i["updated_at"]), moment)), "url": i["html_url"],
-                     "good_first": any("good first" in l or "beginner" in l for l in low),
-                     "priority": 1 if good else 0, "author_association": i.get("author_association")})
-    rows.sort(key=lambda r: (-r["priority"], r["updated_days"]))
+                     "age_days": round(age), "updated_days": round(days_between(ts(i["updated_at"]), moment)),
+                     "url": i["html_url"], "priority": 1 if good else 0,
+                     "author_association": i.get("author_association")})
+    rows.sort(key=lambda r: (-r["priority"], r["age_days"]))
+    return rows, too_old, newcomers
+
+
+def cmd_issues(args) -> int:
+    repo = check_repo_arg(args.repo)
+    items = gh_pages(f"repos/{repo}/issues", {"state": "open", "sort": "created", "direction": "desc"}, max_pages=2)
+    rows, too_old, newcomers = issue_rows(items, now_utc(), args.days)
     rows = rows[: args.limit]
+    data = {"issues": rows, "older_skipped": too_old, "left_to_newcomers": newcomers, "days": args.days}
 
-    def show(data):
-        if not data:
-            print("no open, unassigned issues left after filtering")
-            return
-        for r in data:
-            tag = " [good first issue: leave to newcomers unless it waited > 30 days]" if r["good_first"] else ""
+    def show(d):
+        if not d["issues"]:
+            print(f"no open, unassigned issue from the last {d['days']} days")
+        for r in d["issues"]:
             print(f"#{r['number']:<5} {r['title']}  ({', '.join(r['labels']) or 'no labels'}; {r['comments']} "
-                  f"comments; opened {r['age_days']}d ago, updated {r['updated_days']}d ago){tag}")
-        print("\nnext: gs.py dupes OWNER/REPO N before starting on one")
+                  f"comments; asked {r['age_days']}d ago, updated {r['updated_days']}d ago)")
+        print(f"\nskipped: {d['older_skipped']} older than {d['days']} days, {d['left_to_newcomers']} good-first "
+              "issue(s) left to newcomers")
+        print("next: gs.py dupes OWNER/REPO N before starting on one")
 
-    emit(rows, args.json, show)
+    emit(data, args.json, show)
     return 0
 
 
@@ -1209,6 +1290,8 @@ def build_parser() -> argparse.ArgumentParser:
     s.add_argument("--lang", action="append", help="language (repeatable); default: from PROFILE.md, else Python")
     s.add_argument("--stars", default="20..2000")
     s.add_argument("--days", type=int, default=30, help="pushed within this many days")
+    s.add_argument("--asked-days", type=int, default=30,
+                   help="count help requests (help wanted / bug issues) opened within this many days")
     s.add_argument("--limit", type=int, default=15)
     s.add_argument("--query", default="", help="extra GitHub search qualifiers, e.g. topic:cli")
     s.add_argument("--include-seen", action="store_true", help="also list repos already in CANDIDATES.md or LOG.md")
@@ -1222,8 +1305,9 @@ def build_parser() -> argparse.ArgumentParser:
     s.add_argument("--json", action="store_true")
     s.set_defaults(fn=cmd_vet)
 
-    s = sub.add_parser("issues", help="open, unassigned issues worth a look")
+    s = sub.add_parser("issues", help="recent, open, unassigned issues worth a look")
     s.add_argument("repo")
+    s.add_argument("--days", type=int, default=30, help="only issues opened within this many days (0 = any age)")
     s.add_argument("--limit", type=int, default=20)
     s.add_argument("--json", action="store_true")
     s.set_defaults(fn=cmd_issues)
