@@ -1095,8 +1095,9 @@ if [ -f "$u" ]; then
   daybase "$wpr" "$wr"
   sched_apply "$wr"
   fivecap "$fr"
-  if [ -z "$upd" ] || [ $((now - upd)) -gt "$stalemax" ]; then
-    age="an unknown time"; [ -n "$upd" ] && age="$(( (now - upd) / 60 )) min"
+  # a stamp more than 5 min ahead of the clock (clock change, hand-edited or foreign file) is not fresh: as in the doctor
+  if [ -z "$upd" ] || [ $((now - upd)) -gt "$stalemax" ] || [ $((upd - now)) -gt 300 ]; then
+    age="an unknown time"; [ -n "$upd" ] && [ "$upd" -le "$now" ] && age="$(( (now - upd) / 60 )) min"
     limnote=" Note: the subscription-limit data ($u) was last refreshed $age ago — the autopilot status line or panel refreshes it while it is visible — so the usage may have grown or its window moved and a limit threshold may already be crossed unnoticed; if this persists, mention it under 'Waiting for you'."
   fi
   pause5=0
