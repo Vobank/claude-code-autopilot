@@ -1168,6 +1168,9 @@ if [ ! -L "$runs" ] && mkdir -p "$runs" 2>/dev/null; then
   rm -f "$runs/$nonce"; printf 'project=%s\n' "$d" > "$runs/$nonce" 2>/dev/null
   chmod 600 "$runs/$nonce" 2>/dev/null
 fi
+# The run's start and the Claude Code process it runs under, for the review packet's "Processes still running" (list
+# only, issue #57): .claude/autopilot/procs. Best effort, a second at most; a failure changes nothing here.
+[ -f "$here/autopilot-procs.sh" ] && "${BASH:-bash}" "$here/autopilot-procs.sh" record "$root" "$tag" >/dev/null 2>&1
 tmpf="$d/.start-on.$$"
 { [ -z "$sid" ] || printf 'session=%s\n' "$sid"; printf 'nonce=%s\n' "$nonce"; [ -z "$until_" ] || printf 'until=%s\n' "$until_"; [ -z "$wstop" ] || printf 'weekstop=%s\n' "$wstop"; [ -z "$wsreset" ] || printf 'weekstopreset=%s\n' "$wsreset"; } > "$tmpf" \
   && mv -f "$tmpf" "$flag" || { rm -f "$tmpf"; die "cannot write the flag in '$d'"; }

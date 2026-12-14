@@ -94,8 +94,8 @@ your shell may have changed directory — with isolation it is often inside the 
    `bash "${CLAUDE_PLUGIN_ROOT}/scripts/autopilot-report.sh" "<project root>"` (absolute path). It writes
    `.claude/autopilot/report.md` from the log and git — goal, readiness and bar, what was done, the commits
    since the `autopilot-start-…` tag with diff totals, tests and gates, decisions to review, what waits for
-   the user, limits, wall time and a ready-to-paste PR description — prints its path, and changes nothing
-   in git. If it fails, say why in one line and go on.
+   the user, processes the run left running, limits, wall time and a ready-to-paste PR description — prints
+   its path, and changes nothing in git. If it fails, say why in one line and go on.
    Then: `bash "${CLAUDE_PLUGIN_ROOT}/scripts/autopilot-deliver.sh" "<project root>"`. With `deliver=pr` in
    autopilot.conf it pushes only the run's branch and opens (or updates) a **draft** pull request with the packet's
    PR description; otherwise it prints `deliver: off`. Relay every `tell user:` line it prints (up to three) and put
@@ -108,6 +108,10 @@ your shell may have changed directory — with isolation it is often inside the 
      finished product;
    - decisions worth reviewing;
    - what waits for the user;
+   - processes still running: the packet's "Processes still running" section lists what the run started
+     and left alive (dev servers, watchers), each with a command that stops only that PID while its start
+     time matches. Name them with those commands; never stop them yourself unless the user asks, and
+     never by name. "Not checked" is said as such, never guessed;
    - what would come next;
    - how to roll everything back at once if needed: `git reset --hard autopilot-start-…` (the actual
      tag: `tag=` in `.claude/autopilot/run`; without that file, the newest of

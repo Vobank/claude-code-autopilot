@@ -7,7 +7,8 @@
 # Reads:  .claude/autopilot/{log.md,archive.md,canary.tsv,pr}; <config>/autopilot-usage and <config>/autopilot.conf (lang=; else the
 #         [autopilot] section of <config>/vobank.conf);
 #         the bar's verified/claimed status and gap through `autopilot-verify-bar.sh --status` next to this script (it
-#         reads .claude/autopilot/bar-status and runs no check);
+#         reads .claude/autopilot/bar-status and runs no check); the processes the run left running through
+#         `autopilot-procs.sh list` next to this script (reads .claude/autopilot/procs and the process list; stops nothing);
 #         git: the run's start tag (tag= of .claude/autopilot/run when it is on HEAD, else the newest autopilot-start-*
 #         tag on HEAD), the commits since it, diff totals, uncommitted tracked changes; wall time from the run's start
 #         (its run file's tag, else that newest tag). When the run file says mode=worktree — or, with no run file (a run
@@ -358,7 +359,7 @@ if [ "$lang" = ru ]; then
   T_title="Отчёт автопилота для проверки"; T_project="Проект"; T_branch="Ветка"; T_generated="Создан"
   H_goal="Цель"; H_ready="Готовность и планка"; H_done="Что сделано (сначала новое)"; H_commits="Коммиты с"
   H_tests="Тесты и проверки качества"; H_dec="Решения на проверку"; H_wait="Ждёт вас"; H_stuck="Не получилось"
-  H_limits="Лимиты (на момент отчёта)"; H_time="Время работы"; H_rollback="Откат"; H_pr="Описание для PR"
+  H_limits="Лимиты (на момент отчёта)"; H_procs="Процессы, которые ещё работают"; H_time="Время работы"; H_rollback="Откат"; H_pr="Описание для PR"
   T_readylog="Готовность (по логу)"; T_bar="Планка: выполнено %s из %s критериев."; T_open="Ещё открыто:"; T_nobar="В логе нет критериев планки."
   T_none="В логе ничего не записано."; T_older="Ещё %s старых пунктов в archive.md."; T_more="… и ещё %s строк в логе"
   T_nogit="Нет git-репозитория: коммитов нет."; T_notag="На этой ветке нет тега autopilot-start-*: коммиты с начала прогона неизвестны."
@@ -387,7 +388,7 @@ else
   T_title="Autopilot review packet"; T_project="Project"; T_branch="Branch"; T_generated="Generated"
   H_goal="Goal"; H_ready="Readiness and bar"; H_done="What was done (newest first)"; H_commits="Commits since"
   H_tests="Tests and quality gates"; H_dec="Decisions to review"; H_wait="Waiting for you"; H_stuck="Stuck"
-  H_limits="Limits (at report time)"; H_time="Wall time"; H_rollback="Rollback"; H_pr="PR description"
+  H_limits="Limits (at report time)"; H_procs="Processes still running"; H_time="Wall time"; H_rollback="Rollback"; H_pr="PR description"
   T_readylog="Readiness (from the log)"; T_bar="Bar: %s of %s criteria met."; T_open="Still open:"; T_nobar="No bar criteria in the log."
   T_none="Nothing recorded in the log."; T_older="%s older item(s) in archive.md."; T_more="… and %s more line(s) in the log"
   T_nogit="No git repository: no commits to show."; T_notag="No autopilot-start-* tag on this branch: the commits since the run started are unknown."
@@ -558,6 +559,12 @@ if { [ -f "$cfgdir/autopilot.conf" ] || [ -f "$cfgdir/vobank.conf" ]; } && [ -f 
   fi
 fi
 
+# --- processes the run left running: autopilot-procs.sh next to this script (list only; it never stops anything) -------
+case "${BASH_SOURCE[0]}" in */*) pl="${BASH_SOURCE[0]%/*}/autopilot-procs.sh" ;; *) pl="autopilot-procs.sh" ;; esac
+T_noprocs="Not checked: autopilot-procs.sh is missing next to this script."; T_procsfail="Not checked: the check failed."
+[ "$lang" = ru ] && { T_noprocs="Не проверено: рядом с этим скриптом нет autopilot-procs.sh."; T_procsfail="Не проверено: проверка не сработала."; }
+procs=""; if [ -f "$pl" ]; then procs="$("${BASH:-bash}" "$pl" list "$root" --lang "$lang" 2>/dev/null)"; [ -n "$procs" ] || procs="$T_procsfail"; fi
+
 # --- write ----------------------------------------------------------------------------------------------------------------
 bullets() {   # bullets <lines> -> the lines as a Markdown list (list lines kept as they are)
   local l
@@ -633,6 +640,9 @@ tmp="$(mktemp "$d/.report.XXXXXX" 2>/dev/null)" || die "cannot create a file in 
   section "$H_dec" "$decisions"
   section "$H_wait" "$waiting"
   [ -n "$stuck" ] && section "$H_stuck" "$stuck"
+
+  printf '\n## %s\n\n' "$H_procs"
+  if [ -n "$procs" ]; then printf '%s\n' "$procs"; else printf '%s\n' "$T_noprocs"; fi
 
   printf '\n## %s\n\n%s\n' "$H_limits" "${limits:-$T_nolimits}"
 
