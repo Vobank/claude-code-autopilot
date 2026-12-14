@@ -67,7 +67,7 @@ confcat() {   # confcat [config folder, default $cfgdir] [autopilot.conf path, d
   local cd="${1:-$cfgdir}" ln k val h t sec=0 last="" ki=-1 ind=0 have=" " size=0 out="" cr=$'\r' bom=$'\xef\xbb\xbf' nl=$'\n'
   local f="${2:-$cd/autopilot.conf}" v="$cd/vobank.conf" limits=0 LC_ALL=C
   local up=ABCDEFGHIJKLMNOPQRSTUVWXYZ lo=abcdefghijklmnopqrstuvwxyz
-  local known=" five_hour_limit weekly_limit weekly_free_days idle_limit stale_minutes lang isolation flight_recorder daily_budget five_hour_action schedule taint lanes sign "
+  local known=" five_hour_limit weekly_limit weekly_free_days idle_limit stale_minutes lang isolation flight_recorder daily_budget five_hour_action schedule taint lanes sign deliver "
   if [ -f "$f" ]; then
     while IFS= read -r ln || [ -n "$ln" ]; do
       [ "${3:-}" = only ] || printf '%s\n' "$ln"
@@ -890,7 +890,7 @@ sched_apply() {   # sched_apply <weekly reset epoch or 0>
   sched_pick "$now" "$1"
   # One bad schedule= line anywhere: fail closed, loudly (a skipped line could leave a looser limit than written).
   local sfile="$conf"; [ -z "$SCH_BAD" ] || sfile="$(schedsrc)"
-  [ -z "$SCH_BAD" ] || offblock "Autopilot is now OFF: $SCH_BAD; fix $sfile (see Limits as a schedule in docs/guide.md) and say 'enable autopilot' again. Start nothing new: bring the current change to a working state or revert it, commit, note in $logref where you stopped, and give the user the summary from section 9 (Stopping) of the autopilot skill, in their language."
+  [ -z "$SCH_BAD" ] || offblock "Autopilot is now OFF: $SCH_BAD; fix $sfile (see Limits as a schedule in docs/guide.md) and say 'enable autopilot' again. Start nothing new: bring the current change to a working state or revert it, commit, note in $logref where you stopped, and follow references/stopping.md of the autopilot skill from step 2 (log, lessons, review packet, delivery) and give the user its summary, in their language."
   [ -n "$SCH_RULE" ] || return 0
   [ "$1" -gt "$now" ] || set -- ""
   sched_eff
@@ -1052,7 +1052,7 @@ fi
 # task branch, so a task follows the same rule.
 if [ -n "$stopreq" ]; then
   [ -n "$sid" ] && rm -f "$ureqf" 2>/dev/null
-  offblock "Stop was requested (panel, phone app or /autopilot:stop) and autopilot is now OFF. Start nothing new: bring the current change to a working state or revert it, commit, update $logref and give the user the summary from section 9 (Stopping) of the autopilot skill, in their language."
+  offblock "Stop was requested (panel, phone app or /autopilot:stop) and autopilot is now OFF. Start nothing new: bring the current change to a working state or revert it, commit, update $logref and follow references/stopping.md of the autopilot skill from step 2 (log, lessons, review packet, delivery) and give the user its summary, in their language."
 fi
 
 # Convergence confirmed above (convok): switch off for the model, which may not delete the flag itself.
@@ -1066,7 +1066,7 @@ if [ -f "$pauseu" ] && [ ! -L "$pauseu" ]; then rm -f "$stamp" "$idlef"; exit 0;
 
 # Deadline.
 if [ -n "$deadline" ] && [ "$now" -ge "$deadline" ]; then
-  offblock "The autopilot deadline has passed and autopilot is now OFF. Finish the current step, update $logref and give the user the summary from section 9 (Stopping) of the autopilot skill, in their language."
+  offblock "The autopilot deadline has passed and autopilot is now OFF. Finish the current step, update $logref and follow references/stopping.md of the autopilot skill from step 2 (log, lessons, review packet, delivery) and give the user its summary, in their language."
 fi
 
 # five_hour_action=pause: .paused = "<five_reset> <threshold at pause time>", valid while now < that reset (pvr > 0; pvl = the
@@ -1103,7 +1103,7 @@ if [ -f "$u" ]; then
   if [ "$lim5" -gt 0 ] && [ -n "$fp" ] && [ "$now" -lt "$fr" ] && [ "$fp" -ge "$lim5" ]; then
     if [ "$five_hour_action" = pause ] && [ "$fr" -le $((now + 18600)) ]; then pause5=1   # a reset more than 5 h 10 min ahead is not a real window: no pause, the normal OFF;   # decided below, after the weekly and daily rules (they switch off and win)
     else
-      offblock "The 5-hour limit is ${fp}% used (threshold ${lim5}%) and autopilot is now OFF. Start nothing new: bring the current change to a working state or revert it, commit, note in $logref where you stopped, and give the user the summary from section 9 (Stopping) of the autopilot skill, in their language. Tell them the limit resets at $(hm "$fr") and that they can then say 'enable autopilot' again."
+      offblock "The 5-hour limit is ${fp}% used (threshold ${lim5}%) and autopilot is now OFF. Start nothing new: bring the current change to a working state or revert it, commit, note in $logref where you stopped, and follow references/stopping.md of the autopilot skill from step 2 (log, lessons, review packet, delivery) and give the user its summary, in their language. Tell them the limit resets at $(hm "$fr") and that they can then say 'enable autopilot' again."
     fi
   fi
   if [ "$limw" -gt 0 ] && [ -n "$wp" ] && [ "$now" -lt "$wr" ] && [ "$wp" -ge "$limw" ] \
@@ -1126,7 +1126,7 @@ if [ -f "$u" ]; then
     wson=1
     if [ -n "$wp" ] && [ "$now" -lt "$wr" ] && [ "$wp" -ge "$wsp" ]; then
       wsn="the user's one-off stop at ${wsp}%, $wsf"; [ -n "$wsw" ] && wsn="the user's stop at ${wsp}% from the start command"
-      offblock "The weekly limit reached ${wp}% ($wsn) and autopilot is now OFF. Start nothing new: bring the current change to a working state or revert it, commit, note in $logref where you stopped, and give the user the summary from section 9 (Stopping) of the autopilot skill, in their language."
+      offblock "The weekly limit reached ${wp}% ($wsn) and autopilot is now OFF. Start nothing new: bring the current change to a working state or revert it, commit, note in $logref where you stopped, and follow references/stopping.md of the autopilot skill from step 2 (log, lessons, review packet, delivery) and give the user its summary, in their language."
     fi
   fi
   [ -n "$wson" ] && dbud=0   # suspended for this stop only (the baseline file is kept)
@@ -1139,14 +1139,14 @@ if [ -f "$u" ]; then
     du="$DBU"; cnote=""
     [ "$dbcarry" -gt 0 ] && cnote=" (the budget was ${dbud} points plus $((dbcarry / 10)).$((dbcarry % 10)) carried over from earlier days of this week)"
     if [ "$wr" -lt $((dbmidn + 86400)) ]; then when="at $(hm "$wr"), when the weekly limit resets"; else when="tomorrow at 00:00"; fi
-    offblock "The daily budget of the weekly limit (${dbud}%) is used up: today the weekly limit grew by $((du / 10)).$((du % 10)) points (from ${dbbase}% to ${wpr}%)${cnote} and autopilot is now OFF. Start nothing new: bring the current change to a working state or revert it, commit, note in $logref where you stopped, and give the user the summary from section 9 (Stopping) of the autopilot skill, in their language. Tell them: 'daily budget of the weekly limit (${dbud}%) used up — continuing tomorrow'; the new daily budget opens $when, and then they can say 'enable autopilot' again."
+    offblock "The daily budget of the weekly limit (${dbud}%) is used up: today the weekly limit grew by $((du / 10)).$((du % 10)) points (from ${dbbase}% to ${wpr}%)${cnote} and autopilot is now OFF. Start nothing new: bring the current change to a working state or revert it, commit, note in $logref where you stopped, and follow references/stopping.md of the autopilot skill from step 2 (log, lessons, review packet, delivery) and give the user its summary, in their language. Tell them: 'daily budget of the weekly limit (${dbud}%) used up — continuing tomorrow'; the new daily budget opens $when, and then they can say 'enable autopilot' again."
   fi
   # An announced pause holds until its window resets, whatever five_pct says now (a stale or alternating writer), unless the
   # threshold was raised (then lim5 > pvl: normal evaluation, and a new pause at the new threshold if it is reached).
   if [ "$pvr" -gt 0 ] && [ "$lim5" -gt 0 ] && [ "$lim5" -le "$pvl" ]; then rm -f "$stamp" "$idlef"; exit 0; fi   # silent: no spinning count
   if [ "$pause5" = 1 ]; then   # first hit in a window (or the raised threshold reached): announce, remember "<reset> <threshold>"
     if [ -d "$pausef" ] || ! { printf '%s %s\n' $((fr < now + 18000 ? fr : now + 18000)) "$lim5" > "$pausef"; } 2>/dev/null; then   # no memory of the pause would block every stop: fail closed
-      offblock "The 5-hour limit is ${fp}% used (threshold ${lim5}%) and autopilot is now OFF (the pause marker $pausef cannot be written). Start nothing new: bring the current change to a working state or revert it, commit, note in $logref where you stopped, and give the user the summary from section 9 (Stopping) of the autopilot skill, in their language. Tell them the limit resets at $(hm "$fr") and that they can then say 'enable autopilot' again."
+      offblock "The 5-hour limit is ${fp}% used (threshold ${lim5}%) and autopilot is now OFF (the pause marker $pausef cannot be written). Start nothing new: bring the current change to a working state or revert it, commit, note in $logref where you stopped, and follow references/stopping.md of the autopilot skill from step 2 (log, lessons, review packet, delivery) and give the user its summary, in their language. Tell them the limit resets at $(hm "$fr") and that they can then say 'enable autopilot' again."
     fi
     flight pause limit5
     block "The 5-hour limit is ${fp}% used (threshold ${lim5}%) — PAUSED until $(hm "$fr") (window reset); autopilot stays ON, the day is not over. Start nothing new: bring the current change to a working state or revert it and note in $logref where you stopped. Then schedule ONE one-shot wake-up at $(hm $((fr + 120))) (the CronCreate tool, non-recurring, prompt 'continue autopilot: the 5-hour window has reset'); if no such tool exists, tell the user you will continue after $(hm "$fr") as soon as they send any message. Briefly tell the user about the pause and end your turn: this hook will not hold you again in this window.$limnote$dbnote"
