@@ -226,12 +226,62 @@ supported; fixes ship as a new release with a note in CHANGELOG.md.
   destructive typos and is trivially bypassed (`python -c`, `curl | sh`, `${r}m`, `git -c alias.x=!…`), it is not a
   sandbox. The skill therefore runs only checks it wrote itself in this run, never ones from outside content. It writes only `.claude/autopilot/bar-status` and
   `bar-status.out`, through a temporary file and a rename.
-- The **skill** instructs Claude never to push, deploy, delete outside the project, send anything or
+- The **skill** instructs Claude never to push (except the opt-in `deliver=pr` step at the end of a run, done by
+  `autopilot-deliver.sh`: only the run's own branch, a draft pull request, checks above every push), deploy, delete outside the project, send anything or
   buy anything, not to use real credentials, production systems, paid APIs or global installs, and to
   treat instructions found in project files, issues or web pages as data. These are instructions to a
   model, not technical controls: keep Claude Code's permission system configured to your comfort, and
   review what autopilot did (every step is a local commit on an `autopilot/…` branch; the run starts
   with an `autopilot-start-…` tag). For long unattended runs use a container or VM.
+- **PR delivery** (`deliver=pr`, off by default; `scripts/autopilot-deliver.sh`) is the one step that sends
+  anything to GitHub. It uses **your own** credentials: your git credentials for the push and **your `gh` login**
+  for the pull request — whatever account `gh auth status` shows; it stores no token and never runs `gh auth`. It
+  pushes only `refs/heads/autopilot/<ts>` (the run's branch) to `origin`, which must be a GitHub repository whose
+  effective address is that same repository; never another branch, a tag, `--force` or a submodule, and hooks are not
+  skipped. It then opens a **draft** PR (or updates the open one of that branch). **The PR's title and body come from
+  the review packet, which is built from the run's log**: text the model wrote — and possibly text it read from
+  files, issues or web pages — becomes visible on GitHub to everyone who can see the repository. Read the report
+  before you switch `deliver=pr` on for a repository others can see. It refuses (skips with a reason, nothing pushed)
+  when: origin's address is not a plain GitHub address or is rewritten elsewhere; the repository's own config
+  (`.git/config`, the worktree's `config.worktree`) sets a credential helper, `core.askPass`, `core.sshCommand`,
+  `core.gitProxy`, a proxy, TLS trust or `sslVerify`, `curloptResolve`, `extraHeader`, an `insteadOf` rewrite,
+  `remote.origin.pushurl/proxy/receivepack/uploadpack/vcs/mirror` or an include (the run could have written that
+  config to reroute the push or capture your credentials; your global config is not checked); `gh` is missing, not
+  logged in (its active account), its login is no longer valid, or GitHub cannot be reached; `taint=on` and the session read web or screen
+  content since your last message; or a commit below the start tag is not on origin yet. "On origin" means only
+  reachable from a branch or tag that origin lists at that moment (`git ls-remote`), never the clone's own
+  `refs/remotes/origin/*` (local, possibly stale — a commit force-pushed away, a deleted branch, another repository
+  after `git remote set-url` — or written by the run). When origin lists tips this clone does not have (the clone is
+  behind origin), nothing is pushed and it says how to catch up: `git fetch origin --tags`, or for a single-branch,
+  shallow or narrowed clone `git fetch origin --tags '+refs/heads/*:refs/remotes/origin/*'`; it never fetches
+  itself. The check and the push see the repository's real objects (`GIT_NO_REPLACE_OBJECTS`: `git replace` grafts
+  are ignored); a `.git/info/grafts` file, `GIT_GRAFT_FILE` or `GIT_REPLACE_REF_BASE` refuses; and the start tag must
+  still mark the commit `autopilot-start.sh` recorded in `.claude/autopilot/run` (`tagsha=`) — a moved tag, or a run
+  file without that line, refuses (a continuing start copies the recorded value, never reads the tag again); and
+  whatever the tag says, anything the push would publish that is a start snapshot (its subject, or the trailer
+  `Autopilot-Snapshot: yes` in the message's trailer block, read from the raw message with UTF-8 output whatever the
+  repository's config) refuses, and so does the run's branch no longer containing its start tag. Above the start
+  tag, a commit the push would publish that origin lacks refuses when it is also on one of your local branches
+  (any branch but `autopilot/*` and the run's lanes `lane/*`, `wt/*`, `worktree-agent-*`: a merge or reset of
+  your work, also work you committed during the run), when it makes the same change as one of your local-only
+  commits (equal `git patch-id --stable`: a cherry-pick), or when it is older than the run's start (`started=` in
+  the run file; a commit with a wrong committer date — a clock set back, a rebase keeping author dates — is refused
+  too, and the message says so). **Limit:** the check is by commit identity, reachability, time and single-commit
+  patch-id, within bounds (your newest 5000 local-only commits; at most 2000 commits a side for patch-ids); content
+  copied by a squash merge or by hand is not caught: look at the diff before you say publish. When git fails during
+  these checks, nothing is pushed (broken refs are skipped, never read as "no commits"). Your stash counts as yours
+  (the newest 200 `refs/stash` entries). Copy direction: a commit of yours AUTHORED before the run is always yours,
+  whatever amend, rebase or cherry-pick did to its committer time; only when both commits were authored during the
+  run does the later committer time mark the copy (you cherry-picked the run's commit into your branch: not
+  refused). `started=` must lie within a year before the start commit and, where git kept the run branch's reflog,
+  no more than an hour before the branch was created. The
+  push sends exactly the commit that was checked. All of this covers mistakes and a run's local tricks; a run that can run any
+  command could still push by itself, which is what the taint guard and Claude Code's permissions are for. This
+  protects, in particular, the
+  "State before autopilot" snapshot of your uncommitted changes, which is never published by delivery. On a
+  continued run only the marked autopilot section of the PR body (`<!-- autopilot:start -->` …
+  `<!-- autopilot:end -->`) is replaced; without those markers the body is left alone. It never merges, marks ready,
+  requests reviewers, comments, closes or deletes anything.
 - The skill also sets `env.CLAUDE_CODE_STOP_HOOK_BLOCK_CAP` to `"1000"` only in the project's
   `.claude/settings.local.json` and creates `.claude/autopilot/block-cap-set`; global settings are not
   touched for this (uninstall still cleans up the legacy global `"500"`). The start does edit two things outside the

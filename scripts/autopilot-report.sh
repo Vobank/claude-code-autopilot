@@ -4,7 +4,7 @@
 # https://github.com/Vobank/claude-code-autopilot
 #
 # Usage:  bash autopilot-report.sh [project dir]   (default: $CLAUDE_PROJECT_DIR, else the current directory)
-# Reads:  .claude/autopilot/{log.md,archive.md,canary.tsv}; <config>/autopilot-usage and <config>/autopilot.conf (lang=; else the
+# Reads:  .claude/autopilot/{log.md,archive.md,canary.tsv,pr}; <config>/autopilot-usage and <config>/autopilot.conf (lang=; else the
 #         [autopilot] section of <config>/vobank.conf);
 #         the bar's verified/claimed status and gap through `autopilot-verify-bar.sh --status` next to this script (it
 #         reads .claude/autopilot/bar-status and runs no check);
@@ -46,7 +46,7 @@ confcat() {   # confcat [config folder, default $cfgdir] [autopilot.conf path, d
   local cd="${1:-$cfgdir}" ln k val h t sec=0 last="" ki=-1 ind=0 have=" " size=0 out="" cr=$'\r' bom=$'\xef\xbb\xbf' nl=$'\n'
   local f="${2:-$cd/autopilot.conf}" v="$cd/vobank.conf" limits=0 LC_ALL=C
   local up=ABCDEFGHIJKLMNOPQRSTUVWXYZ lo=abcdefghijklmnopqrstuvwxyz
-  local known=" five_hour_limit weekly_limit weekly_free_days idle_limit stale_minutes lang isolation flight_recorder daily_budget five_hour_action schedule taint lanes sign pace "
+  local known=" five_hour_limit weekly_limit weekly_free_days idle_limit stale_minutes lang isolation flight_recorder daily_budget five_hour_action schedule taint lanes sign pace deliver "
   if [ -f "$f" ]; then
     while IFS= read -r ln || [ -n "$ln" ]; do
       [ "${3:-}" = only ] || printf '%s\n' "$ln"
@@ -766,6 +766,14 @@ tmp="$(mktemp "$d/.report.XXXXXX" 2>/dev/null)" || die "cannot create a file in 
     printf '\n%s\n' "$unsigned"
   fi
 
+  # deliver=pr (autopilot-deliver.sh): the draft pull request this run was delivered as
+  # only the PR of this run's branch: a pr file left by an earlier run is not this run's delivery
+  pru=""; [ -f "$d/pr" ] && [ ! -L "$d/pr" ] && case "$tag" in autopilot-start-?*) ;; *) false ;; esac && grep -q -x -F "branch=autopilot/${tag#autopilot-start-}" "$d/pr" 2>/dev/null \
+    && pru="$(grep -m 1 '^url=https://github.com/' "$d/pr" 2>/dev/null | cut -c5-300)"
+  # its state as delivery last saw it (state=draft or ready; the user may have marked it ready since): never a guess
+  prs=""; [ -n "$pru" ] && prs="$(grep -m 1 '^state=' "$d/pr" 2>/dev/null | cut -c7-20 | tr -d '\r')"
+  case "$prs" in draft) prs="draft: review it, mark it ready and merge it yourself" ;; ready) prs="ready: review it and merge it yourself" ;; *) prs="review it and merge it yourself" ;; esac
+  case "$pru" in https://github.com/*/pull/[0-9]*) printf '\n## Pull request\n\n%s (%s)\n' "$pru" "$prs" ;; esac
   printf '\n## %s\n\n%s\n\n~~~markdown\n' "$H_pr" "$T_paste"
   printf '%s\n\n' "$P_sum"
   if [ -n "$goal" ]; then

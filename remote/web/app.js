@@ -1603,6 +1603,13 @@ function updateCard(card, p, now) {
   fact(card, 'done', p.last_done);
   fact(card, 'deadline', p.on && p.until ? (p.until > now ? t('in', { n: span(p.until - now) }) + ' · ' + clock(p.until) : t('passed')) : '');
   fact(card, 'activity', p.log_age_s != null ? t('ago', { n: span(p.log_age_s) }) : '');
+  // deliver=pr: the pull request the run ended as (only a github.com pull request link is shown), with its state as
+  // delivery last saw it (draft or ready; no word when the server names none)
+  const prEl = $('.pr', card);
+  const pr = /^https:\/\/github\.com\/[\w.-]+\/[\w.-]+\/pull\/\d{1,9}$/.test(p.pr || '') ? p.pr : '';
+  prEl.hidden = !pr;
+  const prState = p.pr_state === 'draft' || p.pr_state === 'ready' ? ' (' + p.pr_state + ')' : '';
+  if (pr) { const a = $('dd a', prEl); a.href = pr; a.textContent = '#' + pr.split('/').pop() + prState; }
   const waiting = $('.waiting', card);
   const items = p.waiting || [];
   waiting.hidden = items.length === 0;

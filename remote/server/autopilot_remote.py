@@ -344,8 +344,11 @@ def _clip(s: str, n: int = 200) -> str:
 
 
 def parse_log(text: str) -> Dict[str, Any]:
-    """The same view as the autopilot panel: goal, readiness, next item, last done, waiting items."""
-    view: Dict[str, Any] = {"goal": None, "readiness": None, "next": None, "last_done": None, "waiting": []}
+    """The same view as the autopilot panel: goal, readiness, next item, last done, waiting items, and the pull request
+    the run ended as (deliver=pr: a "PR: <url> (<state>)" line; only a github.com pull request link counts) with its
+    state as delivery last saw it (draft or ready; None when the line names none)."""
+    view: Dict[str, Any] = {"goal": None, "readiness": None, "next": None, "last_done": None, "waiting": [], "pr": None,
+                            "pr_state": None}
     section = ""
     for raw in text.splitlines():
         ln = raw.rstrip()
@@ -358,6 +361,10 @@ def parse_log(text: str) -> Dict[str, Any]:
         r = re.match(r"^(readiness|готовность)\s*:\s*(.+)$", s, re.I)
         if r and view["readiness"] is None:
             view["readiness"] = _clip(r.group(2), 160)
+        pr = re.match(r"^PR:\s*(https://github\.com/[\w.-]+/[\w.-]+/pull/\d{1,9})(?:\s+\((draft|ready)\))?(?:\s|$)", s)
+        if pr:
+            view["pr"] = pr.group(1)  # the last one wins
+            view["pr_state"] = pr.group(2)
         if section == "goal" and view["goal"] is None and s:
             view["goal"] = _clip(s.lstrip("0123456789. "))
         elif section == "plan" and view["next"] is None and re.match(r"^-\s*\[ \]", s):

@@ -20,6 +20,8 @@ Lanes editing the same repo each get their own worktree, branched from the run b
 (`git worktree add -b <lane> <path> HEAD`; give the lane its absolute path); you merge them one by one. Not the Agent
 tool's `isolation: "worktree"`: it branches from the default branch (origin's main), so a lane would build on code
 without this run's commits.
+Name lane branches `lane/<name>` (or `wt/<name>`; Claude Code's isolated agents make `worktree-agent-*`): PR delivery
+counts only these and `autopilot/*` as the run's own, and refuses commits that are also on any other local branch.
 Review lanes per dimension (security, tests, docs, performance) may run in parallel; they only read.
 
 ## Scout once

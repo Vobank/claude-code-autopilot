@@ -98,7 +98,7 @@ confcat() {   # confcat [config folder, default $cfgdir] [autopilot.conf path, d
   local cd="${1:-$cfgdir}" ln k val h t sec=0 last="" ki=-1 ind=0 have=" " size=0 out="" cr=$'\r' bom=$'\xef\xbb\xbf' nl=$'\n'
   local f="${2:-$cd/autopilot.conf}" v="$cd/vobank.conf" limits=0 LC_ALL=C
   local up=ABCDEFGHIJKLMNOPQRSTUVWXYZ lo=abcdefghijklmnopqrstuvwxyz
-  local known=" five_hour_limit weekly_limit weekly_free_days idle_limit stale_minutes lang isolation flight_recorder daily_budget five_hour_action schedule taint lanes sign pace "
+  local known=" five_hour_limit weekly_limit weekly_free_days idle_limit stale_minutes lang isolation flight_recorder daily_budget five_hour_action schedule taint lanes sign pace deliver "
   if [ -f "$f" ]; then
     while IFS= read -r ln || [ -n "$ln" ]; do
       [ "${3:-}" = only ] || printf '%s\n' "$ln"
@@ -659,15 +659,20 @@ unstage_secrets() {   # fresh repository only: untracked (new) files with secret
   printf '%s\0' "${sec[@]}" | xargs -0 git -c core.fsmonitor=false --literal-pathspecs -C "$top" rm -q --cached --ignore-unmatch -- >/dev/null 2>&1
   for f in "${sec[@]}"; do secrets="$secrets$f"$'\n'; done
 }
-runtag=""; runmode=""; secrets=""
+runtag=""; runmode=""; runtagsha=""; runstarted=""; secrets=""
 if [ -f "$runf" ] && [ ! -L "$runf" ]; then
   while IFS= read -r ln || [ -n "$ln" ]; do
     ln="${ln%"$cr"}"
-    case "$ln" in tag=*) [ -z "$runtag" ] && runtag="${ln#tag=}" ;; mode=*) [ -z "$runmode" ] && runmode="${ln#mode=}" ;; esac
+    case "$ln" in tag=*) [ -z "$runtag" ] && runtag="${ln#tag=}" ;; mode=*) [ -z "$runmode" ] && runmode="${ln#mode=}" ;;
+      tagsha=*) [ -z "$runtagsha" ] && runtagsha="${ln#tagsha=}" ;; started=*) [ -z "$runstarted" ] && runstarted="${ln#started=}" ;; esac
   done < "$runf"
 fi
 tagre='^autopilot-start-[0-9]{8}-[0-9]{4}(-[0-9]+)?$'
-[[ $runtag =~ $tagre ]] || { runtag=""; runmode=""; }
+[[ $runtag =~ $tagre ]] || { runtag=""; runmode=""; runtagsha=""; runstarted=""; }
+runtag0="$runtag"   # the run file's tag before this start (the worktree helper rewrites the file): tagsha= belongs to it
+t_start="${EPOCHSECONDS:-$(date +%s)}"   # before any commit of this start: a new run's started=
+# the snapshot commits carry this trailer, so PR delivery can tell them apart from the run's own work
+snaptrailer="Autopilot-Snapshot: yes"
 
 if [ -n "$skipgit" ] && [ "$isolation" = worktree ] && ! { [ -f "$flag" ] && [ "$runmode" = branch ]; }; then
   refuse "isolation=worktree needs a usable git ($skipgit)" "isolation=worktree is set but git cannot be used here ($skipgit), so there is no safe place to work. Set isolation=branch in autopilot.conf (or fix git), then say \"enable autopilot\" again; autopilot did not start."
@@ -773,7 +778,7 @@ else
     gl="$(gtop ls-files -s 2>/dev/null | awk '$1 == "160000" {sub(/^[^\t]*\t/, ""); print}' | head -n 20 | paste -sd, - | sed 's/,/, /g')"
     [ -n "$gl" ] && tell "nested repositories added only as a pointer, their uncommitted work is not in the rollback point: $gl"
     if git_ diff --cached --quiet 2>/dev/null; then ae="--allow-empty"; else ae=""; fi
-    gc="$(gcommit $ae -m "State before autopilot" 2>&1)" || { fresh_undo; printf 'REFUSED: the snapshot commit failed: %s\ntell user: git could not make the "State before autopilot" commit (signing, identity or a hook); fix that (git config user.name / user.email, or the signing setup) and say "enable autopilot" again.\n' "$(printf '%s' "$gc" | head -n 2 | tr '\n' ' ')"; exit 2; }
+    gc="$(gcommit $ae -m "State before autopilot" -m "$snaptrailer" 2>&1)" || { fresh_undo; printf 'REFUSED: the snapshot commit failed: %s\ntell user: git could not make the "State before autopilot" commit (signing, identity or a hook); fix that (git config user.name / user.email, or the signing setup) and say "enable autopilot" again.\n' "$(printf '%s' "$gc" | head -n 2 | tr '\n' ' ')"; exit 2; }
     unborn=0; snapok=1
   fi
   curref="$(git_ symbolic-ref -q HEAD 2>/dev/null)"; curbr="${curref#refs/heads/}"
@@ -888,7 +893,7 @@ else
           else gtop reset -q -- .claude/autopilot-log.md .claude/autopilot.on >/dev/null 2>&1; fi
           sgfilter
           if ! git_ diff --cached --quiet 2>/dev/null; then
-            gc="$(gcommit $ae -m "Staged before autopilot" 2>&1)" || snap_fail "$gc"
+            gc="$(gcommit $ae -m "Staged before autopilot" -m "$snaptrailer" 2>&1)" || snap_fail "$gc"
             if [ "$unborn" = 1 ]; then unborn=0; ae=""; fi   # the root commit exists now
           fi
         fi
@@ -900,7 +905,7 @@ else
         else gtop reset -q -- .claude/autopilot-log.md .claude/autopilot.on >/dev/null 2>&1; fi
         sgfilter
         if [ "$unborn" = 1 ] || ! git_ diff --cached --quiet 2>/dev/null; then
-          gc="$(gcommit $ae -m "State before autopilot" 2>&1)" || snap_fail "$gc"
+          gc="$(gcommit $ae -m "State before autopilot" -m "$snaptrailer" 2>&1)" || snap_fail "$gc"
         fi
       fi
       gt="$(git_ "${hk[@]}" -c tag.gpgsign=false tag "$tag" 2>&1)" || { snapwhat="the rollback tag could not be created"; snaphint="a tag lock file, a tag signing setup or a name that is taken"; snap_fail "$gt"; }
@@ -1156,8 +1161,21 @@ if [ -n "$tag" ]; then
   fi
   case "${curbr0:-}" in ''|autopilot/*) fromv="$pfrom" ;; *) fromv="$curbr0" ;; esac
   case "$fromv" in -*|*[[:cntrl:]]*) fromv="" ;; esac
+  # tagsha=: the commit the start tag marked when the run STARTED, read without replace refs; delivery
+  # (autopilot-deliver.sh) refuses when the tag was moved since. A continued run carries the recorded value over
+  # unchanged (reading the tag again would launder a tag moved during the run) and never gains one it lacked.
+  # started=: when the run started (epoch seconds): delivery refuses commits it would publish that are older than
+  # that (a merge or reset brought in someone's work); carried over like tagsha=
+  if [ "$verdict" = CONTINUED ]; then
+    tsha=""; tstart=""; [ "$runtag0" = "$tag" ] && { tsha="$runtagsha"; tstart="$runstarted"; }
+  else
+    tsha="$(git --no-replace-objects -c core.fsmonitor=false -C "$root" rev-parse -q --verify "refs/tags/$tag^{commit}" 2>/dev/null | tr -d '\r')"
+    tstart="$t_start"
+  fi
   rm -f "$runf"; printf 'tag=%s\nmode=%s\nflag=%s\nsign=%s\n' "$tag" "$mode" "$flag6" "$signdec" > "$runf" || die "cannot write '$runf'"
   [ "$signdec" != off ] || printf 'signwhy=%s\n' "${signwhy:-fails}" >> "$runf"
+  case "$tsha" in ''|*[!0-9a-f]*) ;; *) printf 'tagsha=%s\n' "$tsha" >> "$runf" ;; esac
+  case "$tstart" in ''|*[!0-9]*) ;; *) printf 'started=%s\n' "$tstart" >> "$runf" ;; esac
   [ -z "$fromv" ] || printf 'from=%s\n' "$fromv" >> "$runf"
 fi
 for ln in ${lognotes[@]+"${lognotes[@]}"}; do printf '%s\n' "$ln" >> "$log"; done

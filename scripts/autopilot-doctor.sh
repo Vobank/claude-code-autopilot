@@ -319,7 +319,7 @@ else
 fi
 
 # --- autopilot.conf -------------------------------------------------------------------------------------------------
-stale=30; isov=branch; signv=auto   # isov: the isolation the hook applies; signv: sign= as the start script reads it
+stale=30; isov=branch; signv=auto; deliverv=local   # isov: the isolation the hook applies; signv: sign= as the start script reads it; deliverv: deliver= (pr or local)
 conf="$cfgdir/autopilot.conf"
 # hooknum <value> -> HN: the number the Stop hook reads from a value (autopilot-stop.sh: n="${raw%%[.,]*}"; n="${n//[!0-9]/}",
 # then digits(): at most 12 digits, leading zeros dropped); empty = no number, the default applies. "70%", "07 0", "-5", "7x" -> 70, 70, 5, 7.
@@ -382,10 +382,15 @@ confcheck() {
         case "$lc" in on|off|0) ;;
           *) warn "$lbl $lw $i: pace=$v is neither on nor off, so on is used" "pace=on (the default) spreads usage over the 5-hour window and the week (a note when ahead of pace, a pause when far ahead); pace=off switches pacing off" ;;
         esac ;;
-      taint)
-        lc="$(printf '%s' "$v" | tr 'A-Z' 'a-z')"
+      taint)   # read as the taint guard and autopilot-deliver.sh read it: every space dropped ("o n" is on)
+        lc="$(printf '%s' "${v//[[:space:]]/}" | tr 'A-Z' 'a-z')"
         case "$lc" in on|off|1|0|yes|no|true|false|'') ;;
           *) warn "$lbl $lw $i: taint=$v is neither on nor off, so off is used" "taint=on asks you to confirm sensitive actions (settings, hooks, CI files, git push, uploads, ssh) after the session read web pages or screen text; taint=off (the default) never asks" ;;
+        esac ;;
+      deliver)   # read as autopilot-deliver.sh reads it: every space dropped ("p r" is pr)
+        lc="$(printf '%s' "${v//[[:space:]]/}" | tr 'A-Z' 'a-z')"
+        case "$lc" in pr) deliverv=pr ;; local|'') ;;
+          *) warn "$lbl $lw $i: deliver=$v is neither pr nor local, so local is used" "deliver=local (the default) leaves the run's commits on its branch; deliver=pr pushes only that branch at the end and opens a draft pull request (needs gh, logged in, and a GitHub origin)" ;;
         esac ;;
       lanes)
         if [[ $v =~ $redigits ]] && [ "$((10#$v))" -ge 1 ] && [ "$((10#$v))" -le 6 ]; then :
@@ -399,7 +404,7 @@ confcheck() {
         if [ -z "$HN" ]; then fail "$lbl $lw $i: daily_budget=\"$v\" is not a number, so the budget is off" "write the points of the weekly limit per day, e.g. daily_budget=7 (0 = off)"
         elif [ "$HN" != "$v" ]; then warn "$lbl $lw $i: daily_budget=$v is read as $HN" "write a whole number"; fi ;;
       block_cap_set_by_autopilot) ;;
-      *) warn "$lbl $lw $i: unknown key \"$k\" is ignored (a typo?)" "known keys: five_hour_limit weekly_limit weekly_free_days idle_limit stale_minutes lang isolation flight_recorder daily_budget five_hour_action schedule taint lanes sign pace" ;;
+      *) warn "$lbl $lw $i: unknown key \"$k\" is ignored (a typo?)" "known keys: five_hour_limit weekly_limit weekly_free_days idle_limit stale_minutes lang isolation flight_recorder daily_budget five_hour_action schedule taint lanes sign pace deliver" ;;
     esac
   done
   if [ -n "$sched" ]; then
@@ -426,7 +431,7 @@ confcat() {   # confcat [config folder, default $cfgdir] [autopilot.conf path, d
   local cd="${1:-$cfgdir}" ln k val h t sec=0 last="" ki=-1 ind=0 have=" " size=0 out="" cr=$'\r' bom=$'\xef\xbb\xbf' nl=$'\n'
   local f="${2:-$cd/autopilot.conf}" v="$cd/vobank.conf" limits=0 LC_ALL=C
   local up=ABCDEFGHIJKLMNOPQRSTUVWXYZ lo=abcdefghijklmnopqrstuvwxyz
-  local known=" five_hour_limit weekly_limit weekly_free_days idle_limit stale_minutes lang isolation flight_recorder daily_budget five_hour_action schedule taint lanes sign pace "
+  local known=" five_hour_limit weekly_limit weekly_free_days idle_limit stale_minutes lang isolation flight_recorder daily_budget five_hour_action schedule taint lanes sign pace deliver "
   if [ -f "$f" ]; then
     while IFS= read -r ln || [ -n "$ln" ]; do
       [ "${3:-}" = only ] || printf '%s\n' "$ln"
@@ -500,6 +505,24 @@ fi
 # the keys autopilot takes from the family profile ([autopilot] in vobank.conf, where autopilot.conf has none): the same checks
 pkeys="$(confcat "$cfgdir" "$conf" only)"
 [ -z "$pkeys" ] || confcheck "vobank.conf [autopilot]" "taken key" <<< "$pkeys"
+# deliver=pr: what autopilot-deliver.sh needs at the end of a run, from delivery's own checks (its --check mode: origin,
+# the repository's config, gh installed and logged in, GitHub reachable; read-only; two steps can be slow (gh auth
+# status, then one API call), each stopped after 15 s plus up to 2 s, so the doctor waits at most about 34 s here),
+# so the doctor can never promise a pull request that delivery would refuse
+if [ "$deliverv" = pr ]; then
+  dsh="${BASH_SOURCE[0]%/*}/autopilot-deliver.sh"
+  if [ ! -f "$dsh" ]; then
+    warn "deliver=pr but autopilot-deliver.sh is not next to the doctor, so delivery could not be checked" "reinstall the plugin"
+  else
+    dck="$("${BASH:-bash}" "$dsh" --check "$root" 2>/dev/null | tr -d '\r' | grep -m 1 '^deliver: check: ')"
+    case "$dck" in
+      "deliver: check: ok: "*) ok "deliver=pr: origin is ${dck#deliver: check: ok: } on GitHub and gh is logged in (delivery's own checks pass; each run's commits are checked at its end)" ;;
+      "deliver: check: gh: "*) fail "deliver=pr but runs end without a pull request: ${dck#deliver: check: gh: }" "fix that in your own terminal (gh auth login, the network), or set deliver=local" ;;
+      "deliver: check: repo: "*) warn "deliver=pr but runs here end without a pull request: ${dck#deliver: check: repo: }" "delivery opens pull requests only for a GitHub origin with a plain address and no push-rerouting config in the repository (docs/guide.md, Deliver a run as a draft pull request)" ;;
+      *) warn "deliver=pr but delivery's own check gave no answer, so it could not be checked" "run: bash $dsh --check \"$root\"" ;;
+    esac
+  fi
+fi
 
 # --- the run: orphaned flag -----------------------------------------------------------------------------------------
 run=0; { [ -f "$log" ] || [ -f "$flag" ]; } && [ "$foreign" = 0 ] && run=1
@@ -1113,7 +1136,7 @@ if [ "$family" = 1 ]; then
       case "$sec" in
         fresh-web) pfw="$pfw${pfw:+, }$k"; case " allow_private robots flag_injection browser searxng_url " in *" $k "*) fwweak="$fwweak${fwweak:+, }$k" ;; esac ;;
         arms) par="$par${par:+, }$k"; case "$armsafe" in *" $k "*) ;; *) armweak="$armweak${armweak:+, }$k" ;; esac ;;
-        autopilot) case " five_hour_limit weekly_limit weekly_free_days idle_limit stale_minutes lang isolation flight_recorder daily_budget five_hour_action schedule taint lanes sign pace " in
+        autopilot) case " five_hour_limit weekly_limit weekly_free_days idle_limit stale_minutes lang isolation flight_recorder daily_budget five_hour_action schedule taint lanes sign pace deliver " in
             *" ${k//-/_} "*) ;; *) punk="$punk${punk:+, }$k" ;; esac ;;   # listed below from what autopilot actually takes
       esac
     done < "$vb"
@@ -1125,7 +1148,7 @@ if [ "$family" = 1 ]; then
     [ -z "$psecret" ] || warn "family profile has keys that look like secrets ($psecret): the products never take them" "fix: keep API keys and tokens in the environment, and delete them from $vb"
     [ -z "$fwweak" ] || warn "family profile sets fresh-web keys that can weaken safety: $fwweak" "check you want them: fresh-web takes them only from a file no other user can write (POSIX)"
     [ -z "$armweak" ] || warn "family profile sets arms keys that can weaken host safety: $armweak" "check you want them: arms takes them only from a file no other user can write (POSIX), and host control still needs Allow"
-    [ -z "$punk" ] || warn "family profile [autopilot] has unknown keys: $punk (a typo? autopilot ignores them)" "known keys: five_hour_limit weekly_limit weekly_free_days idle_limit stale_minutes lang isolation flight_recorder daily_budget five_hour_action schedule taint lanes sign pace"
+    [ -z "$punk" ] || warn "family profile [autopilot] has unknown keys: $punk (a typo? autopilot ignores them)" "known keys: five_hour_limit weekly_limit weekly_free_days idle_limit stale_minutes lang isolation flight_recorder daily_budget five_hour_action schedule taint lanes sign pace deliver"
     pap=""; while IFS= read -r ln; do [ -n "$ln" ] && pap="$pap${pap:+, }${ln%%=*}"; done <<< "$pkeys"
     [ -z "$pap" ] || warn "family profile sets autopilot keys: $pap (autopilot.conf wins for every key it sets; on Linux/macOS only from a file no other user can write)" "check you want them: they can change limits and guards (see $cfgdir/autopilot.conf for what wins)"
     [ -z "$pother" ] || warn "family profile has sections no product reads: $pother" "fix: use [autopilot], [fresh-web], [arms]"

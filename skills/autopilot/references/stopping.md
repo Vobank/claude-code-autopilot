@@ -43,6 +43,15 @@ When the user asks to stop:
    changes nothing in git. Standalone install (that line shows the literal placeholder): write the file
    yourself with those sections, from the log, `git log --oneline <tag>..HEAD` and
    `git diff --shortstat <tag> HEAD`.
+   Then (plugin install) `bash "${CLAUDE_PLUGIN_ROOT}/scripts/autopilot-deliver.sh" "<project root>"`: with
+   `deliver=pr` in autopilot.conf it pushes only the run's branch `autopilot/<ts>` and opens a **draft** pull request
+   with the packet's PR description (or updates the open one of that branch); otherwise it prints `deliver: off`.
+   Relay every `tell user:` line it prints (up to three: notes on the base branch, then the outcome). Never merge,
+   mark ready, request reviewers or close anything yourself. `skipped`: nothing was pushed, the run's commits stay
+   local (today's behaviour); `pushed`: the branch is on origin but no PR was opened (say so); `unknown`: the push or
+   `gh pr create` was stopped at its time limit and may or may not have happened (a PR may exist: look before opening
+   one); `updated`: the open PR got the commits (a line says if its description was not replaced, and why). Never
+   push by hand to get around a skip: a tainted session needs the user's next message first.
 4. Give a short summary in the user's language, starting with the path of the review packet:
    - what was done (the essentials, not everything);
    - readiness in percent and roughly how much is left to a finished product;

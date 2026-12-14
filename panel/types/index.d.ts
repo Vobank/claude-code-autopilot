@@ -40,6 +40,10 @@ export type Snapshot = {
   readiness: string | null
   /** Items under "Waiting for you" in the log. */
   waiting: number
+  /** deliver=pr: the pull request the run ended as (the log's "PR: <url> (<state>)" line), or null. */
+  pr: string | null
+  /** Its state as delivery last saw it ('draft' or 'ready'), or null when the line names none. */
+  prState: 'draft' | 'ready' | null
   /** Minutes since the log last changed; null without a log. */
   logAgeMin: number | null
   /** Epoch seconds of this reading. */

@@ -33,7 +33,7 @@ Autopilot is on. To pause: Esc, then "stop". To switch off: "turn off autopilot"
 - **Pracuje, dopóki go nie zatrzymasz.** Hak Stop odsyła Claude'a z powrotem do pracy. Przebieg kończy się na twoje słowo, w terminie, przy limicie zużycia albo gdy dwie niezależne recenzje z rzędu znajdą tylko drobiazgi.
 - **Planuje, zanim zbuduje.** Najpierw architektura i spisana poprzeczka sprawdzalnych kryteriów, potem zweryfikowane pionowe wycinki.
 - **Dowodzi swojej pracy.** Twoje bramki jakości przy każdej zmianie, niezależny recenzent i potwierdzenie tego, co faktycznie uruchomiono.
-- **Chroni twój kod.** Własna gałąź z tagiem do wycofania, tylko lokalne commity, nigdy push. Klucz podpisu, który prosi o hasło lub dotyk, go nie zatrzymuje: z `sign=auto` (domyślnie) commity przebiegu powstają wtedy bez podpisu, twoja konfiguracja git pozostaje nietknięta, a on podpowie, jak je podpisać przy scalaniu.
+- **Chroni twój kod.** Własna gałąź z tagiem do wycofania, tylko lokalne commity, nigdy push, chyba że włączysz `deliver=pr`: wtedy wypycha tylko tę gałąź i otwiera szkic pull requesta do przejrzenia. Klucz podpisu, który prosi o hasło lub dotyk, go nie zatrzymuje: z `sign=auto` (domyślnie) commity przebiegu powstają wtedy bez podpisu, twoja konfiguracja git pozostaje nietknięta, a on podpowie, jak je podpisać przy scalaniu.
 - **Szanuje twoje limity.** Zatrzymuje się na ustawionych przez ciebie progach 5-godzinnym i tygodniowym (domyślnie 70%; tygodniowy domyślnie nie obowiązuje w niedziele ani w ostatnich 24 godzinach przed resetem tygodnia) albo na wartości podanej na jeden przebieg; do tego rozkłada zużycie, żeby okno nie wyczerpało się długo przed resetem (wiadomość "use it all" wyłącza to dla bieżącego okna).
 
 ## Instalacja

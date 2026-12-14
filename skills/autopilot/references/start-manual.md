@@ -91,7 +91,9 @@ set, otherwise `~/.claude`.
      `~`), do not branch, commit or reset in it — skip git and note it in the log.
    - No repository: `git init` (local only). Before the first commit create a `.gitignore` if there
      is none: dependencies, build output, `.env` and other secrets. Then commit the project's files as
-     "State before autopilot" — after checking that no new (untracked) file with a secret name is staged
+     "State before autopilot", with a second message paragraph `Autopilot-Snapshot: yes` (`git commit -m "State
+     before autopilot" -m "Autopilot-Snapshot: yes"`: the trailer PR delivery looks for; every snapshot commit
+     below, "Staged before autopilot" too, carries it) — after checking that no new (untracked) file with a secret name is staged
      (`.env*`, keys, credentials, tokens: leave those untracked and list them under "Waiting for you").
      Folder rule: inside `secrets/`, `secret/` or `credentials/` every file is secret except source/doc extensions and
      `README*`/`LICENSE*`; files in `.ssh/`, `.gnupg/`, `.aws/`, `.kube/` and `.docker/config.json` are secret unconditionally.
@@ -242,7 +244,11 @@ set, otherwise `~/.claude`.
      `$CLAUDE_CODE_SESSION_ID`; `${CLAUDE_SESSION_ID}` is the same id where Claude Code substitutes it.
    - `nonce=<12+ random letters and digits you make up now>` — also stamps the run: right after writing the
      flag, rewrite `.claude/autopilot/run` (`rm -f` first) as its `tag=` and `mode=` lines plus
-     `flag=<the last 6 characters of this nonce>` (literal text; do not print the file's other lines), then
+     `flag=<the last 6 characters of this nonce>` and the `tagsha=` and `started=` lines: for a NEW run
+     `tagsha=<git rev-parse <the tag>^{commit}>` (the commit the start tag marks now) and `started=<date +%s now>`;
+     for a CONTINUING run the old file's `tagsha=` and `started=` lines copied unchanged, and none it did not have — never read the tag again then (a tag moved
+     during the run would be laundered; PR delivery refuses without the line or when the tag moved) (literal text;
+     do not print the file's other lines), then
      append one line `Run-start: <the run file's tag=> <the flag= value>` to `.claude/autopilot/log.md`
      (create it if needed): the lessons script records only what the log says after that line.
      Proof for the hook that this session

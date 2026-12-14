@@ -65,7 +65,7 @@ confcat() {   # confcat [config folder, default $cfgdir] [autopilot.conf path, d
   local cd="${1:-$cfgdir}" ln k val h t sec=0 last="" ki=-1 ind=0 have=" " size=0 out="" cr=$'\r' bom=$'\xef\xbb\xbf' nl=$'\n'
   local f="${2:-$cd/autopilot.conf}" v="$cd/vobank.conf" limits=0 LC_ALL=C
   local up=ABCDEFGHIJKLMNOPQRSTUVWXYZ lo=abcdefghijklmnopqrstuvwxyz
-  local known=" five_hour_limit weekly_limit weekly_free_days idle_limit stale_minutes lang isolation flight_recorder daily_budget five_hour_action schedule taint lanes sign pace "
+  local known=" five_hour_limit weekly_limit weekly_free_days idle_limit stale_minutes lang isolation flight_recorder daily_budget five_hour_action schedule taint lanes sign pace deliver "
   if [ -f "$f" ]; then
     while IFS= read -r ln || [ -n "$ln" ]; do
       [ "${3:-}" = only ] || printf '%s\n' "$ln"
@@ -521,7 +521,7 @@ pathhit() {   # pathhit <path> -> R: why writing this path is sensitive, "" if i
       R="CI configuration" ;;
     */.git/hooks/*|*/.husky/*|*/.githooks/*|*/hooks/hooks.json|*/.pre-commit-config.yaml|*/lefthook.yml|*/.lefthook.yml)
       R="hooks" ;;
-    */.git/config|*/.gitconfig|*/.config/git/config|*/.git/info/*|*/.gitattributes|*/.gitmodules) R="git configuration" ;;
+    */.git/config|*/.git/config.worktree|*/.git/worktrees/*/config.worktree|*/.gitconfig|*/.config/git/config|*/.git/info/*|*/.gitattributes|*/.gitmodules) R="git configuration" ;;
     */.ssh/*) R="SSH keys or configuration" ;;
     */sitecustomize.py|*/usercustomize.py|*/conftest.py|*/.npmrc|*/.yarnrc|*/.yarnrc.yml)
       R="a file that runs code or sets package sources by itself (python startup, pytest conftest, npm/yarn rc)" ;;
@@ -621,6 +621,9 @@ interphit() {   # interphit <segment, lowercase> -> 0 if an interpreter runs cod
 githit() {   # githit <segment, lowercase, padded with spaces> -> 0 and R if it is a git call that publishes or changes git behaviour
   local seg="$1" st tmp re key
   R=""
+  # PR delivery pushes and opens a pull request: a push like git push, whatever path or environment it is called with
+  # (it checks taint itself, but only for the session id in its environment, which a command line can set)
+  case "$seg" in *autopilot-deliver*) R="PR delivery (autopilot-deliver.sh: git push and gh pr create)"; return 0 ;; esac
   case "$seg" in
     *[[:space:]/]git[[:space:]]*|*[[:space:]/]git.exe[[:space:]]*)
       case "$seg" in *" push "*) case "$seg" in *"stash push"*) ;; *) R="git push"; return 0 ;; esac ;; esac
