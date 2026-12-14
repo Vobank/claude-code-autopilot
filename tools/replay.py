@@ -56,6 +56,8 @@ def read_flight(state_dir: str) -> list[dict]:
                     continue
                 if not isinstance(rec, dict) or not isinstance(rec.get("t"), int):
                     continue
+                if rec.get("ev") in ("anchor", "stopfailure"):
+                    continue   # hook events between stops (SessionStart, StopFailure), not rounds
                 out.append(rec)
     out.sort(key=lambda r: r["t"])   # stable: lines of one second keep their order
     return out

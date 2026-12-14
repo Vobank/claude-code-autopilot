@@ -206,6 +206,49 @@ has 'Next plan item' && [ -f "$SHOME/.claude/autopilot-runs/ssNonce12345" ] && [
 printf '{"type":"user","message":{"content":[{"type":"tool_result","content":"nonce=ssNonce12345"}]}}\n' > "$TPS"
 ssrun ss-own compact "$TPS"; silent && ok "SessionStart: the nonce only in a tool result is no proof (silent)" || bad "ss unowned result" "$SOUT"
 
+# Headless (issue #40): claude -p sets CLAUDE_CODE_ENTRYPOINT=sdk-cli and compacts like an interactive session; the hook
+# reads only stdin and the project, so the same text comes out, as one JSON line, nothing on stderr.
+sscase 'session=ss-own'
+ssh_run() {   # ssh_run <session> <source>: the hook as claude -p runs it
+  printf '{"session_id":"%s","transcript_path":"","cwd":"%s","hook_event_name":"SessionStart","source":"%s"}' "$1" "$SP" "$2" \
+    | HOME="$SHOME" CLAUDE_CONFIG_DIR="$SHOME/.claude" CLAUDE_PROJECT_DIR="$SP" CLAUDE_CODE_ENTRYPOINT=sdk-cli "$SH" "$SS" > "$SO" 2> "$SO.err"
+  SSC=$?; SOUT="$(cat "$SO")"
+}
+ssh_run ss-own compact; ssctx
+[ "$SSC" = 0 ] && [ ! -s "$SO.err" ] && has 'Re-anchor after a compaction' && has 'Next plan item: [major] Streaming parser' && [ "$(wc -l < "$SO" | tr -d ' ')" = 1 ] \
+  && ok "SessionStart under claude -p (sdk-cli): compact re-anchors, one JSON line, no stderr" || bad "ss headless compact" "$SSC $SOUT $(cat "$SO.err")"
+ssh_run ss-own resume; ssctx
+has 'Re-anchor after a resume' && has 'Bar, still open (2 of 3)' && ok "SessionStart under claude -p: a resumed run gets the same re-anchor" || bad "ss headless resume" "$SOUT"
+ssh_run ss-other compact; silent && ok "SessionStart under claude -p: another session's run is silent" || bad "ss headless non-owner" "$SOUT"
+ssh_run ss-own startup; silent && ok "SessionStart under claude -p: startup is silent" || bad "ss headless startup" "$SOUT"
+sscase ''; ssh_run ss-own compact; silent && [ ! -e "$SA/.anchored" ] && ok "SessionStart under claude -p: no live run, silent" || bad "ss headless no run" "$SOUT"
+
+# Delivery marker and flight line (issue #40): written only when the hook injects, never through a link.
+sscase 'session=ss-own'
+ssrun ss-own compact
+grep -q '^at=[0-9][0-9]*$' "$SA/.anchored" && grep -q '^source=compact$' "$SA/.anchored" && [ "$(wc -l < "$SA/.anchored" | tr -d ' ')" = 2 ] \
+  && ok "SessionStart: an injection leaves .anchored (at=<epoch>, source=compact)" || bad "ss marker" "$(cat "$SA/.anchored" 2>&1)"
+grep -q '^{"v":1,"t":[0-9][0-9]*,"ev":"anchor","source":"compact"}$' "$SA/flight.jsonl" && ok "SessionStart: one flight line {ev:anchor, source}" || bad "ss flight" "$(cat "$SA/flight.jsonl" 2>&1)"
+[ -n "$PY" ] && { "$PY" -c 'import json,sys; [json.loads(l) for l in open(sys.argv[1])]' "$SA/flight.jsonl" && ok "SessionStart: the flight line is valid JSON" || bad "ss flight json" "$(cat "$SA/flight.jsonl")"; }
+ssrun ss-own resume
+grep -q '^source=resume$' "$SA/.anchored" && [ "$(grep -c '"ev":"anchor"' "$SA/flight.jsonl")" = 2 ] && [ -z "$(ls -A "$SA" | grep -E '^\.anchored\.')" ] \
+  && ok "SessionStart: a second anchor replaces the marker (no temp file left) and adds a flight line" || bad "ss marker again" "$(cat "$SA/.anchored"); $(ls -A "$SA")"
+sscase 'session=ss-own'; ssrun ss-other compact; silent && [ ! -e "$SA/.anchored" ] && [ ! -e "$SA/flight.jsonl" ] && ok "SessionStart: another session's run: no marker, no flight line" || bad "ss non-owner marker" "$(ls -A "$SA")"
+sscase 'session=ss-own'; ssrun ss-own startup; [ ! -e "$SA/.anchored" ] && ok "SessionStart: a source it ignores leaves no marker" || bad "ss startup marker" "$(ls -A "$SA")"
+sscase "$(printf 'session=ss-own\nmode=task')"; ssrun ss-own compact; [ ! -e "$SA/.anchored" ] && ok "SessionStart: a task flag leaves no marker" || bad "ss task marker" "$(ls -A "$SA")"
+sscase 'session=ss-own'; mkdir "$SA/.anchored"; ssrun ss-own compact; ssctx
+has 'Re-anchor' && [ -d "$SA/.anchored" ] && ok "SessionStart: a folder where the marker goes is left alone, the anchor is still injected" || bad "ss marker folder" "$SOUT"
+sscase 'session=ss-own'; : > "$ROOT/ss$ssn/elsewhere"
+if mklink "$ROOT/ss$ssn/elsewhere" "$SA/.anchored" 2>/dev/null || MSYS=winsymlinks:nativestrict ln -s "$ROOT/ss$ssn/elsewhere" "$SA/.anchored" 2>/dev/null; then
+  if [ -L "$SA/.anchored" ]; then
+    mkdir -p "$ROOT/ss$ssn/fl"; MSYS=winsymlinks:nativestrict ln -s "$ROOT/ss$ssn/fl-target" "$SA/flight.jsonl" 2>/dev/null; : > "$ROOT/ss$ssn/fl-target"
+    ssrun ss-own compact; ssctx
+    [ ! -s "$ROOT/ss$ssn/elsewhere" ] && [ ! -s "$ROOT/ss$ssn/fl-target" ] && has 'Re-anchor' && ok "SessionStart: a linked marker or flight file is never written through" || bad "ss linked marker" "$(cat "$ROOT/ss$ssn/elsewhere") $(cat "$ROOT/ss$ssn/fl-target")"
+  fi
+else ok "SessionStart linked marker (skipped: no symlinks here)"; fi
+grep -q '\.anchored' "$REPO/scripts/autopilot-start.sh" && grep -q '\.bgwait \.anchored api-error' "$REPO/scripts/autopilot-start.sh" \
+  && ok "autopilot-start.sh knows .anchored (state list and the start cleanup)" || bad "start .anchored" "missing"
+
 # worktree mode, from the run file: the re-anchor says where the work goes
 if git --version >/dev/null 2>&1; then
   sscase "$(printf 'session=ss-own\nnonce=ssWtNonce9876')"

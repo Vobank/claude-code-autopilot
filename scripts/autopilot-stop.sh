@@ -153,6 +153,21 @@ fi
 ibox="$cfgdir/autopilot-remote/inbox/$sid"   # phone app instructions for this session (see below)
 offnote="$d/.offnote"   # the reason of the stop that switched autopilot off, until it is known to have arrived
 
+# Size of a reason (issue #49). Claude Code caps each string a hook returns at 10,000 characters (hooks docs, "Hook
+# output cap"): above that the output goes to a file and the model sees only the file path and the first 2,000
+# characters, without being told to read the file. So a reason stays under rmax characters, the phone part included:
+# phone messages are taken within a budget (takemsgs below), and the notes at the end of a reason are added by fit()
+# most important first, whole, until the next one would not fit; the rest is named as left out, never cut mid-sentence.
+rmax=9000
+fit() {   # fit <reason head> <note>...: R = the head plus as many whole notes as fit under rmax with the phone part
+  local room=$((rmax - ${#phone} - ${#1} - 200)) n lost=0; R="$1"; shift
+  for n; do
+    [ -n "$n" ] || continue
+    if [ "$lost" = 0 ] && [ "${#n}" -le "$room" ]; then R="$R$n"; room=$((room - ${#n})); else lost=$((lost + 1)); fi
+  done
+  [ "$lost" -gt 0 ] && R="$R (Autopilot left $lost lower-priority note(s) out of this message to keep it under Claude Code's 10,000-character hook-output limit; the next stops repeat what still applies.)"
+  return 0
+}
 block() {   # print the block decision (JSON-escaped without forks) and exit
   local s="$phone$1"; s="${s//\\/\\\\}"; s="${s//\"/\\\"}"; s="${s//$nl/ }"; s="${s//$cr/}"; s="${s//$tab/ }"
   s="${s//[[:cntrl:]]/ }"
@@ -344,7 +359,7 @@ inbox_collect() {   # inbox_collect: redelivered (.sent) and waiting (.msg) phon
       esac
       m="$(< "$f")"; again="$again${again:+ | }$m"
     done
-    takemsgs 12000; mkphone
+    takemsgs 4500; mkphone
   fi
 }
 
@@ -365,7 +380,7 @@ if [ ! -f "$flag" ]; then
       case "$nsid" in session=*) nsid="${nsid#session=}" ;; *) nsid="" ;; esac
       case "$nat" in at=*) digits "${nat#at=}"; nat="${R:-0}" ;; *) nat=0 ;; esac
       if [ "$nsid" = "$sid" ] && [ "$active" = 0 ] && [ "$nat" -le "$now" ] && [ $((now - nat)) -le 86400 ]; then
-        while [ "$i" -lt 128 ] && { IFS= read -r -n 1024 ln || [ -n "$ln" ]; }; do   # at most 128K characters
+        while [ "$i" -lt 9 ] && { IFS= read -r -n 1024 ln || [ -n "$ln" ]; }; do   # at most 9 216 characters: a reason is never longer (rmax)
           i=$((i + 1)); ntext="$ntext$ln"
           [ "${#ln}" -lt 1024 ] && ntext="$ntext "   # a line ended here (a full chunk continues the line)
         done
@@ -531,7 +546,7 @@ off() { settle "$d"; rm -f "$flag" "$stamp" "$idlef" "$progf" "$pausef" "$pacef"
 offblock() {   # switch autopilot off, remember the reason until it is known to have arrived, block with it
   # Phone messages still waiting would be deleted at the next stop (autopilot is off): hand over all that fit
   # a generous budget now, and say plainly how many were not delivered.
-  if [ "$left" -gt 0 ]; then takemsgs 48000; mkphone off; fi
+  if [ "$left" -gt 0 ]; then takemsgs 6000; mkphone off; fi
   local why=other
   case "$1" in
     "Stop was requested"*) why=stop ;; "The autopilot deadline"*) why=deadline ;;
@@ -1578,11 +1593,13 @@ fi
 if [ "$fgwait" = 1 ]; then
   flight round fgwait
   spin=""; [ "$idlemax" -gt 0 ] && spin=" Stops without progress still count: $idle of $idlemax in a row so far, and at $idlemax autopilot switches off."
-  block "AUTOPILOT IS ON and a background agent of this session is still running, but this session is headless (claude -p or the SDK): if you end your turn, the process exits, the agent's completion notice never arrives and the run ends early. Do not end your turn: wait for the agent in the foreground — with a blocking wait your tools offer (TaskOutput with block=true on its id; or Monitor until its output file shows it finished), or take other unfinished items from $logref meanwhile and collect it after — then go on with the plan, and in this headless session start further agents in the foreground (no run_in_background).$spin $flagref$convnote$wtnote$wtfix$limnote$dbnote$burnnote"
+  fit "AUTOPILOT IS ON and a background agent of this session is still running, but this session is headless (claude -p or the SDK): if you end your turn, the process exits, the agent's completion notice never arrives and the run ends early. Do not end your turn: wait for the agent in the foreground — with a blocking wait your tools offer (TaskOutput with block=true on its id; or Monitor until its output file shows it finished), or take other unfinished items from $logref meanwhile and collect it after — then go on with the plan, and in this headless session start further agents in the foreground (no run_in_background).$spin $flagref" "$wtnote$wtfix" "$convnote" "$signnote" "$limnote" "$dbnote" "$burnnote"
+  block "$R"
 fi
 flight round
 if [ "$idlemax" -gt 0 ] && [ "$idle" -ge $(((idlemax + 1) / 2)) ]; then
-  block "${bgnote}Autopilot is ON, but you are trying to stop without progress ($idle attempts in a row; progress means real changes to the project plus a log entry). Do not stop: take the most valuable plan item or run a strict review and find new work. If something depends on the user, put it under 'Waiting for you' and do what does not. $flagref$convnote$wtnote$wtfix$limnote$dbnote$burnnote$pacenote"
+  fit "${bgnote}Autopilot is ON, but you are trying to stop without progress ($idle attempts in a row; progress means real changes to the project plus a log entry). Do not stop: take the most valuable plan item or run a strict review and find new work. If something depends on the user, put it under 'Waiting for you' and do what does not. $flagref" "$wtnote$wtfix" "$convnote" "$signnote" "$limnote" "$dbnote" "$burnnote" "$pacenote"
+  block "$R"
 fi
 
 # Oscillation check (rare, bounded, never fatal): scripts/autopilot-churn.sh looks for code that keeps flipping across the
@@ -1612,4 +1629,5 @@ if [ "$idle" = 0 ] && [ -n "$gitst" ] && [ -n "$rtag" ] && [ ! -L "$d/.churn" ];
   echo "$cn $clast $rtag" > "$d/.churn" 2>/dev/null
 fi
 
-block "${bgnote}AUTOPILOT IS ON: the user has not switched it off, so do not end your turn. They asked to switch it off ('turn off autopilot' / «выключи автопилот» / /autopilot:stop, or a message of theirs asking to switch autopilot off; if the hook refuses your stop, ask them to type /autopilot:stop) → section 9 of the autopilot skill (a bare stop/стоп only pauses: end the answer); a question → answer from the log and go on. Otherwise: the most valuable unfinished item in $logref (empty plan: strict review), build it, verify it for real against the quality gates, log it, commit only your files (rules forgotten after a compaction: reopen the autopilot skill). No questions, no reports, never say 'done' — the one exit is the Convergence rule of section 6 (write 'converged' to the stop file; the hook checks the recorded review). $flagref$convnote$wtnote$wtfix$limnote$dbnote$burnnote$pacenote$churnnote$signnote"
+fit "${bgnote}AUTOPILOT IS ON: the user has not switched it off, so do not end your turn. They asked to switch it off ('turn off autopilot' / «выключи автопилот» / /autopilot:stop, or a message of theirs asking to switch autopilot off; if the hook refuses your stop, ask them to type /autopilot:stop) → section 9 of the autopilot skill (a bare stop/стоп only pauses: end the answer); a question → answer from the log and go on. Otherwise: the most valuable unfinished item in $logref (empty plan: strict review), build it, verify it for real against the quality gates, log it, commit only your files (rules forgotten after a compaction: reopen the autopilot skill). No questions, no reports, never say 'done' — the one exit is the Convergence rule of section 6 (write 'converged' to the stop file; the hook checks the recorded review). $flagref" "$wtnote$wtfix" "$convnote" "$signnote" "$limnote" "$dbnote" "$burnnote" "$pacenote" "$churnnote"
+block "$R"
