@@ -107,7 +107,15 @@ $S = @{
         'phone' = 'Phone app (Android APK, or any phone browser as a PWA): {0}'
         'phone_open' = 'Open the phone-app download page in your browser? [y/N] '
         'removed_note' = 'Per-project files stay in .claude/autopilot/ (see Uninstall in docs/guide.md).'
-        'autostart_off' = "Removed the phone server's login autostart (autopilot-remote)."
+        'autostart_off' = 'Removed the phone server''s login autostart (autopilot-remote).'
+        'autostart_would' = 'Would remove the phone server''s login autostart (autopilot-remote).'
+        'sl_restored' = 'Status line: your original line is back in {0} (autopilot''s was replaced).'
+        'sl_removed' = 'Status line: autopilot''s line removed from {0}.'
+        'sl_would_restore' = 'Would put your original status line back in {0} (autopilot''s would be replaced).'
+        'sl_would_remove' = 'Would remove autopilot''s status line from {0}.'
+        'sl_manual' = 'Could not check the status line in {0} (no Python 3). If statusLine.command there runs autopilot-statusline.sh, restore it from {1} if that file exists, otherwise delete the statusLine key (references/uninstall.md in the autopilot plugin). Leave any other command alone.'
+        'sl_bad' = '{0} is not valid JSON: the status line was not touched.'
+        'srv_stop' = 'Stopping the phone server (autopilot-remote --stop).'
         'update_note' = 'Updated plugins apply after a restart.'
         'yes_chars' = 'yY'
     }
@@ -201,6 +209,15 @@ $S = @{
         'phone' = 'Приложение для телефона (Android APK или любой браузер как PWA): {0}'
         'phone_open' = 'Открыть страницу загрузки приложения в браузере? [y/N] '
         'removed_note' = 'Файлы проектов остаются в .claude/autopilot/ (см. раздел «Удаление» в docs/guide.ru.md).'
+        'autostart_off' = 'Автозапуск сервера для телефона при входе (autopilot-remote) удалён.'
+        'autostart_would' = 'Был бы удалён автозапуск сервера для телефона при входе (autopilot-remote).'
+        'sl_restored' = 'Строка состояния: ваша прежняя строка возвращена в {0} (строка автопилота заменена).'
+        'sl_removed' = 'Строка состояния: строка автопилота удалена из {0}.'
+        'sl_would_restore' = 'Ваша прежняя строка состояния была бы возвращена в {0} (строка автопилота заменена).'
+        'sl_would_remove' = 'Строка состояния автопилота была бы удалена из {0}.'
+        'sl_manual' = 'Не удалось проверить строку состояния в {0} (нет Python 3). Если statusLine.command там запускает autopilot-statusline.sh, верните её из {1}, если этот файл есть, иначе удалите ключ statusLine (references/uninstall.md в плагине autopilot). Любую другую команду не трогайте.'
+        'sl_bad' = '{0} не является корректным JSON: строка состояния не тронута.'
+        'srv_stop' = 'Останавливаю сервер для телефона (autopilot-remote --stop).'
         'update_note' = 'Обновлённые плагины заработают после перезапуска.'
         'yes_chars' = 'yYдД'
     }
@@ -294,6 +311,15 @@ $S = @{
         'phone' = 'Handy-App (Android-APK oder jeder Handy-Browser als PWA): {0}'
         'phone_open' = 'Download-Seite der Handy-App im Browser öffnen? [j/N] '
         'removed_note' = 'Projektdateien bleiben in .claude/autopilot/ (siehe Abschnitt Uninstall in docs/guide.md).'
+        'autostart_off' = 'Autostart des Telefon-Servers beim Anmelden (autopilot-remote) entfernt.'
+        'autostart_would' = 'Würde den Autostart des Telefon-Servers beim Anmelden (autopilot-remote) entfernen.'
+        'sl_restored' = 'Statuszeile: Ihre ursprüngliche Zeile ist in {0} wieder da (die von Autopilot wurde ersetzt).'
+        'sl_removed' = 'Statuszeile: Zeile von Autopilot aus {0} entfernt.'
+        'sl_would_restore' = 'Würde Ihre ursprüngliche Statuszeile in {0} wiederherstellen (die von Autopilot würde ersetzt).'
+        'sl_would_remove' = 'Würde die Statuszeile von Autopilot aus {0} entfernen.'
+        'sl_manual' = 'Die Statuszeile in {0} konnte nicht geprüft werden (kein Python 3). Wenn statusLine.command dort autopilot-statusline.sh startet, stellen Sie sie aus {1} wieder her, falls diese Datei existiert, sonst löschen Sie den Schlüssel statusLine (references/uninstall.md im Plugin autopilot). Jeden anderen Befehl lassen Sie unberührt.'
+        'sl_bad' = '{0} ist kein gültiges JSON: die Statuszeile blieb unberührt.'
+        'srv_stop' = 'Telefon-Server wird gestoppt (autopilot-remote --stop).'
         'update_note' = 'Aktualisierte Plugins gelten nach einem Neustart.'
         'yes_chars' = 'yYjJ'
     }
@@ -387,6 +413,15 @@ $S = @{
         'phone' = 'Застосунок для телефона (Android APK або будь-який браузер як PWA): {0}'
         'phone_open' = 'Відкрити сторінку завантаження застосунку в браузері? [y/N] '
         'removed_note' = 'Файли проєктів залишаються в .claude/autopilot/ (див. розділ Uninstall у docs/guide.md).'
+        'autostart_off' = 'Автозапуск сервера для телефона під час входу (autopilot-remote) видалено.'
+        'autostart_would' = 'Було б видалено автозапуск сервера для телефона під час входу (autopilot-remote).'
+        'sl_restored' = 'Рядок стану: ваш попередній рядок повернуто в {0} (рядок автопілота замінено).'
+        'sl_removed' = 'Рядок стану: рядок автопілота видалено з {0}.'
+        'sl_would_restore' = 'Ваш попередній рядок стану було б повернуто в {0} (рядок автопілота замінено).'
+        'sl_would_remove' = 'Рядок стану автопілота було б видалено з {0}.'
+        'sl_manual' = 'Не вдалося перевірити рядок стану в {0} (немає Python 3). Якщо statusLine.command там запускає autopilot-statusline.sh, поверніть його з {1}, якщо цей файл є, інакше видаліть ключ statusLine (references/uninstall.md у плагіні autopilot). Будь-яку іншу команду не чіпайте.'
+        'sl_bad' = '{0} не є коректним JSON: рядок стану не чіпали.'
+        'srv_stop' = 'Зупиняю сервер для телефона (autopilot-remote --stop).'
         'update_note' = 'Оновлені плагіни запрацюють після перезапуску.'
         'yes_chars' = 'yY'
     }
@@ -804,7 +839,102 @@ function Remove-RemoteAutostart {
     } else {
         try { & reg delete $key /v $name /f 2>$null | Out-Null } catch { }
     }
-    Write-Host "  $(T 'autostart_off')"
+    if ($Z.Dry) { Write-Host "  $(T 'autostart_would')" } else { Write-Host "  $(T 'autostart_off')" }
+}
+
+# Uninstalling the autopilot plugin: the status line it registered in settings.json would otherwise point at a script that
+# stays behind. The rule is that of skills/autopilot/references/uninstall.md: touch statusLine only if its command contains
+# autopilot-statusline.sh; put the text of <config>/hooks/autopilot-statusline-orig.sh back as the command when that file
+# exists, else remove the key; everything else in the file is kept. Needs Python 3 for the JSON edit (-I: no stray
+# modules; the script goes in on stdin); without it the exact steps are printed instead. CLAUDE_CONFIG_DIR is honoured;
+# --dry-run only reports. The same script as install.sh's SL_PY.
+$Z.SlPy = @'
+import json, os, re, sys
+c, dry = sys.argv[1], len(sys.argv) > 2
+p = os.path.join(c, "settings.json")
+try:
+    raw = open(p, encoding="utf-8", newline="").read()
+except OSError:
+    print("none"); sys.exit(0)
+try:
+    o = json.loads(raw)
+except ValueError:
+    print("badjson"); sys.exit(0)
+s = o.get("statusLine") if isinstance(o, dict) else None
+if not isinstance(s, dict):
+    print("none"); sys.exit(0)
+if "autopilot-statusline.sh" not in str(s.get("command")):
+    print("foreign"); sys.exit(0)
+f = os.path.join(c, "hooks", "autopilot-statusline-orig.sh")
+if os.path.isfile(f):
+    cmd = open(f, encoding="utf-8").read(); res = "restored"
+else:
+    cmd = None; res = "removed"
+if dry:
+    print(res); sys.exit(0)
+if cmd is None:
+    del o["statusLine"]
+else:
+    s["command"] = cmd
+m = re.search(r"\n([ \t]+)\"", raw)
+out = json.dumps(o, indent=m.group(1) if m else 2, ensure_ascii=False)
+if "\r\n" in raw:
+    out = out.replace("\n", "\r\n")
+if raw.endswith("\n"):
+    out += "\r\n" if "\r\n" in raw else "\n"
+tmp = p + ".autopilot-tmp"
+open(tmp, "w", encoding="utf-8", newline="").write(out)
+os.replace(tmp, p)
+print(res)
+'@
+
+function Find-Py3 {
+    foreach ($c in @('python3', 'python', 'py')) {
+        if (-not (Get-Command $c -ErrorAction SilentlyContinue)) { continue }
+        $a = @()
+        if ($c -eq 'py') { $a = @('-3') }
+        $a += @('-I', '-c', 'import sys; sys.exit(0 if sys.version_info[0] == 3 else 1)')
+        try { & $c @a 2>$null | Out-Null } catch { continue }
+        if ($LASTEXITCODE -eq 0) { $r = @($c); if ($c -eq 'py') { $r += '-3' }; return $r }
+    }
+    return $null
+}
+function Restore-StatusLine {
+    $cfg = $env:CLAUDE_CONFIG_DIR
+    if (-not $cfg) { $cfg = Join-Path $HOME '.claude' }
+    $cfg = $cfg.TrimEnd('\', '/')
+    $sj = Join-Path $cfg 'settings.json'
+    if (-not (Test-Path -LiteralPath $sj)) { return }
+    $py = @(Find-Py3)
+    if ($py.Count -eq 0) { Write-Host ('  ' + (TF 'sl_manual' $sj (Join-Path (Join-Path $cfg 'hooks') 'autopilot-statusline-orig.sh'))); return }
+    $pa = @(); if ($py.Count -gt 1) { $pa = @($py[1..($py.Count - 1)]) }
+    $pa += @('-I', '-', $cfg); if ($Z.Dry) { $pa += 'dry' }
+    $res = ''
+    try { $res = ($Z.SlPy | & $py[0] @pa 2>$null | Out-String).Trim() } catch { return }
+    switch ($res) {
+        'restored' { if ($Z.Dry) { Write-Host ('  ' + (TF 'sl_would_restore' $sj)) } else { Write-Host ('  ' + (TF 'sl_restored' $sj)) } }
+        'removed' { if ($Z.Dry) { Write-Host ('  ' + (TF 'sl_would_remove' $sj)) } else { Write-Host ('  ' + (TF 'sl_removed' $sj)) } }
+        'badjson' { Write-Host ('  ' + (TF 'sl_bad' $sj)) }
+    }
+}
+# The phone server that autopilot-remote itself started is stopped through its own --stop (its pid file and token, never a
+# process name). The launcher is found in the plugin's install path from the plugin list; no path or no launcher = nothing.
+function Stop-RemoteServer {
+    $flat = $Z.ListJson -replace '[\r\n]+', ' '
+    $ip = ''
+    foreach ($x in ($flat -split '(?="id")')) {
+        if ($x -match ('^"id"\s*:\s*"autopilot-remote@' + [regex]::Escape($Z.Market) + '"') -and $x -match '"installPath"\s*:\s*"([^"]*)"') { $ip = $Matches[1] -replace '\\\\', '\'; break }
+    }
+    if (-not $ip) { return }
+    $launcher = Join-Path (Join-Path $ip 'launcher') 'autopilot-remote.cmd'
+    if (-not (Test-Path -LiteralPath $launcher)) { return }
+    Write-Host ('  ' + (T 'srv_stop'))
+    if ($Z.Dry) {
+        W ('  $ "' + $launcher + '" --stop') 'Cyan' -nn
+        W '   # autopilot-remote server' 'DarkGray'
+    } else {
+        try { & cmd.exe /c "`"$launcher`" --stop" 2>$null | Out-Null } catch { }
+    }
 }
 
 # ---------------------------------------------------------------- main
@@ -956,6 +1086,7 @@ function Invoke-Installer([object[]]$argv) {
     if ($uninstall) {
         foreach ($p in $todo) {
             $failsBefore = $Z.Fails
+            if ($p -eq 'autopilot-remote') { Stop-RemoteServer }
             foreach ($sc in (Get-Scope $p)) {
                 if ($sc -eq 'managed') { Write-Host ('  ' + (TF 'managed_skip' $p)); continue }
                 $ua = @('plugin', 'uninstall', "$p@$($Z.Market)") + @(Get-ScopeFlag $sc)
@@ -963,6 +1094,7 @@ function Invoke-Installer([object[]]$argv) {
                 Invoke-Claude "$p ($sc)" $ua
             }
             if (($p -eq 'autopilot-remote') -and ($Z.Fails -eq $failsBefore)) { Remove-RemoteAutostart }
+            if (($p -eq 'autopilot') -and ($Z.Fails -eq $failsBefore)) { Restore-StatusLine }
         }
     } else {
         if (Test-Market) {

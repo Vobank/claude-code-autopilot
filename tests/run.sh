@@ -1018,10 +1018,14 @@ NOPYP="$(doc_nopy)"
 if PATH="$NOPYP" python3 -c 1 >/dev/null 2>&1 || PATH="$NOPYP" python -c 1 >/dev/null 2>&1; then ok "doctor without Python (skipped: could not hide python)"
 else
   doc_case; OUT="$(PATH="$NOPYP" HOME="$H" CLAUDE_PROJECT_DIR="$P" CLAUDE_CONFIG_DIR="" CLAUDE_PLUGIN_ROOT="" "$SH" "$DOC" 2>>"$ERR")"; CODE=$?
-  dexpect "doctor: no Python but limit data present is a warning that says what does not work" 0 "no working Python 3: autopilot's start cannot edit settings"
-  case "$OUT" in *"install Python 3.9+"*) ok "doctor: no Python comes with the fix" ;; *) bad "doctor no-python fix" "$OUT" ;; esac
-  rm "$CFG/autopilot-usage"; OUT="$(PATH="$NOPYP" HOME="$H" CLAUDE_PROJECT_DIR="$P" CLAUDE_CONFIG_DIR="" CLAUDE_PLUGIN_ROOT="" "$SH" "$DOC" 2>>"$ERR")"; CODE=$?
+  # status line ours + block cap set by hand (the start accepts this): no FAIL, no contradiction with the ok lines
+  case "$OUT" in *"FAIL"*) bad "doctor: no Python, hand-set status line and block cap: no FAIL" "$OUT" ;; *"ok    status line runs autopilot-statusline.sh"*"ok    block cap"*"ok    no working Python 3"*) ok "doctor: no Python, hand-set status line and block cap: all ok" ;; *) bad "doctor no-python hand-set" "$OUT" ;; esac
+  # block cap missing (limit data fresh): a warning with one "fix:" prefix
+  doc_case; rm -f "$P/.claude/settings.local.json"; OUT="$(PATH="$NOPYP" HOME="$H" CLAUDE_PROJECT_DIR="$P" CLAUDE_CONFIG_DIR="" CLAUDE_PLUGIN_ROOT="" CLAUDE_CODE_STOP_HOOK_BLOCK_CAP="" "$SH" "$DOC" 2>>"$ERR")"; CODE=$?
+  case "$OUT" in *"fix: fix:"*) bad "doctor no-python: duplicate fix prefix" "$OUT" ;; *"no working Python 3: autopilot's start cannot edit settings"*"block cap is not set"*"fix: install Python 3.9+"*) ok "doctor: no Python, no block cap: a warning with the fix" ;; *) bad "doctor no-python cap" "$OUT" ;; esac
+  rm "$CFG/autopilot-usage"; printf '{"enabledPlugins": {"autopilot@vobank": true}}\n' > "$CFG/settings.json"; OUT="$(PATH="$NOPYP" HOME="$H" CLAUDE_PROJECT_DIR="$P" CLAUDE_CONFIG_DIR="" CLAUDE_PLUGIN_ROOT="" "$SH" "$DOC" 2>>"$ERR")"; CODE=$?
   dexpect "doctor: no Python and no limit data: a problem, limits are NOT enforced" 1 "the subscription limits (five_hour_limit, weekly_limit) are NOT enforced"
+  case "$OUT" in *"fix: fix:"*) bad "doctor no-python fail: duplicate fix prefix" "$OUT" ;; *) ok "doctor: no duplicate fix prefix" ;; esac
   # only the Windows launcher "py" (python.org without "Add to PATH"): found as "py -3", as the start probes it
   PYSHIMD="$C/pyshim"; mkdir -p "$PYSHIMD"; printf '#!/bin/sh\n[ "$1" = -3 ] || exit 9\nexit 0\n' > "$PYSHIMD/py"; chmod +x "$PYSHIMD/py"
   doc_case; OUT="$(PATH="$PYSHIMD:$NOPYP" HOME="$H" CLAUDE_PROJECT_DIR="$P" CLAUDE_CONFIG_DIR="" CLAUDE_PLUGIN_ROOT="" "$SH" "$DOC" 2>>"$ERR")"; CODE=$?
@@ -1162,8 +1166,12 @@ fam_case; rm -rf "$A"; mkdir -p "$C/shared"; ln -s "$C/shared" "$A" 2>/dev/null;
 case "$OUT" in *"is a symlink to"*|*"share one run flag"*) bad "family symlink" "the removed check is back: $OUT" ;; *) ok "family: no duplicate symlink check" ;; esac
 rm -f "$A" 2>/dev/null
 # Python.
+fam_case; fake python3 'exit 9'; fake python 'exit 9'; fake py 'exit 9'; fdoc
+case "$OUT" in *"warn  no Python 3 found"*"fix: install Python 3.9+"*) ok "family: no usable Python: warned with a fix" ;; *) bad "family no python" "$OUT" ;; esac
 fam_case; fake python3 'echo 3.8; exit 1'; fake python 'exit 9'; fake py 'exit 9'; fdoc
-case "$OUT" in *"warn  no Python 3.9 or newer found"*"fix: install Python 3.9+"*) ok "family: no usable Python: warned with a fix" ;; *) bad "family no python" "$OUT" ;; esac
+case "$OUT" in *"warn  python 3.8 (python3) is older than 3.9: remote, fresh-web and arms need"*) case "$OUT" in *"limits NOT enforced"*|*"cannot register the status line"*) bad "family python 3.8 contradicts" "$OUT" ;; *) ok "family: Python 3.8: warns only for the 3.9 plugins" ;; esac ;; *) bad "family python 3.8" "$OUT" ;; esac
+fam_case; fake python3 'exit 9'; fake python 'exit 9'; fake py 'echo 3.11'; fdoc
+case "$OUT" in *"ok    python 3.11 (py -3)"*) ok "family: py is shown as py -3" ;; *) bad "family py -3" "$OUT" ;; esac
 fam_case; fake python3 'echo 3.11'; fdoc; case "$OUT" in *"ok    python 3.11"*) ok "family: Python 3.11 accepted" ;; *) bad "family python 3.11" "$OUT" ;; esac
 # Browser.
 fam_case; fake google-chrome 'exit 0'; fdoc

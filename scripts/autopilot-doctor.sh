@@ -174,8 +174,14 @@ for f in "$loc" "$prj" "$usr"; do
   if jget "$F" /statusLine/command; then slsrc="$f"; slcmd="$R"; break; fi
 done
 slok=0
+# Without Python the start cannot edit settings, so "enable autopilot" cannot set the status line either.
+slfixhow="say \"enable autopilot\" (start step 5 sets it)"
+slpy=""; for c in python3 python py; do pa=""; [ "$c" = py ] && pa="-3"; command -v "$c" >/dev/null 2>&1 || continue
+  # shellcheck disable=SC2086
+  "$c" $pa -I -c 'import sys; sys.exit(0 if sys.version_info[0] == 3 else 1)' >/dev/null 2>&1 && { slpy=1; break; }; done
+[ -n "$slpy" ] || slfixhow="install Python 3 (the start cannot edit settings without it)"
 if [ -z "$slsrc" ]; then
-  fail "no status line is configured: nothing writes the subscription-limit data the hook enforces" "say \"enable autopilot\" (start step 5 sets it), or set statusLine to {\"type\": \"command\", \"command\": \"bash \\\"$cfgdir/hooks/autopilot-statusline.sh\\\"\"} in $usr"
+  fail "no status line is configured: nothing writes the subscription-limit data the hook enforces" "$slfixhow, or set statusLine to {\"type\": \"command\", \"command\": \"bash \\\"$cfgdir/hooks/autopilot-statusline.sh\\\"\"} in $usr"
 else
   case "$slcmd" in
     *autopilot-statusline*)
@@ -297,11 +303,18 @@ for c in python3 python py; do
 done
 if [ -n "$pyok" ]; then ok "python 3 found ($pyok): autopilot's start can register the status line and set the block cap"
 else
-  pyfix="fix: install Python 3.9+ from python.org (Windows: also turn off the Microsoft Store python alias if it shadows it), or brew/apt install python3; then run /autopilot:doctor again (or edit settings by hand, see the start's tell lines)"
-  if [ -f "$cfgdir/autopilot-usage" ]; then
-    warn "no working Python 3: autopilot's start cannot edit settings (status line, block cap), and the run receipt is skipped; limit data exists, so the status line was set up some other way" "$pyfix"
+  pyfix="install Python 3.9+ from python.org (Windows: also turn off the Microsoft Store python alias if it shadows it), or brew/apt install python3; then run /autopilot:doctor again (or edit settings by hand, see the start's tell lines)"
+  # Decide from what is registered, as the start does: status line ours (slok) or limit data under 30 min old = the limits
+  # still work; block cap set (capsrc) = no short run. Both = nothing to report beyond this ok line.
+  hf=0; [ -n "$(find "$cfgdir/autopilot-usage" -maxdepth 0 -mmin -30 2>/dev/null)" ] && hf=1
+  nopy="no working Python 3: autopilot's start cannot edit settings, and the run receipt is skipped"
+  if { [ "$slok" = 1 ] || [ "$hf" = 1 ]; } && [ -n "$capsrc" ]; then
+    ok "$nopy; the status line and block cap are already set, so nothing needs editing"
+  elif [ "$slok" = 1 ] || [ "$hf" = 1 ]; then
+    warn "$nopy; the status line is registered or limit data is arriving (the limits work), but the block cap is not set (a run may end after about 8 rounds)" "fix: $pyfix"
   else
-    fail "no working Python 3 and no limit data: the status line is not registered, so the subscription limits (five_hour_limit, weekly_limit) are NOT enforced and the block cap is not raised (a run may end after about 8 rounds)" "$pyfix"
+    capsmsg=""; [ -n "$capsrc" ] || capsmsg=" and the block cap is not raised (a run may end after about 8 rounds)"
+    fail "no working Python 3 and the status line is not registered (no fresh limit data): the subscription limits (five_hour_limit, weekly_limit) are NOT enforced${capsmsg}" "$pyfix"
   fi
 fi
 
@@ -1012,16 +1025,21 @@ if [ "$family" = 1 ]; then
     ok "v1 hook registered in settings ($v1): the standalone install (no plugin to double it)"
   fi
 
-  # 3. Python >= 3.9 (remote, fresh-web, arms). A Windows Store stub fails when run, so each candidate is probed.
-  pyv=""
+  # 3. Python >= 3.9 (remote, fresh-web, arms; autopilot's start itself works with any Python 3, see the check above).
+  #    A Windows Store stub fails when run, so each candidate is probed.
+  pyv=""; pyany=""
   for c in python3 python py; do
     command -v "$c" >/dev/null 2>&1 || continue
     a=""; [ "$c" = py ] && a="-3"
     # shellcheck disable=SC2086
-    v="$("$c" $a -I -c 'import sys; print("%d.%d" % sys.version_info[:2]) if sys.version_info >= (3, 9) else sys.exit(1)' 2>/dev/null)" && [ -n "$v" ] && { pyv="$v ($c)"; break; }
+    v="$("$c" $a -I -c 'import sys; print("%d.%d" % sys.version_info[:2]); sys.exit(0 if sys.version_info >= (3, 9) else 1)' 2>/dev/null)"; rc=$?
+    case "$v" in 3.*) ;; *) continue ;; esac
+    [ -n "$pyany" ] || pyany="$v ($c${a:+ $a})"
+    [ "$rc" = 0 ] && { pyv="$v ($c${a:+ $a})"; break; }
   done
   if [ -n "$pyv" ]; then ok "python $pyv (3.9 or newer, for remote, fresh-web and arms)"
-  else warn "no Python 3.9 or newer found: autopilot's start cannot register the status line or set the block cap, so the subscription limits are NOT enforced (no limit data) and the run may end after about 8 rounds; the run receipt is skipped; remote, fresh-web and arms need it too" "fix: install Python 3.9+ from python.org (Windows: also turn off the Microsoft Store python alias if it shadows it), or brew/apt install python3"; fi
+  elif [ -n "$pyany" ]; then warn "python $pyany is older than 3.9: remote, fresh-web and arms need 3.9 or newer (autopilot's start itself works with it)" "fix: install Python 3.9+ from python.org, or brew/apt install python3"
+  else warn "no Python 3 found: remote, fresh-web and arms need Python 3.9 or newer (the start's own Python check is reported above)" "fix: install Python 3.9+ from python.org (Windows: also turn off the Microsoft Store python alias if it shadows it), or brew/apt install python3"; fi
 
   # 4. a local Chrome or Edge for fresh-web's JavaScript rendering
   br=""

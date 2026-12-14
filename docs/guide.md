@@ -638,9 +638,10 @@ Say `remove autopilot completely` (the steps live in
    Then `claude plugin uninstall autopilot@vobank` (and `/plugin uninstall autopilot-panel@vobank` /
    `/plugin uninstall autopilot-remote@vobank` if you installed them, before removing the marketplace).
 2. Remove any `autopilot-stop.sh` entry from `hooks.Stop` in `~/.claude/settings.json`.
-3. `statusLine` in `~/.claude/settings.json`: if `~/.claude/hooks/autopilot-statusline-orig.sh` exists, put its text
-   back as the `command`; otherwise remove `statusLine` only if its command runs `autopilot-statusline.sh` (a status
-   line of your own stays). In a project's `.claude/settings.local.json`, remove a `statusLine` that runs
+3. `statusLine` in `~/.claude/settings.json`: only if its current `command` runs `autopilot-statusline.sh` (a status
+   line of your own stays untouched): if `~/.claude/hooks/autopilot-statusline-orig.sh` exists, put its text back as
+   the `command`; otherwise remove `statusLine`. (`install.sh --uninstall` / `install.ps1 --uninstall` apply exactly this
+   rule when you uninstall `autopilot`, with Python 3.) In a project's `.claude/settings.local.json`, remove a `statusLine` that runs
    `autopilot-statusline.sh` (the project's own line, if it was replaced, is in
    `.claude/autopilot/originals/statusline-local.txt`: put it back as the `command`).
 4. In each project where `.claude/autopilot/block-cap-set` exists, remove `CLAUDE_CODE_STOP_HOOK_BLOCK_CAP` from that

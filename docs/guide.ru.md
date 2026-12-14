@@ -616,9 +616,10 @@ run_recipe, ...) требует подтверждения, с пометкой 
    Затем `claude plugin uninstall autopilot@vobank` (и `/plugin uninstall autopilot-panel@vobank` /
    `/plugin uninstall autopilot-remote@vobank`, если ставили их, до удаления маркетплейса).
 2. Удалите любую запись `autopilot-stop.sh` из `hooks.Stop` в `~/.claude/settings.json`.
-3. `statusLine` в `~/.claude/settings.json`: если есть `~/.claude/hooks/autopilot-statusline-orig.sh`, верните его
-   текст как `command`; иначе удалите `statusLine`, только если его команда запускает `autopilot-statusline.sh` (ваша
-   собственная строка остаётся). В `.claude/settings.local.json` проекта удалите `statusLine`, который запускает
+3. `statusLine` в `~/.claude/settings.json`: только если его текущая `command` запускает `autopilot-statusline.sh`
+   (ваша собственная строка не трогается): если есть `~/.claude/hooks/autopilot-statusline-orig.sh`, верните его
+   текст как `command`; иначе удалите `statusLine`. (`install.sh --uninstall` / `install.ps1 --uninstall` применяют
+   именно это правило при удалении `autopilot`, нужен Python 3.) В `.claude/settings.local.json` проекта удалите `statusLine`, который запускает
    `autopilot-statusline.sh` (собственная строка проекта, если её заменили, лежит в
    `.claude/autopilot/originals/statusline-local.txt`: верните её как `command`).
 4. В каждом проекте, где есть `.claude/autopilot/block-cap-set`, удалите `CLAUDE_CODE_STOP_HOOK_BLOCK_CAP` из
