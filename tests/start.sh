@@ -280,6 +280,20 @@ scase; grepo; wsuse 4; wsrec 14 "$(date +%s)" other-session; st
 okif "weekly stop: another session's record is ignored" '[ "$SCODE" = 0 ] && ! grep -q weekstop "$A/on"'
 scase; grepo; wsuse 4; wsrec 140 "$(date +%s)"; st
 okif "weekly stop: out of range (140) is ignored" '[ "$SCODE" = 0 ] && ! grep -q weekstop "$A/on"'
+# review 35: a stop request of this session from before the start is used up by the start (STARTED and CONTINUED), so a
+# "turn off autopilot" said after the last run ended never ends the next run at its first stop; another session's stays
+SRD="$CF/autopilot-stopreq"   # (re-read after each scase: CF changes)
+srec() { SRD="$CF/autopilot-stopreq"; mkdir -p "$SRD"; printf 'session=%s\nat=%s\nkind=exact\n' "${1:-$SID}" "$(date +%s)" > "$SRD/${1:-$SID}"; }
+scase; grepo; srec; srec other-session; st
+want "an old stop request of this session: STARTED" 0 STARTED
+okif "...the start uses up this session's stop request and leaves another session's" '[ ! -e "$SRD/$SID" ] && [ -f "$SRD/other-session" ]'
+srec; NONCE1="zzzzzzzz9999"; st; NONCE1="abcdefgh1234"
+want "...again in the same run: CONTINUED" 0 CONTINUED
+okif "...CONTINUED uses up the stop request too" '[ ! -e "$SRD/$SID" ]'
+scase; grepo; mkdir -p "$C/elsewhere"; printf 'keep\n' > "$C/elsewhere/$SID"
+if mklink "$C/elsewhere" "$CF/autopilot-stopreq"; then st
+  okif "a linked stop-request folder is not followed by the start" '[ "$SCODE" = 0 ] && [ -f "$C/elsewhere/$SID" ]'
+else ok "linked stop-request folder (skipped: no symlinks here)"; fi
 scase; grepo; st
 okif "no limit data: a note" 'printf "%s" "$SOUT" | grep -q "^tell user:.*no limit data"'
 okif "...and no pacing line (pacing needs limit data)" '! printf "%s" "$SOUT" | grep -q "pacing"'
