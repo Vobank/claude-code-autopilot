@@ -10,7 +10,7 @@ Numbers are the authors' own unless marked measured by us.
 | 2026-12-14 | same article (Samir Eldirini) | rotate at 38% of context at a turn end, 60 s countdown, never while background work runs | already #27; the status line's `context_window.used_percentage` (docs) answers its first open question. 38% is not shown to be tuned: no numbers |
 | 2026-12-14 | Anthropic, "Effective harnesses for long-running agents" | flip-only feature list: agents may only flip `passes`, never edit or remove items | #31 (bar ledger) |
 | 2026-12-14 | Anthropic, same post | start each session with a smoke test before new work | folded into #29 (baseline check after a compaction) |
-| 2026-12-14 | yurukusa, "108 hours unattended" (dev.to) | PreToolUse tripwire for `rm -rf`, `git reset --hard`, `git push --force` (author estimates ~70% of accidents prevented; no measurement) | #32 |
+| 2026-12-14 | yurukusa, "108 hours unattended" (dev.to) | PreToolUse tripwire for `rm -rf`, `git reset --hard`, `git push --force` (author estimates ~70% of accidents prevented; no measurement) | #32, implemented in b350794 |
 | 2026-12-14 | mjmirza, "3 patterns broke… 7 days" (dev.to) + Claude Code hooks docs (`StopFailure`) | a turn that ends on an API error fires no Stop hook: record it, tell the user | #33 |
 | 2026-12-14 | mjmirza, same post | commit small batches; release locks of dead PIDs | rejected: Autopilot commits per item and its locks expire (mkdir locks, 60 s staleness) |
 | 2026-12-14 | Claude Code hooks docs | `transcript_path` is written asynchronously and may lag; use `last_assistant_message` | #34 |
