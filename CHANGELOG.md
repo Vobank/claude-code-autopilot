@@ -42,6 +42,21 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions follo
 
 ### Fixed
 
+- Stop hook, background-agent wait: Claude Code writes the transcript asynchronously, so its last lines can be
+  missing when the hook runs (#34). The hook now reads Claude Code's live task registry from the Stop input
+  (`background_tasks`: a `subagent` entry is an agent in flight) and reads the transcript only when the input has no such
+  field. On that fallback it reads the transcript once more after 0.2 s, but only in two cases. The first is a stop that
+  would switch autopilot off for spinning: an agent launched in the turn's last call may not be written yet. The second
+  is a stop it would let through for a wait: a final notice the turn already took may not be written yet, and the
+  session would then idle with nothing left to wake it. Other stops pay nothing. The unowned-flag claim also looks for
+  the flag-writing call once more when the run record names this folder.
+- Stop hook, background-agent wait (review 35, M3): a notification counts as interim only when its own `<summary>`
+  ends in "is waiting on its own background work". A phrase anywhere in the line no longer counts, so a final hand-back
+  that quoted the phrase no longer leaves its agent "running" for good. A hand-back is always final, and "was resumed
+  by the user" opens the wait again. A wait read from the transcript is now bounded (`.claude/autopilot/.bgwait`). It
+  expires after 6 stops in a row let through with no notice of any background task in between, or 2 hours after the
+  newest agent event. After that, stops count again and the reason says the wait expired. This covers an agent that
+  died with its process, such as a `--continue` session.
 - Arena on Windows: the ledger lock crashed with "Permission denied" when one run took the lock while another was
   deleting it (Windows reports a "delete pending" file as access denied, not as existing). That is retried now like a
   held lock; a real permission problem still stops at the lock timeout and says so.

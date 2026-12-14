@@ -4,7 +4,7 @@
 #
 # Input:  Stop-hook JSON on stdin (session_id, transcript_path, cwd, ...). Missing or invalid stdin is tolerated.
 # Output: nothing (let Claude stop) or {"decision":"block","reason":"..."} (keep working). Always exits 0.
-# State:  <project>/.claude/autopilot/{on,log.md,.stamp,.idle,.progress,.paused,.pace,unlocked}; the flight recorder appends one
+# State:  <project>/.claude/autopilot/{on,log.md,.stamp,.idle,.progress,.paused,.pace,.bgwait,unlocked}; the flight recorder appends one
 #         JSON line per stop of a held run to flight.jsonl (counter in .flight; rotated to flight.1.jsonl); limits from
 #         <config>/autopilot-usage; settings from <config>/autopilot.conf, then the [autopilot] section of the family profile
 #         <config>/vobank.conf for keys autopilot.conf does not set (<config> = $CLAUDE_CONFIG_DIR or ~/.claude).
@@ -137,6 +137,7 @@ flag="$d/on"; log="$d/log.md"; stamp="$d/.stamp"; idlef="$d/.idle"; progf="$d/.p
 pacef="$d/.pace"   # pacing pause (ADR 0006): "<resume> <five|week|both> <five_reset> <week_reset> <told 0|1>"
 pauseu="$d/paused-user"   # the user paused the answer with a bare "stop" (prompt hook): the turn may end, autopilot stays on
 stopf="$d/stop"   # a stop request: the panel's or phone app's Stop, /autopilot:stop, the skill's section 9
+bgf="$d/.bgwait"   # a transcript-read agent wait: "<first seen> <stops let through> <newest agent event> <newest notice>"
 
 # A standalone copy (~/.claude/hooks) steps aside when the plugin is enabled anywhere: the plugin's hook does the job.
 if [ -z "${CLAUDE_PLUGIN_ROOT:-}" ]; then
@@ -408,8 +409,8 @@ if [ ! -f "$flag" ]; then
     fi
   fi
   # Clean up only what is there: `rm` is a fork (~30 ms on Windows), and most stops of most sessions get here.
-  for f in "$stamp" "$idlef" "$progf" "$pausef" "$pacef" "$unl" "$stopf"; do
-    if [ -e "$f" ] || [ -L "$f" ]; then rm -f "$stamp" "$idlef" "$progf" "$pausef" "$pacef" "$unl" "$stopf" 2>/dev/null; break; fi
+  for f in "$stamp" "$idlef" "$progf" "$pausef" "$pacef" "$unl" "$stopf" "$bgf"; do
+    if [ -e "$f" ] || [ -L "$f" ]; then rm -f "$stamp" "$idlef" "$progf" "$pausef" "$pacef" "$unl" "$stopf" "$bgf" 2>/dev/null; break; fi
   done
   if [ -n "$sid" ] && [ -d "$ibox" ] && [ ! -L "$ibox" ]; then
     for f in "$ibox"/*.msg "$ibox"/*.sent; do
@@ -526,7 +527,7 @@ settle() {
 }
 # --- end settle ---
 # Every switch-off by the hook settles the run file first (as the stop flow does), while the flag still exists.
-off() { settle "$d"; rm -f "$flag" "$stamp" "$idlef" "$progf" "$pausef" "$pacef" "$unl" "$stopf" "$offnote" "$pauseu"; }
+off() { settle "$d"; rm -f "$flag" "$stamp" "$idlef" "$progf" "$pausef" "$pacef" "$unl" "$stopf" "$offnote" "$pauseu" "$bgf"; }
 offblock() {   # switch autopilot off, remember the reason until it is known to have arrived, block with it
   # Phone messages still waiting would be deleted at the next stop (autopilot is off): hand over all that fit
   # a generous budget now, and say plainly how many were not delivered.
@@ -565,7 +566,7 @@ claim() {   # bind the flag to this session: under a lock, re-validated, rewritt
   if [ ! -f "$flag" ]; then rm -f "$tmp"; rmdir "$lock" 2>/dev/null; exit 0; fi   # stopped meanwhile
   mv -f "$tmp" "$flag"
   rmdir "$lock" 2>/dev/null
-  rm -f "$stamp" "$idlef" "$progf" "$pausef" "$pacef"
+  rm -f "$stamp" "$idlef" "$progf" "$pausef" "$pacef" "$bgf"
   owner="$sid"
 }
 # Without a session id we cannot tell who is stopping: hold only legacy v1 runs (no owner, no nonce), never a
@@ -598,9 +599,14 @@ if [ -n "$sid" ] && [ "$owner" != "$sid" ]; then
   if [ -n "$nonce" ] && [ -f "$runrec" ] && [ ! -L "$runrec" ]; then
     IFS= read -r -n 4096 recdir < "$runrec" 2>/dev/null; recdir="${recdir#project=}"; recdir="${recdir%"$cr"}"
   fi
+  # The transcript is written asynchronously and may lag (issue #34): when the record names this folder but the call
+  # is not found yet, it is read once more after 0.2 s (only on this rare path: a flag waiting to be claimed).
+  ownsnonce() {
+    awk '{ gsub(/"type":"/, "\n&"); print }' "$tpath" 2>/dev/null \
+      | grep -qE "^\"type\":\"tool_use\",(\"id\":\"[^\"]*\",)?\"name\":\"(Bash|PowerShell|Write)\",.*([^A-Za-z0-9_-]|[\\\`]n)nonce=$nonce([^A-Za-z0-9_-]|\$)"
+  }
   if [ -n "$recdir" ] && [ "$recdir" -ef "$d" ] && [ -n "$tpath" ] && [ -f "$tpath" ] \
-     && awk '{ gsub(/"type":"/, "\n&"); print }' "$tpath" 2>/dev/null \
-        | grep -qE "^\"type\":\"tool_use\",(\"id\":\"[^\"]*\",)?\"name\":\"(Bash|PowerShell|Write)\",.*([^A-Za-z0-9_-]|[\\\`]n)nonce=$nonce([^A-Za-z0-9_-]|\$)"; then
+     && { ownsnonce || { sleep 0.2 2>/dev/null || sleep 1; ownsnonce; }; }; then
     claim
     rm -f "$runrec" 2>/dev/null
   else
@@ -1448,51 +1454,118 @@ digits "$idle"; idle="${R:-0}"
 # Waiting for its own background agents is not spinning (Arena, 01.12: a review subagent ran in the background, the
 # model stopped six times in 15 s waiting for its result, and the idle check switched a 20-minute run off after 4).
 # With a background agent of this session still running, the stop is let through and not counted (progress, if
-# any, resets the count): the agent's completion notice wakes the session up again. Read from Claude Code's own structured
-# transcript records (the launch result's "status":"async_launched","agentId", and the queued notification or
-# hand-back naming that id), never from text the model wrote; agents only — a background shell (a dev server) may
-# never finish. Unknown format or no transcript: counted as before.
+# any, resets the count): the agent's completion notice wakes the session up again. Agents only — a background shell
+# (a dev server) or a monitor may never finish.
+# Source 1, preferred (issue #34): the Stop input's own background_tasks array, Claude Code's live task registry: a
+# "type":"subagent" entry in it is an agent in flight. Present only when the registry is reachable; an input cut at
+# 1 MiB may have lost it, so then it is not trusted. Read with the builtin regex: no fork. The structural marker cannot
+# come from text (inside a JSON string every quote is escaped), and no other Stop input field has a "type".
+# Source 2, older Claude Code without the field: Claude Code's own structured transcript records (the launch result's
+# "status":"async_launched","agentId", and the queued notification or hand-back naming that id), never text the model
+# wrote. The transcript is written asynchronously and may lag the conversation (hooks documentation), so its last
+# entries can be missing at this stop: see the re-read and the expiry below. Unknown format or no transcript: counted.
+bgsrc=""; bgsig=""
 bgwait() {
+  local re='"background_tasks"[[:space:]]*:[[:space:]]*\[' a n
+  if [ "${#input}" -lt 1048576 ] && [[ $flat =~ $re ]]; then
+    bgsrc=field; bgsig=""; re='"type"[[:space:]]*:[[:space:]]*"subagent"'
+    [[ $flat =~ $re ]]; return
+  fi
+  bgsrc=""; bgsig=""
   [ -n "$tpath" ] && [ -f "$tpath" ] && [ ! -L "$tpath" ] || return 1
+  bgsrc=transcript
   # In transcript order, the last event per agent decides: a launch ("async_launched") or a resume through SendMessage
-  # ("resumedAgentId") opens a wait; its final notice closes it — a queued <task-notification> or hand-back
-  # (<agent-message from=...>) or a task_notification record. A queued notice that only says the agent "is waiting on
-  # its own background work" is interim and closes nothing (seen 14.12: such notices made the hook count the stops of a
-  # session whose agents were still working). Background shells are no wait (a dev server never ends).
-  tail -c 4000000 "$tpath" 2>/dev/null | awk '
+  # ("resumedAgentId") opens a wait; its final notice closes it: a hand-back (an enqueued <agent-message from=...>,
+  # always final), a task_notification record, or an enqueued <task-notification> — decided by that notification's
+  # own <summary> element, never by a phrase anywhere in the line (review 35, M3: a hand-back that quoted the interim
+  # phrase kept its agent "running" for good). A summary ending in "is waiting on its own background work" is interim
+  # and changes nothing (seen 14.12: the agent still works); "was resumed by the user" reopens the wait. Prints, while a
+  # wait is open, the newest agent event and the newest notice of any background task ("<kind>:<id>@<timestamp>" each).
+  bgsig="$(tail -c 4000000 "$tpath" 2>/dev/null | awk '
+    function key(k, id,   r) {
+      r = k ":" id "@"
+      if (match(line, /"timestamp":"[0-9A-Za-z:.+-]+"/)) r = r substr(line, RSTART + 13, RLENGTH - 14)
+      return r }
+    function ev(k, id) { last = key(k, id); if (k != "L") note = last }
     { line = $0
       s = line
       while (match(s, /"status":"async_launched","agentId":"[A-Za-z0-9_-]+"|"resumedAgentId":"[A-Za-z0-9_-]+"/)) {
         m = substr(s, RSTART, RLENGTH); s = substr(s, RSTART + RLENGTH)
-        sub(/"$/, "", m); sub(/.*"/, "", m); st[m] = 1 }
-      if (index(line, "{\"type\":\"queue-operation\",\"operation\":\"enqueue\"") == 1 && index(line, "waiting on its own background work") == 0) {
-        s = line
-        while (match(s, /<task-id>[A-Za-z0-9_-]+<\/task-id>|<agent-message from=\\"[A-Za-z0-9_-]+\\"/)) {
-          m = substr(s, RSTART, RLENGTH); s = substr(s, RSTART + RLENGTH)
-          gsub(/<task-id>|<\/task-id>|<agent-message from=\\"|\\"/, "", m); st[m] = 0 }
+        sub(/"$/, "", m); sub(/.*"/, "", m); st[m] = 1; ev("L", m) }
+      i = index(line, "\"content\":\"")
+      if (index(line, "{\"type\":\"queue-operation\",\"operation\":\"enqueue\"") == 1 && i > 0) {
+        c = substr(line, i + 11)
+        if (match(c, /^<agent-message from=\\"[A-Za-z0-9_-]+\\"/)) {
+          m = substr(c, 23, RLENGTH - 24); st[m] = 0; ev("H", m)
+        } else if (index(c, "<task-notification>") == 1 && match(c, /<task-id>[A-Za-z0-9_-]+<\/task-id>/)) {
+          m = substr(c, RSTART + 9, RLENGTH - 19); sm = ""; j = index(c, "<summary>"); note = key("T", m)
+          if (j > 0) { sm = substr(c, j + 9); k = index(sm, "</summary>"); if (k > 0) sm = substr(sm, 1, k - 1); else sm = "" }
+          if (sm ~ /\\" is waiting on its own background work$/) { if (m in st) ev("I", m) }
+          else if (sm ~ /\\" was resumed by the user$/) { st[m] = 1; ev("R", m) }
+          else if (m in st) { st[m] = 0; ev("N", m) }
+        }
       }
       s = line
       while (match(s, /"subtype":"task_notification","task_id":"[A-Za-z0-9_-]+"/)) {
         m = substr(s, RSTART, RLENGTH); s = substr(s, RSTART + RLENGTH)
-        sub(/"$/, "", m); sub(/.*"/, "", m); st[m] = 0 }
+        sub(/"$/, "", m); sub(/.*"/, "", m); note = key("T", m); if (m in st) { st[m] = 0; ev("N", m) } }
     }
-    END { for (k in st) if (st[k] == 1) exit 0; exit 1 }' 2>/dev/null
+    END { for (k in st) if (st[k] == 1) { print last " " note; exit 0 } }' 2>/dev/null)"
+  a="${bgsig%% *}"; n=""; case "$bgsig" in *" "*) n="${bgsig#* }" ;; esac
+  a="${a//[!A-Za-z0-9:._@+-]/}"; n="${n//[!A-Za-z0-9:._@+-]/}"; n="${n:0:160}"
+  bgsig="${a:0:160} ${n:--}"
+  [ -n "$a" ]
+}
+# A transcript-read wait is bounded (review 35, M3): an agent that died with its process (a --continue session) or a
+# notice this reading misses would otherwise let every stop through, uncounted, for good. A let-through stop ends the
+# turn, so the next stop needs a wake-up: a notice (a shell's, a monitor's, an agent's) or the user, a cron, the phone.
+# The wait expires after 6 stops in a row let through with no new notice of any background task in between, or 2 hours
+# after the newest agent event; then stops count again and the reason says so. A wait from the live registry
+# (source 1) needs no bound: its agents are really running and their notice comes.
+bgexpired() {   # -> 0: this transcript-read wait has expired; otherwise records one more let-through stop in .bgwait
+  [ "$bgsrc" = transcript ] || return 1
+  local t="" c="" s="" q="" a="${bgsig%% *}" n="${bgsig#* }"
+  [ -f "$bgf" ] && [ ! -L "$bgf" ] && { IFS=' ' read -r -n 512 t c s q < "$bgf"; } 2>/dev/null
+  digits "$t"; t="${R:-0}"; digits "$c"; c="${R:-0}"; q="${q%"$cr"}"
+  if [ "$s" != "$a" ] || [ "$t" -gt "$now" ]; then t="$now"; c=0; fi
+  [ "$q" = "$n" ] || c=0
+  if [ "$c" -ge 6 ] || [ $((now - t)) -ge 7200 ]; then return 0; fi
+  [ -L "$bgf" ] || [ -d "$bgf" ] || printf '%s %s %s\n' "$t" $((c + 1)) "$bgsig" > "$bgf" 2>/dev/null
+  return 1
 }
 # Headless sessions (claude -p, the Agent SDK) are the exception (Arena v8, 10.12, issue #24): there the process exits
 # after a stop that is let through, the completion notice never resumes it, and a run with a deadline ended hours
 # early. So there the stop is blocked instead (the model collects the agent in the foreground) and counted as usual:
 # the spinning limit below still bounds it. (headless() is defined above, before pacing, which has the same exception.)
-fgwait=0
+fgwait=0; bgnote=""; bgw=1
+bgwait && bgw=0
+# A lagging transcript (issue #34), read once more after 0.2 s, only where its missing last entries would decide wrongly:
+# - it shows a wait: the turn that ends now may have taken the agent's final notice already, and that line may not be
+#   written yet; letting the stop through would leave the session idle with no notice left to wake it. (The session
+#   is about to idle anyway, so the pause costs nothing visible.)
+# - it shows none, and this stop would switch autopilot off for spinning: an agent launched in the turn's last tool
+#   call may not be written yet.
+# Every other stop pays nothing; the Stop input's registry (source 1) needs no re-read.
+if [ "$bgsrc" = transcript ]; then
+  if [ "$bgw" = 0 ] || { [ "$idlemax" -gt 0 ] && [ $((idle + 1)) -ge "$idlemax" ] && ! { [ "$logmoved" = 1 ] && [ "$gitmoved" = 1 ]; }; }; then
+    sleep 0.2 2>/dev/null || sleep 1
+    bgw=1; bgwait && bgw=0
+  fi
+fi
 # With progress too (seen 14.12): blocking a session that just logged and committed, while its agents still work, only
 # cost a turn that re-read the whole context to say "waiting"; the notice wakes it, and the progress resets the count.
-if bgwait; then
+if [ "$bgw" = 0 ]; then
   if headless; then fgwait=1
+  elif bgexpired; then
+    bgnote="The wait for a background agent of this session has expired: its launch is in the transcript, but nothing from it for 2 hours, or 6 stops in a row with no notice in between, so it has most likely finished unnoticed or died with its process; your stops count again. Check it once without blocking (TaskOutput with block=false, or its output file), use its result if there is one, and go on with the plan. "
   else
     if [ "$logmoved" = 1 ] && [ "$gitmoved" = 1 ]; then idle=0; echo 0 > "$idlef"; fi
     [ -n "$gitst" ] && printf '%s' "$gitst" > "$progf"
     : > "$stamp"; fidle="$idle"; fprog=false; flight round wait
     exit 0
   fi
+else
+  { [ -e "$bgf" ] || [ -L "$bgf" ]; } && rm -f "$bgf"   # no wait: a later one starts its own count
 fi
 if [ "$logmoved" = 1 ] && [ "$gitmoved" = 1 ]; then idle=0; else idle=$((idle + 1)); fi
 [ -n "$gitst" ] && printf '%s' "$gitst" > "$progf"
@@ -1500,7 +1573,7 @@ echo "$idle" > "$idlef"; : > "$stamp"
 fidle="$idle"; fprog=false; [ "$idle" = 0 ] && fprog=true
 
 if [ "$idlemax" -gt 0 ] && [ "$idle" -ge "$idlemax" ]; then
-  offblock "$idle stop attempts in a row without progress (no log entry or no change to the project's files): autopilot is spinning and is now OFF to save limits. Update $logref and briefly explain to the user, in their language, what blocks progress and what you need from them."
+  offblock "$bgnote$idle stop attempts in a row without progress (no log entry or no change to the project's files): autopilot is spinning and is now OFF to save limits. Update $logref and briefly explain to the user, in their language, what blocks progress and what you need from them."
 fi
 if [ "$fgwait" = 1 ]; then
   flight round fgwait
@@ -1509,7 +1582,7 @@ if [ "$fgwait" = 1 ]; then
 fi
 flight round
 if [ "$idlemax" -gt 0 ] && [ "$idle" -ge $(((idlemax + 1) / 2)) ]; then
-  block "Autopilot is ON, but you are trying to stop without progress ($idle attempts in a row; progress means real changes to the project plus a log entry). Do not stop: take the most valuable plan item or run a strict review and find new work. If something depends on the user, put it under 'Waiting for you' and do what does not. $flagref$convnote$wtnote$wtfix$limnote$dbnote$burnnote$pacenote"
+  block "${bgnote}Autopilot is ON, but you are trying to stop without progress ($idle attempts in a row; progress means real changes to the project plus a log entry). Do not stop: take the most valuable plan item or run a strict review and find new work. If something depends on the user, put it under 'Waiting for you' and do what does not. $flagref$convnote$wtnote$wtfix$limnote$dbnote$burnnote$pacenote"
 fi
 
 # Oscillation check (rare, bounded, never fatal): scripts/autopilot-churn.sh looks for code that keeps flipping across the
@@ -1539,4 +1612,4 @@ if [ "$idle" = 0 ] && [ -n "$gitst" ] && [ -n "$rtag" ] && [ ! -L "$d/.churn" ];
   echo "$cn $clast $rtag" > "$d/.churn" 2>/dev/null
 fi
 
-block "AUTOPILOT IS ON: the user has not switched it off, so do not end your turn. They asked to switch it off ('turn off autopilot' / «выключи автопилот» / /autopilot:stop, or a message of theirs asking to switch autopilot off; if the hook refuses your stop, ask them to type /autopilot:stop) → section 9 of the autopilot skill (a bare stop/стоп only pauses: end the answer); a question → answer from the log and go on. Otherwise: the most valuable unfinished item in $logref (empty plan: strict review), build it, verify it for real against the quality gates, log it, commit only your files (rules forgotten after a compaction: reopen the autopilot skill). No questions, no reports, never say 'done' — the one exit is the Convergence rule of section 6 (write 'converged' to the stop file; the hook checks the recorded review). $flagref$convnote$wtnote$wtfix$limnote$dbnote$burnnote$pacenote$churnnote$signnote"
+block "${bgnote}AUTOPILOT IS ON: the user has not switched it off, so do not end your turn. They asked to switch it off ('turn off autopilot' / «выключи автопилот» / /autopilot:stop, or a message of theirs asking to switch autopilot off; if the hook refuses your stop, ask them to type /autopilot:stop) → section 9 of the autopilot skill (a bare stop/стоп only pauses: end the answer); a question → answer from the log and go on. Otherwise: the most valuable unfinished item in $logref (empty plan: strict review), build it, verify it for real against the quality gates, log it, commit only your files (rules forgotten after a compaction: reopen the autopilot skill). No questions, no reports, never say 'done' — the one exit is the Convergence rule of section 6 (write 'converged' to the stop file; the hook checks the recorded review). $flagref$convnote$wtnote$wtfix$limnote$dbnote$burnnote$pacenote$churnnote$signnote"

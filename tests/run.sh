@@ -65,15 +65,16 @@ new_case() {
   NOW="$(date +%s)"   # per case: a suite that runs over an hour must not age its fixtures' NOW+3600 windows past the reset
   n=$((n + 1)); C="$ROOT/case$n"; H="$C/home"; P="$C/proj"; A="$P/.claude/autopilot"
   mkdir -p "$H/.claude" "$A"; touch "$A/on"; echo "# log" > "$A/log.md"
-  SID=""; TP=""; ERR="$C/stderr"
+  SID=""; TP=""; EXTRA=""; ERR="$C/stderr"
 }
 usage() { printf 'five_pct=%s\nfive_reset=%s\nweek_pct=%s\nweek_reset=%s\nupdated=%s\n' "$1" $((NOW + $2)) "$3" $((NOW + $4)) "$NOW" > "$H/.claude/autopilot-usage"; }
 # hook: run the Stop hook; SID/TP (if set) are sent as session_id/transcript_path on stdin, ACTIVE (default false)
 # as stop_hook_active (true: this stop ends a turn that the previous block started),
-# PLUGIN (if set) as CLAUDE_PLUGIN_ROOT. Stderr goes to $ERR (the hook must never write there).
+# EXTRA (if set: ',"key":value,...') as further Stop input fields, PLUGIN (if set) as CLAUDE_PLUGIN_ROOT.
+# Stderr goes to $ERR (the hook must never write there).
 hook() {
   local stdin='{}'
-  [ -n "$SID" ] && stdin="{\"session_id\":\"$SID\",\"transcript_path\":\"$TP\",\"hook_event_name\":\"Stop\",\"stop_hook_active\":${ACTIVE:-false}}"
+  [ -n "$SID" ] && stdin="{\"session_id\":\"$SID\",\"transcript_path\":\"$TP\",\"hook_event_name\":\"Stop\",\"stop_hook_active\":${ACTIVE:-false}${EXTRA:-}}"
   OUT="$(printf '%s' "$stdin" | HOME="$H" CLAUDE_PROJECT_DIR="$P" CLAUDE_PLUGIN_ROOT="${PLUGIN:-}" PATH="${DAYDIR:-$WED}:$PATH" "$SH" "$HOOK" 2>>"$ERR")"; CODE=$?
 }
 # ago <minutes> <file>: set a file's mtime to N minutes in the past (GNU and BSD date)
@@ -176,6 +177,14 @@ creator first-5; hook; expect "unowned flag + creator session (nonce in transcri
 grep -q '^session=first-5$' "$A/on" && ok "claim writes the owner" || bad "claim" "$(cat "$A/on")"
 bystander second-6; hook; expect "after claim: another session is released" release
 [ -e "$H/.claude/autopilot-runs/$NONCE" ] && bad "run record kept" "after the claim" || ok "the run record is used once (removed by the claim)"
+# Issue #34: the transcript may lag; the flag-writing call not written yet is looked for once more after 0.2 s (a fake
+# sleep writes it meanwhile), only on this path: a flag whose run record names this folder, waiting for its claim.
+new_case; unowned; creator lagc-1; mv "$TP" "$C/late"; : > "$TP"
+LAGD0="$ROOT/lagclaim"; mkdir -p "$LAGD0"; cp "$WED/date" "$LAGD0/date"
+# shellcheck disable=SC2016  # the variables belong in the fake script literally
+printf '#!/bin/sh\ncat "$LAG_ADD" >> "$LAG_TP"\nexit 0\n' > "$LAGD0/sleep"; chmod +x "$LAGD0/sleep"
+LAG_ADD="$C/late" LAG_TP="$TP" DAYDIR="$LAGD0" hook
+grep -q '^session=lagc-1$' "$A/on" && ok "the flag-writing call written late (lagging transcript): looked for again, claimed" || bad "lag claim" "$(cat "$A/on") out=$OUT"
 # The nonce in a transcript is not enough: a cloned repository can ship a flag and get its nonce quoted by an innocent
 # command. Without the run record autopilot-start.sh leaves in the user's config folder, nobody is claimed.
 new_case; printf 'nonce=%s\n' "$NONCE" > "$A/on"; creator norec-1; rm -f "$H/.claude/autopilot-runs/$NONCE"; hook
@@ -671,8 +680,8 @@ if [ "$(cat "$A/.idle")" = 0 ]; then ok "a log write resets the counter"; else b
 # until Claude Code records the agent's notice (queued <task-id>, a hand-back, or a task_notification record).
 bgspin() { res=""; for _ in $(seq 1 "$1"); do sleep 0.05; hook; case "$OUT" in '') res="${res}-" ;; *spinning*) res="${res}X" ;; *"without progress"*) res="${res}W" ;; *) res="${res}N" ;; esac; done; }
 launch() { printf '{"type":"user","message":{"role":"user","content":[]},"toolUseResult":{"isAsync":true,"status":"async_launched","agentId":"%s","description":"review"}}\n' "$1" >> "$TP"; }
-new_case; printf 'session=bg1\n' > "$A/on"; SID=bg1; TP="$C/bg.jsonl"; : > "$TP"; launch a1b2c3; bgspin 8
-[ "$res" = "--------" ] && flag_on && [ "$(cat "$A/.idle")" = 0 ] && ok "a running background agent: the stops are let through and not counted" || bad "bg wait" "got:$res idle=$(cat "$A/.idle" 2>/dev/null)"
+new_case; printf 'session=bg1\n' > "$A/on"; SID=bg1; TP="$C/bg.jsonl"; : > "$TP"; launch a1b2c3; bgspin 6
+[ "$res" = "------" ] && flag_on && [ "$(cat "$A/.idle")" = 0 ] && ok "a running background agent: the stops are let through and not counted" || bad "bg wait" "got:$res idle=$(cat "$A/.idle" 2>/dev/null)"
 grep -q '"why":"wait"' "$A/flight.jsonl" && ok "the flight recorder marks those stops as waits" || bad "bg wait flight" "$(tail -1 "$A/flight.jsonl" 2>/dev/null)"
 printf '%s\n' '{"type":"queue-operation","operation":"enqueue","timestamp":"t","content":"<task-notification>\n<task-id>a1b2c3</task-id>\n<status>completed</status>"}' >> "$TP"; bgspin 3
 [ "$res" = "NWX" ] && ! flag_on && ok "once its notice is queued, stops count again (switch-off at 3)" || bad "bg done" "got:$res"
@@ -714,7 +723,61 @@ export CLAUDE_CODE_ENTRYPOINT=cli; fgspin 4; unset CLAUDE_CODE_ENTRYPOINT
 new_case; printf 'session=bg6\n' > "$A/on"; SID=bg6; TP="$C/bg6.jsonl"; : > "$TP"; echo 3 > "$A/.idle"; launch p1
 hook; sleep 1.1; echo "step" >> "$A/log.md"; echo "x" >> "$P/progress.txt"; hook
 [ -z "$OUT" ] && flag_on && [ "$(cat "$A/.idle")" = 0 ] && ok "progress while an agent runs: let through, the count is reset" || bad "bg progress" "out=$OUT idle=$(cat "$A/.idle" 2>/dev/null)"
-SID=""; TP=""
+# still: no progress since the last stop (a .stamp newer than the log; these projects have no git)
+still() { ago 1 "$A/log.md"; touch "$A/.stamp"; }
+# Review 35, M3: "interim" is read from the notification's own <summary>, never from a phrase anywhere in the line.
+new_case; printf 'session=bq1\n' > "$A/on"; still; SID=bq1; TP="$C/bq1.jsonl"; : > "$TP"; launch m1
+printf '%s\n' '{"type":"queue-operation","operation":"enqueue","timestamp":"t","content":"<agent-message from=\"m1\">\nreport: the hook skips notices saying \"is waiting on its own background work\""}' >> "$TP"; bgspin 3
+[ "$res" = "NWX" ] && ok "a final hand-back that quotes the interim phrase ends the wait" || bad "bg quoted handback" "got:$res"
+new_case; printf 'session=bq2\n' > "$A/on"; still; SID=bq2; TP="$C/bq2.jsonl"; : > "$TP"; launch m2
+printf '%s\n' '{"type":"queue-operation","operation":"enqueue","timestamp":"t","content":"<task-notification>\n<task-id>m2</task-id>\n<status>completed</status>\n<summary>Agent \"is waiting on its own background work\" finished</summary>\n<result>it said: is waiting on its own background work</result>"}' >> "$TP"; bgspin 2
+[ "$res" = "NW" ] && ok "a final notice whose description or result quotes the interim phrase ends the wait" || bad "bg quoted notice" "got:$res"
+new_case; printf 'session=bq3\n' > "$A/on"; SID=bq3; TP="$C/bq3.jsonl"; : > "$TP"; launch u1
+printf '%s\n' '{"type":"queue-operation","operation":"enqueue","timestamp":"t","content":"<task-notification>\n<task-id>u1</task-id>\n<status>completed</status>\n<summary>Agent \"x\" finished</summary>"}' >> "$TP"
+printf '%s\n' '{"type":"queue-operation","operation":"enqueue","timestamp":"t","content":"<task-notification>\n<task-id>u1</task-id>\n<status>running</status>\n<summary>Agent \"x\" was resumed by the user</summary>"}' >> "$TP"; bgspin 2
+[ "$res" = "--" ] && ok "an agent the user resumed from its transcript view is waited for again" || bad "bg user resume" "got:$res"
+# A transcript-read wait expires: at most 6 stops in a row let through with no new agent event, none after 2 hours
+# (an agent that died with its process never sends its notice).
+new_case; printf 'session=bx1\n' > "$A/on"; SID=bx1; TP="$C/bx1.jsonl"; : > "$TP"; launch e1; bgspin 7
+[ "$res" = "------N" ] && flag_on && case "$OUT" in *"background agent of this session has expired"*) true ;; *) false ;; esac \
+  && ok "a wait with no new agent event: 6 stops let through, the 7th counts and says the wait expired" || bad "bg expiry count" "got:$res $OUT"
+bgspin 1; [ "$res" = "W" ] && ok "...and the stops after it count on" || bad "bg expiry stays" "got:$res"
+launch e9; bgspin 1; [ "$res" = "-" ] && ok "a new agent event starts the wait over" || bad "bg expiry reset" "got:$res"
+new_case; printf 'session=bx2\n' > "$A/on"; SID=bx2; TP="$C/bx2.jsonl"; : > "$TP"; launch e2; bgspin 1
+read -r bt bc bs < "$A/.bgwait"; printf '%s %s %s\n' $((NOW - 7300)) "$bc" "$bs" > "$A/.bgwait"; bgspin 1
+[ "$res" = "N" ] && case "$OUT" in *"has expired"*) true ;; *) false ;; esac && ok "a wait first seen over 2 hours ago with no new agent event expires" || bad "bg expiry time" "got:$res $OUT"
+# Issue #34: the transcript may lag. The Stop input's background_tasks (Claude Code's live task registry) decides when
+# present; otherwise the transcript is read once more after 0.2 s, only where a missing last line would decide wrongly.
+# The fake sleep stands for that pause: it writes the late line(s) LAG_ADD into the transcript and marks that it ran.
+LAGD="$ROOT/lagday"; mkdir -p "$LAGD"; cp "$WED/date" "$LAGD/date"
+# shellcheck disable=SC2016  # the variables belong in the fake script literally
+printf '#!/bin/sh\necho x >> "$LAG_MARK"\n[ -n "$LAG_ADD" ] && cat "$LAG_ADD" >> "$LAG_TP"\nexit 0\n' > "$LAGD/sleep"; chmod +x "$LAGD/sleep"
+lag() { export LAG_MARK="$C/lag.mark" LAG_TP="$TP" LAG_ADD="${1:-}"; rm -f "$LAG_MARK"; }
+lagged() { [ -e "$LAG_MARK" ]; }
+BGT='"background_tasks":[{"id":"a9f","type":"subagent","status":"running","description":"review \"type\":\"shell\"","agent_type":"reviewer"}],"session_crons":[]'
+new_case; printf 'session=lg1\n' > "$A/on"; still; SID=lg1; TP="$C/lg1.jsonl"; : > "$TP"; echo 2 > "$A/.idle"; EXTRA=",$BGT"; lag
+DAYDIR="$LAGD" hook
+[ -z "$OUT" ] && flag_on && [ "$(cat "$A/.idle")" = 2 ] && ok "background_tasks shows a subagent: let through, uncounted, though the transcript has no launch yet" || bad "registry wait" "out=$OUT idle=$(cat "$A/.idle")"
+lagged && bad "registry re-read" "slept" || ok "the registry is read from the input: no transcript re-read"
+new_case; printf 'session=lg2\n' > "$A/on"; still; SID=lg2; TP="$C/lg2.jsonl"; : > "$TP"; launch z1; EXTRA=',"background_tasks":[],"session_crons":[]'; bgspin 3
+[ "$res" = "NWX" ] && ! flag_on && ok "an empty registry wins over a launch the transcript still shows open (notice not written, or a dead agent)" || bad "registry empty" "got:$res"
+new_case; printf 'session=lg3\n' > "$A/on"; still; SID=lg3; TP="$C/lg3.jsonl"; : > "$TP"
+EXTRA=',"background_tasks":[{"id":"b1","type":"shell","status":"running","description":"dev server","command":"npm run dev"}],"session_crons":[]'; bgspin 2
+[ "$res" = "NW" ] && ok "a background shell in the registry is no wait" || bad "registry shell" "got:$res"
+new_case; printf 'session=lg4\n' > "$A/on"; still; SID=lg4; TP="$C/lg4.jsonl"; : > "$TP"; echo 2 > "$A/.idle"
+printf '{"type":"user","toolUseResult":{"isAsync":true,"status":"async_launched","agentId":"late1","description":"review"}}\n' > "$C/late"; lag "$C/late"
+DAYDIR="$LAGD" hook
+[ -z "$OUT" ] && flag_on && lagged && ok "no registry, at the spinning limit: the transcript is read again, and an agent launched in the turn's last call keeps the run on" || bad "lag launch" "out=$OUT"
+new_case; printf 'session=lg5\n' > "$A/on"; still; SID=lg5; TP="$C/lg5.jsonl"; : > "$TP"; echo 2 > "$A/.idle"; lag; DAYDIR="$LAGD" hook
+case "$OUT" in *spinning*) ! flag_on && lagged && ok "...and with nothing written late the switch-off stands" ;; *) bad "lag nothing" "out=$OUT" ;; esac
+new_case; printf 'session=lg6\n' > "$A/on"; SID=lg6; TP="$C/lg6.jsonl"; : > "$TP"; lag; DAYDIR="$LAGD" hook
+case "$OUT" in *"$ON"*) lagged && bad "lag cost" "slept on an ordinary stop" || ok "an ordinary stop (no wait, far from the limit) pays no re-read" ;; *) bad "lag ordinary" "out=$OUT" ;; esac
+new_case; printf 'session=lg7\n' > "$A/on"; still; SID=lg7; TP="$C/lg7.jsonl"; : > "$TP"; launch q1
+printf '%s\n' '{"type":"queue-operation","operation":"enqueue","timestamp":"t","content":"<task-notification>\n<task-id>q1</task-id>\n<status>completed</status>\n<summary>Agent \"x\" finished</summary>"}' > "$C/late"; lag "$C/late"
+DAYDIR="$LAGD" hook
+[ -n "$OUT" ] && lagged && [ "$(cat "$A/.idle")" = 1 ] && ok "a wait read from the transcript is checked again: a final notice written late makes the stop count" || bad "lag notice" "out=$OUT idle=$(cat "$A/.idle")"
+unset LAG_MARK LAG_TP LAG_ADD
+SID=""; TP=""; EXTRA=""
 
 echo "Stop hook: limits"
 new_case; usage 45 3600 30 432000; printf 'pace=off\n' > "$H/.claude/autopilot.conf"; hook; expect "5h 45%, week 30%: keeps working" continue "$ON"
