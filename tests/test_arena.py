@@ -252,8 +252,11 @@ class MarkdownReportTests(unittest.TestCase):
         s = [self._s("todo-cli", "without", 0.5), self._s("todo-cli", "with", 0.8),
              self._s("md2html", "without", 0.6), self._s("md2html", "with", 0.7)]
         md = arena.format_markdown(s, "en")
-        self.assertIn("| todo-cli | 50% ± 10 pts | 80% ± 10 pts | +30 pts | 5 / 5 | - / - | 1 / 1 | 1.500 / 1.500 |", md)
-        self.assertIn("| **Average over tasks** | 55% | 75% | +20 pts | | | | |", md)
+        # Welch from the summaries: se = sqrt(2 x 0.01 / 5), df 8, t 2.306 -> +30 [+15, +45]; the average over two
+        # tasks: se = sqrt(4 x 0.002) / 2, df 16 -> +20 [+11, +29]. A delta never appears without its interval.
+        self.assertIn("| todo-cli | 50% ± 10 pts | 80% ± 10 pts | +30 pts [+15, +45] | 5 / 5 | - / - | 1 / 1 | 1.500 / 1.500 |", md)
+        self.assertIn("| **Average over tasks** | 55% | 75% | +20 pts [+11, +29] | | | | |", md)
+        self.assertIn("95% interval", md)
         self.assertNotIn("not conclusive", md)
 
     def test_languages_and_small_n_note(self):
@@ -1259,3 +1262,363 @@ class PublicFilesTests(unittest.TestCase):
         shutil.copyfile(os.path.join(hid, "test_spec.py"), os.path.join(ws, "tests", "t.py"))
         with self.assertRaises(arena.ArenaError):
             arena.check_no_leak("commonmark", ws)
+
+
+# ---- #62: statistics, A/A arm, equal-budget arm ------------------------------------------------------------------
+
+def stat_row(arm, idx, score, task="commonmark", model="sonnet", cost=1.0, tokens=1000, wall=100.0, quality=None,
+             base=None):
+    r = {"model": model, "task": task, "arm": arm, "n": idx, "run": "%s-%s-%d" % (task, arm, idx), "score": score,
+         "has_result": True, "cost_usd": cost, "tokens": tokens, "wall_s": wall, "quality": quality}
+    if base:
+        r["arm_base"] = base
+    return r
+
+
+class StatsMathTests(unittest.TestCase):
+    """Interval math against published values."""
+    def test_t_quantile_matches_the_table_and_handles_fractional_df(self):
+        for df, t in ((1, 12.706), (2, 4.303), (3, 3.182), (4, 2.776), (10, 2.228), (30, 2.042), (120, 1.980)):
+            self.assertAlmostEqual(arena.t975(df), t, places=3)
+        self.assertAlmostEqual(arena.t975(2.5), 3.5747, places=3)   # Welch df; linear interpolation was off by 2%
+        self.assertAlmostEqual(arena.t975(10 ** 6), 1.95996, places=4)
+        self.assertIsNone(arena.t975(0))
+
+    def test_t_interval(self):
+        m, lo, hi = arena.t_interval([1, 2, 3, 4, 5])          # sd 1.5811, se 0.7071, t(4) 2.776
+        self.assertEqual(m, 3)
+        self.assertAlmostEqual(lo, 1.0371, places=3)
+        self.assertAlmostEqual(hi, 4.9629, places=3)
+        self.assertEqual(arena.t_interval([0.5]), (0.5, None, None))
+
+    def test_wilson_and_newcombe(self):
+        p, lo, hi = arena.wilson(5, 10)
+        self.assertAlmostEqual(lo, 0.2366, places=4)
+        self.assertAlmostEqual(hi, 0.7634, places=4)
+        self.assertAlmostEqual(arena.wilson(0, 3)[2], 0.5615, places=4)   # z^2 / (n + z^2)
+        d, lo, hi = arena.newcombe(48, 80, 56, 70)   # Newcombe (1998), method 10: 56/70 - 48/80 = 0.2 [0.0524, 0.3339]
+        self.assertAlmostEqual(d, 0.2)
+        self.assertAlmostEqual(lo, 0.0524, places=4)
+        self.assertAlmostEqual(hi, 0.3339, places=4)
+
+    def test_welch(self):
+        d, lo, hi, se = arena.welch([([1, 2, 3], [4, 5, 6])])   # se 0.8165, df 4
+        self.assertEqual(d, 3)
+        self.assertAlmostEqual(lo, 0.7334, places=3)
+        self.assertAlmostEqual(hi, 5.2666, places=3)
+        self.assertEqual(arena.welch([([1], [2, 3])])[1:], (None, None, None))
+        # two tasks: the mean of the task differences, variances / T^2
+        d, lo, hi, se = arena.welch([([1, 2, 3], [4, 5, 6]), ([0, 0, 1], [0, 1, 1])])
+        self.assertAlmostEqual(d, (3 + 1 / 3) / 2)
+        self.assertAlmostEqual(se, ((1 / 3 + 1 / 3 + 1 / 9 + 1 / 9) / 4) ** 0.5)
+
+    def test_wilcoxon_exact(self):
+        self.assertEqual(arena.wilcoxon_p([0.1, 0.2, 0.3]), 0.25)       # 3 pairs can never reach 0.05
+        self.assertEqual(arena.wilcoxon_p([1, 2, 3, 4, 5, 6]), 0.03125)
+        self.assertEqual(arena.wilcoxon_p([1, -2, 3, 4, 5]), 0.1875)    # table: n=5, W=2, two-sided
+        self.assertEqual(arena.wilcoxon_p([0, 1, 1, 1]), 0.25)          # zeros dropped, ties averaged
+        self.assertIsNone(arena.wilcoxon_p([0, 0]))
+        self.assertEqual(arena.wilcoxon_p([1, -1]), 1.0)
+
+    def test_paired_bootstrap_is_seeded(self):
+        self.assertEqual(arena.paired_bootstrap([[0.1, 0.1, 0.1]])[0], 0.1)
+        self.assertAlmostEqual(arena.paired_bootstrap([[0.1, 0.1, 0.1]])[1], 0.1)
+        a = arena.paired_bootstrap([[0.1, 0.3, 0.2, 0.5]])
+        self.assertEqual(a, arena.paired_bootstrap([[0.1, 0.3, 0.2, 0.5]]))
+        self.assertTrue(0.1 <= a[1] < a[0] < a[2] <= 0.5)
+        # strata: the mean of the task means, not of the pooled pairs
+        self.assertAlmostEqual(arena.paired_bootstrap([[1, 1], [0, 0, 0, 0]])[0], 0.5)
+
+    def test_power_note(self):
+        self.assertAlmostEqual(arena.mde80(0.1), 0.2802, places=4)       # (1.96 + 0.84) x se
+        self.assertIsNone(arena.mde80(0))
+        rows = ([stat_row("without", i, s) for i, s in enumerate((0.5, 0.6, 0.7), 1)] +
+                [stat_row("with", i, s) for i, s in enumerate((0.6, 0.7, 0.8, 0.9), 1)])
+        (c,) = [c for c in arena.compare_arms(rows) if c["task"] == "commonmark"]
+        m = c["metrics"]["score"]
+        se = (0.01 / 3 + (0.1290994 ** 2) / 4) ** 0.5
+        self.assertAlmostEqual(m["mde80"], 2.8016 * se, places=3)
+        self.assertGreater(m["n_needed"], 4)
+        self.assertIn("|d| >= %.1f pts" % (100 * m["mde80"]), arena.format_stats(arena.stats_report(rows)))
+
+
+class ComparisonTests(unittest.TestCase):
+    def test_paired_when_counts_match_unpaired_otherwise(self):
+        wo = [stat_row("without", i, s) for i, s in enumerate((0.5, 0.6, 0.7), 1)]
+        w = [stat_row("with", i, s) for i, s in enumerate((0.6, 0.8, 0.9), 1)]
+        (c,) = arena.compare_arms(wo + w)
+        m = c["metrics"]["score"]
+        self.assertEqual((c["a"], c["b"], c["aa"], m["kind"], m["n_pairs"], m["p"]),
+                         ("without", "with", False, "paired", 3, 0.25))
+        self.assertAlmostEqual(m["diff"], 0.5 / 3)
+        self.assertIn("Wilcoxon p=0.25", m["verdict"])                 # bootstrap excludes 0, p cannot
+        (c,) = arena.compare_arms(wo + w + [stat_row("with", 4, 0.7)])
+        m = c["metrics"]["score"]
+        self.assertEqual((m["kind"], m["method"], m["n_a"], m["n_b"], m["p"]), ("unpaired", "welch", 3, 4, None))
+        lo, hi = arena.welch([([0.5, 0.6, 0.7], [0.6, 0.8, 0.9, 0.7])])[1:3]
+        self.assertEqual((m["lo"], m["hi"]), (lo, hi))
+        self.assertEqual(c["metrics"]["solved"]["method"], "newcombe (pooled)")
+
+    def test_pairs_follow_the_repeat_index_not_the_row_order(self):
+        wo = [stat_row("without", i, s) for i, s in ((2, 0.9), (1, 0.1), (3, 0.5))]
+        w = [stat_row("with", i, s) for i, s in ((1, 0.2), (3, 0.6), (2, 1.0))]
+        (c,) = arena.compare_arms(wo + w)
+        m = c["metrics"]["score"]
+        self.assertAlmostEqual((m["lo"], m["hi"])[0], 0.1)      # every pair differs by exactly +0.1
+        self.assertAlmostEqual(m["hi"], 0.1)
+
+    def test_all_tasks_comparison_and_old_rows_without_arm_base(self):
+        rows = []
+        for task, (a, b) in (("todo-cli", (0.5, 0.7)), ("cron", (0.2, 0.3))):
+            rows += [stat_row("without", i, a + 0.01 * i, task) for i in (1, 2)]
+            rows += [stat_row("with", i, b + 0.01 * i, task) for i in (1, 2)]
+        cs = {c["task"]: c for c in arena.compare_arms(rows)}
+        self.assertEqual(sorted(cs), [arena.ALL_TASKS, "cron", "todo-cli"])
+        m = cs[arena.ALL_TASKS]["metrics"]["score"]
+        self.assertEqual((m["kind"], m["n_pairs"], m["tasks"]), ("paired", 4, 2))
+        self.assertAlmostEqual(m["diff"], (0.2 + 0.1) / 2)
+
+    def test_aa_arm_is_the_noise_floor(self):
+        base = [0.50, 0.55, 0.60, 0.65, 0.70, 0.75]
+        rows = [stat_row("without", i, s) for i, s in enumerate(base, 1)]
+        rows += [stat_row("with", i, s + 0.10 + 0.001 * i) for i, s in enumerate(base, 1)]
+        no_aa = {(c["a"], c["b"]): c for c in arena.compare_arms(rows)}
+        m = no_aa[("without", "with")]["metrics"]["score"]
+        self.assertEqual((m["excludes_0"], m["p"], m["noise_floor"]), (True, 0.03125, None))
+        self.assertEqual(m["verdict"], "distinguishable (no A/A arm: noise floor unknown)")
+        # a second `with` arm that lands 0.2 higher: the same configuration, so 0.2 is noise
+        rows += [stat_row("with2", i, s + 0.30 + 0.001 * i) for i, s in enumerate(base, 1)]
+        cs = {(c["a"], c["b"]): c for c in arena.compare_arms(rows)}
+        self.assertEqual(sorted(cs), [("with", "with2"), ("without", "with")])   # with2 is never compared to without
+        self.assertTrue(cs[("with", "with2")]["aa"])
+        self.assertIn("A/A arms differ", cs[("with", "with2")]["metrics"]["score"]["verdict"])
+        m = cs[("without", "with")]["metrics"]["score"]
+        self.assertAlmostEqual(m["noise_floor"], 0.2)
+        self.assertEqual((m["excludes_0"], m["beyond_noise"]), (True, False))
+        self.assertEqual(m["verdict"], "not distinguishable: within the A/A noise floor")
+        text = arena.format_stats(arena.stats_report(rows))
+        self.assertIn("with2 - with  [A/A: noise floor] (paired by repeat index, 6 pairs)", text)
+        self.assertIn("20.0 pts: within", text)
+        self.assertIn("with2 (n=6)", text)
+
+    def test_aa_arm_given_by_label_and_kind(self):
+        rows = ([stat_row("with", i, 0.5) for i in (1, 2)] + [stat_row("aa", i, 0.5, base="with") for i in (1, 2)] +
+                [stat_row("without", i, 0.4) for i in (1, 2)])
+        cs = {(c["a"], c["b"]): c["aa"] for c in arena.compare_arms(rows)}
+        self.assertEqual(cs, {("with", "aa"): True, ("without", "with"): False})
+
+    def test_budget_arm_sits_between_without_and_with(self):
+        rows = [stat_row(a, i, 0.5) for a in ("with", "without", "without-budget") for i in (1, 2)]
+        pairs = [(c["a"], c["b"]) for c in arena.compare_arms(rows)]
+        self.assertEqual(pairs, [("without", "without-budget"), ("without", "with"), ("without-budget", "with")])
+
+    def test_no_bare_delta_and_no_interval_said_aloud(self):
+        rows = [stat_row("without", 1, 0.5), stat_row("with", 1, 0.8)]
+        (c,) = arena.compare_arms(rows)
+        self.assertEqual(c["metrics"]["score"]["verdict"], "no interval (fewer than 2 runs per arm)")
+        text = arena.format_stats(arena.stats_report(rows))
+        self.assertIn("+30.0 pts [no interval]", text)
+        md = arena.format_markdown(arena.summarize(rows), "en", arena.compare_arms(rows))
+        self.assertIn("+30 pts [no interval: n<2]", md)
+
+    def test_per_arm_intervals_are_clipped_to_the_metric_range(self):
+        rows = [stat_row("with", i, s, wall=w) for i, (s, w) in enumerate(((1.0, 10), (0.99, 2000), (1.0, 50)), 1)]
+        (a,) = arena.arm_stats(rows)
+        self.assertEqual(a["metrics"]["score"]["hi"], 1.0)
+        self.assertEqual(a["metrics"]["wall_s"]["lo"], 0.0)
+        self.assertEqual(a["metrics"]["solved"]["method"], "wilson")
+        self.assertAlmostEqual(a["metrics"]["solved"]["mean"], 2 / 3)
+
+
+class ArmLabelTests(unittest.TestCase):
+    def setUp(self):
+        self.root = tempfile.mkdtemp(prefix="arena-test-")
+        self.addCleanup(shutil.rmtree, self.root, True)
+
+    def test_arm_base(self):
+        for label, base in (("with", "with"), ("with2", "with"), ("with-aa", "with"), ("without", "without"),
+                            ("without3", "without"), ("without-b", "without"), ("without-budget", "without-budget"),
+                            ("without-budget2", "without-budget"), ("withx", None), ("aa", None), (None, None)):
+            self.assertEqual(arena.arm_base(label), base, label)
+        self.assertEqual(arena.run_arm_base({"arm": "aa", "arm_base": "with"}), "with")
+        self.assertEqual(arena.run_arm_base({"arm": "without"}), "without")     # old run.json
+
+    def test_prepare_a_second_arm_and_a_free_label(self):
+        (rd,) = arena.prepare("todo-cli", "with2", self.root)
+        self.assertEqual(os.path.basename(rd), "todo-cli-with2-1")
+        m = arena._read_json(os.path.join(rd, "run.json"))
+        self.assertEqual((m["arm"], m["arm_base"], m["n"]), ("with2", "with", 1))
+        (rd,) = arena.prepare("todo-cli", "with", self.root, label="aa")
+        m = arena._read_json(os.path.join(rd, "run.json"))
+        self.assertEqual((m["arm"], m["arm_base"]), ("aa", "with"))
+        for arm, label in (("withx", None), ("bogus", "aa"), ("with", "without2"), ("with", "Bad Label")):
+            with self.assertRaises(arena.ArenaError):
+                arena.prepare("todo-cli", arm, self.root, label=label)
+        buf = io.StringIO()
+        with redirect_stdout(buf):
+            self.assertEqual(arena.main(["prepare", "todo-cli", "--arm", "without", "--arm-label", "aa-off",
+                                         "--root", self.root]), 0)
+        self.assertTrue(buf.getvalue().strip().endswith("todo-cli-aa-off-1"))
+
+    def test_build_command_follows_the_kind(self):
+        c = arena.build_command("Do it.", "with2", plugin_dir="/p")
+        self.assertIn("--plugin-dir", c)
+        self.assertTrue(c[2].startswith("/autopilot:autopilot"))
+        c = arena.build_command("Do it.", "without-budget")
+        self.assertNotIn("--plugin-dir", c)
+        self.assertEqual(c[2], "Do it.")
+        self.assertEqual(arena.build_command("x", "without", resume="s1")[-2:], ["--resume", "s1"])
+        self.assertIn("--continue", arena.build_command("x", "without", resume=True))
+
+
+def write_run(root, name, run, result=None, score=None):
+    d = os.path.join(root, name)
+    os.makedirs(d)
+    arena._write_json(os.path.join(d, "run.json"), run)
+    if result is not None:
+        arena._write_json(os.path.join(d, "result.json"), result)
+    if score is not None:
+        arena._write_json(os.path.join(d, "score.json"), score)
+    return d
+
+
+class OldResultFolderTests(unittest.TestCase):
+    """Folders written before #62 (v8: run.json without arm_base, no workspace kept here) still report."""
+    def setUp(self):
+        self.root = tempfile.mkdtemp(prefix="arena-test-")
+        self.addCleanup(shutil.rmtree, self.root, True)
+        for arm, scores, cost in (("with", (1.0, 1.0, 1.0), 1.7), ("without", (0.9969, 1.0, 1.0), 0.64)):
+            for i, s in enumerate(scores, 1):
+                write_run(self.root, "commonmark-%s-%d" % (arm, i),
+                          {"task": "commonmark", "arm": arm, "n": i, "created": 1796898724, "model": "sonnet"},
+                          {"wall_s": 400.0 * i, "exit_code": 0, "timed_out": False, "model": "sonnet",
+                           "tokens": 600000 * i, "cost_usd": cost + 0.1 * i, "num_turns": 9},
+                          {"score": s, "passed": int(652 * s), "total": 652, "error": None})
+
+    def report(self, *args):
+        buf = io.StringIO()
+        with redirect_stdout(buf):
+            self.assertEqual(arena.main(["report", "--root", self.root, *args]), 0)
+        return buf.getvalue()
+
+    def test_text_report_has_the_statistics(self):
+        out = self.report()
+        self.assertIn("not publishable", out)
+        self.assertIn("== sonnet / commonmark ==", out)
+        self.assertIn("with - without (paired by repeat index, 3 pairs)", out)
+        self.assertIn("$/run   +1.060 [+1.060, +1.060]", out)
+        self.assertIn("verdict", out)
+
+    def test_json_markdown_and_stats_json(self):
+        self.assertEqual(len(json.loads(self.report("--json"))), 2)            # unchanged shape
+        st = json.loads(self.report("--stats", "--json"))
+        self.assertEqual(sorted(st), ["arms", "comparisons"])
+        self.assertEqual({a["arm_base"] for a in st["arms"]}, {"with", "without"})
+        md = self.report("--markdown", "en")
+        self.assertIn("| commonmark | 100% ± 0 pts | 100% ± 0 pts | +0 pts [", md)
+        self.assertIn("95% interval", md)
+
+
+class BudgetArmTests(unittest.TestCase):
+    """The equal-budget arm, driven by the fake agent only (its loop is untested with the real model)."""
+    def setUp(self):
+        self.root = tempfile.mkdtemp(prefix="arena-test-")
+        self.addCleanup(shutil.rmtree, self.root, True)
+        self.addCleanup(shutil.rmtree, self.root + "-ledger", True)
+        pa = mock.patch.dict(os.environ, {"ARENA_LEDGER": os.path.join(self.root + "-ledger", "ledger.json"),
+                                          "ARENA_TEST": "1", "ANTHROPIC_API_KEY": "test-key"})
+        pa.start()
+        self.addCleanup(pa.stop)
+        self.calls, self.cost = [], 0.5
+
+        def fake(cmd, cwd, env, timeout):
+            self.calls.append(cmd)
+            cost = self.cost if not isinstance(self.cost, list) else self.cost[len(self.calls) - 1]
+            return json.dumps({"type": "result", "total_cost_usd": cost, "session_id": "s1", "num_turns": 2,
+                               "usage": {"input_tokens": 10, "output_tokens": 5}}) + "\n", 0, False
+        for target, new in (("find_claude", lambda: "claude"), ("_run_tree", fake),
+                            ("_run_watched", watched_via_run_tree)):
+            pa = mock.patch.object(arena, target, new)
+            pa.start()
+            self.addCleanup(pa.stop)
+
+    def with_runs(self, costs, model="sonnet"):
+        led = {"runs": {}, "roots": [self.root]}   # paid earlier: the ledger knows them
+        for i, c in enumerate(costs, 1):
+            write_run(self.root, "todo-cli-with-%d" % i, {"task": "todo-cli", "arm": "with", "n": i, "model": model},
+                      {"cost_usd": c, "tokens": 1000 * i, "model": model})
+            led["runs"]["todo-cli-with-%d#1" % i] = {"status": "done", "cost_usd": c, "root": self.root}
+        arena._write_ledger(led)
+
+    def budget(self, i):
+        c = self.calls[i]
+        return float(c[c.index("--max-budget-usd") + 1])
+
+    def paid(self, rd, **kw):
+        kw.setdefault("model", "sonnet")
+        return arena.run(rd, accept_cost=True, dry_run=False, out=lambda *_: None, **kw)
+
+    def test_median_with_cost(self):
+        self.with_runs([1.0, 4.0, 2.0])
+        write_run(self.root, "todo-cli-without-1", {"task": "todo-cli", "arm": "without", "n": 1}, {"cost_usd": 9.0})
+        self.assertEqual(arena.with_median_cost(self.root, "todo-cli", "sonnet"), (2.0, 3, 2000))
+        self.assertEqual(arena.with_median_cost(self.root, "todo-cli", "opus")[:2], (None, 0))
+        self.assertEqual(arena.with_median_cost(self.root, "cron")[:2], (None, 0))
+
+    def test_loop_spends_the_median_with_budget(self):
+        self.with_runs([1.0, 4.0, 2.0])
+        (rd,) = arena.prepare("todo-cli", "without-budget", self.root)
+        rec = self.paid(rd, budget_loop=True)
+        self.assertEqual(len(self.calls), 4)                       # 0.5 x 4 = 2.0 >= 0.9 x 2.0
+        self.assertEqual([self.budget(i) for i in range(4)], [2.0, 1.5, 1.0, 0.5])
+        self.assertNotIn("--resume", self.calls[0])
+        self.assertNotIn("--plugin-dir", self.calls[0])
+        self.assertEqual(self.calls[1][self.calls[1].index("--resume") + 1], "s1")
+        self.assertTrue(self.calls[1][2].startswith("Continue with the same task."))
+        self.assertEqual((rec["cost_usd"], rec["budget_target_usd"], len(rec["rounds"]), rec["tokens"], rec["num_turns"]),
+                         (2.0, 2.0, 4, 60, 8))
+        self.assertIn("median cost of 3 with run(s)", rec["budget_source"])
+        with open(os.path.join(rd, "transcript.jsonl"), encoding="utf-8") as f:
+            self.assertEqual(sum(1 for ln in f if '"result"' in ln), 4)
+        self.assertFalse([n for n in os.listdir(rd) if ".round" in n])
+
+    def test_loop_stops_at_max_rounds_and_on_unknown_cost(self):
+        (rd,) = arena.prepare("todo-cli", "without-budget", self.root)
+        self.cost = 0.1
+        rec = self.paid(rd, budget_loop=True, match_budget_usd=5.0, max_rounds=3)
+        self.assertEqual((len(self.calls), rec["budget_source"]), (3, "--match-budget-usd"))
+        self.assertAlmostEqual(rec["cost_usd"], 0.3)
+        (rd,) = arena.prepare("todo-cli", "without-budget", self.root)
+        self.calls, self.cost = [], [0.5, None, 0.5]
+        with self.assertRaises(arena.ArenaError):
+            self.paid(rd, budget_loop=True, match_budget_usd=5.0)
+        self.assertEqual(len(self.calls), 2)
+
+    def test_needs_the_flag_and_a_budget(self):
+        (rd,) = arena.prepare("todo-cli", "without-budget", self.root)
+        with self.assertRaisesRegex(arena.ArenaError, "no finished with run"):
+            self.paid(rd, budget_loop=True)
+        self.with_runs([1.0])
+        with self.assertRaisesRegex(arena.ArenaError, "--budget-loop"):
+            self.paid(rd)
+        self.assertEqual(self.calls, [])
+        lines = []
+        self.assertIsNone(arena.run(rd, model="sonnet", out=lines.append))
+        self.assertIn("without-budget: budget $1.0", lines[-1])
+        self.assertEqual(self.calls, [])
+
+    def test_report_compares_it(self):
+        self.with_runs([1.0, 2.0])
+        for i, rd in enumerate(arena.prepare("todo-cli", "without-budget", self.root, repeat=2), 1):
+            m = arena._read_json(os.path.join(rd, "run.json"))
+            arena._write_json(os.path.join(rd, "run.json"), dict(m, model="sonnet"))
+            arena._write_json(os.path.join(rd, "result.json"), {"cost_usd": 1.5, "tokens": 5, "wall_s": 9})
+            arena._write_json(os.path.join(rd, "score.json"), {"score": 0.8, "error": None})
+        for i in (1, 2):
+            arena._write_json(os.path.join(self.root, "todo-cli-with-%d" % i, "score.json"), {"score": 0.9})
+            arena._write_json(os.path.join(self.root, "todo-cli-with-%d" % i, "result.json"),
+                              {"cost_usd": float(i), "tokens": 5, "wall_s": 9})
+        rows = arena.collect(self.root)
+        self.assertEqual({r["arm_base"] for r in rows}, {"with", "without-budget"})
+        (c,) = arena.compare_arms(rows)
+        self.assertEqual((c["a"], c["b"], c["aa"]), ("without-budget", "with", False))

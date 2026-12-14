@@ -16,9 +16,43 @@ How to read it:
 
 - **Score** is the share of hidden tests a run passed, in percent. A hidden-test timeout counts as a failure (score 0).
 - **±** is the standard deviation over runs of the same configuration.
-- **Difference** is `with` minus `without`, in percentage points (not percent).
+- **Difference** is `with` minus `without`, in percentage points (not percent), followed by its 95% interval in
+  brackets (see "Reading the statistics"). An interval that includes 0 means no difference was found.
 - **Cost** is the model spend per run, as reported by `claude -p`.
 - A configuration with fewer than 5 scored runs is marked "not publishable"; do not quote it.
+
+## Reading the statistics
+
+`python tools/arena.py report` prints the table, then a statistics section (`report --stats` prints only that,
+`report --stats --json` as JSON). It covers every model and task, and all tasks together:
+
+- **Per arm:** mean [95% interval] and n for `score` (share of hidden tests passed), `solved` (share of runs that
+  passed every hidden test), `judge` (quality, overall / 10), `$/run`, `tokens` and `wall s`. The intervals are
+  Student t intervals, clipped to the metric's range. `solved` is a proportion of runs and uses the Wilson interval.
+- **Per comparison** `B - A` (for example `with - without`): the difference with its 95% interval. A difference is
+  never printed without one ("[no interval]" when an arm has fewer than 2 runs).
+  - **Paired** when both arms have the same number of scored runs (2 or more) of every task compared. Runs are matched
+    by task and repeat index. The interval is a percentile bootstrap of the mean pair difference (4,000 resamples
+    within each task, fixed seed, so the same results give the same report). `p` is the exact two-sided Wilcoxon
+    signed-rank p-value.
+  - **Unpaired** otherwise: a Welch t interval (Newcombe's interval for `solved`), and no `p`.
+  - Over all tasks the difference is the mean of the task differences.
+- **excl. 0:** whether the interval excludes 0.
+- **A/A floor:** when the same configuration ran twice (an A/A arm: `prepare TASK --arm with2`, see
+  [`arena/README.md`](../arena/README.md)), the gap between those two arms is the noise floor of that model and task.
+  `beyond` means the whole interval lies outside ± the floor; `within` means the difference could be noise of the
+  setup itself. An A/A comparison whose interval excludes 0 says the setup drifts: fix that before trusting any
+  other difference.
+- **80% power: detectable:** the smallest true difference this n and the observed spread would detect with 80%
+  power at two-sided alpha 0.05 (normal approximation: 2.80 x the standard error). When it is larger than the gap you
+  care about, the run is too small; the verdict then also says roughly how many runs per arm would detect the
+  observed gap.
+- **verdict:** `distinguishable` only when the interval excludes 0, a paired comparison has p < 0.05, and the
+  interval clears the A/A floor when there is one. With 3 pairs the smallest possible Wilcoxon p is 0.25 (5 pairs:
+  0.0625; 6 pairs: 0.031), so 3 runs per arm can never show a difference, however large it looks. A bootstrap
+  interval over fewer than about 10 pairs is too narrow; that is why the verdict also asks for p.
+
+Result folders written before these statistics existed (`run.json` without `arm_base`) report the same way.
 
 ## Method
 
@@ -64,6 +98,7 @@ whenever a cost is unknown. Ground truth is always the billing page.
   vertical slices, reviews), so the Arena understates its long-horizon benefit.
 - **One model.** Results hold for the model named above only and may differ for others.
 - **Small n.** With 5 runs per configuration the uncertainty is wide; a few points of difference may be noise.
+  The statistics section prints the smallest difference each comparison could detect.
 - **Functionality only.** Hidden tests measure behaviour, not code quality, documentation or architecture.
 - **Cost.** Autopilot does more work per task (planning, review, gates), so a run may cost more. The table
   shows the actual cost per run.
