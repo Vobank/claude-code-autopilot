@@ -4,7 +4,7 @@
 # https://github.com/Vobank/claude-code-autopilot
 #
 # Usage:  bash autopilot-report.sh [project dir]   (default: $CLAUDE_PROJECT_DIR, else the current directory)
-# Reads:  .claude/autopilot/{log.md,archive.md,canary.tsv,pr}; <config>/autopilot-usage and <config>/autopilot.conf (lang=; else the
+# Reads:  .claude/autopilot/{log.md,archive.md,canary.tsv,pr,.denials}; <config>/autopilot-usage and <config>/autopilot.conf (lang=; else the
 #         [autopilot] section of <config>/vobank.conf);
 #         the bar's verified/claimed status and gap through `autopilot-verify-bar.sh --status` next to this script (it
 #         reads .claude/autopilot/bar-status and runs no check); the processes the run left running through
@@ -367,7 +367,7 @@ if [ "$lang" = ru ]; then
   T_cround="найдено %s из %s, остальные замечания: %s, к сходимости: %s"
   T_ncommits="Коммитов: %s"; T_dirty="Незакоммиченные изменения в %s отслеживаемых файлах: закоммитьте или откатите их перед слиянием."
   T_nolimits="Неизвестны (нет данных о лимитах)."; T_five="5 часов"; T_week="неделя"; T_resets="сброс"; T_asof="данные от"; T_stale="могли устареть"
-  T_started="Начало"; T_now="сейчас"; T_total="итого"; T_notime="Неизвестно (нет тега autopilot-start-*)."
+  T_denials="Отказы защит автопилота"; T_started="Начало"; T_now="сейчас"; T_total="итого"; T_notime="Неизвестно (нет тега autopilot-start-*)."
   T_reset="Откатить весь прогон на этой ветке (крайняя мера): \`git reset --hard %s\` — только после проверки."; T_added="Файлы, добавленные после тега (сброс удалит их с диска):"
   T_unsigned='Коммиты прогона не подписаны: %s. Подпишите их при слиянии — squash-merge с подписью или `git rebase --exec "git commit --amend --no-edit -S" %s`.'
   T_sig_asks="ваш ключ просит подтверждения"; T_sig_never="так задано в autopilot.conf (sign=never)"; T_sig_fails="подпись не сработала без вас"
@@ -396,7 +396,7 @@ else
   T_cround="found %s of %s, other findings: %s, counts toward convergence: %s"
   T_ncommits="%s commit(s)"; T_dirty="Uncommitted changes to %s tracked file(s): commit or revert them before merging."
   T_nolimits="Not known (no limit data)."; T_five="5-hour"; T_week="weekly"; T_resets="resets"; T_asof="as of"; T_stale="may be out of date"
-  T_started="Started"; T_now="now"; T_total="total"; T_notime="Unknown (no autopilot-start-* tag)."
+  T_denials="Guard denials"; T_started="Started"; T_now="now"; T_total="total"; T_notime="Unknown (no autopilot-start-* tag)."
   T_reset="To undo the whole run on this branch (last resort): \`git reset --hard %s\` — only after review."; T_added="Files added since the tag (a reset deletes them from disk):"
   T_unsigned='The run'"'"'s commits are not signed: %s. Sign them when you merge: a signed squash merge, or `git rebase --exec "git commit --amend --no-edit -S" %s`.'
   T_sig_asks="your key asks for confirmation"; T_sig_never="sign=never is set in autopilot.conf"; T_sig_fails="signing did not work without you"
@@ -465,6 +465,10 @@ sect gates 15; gates="$R"
 sect decisions 20; decisions="$R"
 sect waiting 20; waiting="$R"
 sect stuck 10; stuck="$R"
+# The run's guard denials (flag guard, task gate), counted by autopilot-denials.sh next to this script; read only.
+dsum=0; case "$0" in */*) dl="${0%/*}/autopilot-denials.sh" ;; *) dl="./autopilot-denials.sh" ;; esac
+# shellcheck source=autopilot-denials.sh
+if [ -f "$dl" ]; then . "$dl" && denial_summary "$d" && dsum="$R"; fi
 # Verified vs claimed: the bar's check: results recorded by autopilot-verify-bar.sh (next to this script), joined with
 # the log's current bar. Nothing is run here: --status only reads .claude/autopilot/bar-status.
 vstat=""; case "$0" in */*) vb="${0%/*}/autopilot-verify-bar.sh" ;; *) vb="autopilot-verify-bar.sh" ;; esac
@@ -650,6 +654,7 @@ tmp="$(mktemp "$d/.report.XXXXXX" 2>/dev/null)" || die "cannot create a file in 
   if [ -n "$start" ] && [ "$start" -le "$now" ]; then
     dur $((now - start)); printf '%s %s · %s %s · %s: %s\n' "$T_started" "$(fmt "$start" '%Y-%m-%d %H:%M')" "$T_now" "$(fmt "$now" '%Y-%m-%d %H:%M')" "$T_total" "$R"
   else printf '%s\n' "$T_notime"; fi
+  printf '\n%s: %s\n' "$T_denials" "$dsum"
 
   # Commands are printed with every path and branch single-quoted: a space or a $(…) in a path stays inert when pasted.
   if [ "$iso" = 1 ] && [ -n "$ref" ]; then

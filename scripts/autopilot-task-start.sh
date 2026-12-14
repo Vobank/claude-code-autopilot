@@ -85,7 +85,8 @@ if [ "$texp" -le "$now" ] || [ "$texp" -gt $((now + 600)) ] || [ -z "$tses" ] ||
 fi
 . "${BASH_SOURCE[0]%/*}/autopilot-task-lib.sh"
 rm -f "$d/on" "$d/stop" "$d/task.md" "$d/task-state" "$d/task-snap" "$d/task-count" "$d/task-actions.log" "$d/task-pending" \
-      "$d/task-confirm" "$d/task-world" "$d/task-world-own" "$d/task-world-why" "$d/task-world-open" "$d/task-host" "$d/task-report.md" "$d/task-start-token"
+      "$d/task-confirm" "$d/task-world" "$d/task-world-own" "$d/task-world-why" "$d/task-world-open" "$d/task-host" "$d/task-report.md" "$d/task-start-token" \
+      "$d/.denials" "$d/.denials-trip" "$d/.denials-told"
 rmdir "$d/.task-count.lock" 2>/dev/null || rm -f "$d/.task-count.lock"
 # the frozen strict flag and budget, from the arguments and the goal text (defaults 30 min, 200 actions, 10 %)
 tk_strict_of "$goal"; s_strict="$R"; [ "$a_strict" = 1 ] && s_strict=1

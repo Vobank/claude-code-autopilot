@@ -55,6 +55,8 @@
 # world (it may hold sign-ins), a remote world (world_stop only disconnects it) or a mapped project folder is refused
 # with its reason in task-world-why. tool_input is skipped as a balanced object before tool_response is searched. A
 # result showing active_target host (start, status, set_target) sets task-host (acting denied). Unknown = not started.
+# Denials: each deny is counted under its decision key in .claude/autopilot/.denials by autopilot-denials.sh (sourced on
+# the deny path only); with denial_breaker=on its breaker adds one sentence to the reason (never to wait/stop keys).
 # Honest limit: this stops accidents and injected steps of a cooperating model, not an adversary; the world is the boundary.
 cr=$'\r'; nl=$'\n'; bom=$'\xef\xbb\xbf'
 root="${CLAUDE_PROJECT_DIR:-$PWD}"; root="${root//\\//}"     # Windows backslashes become /
@@ -233,8 +235,9 @@ fi
 
 short="$tool (input not logged)"
 logit() { { [ -L "$lg" ] || [ -d "$lg" ]; } && return 0; printf '%s\t%s\t%s\t%s\n' "$now" "${act:-$tool}" "$1" "$short" >> "$lg" 2>/dev/null; return 0; }
-deny() {   # deny <message> <decision>: log, answer, exit
-  logit "$2"; local s="$1"; s="${s//\\/\\\\}"; s="${s//\"/\\\"}"; s="${s//[[:cntrl:]]/ }"
+deny() {   # deny <message> <decision>: log, count (scripts/autopilot-denials.sh: the denial breaker), answer, exit
+  logit "$2"; R=""; [ -f "${BASH_SOURCE[0]%/*}/autopilot-denials.sh" ] && { . "${BASH_SOURCE[0]%/*}/autopilot-denials.sh" && denial_note "$d" task-gate "$2" task; } 2>/dev/null
+  local s="$1$R"; s="${s//\\/\\\\}"; s="${s//\"/\\\"}"; s="${s//[[:cntrl:]]/ }"
   printf '{"hookSpecificOutput":{"hookEventName":"PreToolUse","permissionDecision":"deny","permissionDecisionReason":"%s"}}\n' "$s"; exit 0
 }
 # jval <key> <text> -> R: the JSON string value of key (escape-aware), still JSON-escaped; 1 when absent

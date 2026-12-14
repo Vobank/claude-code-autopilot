@@ -464,7 +464,7 @@ if ! known_project; then
   for f in "$d"/* "$d"/.[!.]* "$d"/..?*; do
     { [ -e "$f" ] || [ -L "$f" ]; } || continue
     [ -L "$f" ] || case "${f##*/}" in
-      .startlock|task.md|task-*|.task-*|.stamp|.idle|.progress|.paused|.churn|.flight|stop|paused-user|flight.jsonl|flight.*.jsonl|.offnote*|.claim.lock|.on.*) continue ;;
+      .startlock|task.md|task-*|.task-*|.stamp|.idle|.progress|.paused|.churn|.flight|stop|paused-user|flight.jsonl|flight.*.jsonl|.offnote*|.claim.lock|.on.*|.denials|.denials-trip|.denials-told) continue ;;
       on) [ -n "$ownflag" ] && continue ;;
     esac
     [ "${f##*/}" = .startlock ] && continue
@@ -1136,7 +1136,8 @@ fi
 [ "$cap_set" = 1 ] && tell "this first run may end after about 8 rounds (the block cap takes effect in new sessions); resume with claude --continue"
 
 # ---- 6. the flag, LAST ----
-for f in .stamp .idle .progress .paused stop; do rm -f "$d/$f"; done
+# the guards' denial counter and the breaker's marks (scripts/autopilot-denials.sh) count per run
+for f in .stamp .idle .progress .paused stop .denials .denials-trip .denials-told; do rm -f "$d/$f"; done
 [ "$unlocked" = 1 ] && { rm -f "$d/unlocked"; : > "$d/unlocked"; } || rm -f "$d/unlocked"
 flag6="${nonce: -6}"
 rm -f "$flag"

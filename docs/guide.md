@@ -381,6 +381,8 @@ lang=en
 isolation=branch
 # taint guard: on = after web pages or screen text, ask before sensitive actions until you send a message
 taint=off
+# denial breaker: on = after 3 guard denials in a row for the same reason (or 20 in a run) the deny also says: stop retrying, park the item; off = only count them
+denial_breaker=off
 # parallel lanes: how many helper agents may run at once on independent work (1-6; advice for the model; the 5-hour window can lower it)
 lanes=3
 # record one line per stop in .claude/autopilot/flight.jsonl (for tools/replay.py); 0 disables
@@ -635,6 +637,12 @@ See `scripts/autopilot-lessons.sh`.
   same file again counts); editing only the log does not count. Waiting for a background subagent of the
   same session is not spinning: while one is running, a stop without progress is let through and not counted, and
   the agent's completion notice wakes the session up (background shells such as a dev server do not count).
+- **Denial breaker (opt-in; not measured in Arena, off by default).** Every deny of autopilot's own guards (the
+  flag guard, the task gate) is counted in `.claude/autopilot/.denials`; the review packet shows
+  "Guard denials: N (by guard)" and each flight line its `denials`. With `denial_breaker=on`, from the 3rd denial in a
+  row for the same reason (within 10 minutes) or the 20th of a run, the deny reason gains one sentence: stop retrying
+  variants, park the item under "Stuck" in the log and move on (in a task: set `status=waiting` and tell you); the
+  Stop hook reminds once. A deny never turns into an allow. A new run or task starts the count again.
 - **Scoped.** The hook never pulls another session into autopilot; it holds only the owning session — and, at most twice, a turn whose own prompt was your explicit autopilot command but which ended without starting (sure start).
   If the flag has no owner (no session id was available, e.g. the skill was uploaded to claude.ai), it binds only a session
   whose own tool call wrote the flag's random nonce (reading the flag is not enough). It reads a few small state files, never executes

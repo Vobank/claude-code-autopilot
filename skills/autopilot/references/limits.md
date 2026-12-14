@@ -28,6 +28,12 @@ Human-readable reset time: `date -d @N '+%d.%m %H:%M'` (macOS: `date -r N '+%d.%
 at once (advice, the hook does not enforce it); the start script prints the value in effect as `lanes: N`, and
 `references/parallel.md` lowers it with the 5-hour window: above 50% used at most 2, above 70% one.
 
+`denial_breaker=on` in `autopilot.conf` (default off; not measured in Arena) arms the denial breaker: autopilot's own
+guards (flag guard, task gate) count every deny, and from the 3rd denial in a row for the same reason (within 10
+minutes) or the 20th of a run the deny reason ends with "Denial breaker: …". Then stop retrying variants of that step:
+park the item under "Stuck" in the log (what you tried, why it was refused) and take the next plan item. The deny
+stands either way; never look for a way around it. The count is in the review packet ("Guard denials").
+
 A usage stop for one run comes from the user's start command ("enable autopilot until 14% of the weekly limit",
 «включи автопилот до 14% лимита»): the prompt hook records it, the start script copies it into the flag as `weekstop=`
 (you pass nothing) and prints it as a `tell user:` line, and the Stop hook switches autopilot off when the weekly limit
