@@ -25,7 +25,7 @@
       {
         "matcher": "^(Bash|PowerShell|Write|Edit|MultiEdit|NotebookEdit|WebFetch|mcp__(plugin_fresh-web_)?fresh-web__.+|mcp__(plugin_arms_)?arms__.+)$",
         "hooks": [
-          { "type": "command", "command": "bash \"${CLAUDE_PLUGIN_ROOT}/scripts/autopilot-taint.sh\" check", "timeout": 10, "onFailure": "block" }
+          { "type": "command", "command": "bash \"${CLAUDE_PLUGIN_ROOT}/scripts/autopilot-taint.sh\" check", "timeout": 10 }
         ]
       },
       {
@@ -37,7 +37,7 @@
       {
         "matcher": "*",
         "hooks": [
-          { "type": "command", "command": "bash \"${CLAUDE_PLUGIN_ROOT}/scripts/autopilot-task-gate.sh\"", "timeout": 10, "onFailure": "block" }
+          { "type": "command", "command": "bash \"${CLAUDE_PLUGIN_ROOT}/scripts/autopilot-task-gate.sh\"", "timeout": 10 }
         ]
       }
     ],

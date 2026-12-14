@@ -99,14 +99,15 @@ case "$("$SH" "$PL/scripts/autopilot-selftest.sh" 2>&1)" in "selftest FAIL: guar
 mkdir -p "$GT/sa"; cp "$REPO/scripts/autopilot-selftest.sh" "$REPO/scripts/autopilot-stop.sh" "$REPO/scripts/autopilot-statusline.sh" "$GT/sa/"
 case "$("$SH" "$GT/sa/autopilot-selftest.sh" 2>&1)" in "selftest ok: Stop hook holds a run (decision: block), status line shows 5h: 12%") ok "self-test: a standalone install (no guards) is unchanged" ;; *) bad "selftest standalone" "$("$SH" "$GT/sa/autopilot-selftest.sh" 2>&1)" ;; esac
 
-# --- hooks.json: the PreToolUse guards block when they fail (cannot start, time out, print invalid JSON); nothing else does
+# --- hooks.json: the flag guard blocks when it fails (cannot start, times out, prints invalid JSON); nothing else does:
+# the taint guard (Write/Edit) and the task gate ("*") run in every session, where a broken bash must not block all work
 hj="$(cat "$REPO/hooks/hooks.json")"
 pre="$(printf '%s\n' "$hj" | awk '/"PreToolUse"/ {f=1} /"UserPromptSubmit"/ {f=0} f')"
-[ "$(printf '%s\n' "$hj" | grep -c '"onFailure": "block"')" = 3 ] && [ "$(printf '%s\n' "$pre" | grep -c 'onFailure": "block"')" = 3 ] \
+[ "$(printf '%s\n' "$hj" | grep -c '"onFailure": "block"')" = 1 ] \
   && printf '%s\n' "$pre" | grep 'autopilot-flag-guard.sh' | grep -q '"onFailure": "block"' \
-  && printf '%s\n' "$pre" | grep 'autopilot-taint.sh\\" check' | grep -q '"onFailure": "block"' \
-  && printf '%s\n' "$pre" | grep 'autopilot-task-gate.sh\\""' | grep -q '"onFailure": "block"' \
-  && ok "hooks.json: the three PreToolUse guards set onFailure: block, no other hook does" || bad "onFailure" "$(grep -n onFailure "$REPO/hooks/hooks.json")"
+  && ! printf '%s\n' "$pre" | grep 'autopilot-taint.sh\\" check' | grep -q 'onFailure' \
+  && ! printf '%s\n' "$pre" | grep 'autopilot-task-gate.sh\\""' | grep -q 'onFailure' \
+  && ok "hooks.json: only the flag guard sets onFailure: block" || bad "onFailure" "$(grep -n onFailure "$REPO/hooks/hooks.json")"
 # the JSON scanner is the same in the doctor and the probe
 jf() { awk '/^# --- begin jflat/ {f=1; next} /^# --- end jflat/ {f=0} f' "$1"; }
 [ -n "$(jf "$GPR")" ] && [ "$(jf "$GPR")" = "$(jf "$REPO/scripts/autopilot-doctor.sh")" ] && ok "jflat is identical in the doctor and the probe" || bad "jflat copies" "differ"

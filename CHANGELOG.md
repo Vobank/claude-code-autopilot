@@ -108,11 +108,13 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions follo
 
 ### Changed
 
-- The three PreToolUse guards fail closed (#42): `hooks/hooks.json` sets `"onFailure": "block"` on them (documented
-  for Claude Code 2.1.295+), so a guard that cannot start, crashes, times out or prints invalid JSON blocks the call
-  instead of letting it through. The flag guard now also denies when the command of a call sits past the first 8 KB
-  of the hook input (it could not be read). The price: without a working bash the guarded tools are blocked in every
-  session until bash is fixed (bash is already required). Not measured in Arena; on by default.
+- The flag guard fails closed (#42): `hooks/hooks.json` sets `"onFailure": "block"` on it (documented for Claude Code
+  2.1.295+), so a flag guard that cannot start, crashes, times out or prints invalid JSON blocks the Bash or PowerShell
+  call instead of letting it through. The taint guard and the task gate keep the default: their matchers cover Write,
+  Edit or every tool in every session, autopilot or not, so a broken bash would block all work; the start's probe
+  covers them instead. The flag guard now also denies when the command of a call sits past the first 8 KB
+  of the hook input (it could not be read). The price: without a working bash, Bash and PowerShell calls are blocked
+  until bash is fixed (bash is already required). Not measured in Arena; on by default.
 - The marketplace installs fresh-web 0.1.2 (same code as 0.1.1, whose release did not publish; 0.1.2 also ships the
   MCPB bundle for Claude Desktop).
 - Start: a project that is the home directory, a filesystem root or a parent of the home directory is refused with
