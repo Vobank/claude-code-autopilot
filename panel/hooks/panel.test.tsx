@@ -24,7 +24,7 @@ const SNAP: Snapshot = {
   isUsageStale: false, usageAgeMin: null, usageStaleOnly: null,
   lim5: 70, limw: 70, idle: 6, freeDays: [7], weeklyOff: null, isConfLocked: false, lang: 'en',
   goal: 'Ship the API', next: '[large] Auth slice — ~2 h', lastDone: 'Walking skeleton — tests 12/12',
-  readiness: '40% (8 of 20)', waiting: 2, pr: null, logAgeMin: 3, at: 1_000_000,
+  readiness: '40% (8 of 20)', waiting: 2, pr: null, prState: null, logAgeMin: 3, at: 1_000_000,
 }
 const stored = (value: unknown) => ({ value: { value: { shape: 'snap-6', value }, version: 1 } })
 
