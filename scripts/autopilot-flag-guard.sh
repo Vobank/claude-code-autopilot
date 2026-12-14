@@ -135,8 +135,40 @@ cmd=${cmd//"$jn"/$N}; cmd=${cmd//"${bs}r"/ }; cmd=${cmd//"${bs}t"/ }; cmd=${cmd/
 # to stop. A tripwire against mistakes and naive instructions like the rest of this guard, not a barrier (SECURITY.md).
 gdeny() { printf '{"hookSpecificOutput":{"hookEventName":"PreToolUse","permissionDecision":"deny","permissionDecisionReason":"%s"}}\n' "$1"; exit 0; }
 shopt -s nocasematch
-case "$cmd" in *autopilot-stopreq*|*autopilot-task-tokens*|*autopilot-pace-override*)
-  gdeny "Autopilot flag guard: autopilot-stopreq, autopilot-task-tokens and autopilot-pace-override hold the user's own stop and task requests and the user's word lifting pacing; only the prompt hook writes them. Leave them alone." ;;
+# autopilot-task-tokens: any mention is denied (the start tokens are secrets). autopilot-stopreq and autopilot-pace-override:
+# only a write, delete or move aimed at the user's real record folder is denied. Reads (cat, ls, grep) pass, and so does a
+# mutation whose every record path is absolute and clearly elsewhere (a scratch HOME under /tmp). Ambiguous = denied: a
+# relative path, ~, $VAR, a backtick, a glob, "..", an interpreter or shell (python, bash -c, eval), or any path under
+# the real $HOME/.claude or CLAUDE_CONFIG_DIR.
+recmsg="Autopilot flag guard: autopilot-stopreq, autopilot-task-tokens and autopilot-pace-override hold the user's own stop and task requests and the user's word lifting pacing; only the prompt hook writes them. Leave them alone."
+recnorm() {   # recnorm <path> -> R: lower case, / only, one slash, a drive as c:/ (also /c/ and /cygdrive/c/)
+  R="$(printf '%s' "$1" | tr 'A-Z\\' 'a-z/')"
+  while [[ $R == *//* ]]; do R="${R//\/\///}"; done
+  case "$R" in /cygdrive/[a-z]/*) R="${R#/cygdrive/}"; R="${R:0:1}:${R:1}" ;; /[a-z]/*) R="${R:1:1}:${R:2}" ;; esac
+}
+case "$cmd" in *autopilot-task-tokens*) gdeny "$recmsg" ;; esac
+case "$cmd" in *autopilot-stopreq*|*autopilot-pace-override*)
+  rt="$(printf '%s' "$cmd" | tr 'A-Z' 'a-z')"; rt="${rt//"$B"//}"; rt="${rt//"$N"/ }"   # cmd: a backslash is $B, a newline $N
+  rd="${rt//2>&1/ }"; rd="${rd//2>\/dev\/null/ }"; rd="${rd//&>\/dev\/null/ }"; rd="${rd//>\/dev\/null/ }"; rd="${rd//>&2/ }"
+  mre='(^|[^a-z0-9_.-])(rm|rmdir|del|erase|rd|mv|move|cp|copy|ln|tee|touch|mkdir|md|truncate|dd|install|rsync|chmod|chown|python[0-9.]*|py|node|perl|ruby|php|bash|sh|zsh|eval|exec|source|xargs|powershell|pwsh|cmd|iex|invoke-expression|start-process|remove-item|ri|set-content|sc|add-content|ac|out-file|new-item|ni|move-item|mi|copy-item|cpi|rename-item|rni|clear-content|set-item)($|[^a-z0-9_.-])'
+  sre='sed[^|&;]*[[:space:]]-[a-z]*i'; fre='[[:space:]]-(delete|exec|execdir|ok)([^a-z]|$)'
+  if [[ $rd == *">"* ]] || [[ $rd =~ $mre ]] || [[ $rd =~ $sre ]] || [[ $rd =~ $fre ]]; then
+    rh="${HOME:-}"; rc="${CLAUDE_CONFIG_DIR:-}"; hh=""; cc=""
+    if [ -n "$rh" ]; then recnorm "$rh"; hh="${R%/}/.claude/"; fi
+    if [ -n "$rc" ]; then recnorm "$rc"; cc="${R%/}/"; fi
+    case "$rd" in *'$('*|*'${'*|*"$bt"*) gdeny "$recmsg" ;; esac   # a substitution or expansion could build the path
+    rs="$rd"; for rch in "$dq" "$sq" ';' '|' '&' '(' ')' '<' '>' '=' ','; do rs="${rs//"$rch"/ }"; done
+    set -f
+    for rw in $rs; do
+      case "$rw" in *autopilot-stopreq*|*autopilot-pace-override*) ;; *) continue ;; esac
+      case "$rw" in *'$'*|*'`'*|*'*'*|*'?'*|*'~'*|*..*) gdeny "$recmsg" ;; esac
+      recnorm "$rw"
+      case "$R" in /*|[a-z]:/*) ;; *) gdeny "$recmsg" ;; esac   # relative: it could resolve into the real folder
+      if [ -n "$hh" ] && [[ $R == "$hh"* ]]; then gdeny "$recmsg"; fi
+      if [ -n "$cc" ] && [[ $R == "$cc"* ]]; then gdeny "$recmsg"; fi
+    done
+    set +f
+  fi ;;
 esac
 ws_="weekstop="; cmd_s="${cmd//$ws_/}"   # weekstop=1x (the run's usage stop) is not the panel's stop=1
 if [ "$ureq" != 1 ]; then

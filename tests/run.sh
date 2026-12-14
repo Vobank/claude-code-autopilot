@@ -1482,6 +1482,12 @@ done
 printf 'updated=1\ntotal=12\nclaimed=9\nverified=7\n' > "$A/bar-status"; : > "$A/on"
 line "{\"workspace\":{\"project_dir\":\"$P\"}}"
 [ "$OUT" = "$ONI · verified 7/12 · claimed 9/12" ] && ok "status line: verified X/Y · claimed Z/Y next to the marker" || bad "status line verified" "$OUT"
+# Status line: a pacing pause (.pace, ADR 0006) shows its resume time; an expired marker does not.
+rm -f "$A/bar-status"; printf '%s five 0 0 1\n' $(( $(date +%s) + 3600 )) > "$A/.pace"; line "{\"workspace\":{\"project_dir\":\"$P\"}}"
+case "$OUT" in "autopilot: pacing pause until "[0-2][0-9]:[0-5][0-9]) ok "status line: a pacing pause shows until when" ;; *) bad "status line pace" "$OUT" ;; esac
+printf '%s five 0 0 1\n' $(( $(date +%s) - 60 )) > "$A/.pace"; line "{\"workspace\":{\"project_dir\":\"$P\"}}"
+[ "$OUT" = "$ONI" ] && ok "status line: an expired pacing marker is ignored" || bad "status line pace expired" "$OUT"
+rm -f "$A/.pace"; printf 'updated=1\ntotal=12\nclaimed=9\nverified=7\n' > "$A/bar-status"
 printf 'lang=ru\n' > "$H/.claude/autopilot.conf"; line "{\"workspace\":{\"project_dir\":\"$P\"}}"; rm -f "$H/.claude/autopilot.conf"
 [ "$OUT" = "$ONI · проверено 7/12 · заявлено 9/12" ] && ok "status line: Russian labels for verified/claimed" || bad "status line verified ru" "$OUT"
 printf 'total=x\nclaimed=9\nverified=7\n' > "$A/bar-status"; line "{\"workspace\":{\"project_dir\":\"$P\"}}"
@@ -5520,6 +5526,17 @@ o="$(gall deny Bash 'printf stop=1 > .claude/autopilot/stop' 'echo stop=1 | tee 
   'cat ~/.claude/autopilot-task-tokens/s1' 'echo x > ~/.claude/autopilot-pace-override/s1')"
 o="$o$(gall deny PowerShell 'Set-Content .claude\\autopilot\\stop stop=1' 'Set-Content $HOME\\.claude\\autopilot-pace-override\\s1 window=week')"
 [ -z "$o" ] && ok "guard: without the user's stop the model may not write stop=1, and never touches autopilot-stopreq / autopilot-task-tokens / autopilot-pace-override" || bad "guard stop=1 / records" "allowed:$o"
+# the record folders: only writes, deletes and moves at the real folder are denied; reads and a scratch HOME elsewhere pass
+o="$(gall allow Bash 'cat ~/.claude/autopilot-stopreq/s1' 'ls -la ~/.claude/autopilot-stopreq' 'grep -r at= $HOME/.claude/autopilot-stopreq' 'ls .claude/autopilot-stopreq 2>/dev/null' 'cat ~/.claude/autopilot-pace-override/s1 2>&1' \
+  'rm -rf /tmp/xyz/home/.claude/autopilot-stopreq' 'rm -rf /tmp/xyz/home/.claude/autopilot-stopreq/s1 /tmp/xyz/home/.claude/autopilot-pace-override')"
+o="$o$(gall allow PowerShell 'Get-Content $HOME\\.claude\\autopilot-stopreq\\s1' 'Remove-Item -Recurse C:\\scratch\\home\\.claude\\autopilot-stopreq')"
+[ -z "$o" ] && ok "guard: reading the record folders and removing one under a different absolute HOME are allowed" || bad "guard records allow" "denied:$o"
+o="$(gall deny Bash 'rm -rf ~/.claude/autopilot-stopreq' 'rm -rf $HOME/.claude/autopilot-stopreq/s1' 'rm -rf ${HOME}/.claude/autopilot-pace-override' "rm -rf $ROOT/guard-home/.claude/autopilot-stopreq" \
+  'rm -rf .claude/autopilot-stopreq' 'cd ~ && rm -rf .claude/autopilot-stopreq' 'mv ~/.claude/autopilot-stopreq /tmp/x' 'echo at=1 >> ~/.claude/autopilot-stopreq/s1' \
+  'python3 -c \"import shutil; shutil.rmtree(\\\"$HOME/.claude/autopilot-stopreq\\\")\"' 'rm -rf $TMPDIR/home/.claude/autopilot-stopreq' 'rm -rf /tmp/x/../../.claude/autopilot-stopreq' \
+  'find ~/.claude/autopilot-stopreq -delete' 'cat ~/.claude/autopilot-stopreq/s1 > /tmp/out')"
+o="$o$(gall deny PowerShell 'Remove-Item -Recurse $HOME\\.claude\\autopilot-stopreq' 'Remove-Item $env:USERPROFILE\\.claude\\autopilot-stopreq\\s1' 'Remove-Item .claude\\autopilot-stopreq')"
+[ -z "$o" ] && ok "guard: rm/mv/write/delete at ~/.claude, \$HOME, the real HOME path or a relative path of the record folders is denied" || bad "guard records deny" "allowed:$o"
 o="$(gall deny Bash 'touch .claude/autopilot/stop && rm -f .claude/autopilot/on' 'echo stop=1 > .claude/autopilot/stop && rm -f .claude/autopilot/on')"
 o="$o$(gall deny PowerShell 'New-Item -ItemType File .claude\\autopilot\\stop; Remove-Item .claude\\autopilot\\on')"
 touch "$gp/.claude/autopilot/stop"; o="$o$(gall deny Bash 'rm -f .claude/autopilot/on')"; rm -f "$gp/.claude/autopilot/stop"
