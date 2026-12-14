@@ -20,6 +20,7 @@ So liest man die Tabelle:
 - **Kosten** sind die Modellkosten pro Lauf, wie `claude -p` sie meldet.
 - Eine Konfiguration mit weniger als 5 bewerteten Läufen ist als „nicht publizierbar“ markiert und sollte nicht zitiert werden.
 
+
 ## Methode
 
 **Was verglichen wird.** Dasselbe Modell, derselbe Prompt, dasselbe Budget und dasselbe Zeitlimit pro Lauf.
@@ -56,6 +57,8 @@ nennt Mittelwert und Streuung, nicht den besten Lauf.
 **Ausgabenlimit.** Vor jedem kostenpflichtigen Lauf wird dessen Budget in einem globalen Ledger reserviert und an
 `claude --max-budget-usd` übergeben. Die Summe der Kosten ist durch `--total-cap-usd` begrenzt; beim Limit und bei
 jeder unbekannten Kostenangabe stoppt der Stapel. Maßgeblich ist immer die Abrechnungsseite.
+
+**Qualität und Wirksamkeit.** Verdeckte Tests messen nur Verhalten; `arena.py judge RUN_DIR...` lässt ein Modell den fertigen Arbeitsordner blind bewerten (Architektur, Tests, Fehlerbehandlung, Lesbarkeit, Doku, gesamt; 1-10; `judge.json`). Der Richter sieht einen anonymisierten Schnappschuss unter Zufallsnamen (ohne `.git`, `.claude`, verdeckte Tests, Plugin-Hinweise) und nie Arm, Modell oder Laufname. Qualität = gesamt / 10; Wirksamkeit = (mittlere Punktzahl x mittlere Qualität) / mittlere Zeit bis gelöst, relativ zur Zeile `without` desselben Modells und derselben Aufgabe (ohne = x1,0). Lesehilfe: x3 Tokens (`x$`) müssen x5 Wirksamkeit bringen, x5 Tokens müssen x10 bringen.
 
 ## Einschränkungen
 
