@@ -46,6 +46,14 @@ supported; fixes ship as a new release with a note in CHANGELOG.md.
   status), skips `git status` when the repository's local config defines a clean filter (`filter.<x>.clean` or
   `.process`, which status would run), and never runs over a repository at the home directory or a filesystem root. It never executes file
   contents, never sources configuration and never accesses the network.
+- The **SessionStart re-anchor** (`scripts/autopilot-session-start.sh`, plugin installs only) runs after a compaction
+  or a resume. It writes nothing. It reads the flag, and only when the flag names this session (or, for an unowned
+  flag, with the Stop hook's proof read the same way: the run record `~/.claude/autopilot-runs/<nonce>` for this
+  folder and this session's own transcript) it reads `log.md`, `run` and `worktree` in `<project>/.claude/autopilot/`
+  and the run's worktree's `.git` and `gitdir` files, and runs one `git ls-files` (`core.fsmonitor=false`). A linked
+  state folder, flag or log, or a state folder git tracks, is foreign: it stays silent. It prints at most ~2 000 bytes of
+  the log's own text (goal, open bar criteria, next plan item) back into that session as context; it never executes
+  file contents and never accesses the network.
 - The **taint guard** (`scripts/autopilot-taint.sh`, plugin installs only) is off unless `~/.claude/autopilot.conf`
   says `taint=on`. **Threat model, plainly: it is a pattern-matching tripwire against accidental or naive
   prompt injection (a web page or a window on screen that tells Claude to edit settings, add a hook, push, upload).

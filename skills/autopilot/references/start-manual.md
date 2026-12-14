@@ -200,14 +200,16 @@ set, otherwise `~/.claude`.
 
 5. **Hook and status line.** Find out how you were installed. Plugin root: `${CLAUDE_PLUGIN_ROOT}`.
    - **Plugin install** (the line above shows a real path): the plugin already registers the Stop
-     hook. If `~/.claude/settings.json` still has a `hooks.Stop` entry running `autopilot-stop.sh`
+     hook (and its other hooks: StopFailure, the SessionStart re-anchor after a compaction or a resume,
+     the flag guard, the taint guard, the prompt hooks). If `~/.claude/settings.json` still has a `hooks.Stop` entry running `autopilot-stop.sh`
      (left over from a standalone install), remove that entry — otherwise the hook runs twice. Copy
      `${CLAUDE_PLUGIN_ROOT}/scripts/autopilot-statusline.sh` to `~/.claude/hooks/` if the copy there is
      missing or differs (a stable path that survives plugin updates) and configure the status line as
      below.
    - **Standalone install** (the line above still shows the literal placeholder): follow
      `references/standalone-setup.md` — it writes both scripts to `~/.claude/hooks/` and registers
-     the Stop hook.
+     the Stop hook. The plugin's other hooks are not part of a standalone install: after a compaction
+     or a resume, nothing re-anchors the run, so re-read this skill and the log yourself.
    - **Status line, both modes.** In `~/.claude/settings.json` (carefully, overwriting nothing; create
      the file if missing) `statusLine` must run the copied script:
      `bash "<config>/hooks/autopilot-statusline.sh"`, where `<config>` is `$HOME/.claude` — or, if

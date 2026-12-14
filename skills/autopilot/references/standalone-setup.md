@@ -5,6 +5,9 @@ Use this only when autopilot was installed as a bare skill (claude.ai upload, a 
 Stop hook is registered automatically and only the status-line script needs copying.
 The flag guard (`autopilot-flag-guard.sh`, a PreToolUse hook that refuses removing the run flag without a recorded
 stop) comes with the plugin only: a standalone install has no guard, so follow section 9 (Stopping) as written.
+The SessionStart re-anchor (`autopilot-session-start.sh`: after a compaction or a resume it reminds the session that
+owns the run of the goal, the open bar criteria and the next plan item) and the StopFailure hook come with the plugin
+only too: standalone, after a compaction, re-read this skill and the log before new work.
 Task mode (`/autopilot:task`) is not available standalone: it needs the plugin's task gate, start helper and
 `autopilot-task-stop.sh`. The standalone Stop hook below switches a task flag off once with a note.
 
@@ -796,7 +799,7 @@ sq() {   # sq <s> -> R: s single-quoted for a POSIX shell (' becomes '\'')
     case "$s" in *"$q"*) R="$R${s%%"$q"*}$q\\$q$q"; s="${s#*"$q"}" ;; *) R="$q$R$s$q"; break ;; esac
   done
 }
-# --- begin wtvalid (identical in autopilot-stop.sh, autopilot-report.sh, autopilot-doctor.sh, autopilot-worktree.sh; tests/run.sh compares them) ---
+# --- begin wtvalid (identical in autopilot-stop.sh, autopilot-report.sh, autopilot-doctor.sh, autopilot-worktree.sh, autopilot-session-start.sh; tests/run.sh compares them) ---
 gitdirof() {   # gitdirof <checkout> -> R: the git directory its .git names ("" when there is none we trust)
   R=""; local g="$1/.git" ln=""
   if [ -d "$g" ] && [ ! -L "$g" ]; then R="$g"; return 0; fi
@@ -838,7 +841,7 @@ wtvalid() {
   return 1
 }
 # --- end wtvalid ---
-# --- begin runid (identical in autopilot-stop.sh, autopilot-report.sh, autopilot-doctor.sh; tests/run.sh compares them) ---
+# --- begin runid (identical in autopilot-stop.sh, autopilot-report.sh, autopilot-doctor.sh, autopilot-session-start.sh; tests/run.sh compares them) ---
 # runid <state folder>: which run the worktree record belongs to. The run's identity is <state folder>/run — tag=<its
 # autopilot-start-* tag> and mode=branch|worktree, frozen when the run started (written before the flag by the skill, in
 # worktree mode by autopilot-worktree.sh) and kept while it continues. autopilot.conf is global and can change mid-run,
