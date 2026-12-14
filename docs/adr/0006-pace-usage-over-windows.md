@@ -157,8 +157,14 @@ Pacing goes after the `.paused` hold and before the spinning check.
   - `active=0` and `told=0`: Claude Code may have dropped the announcement, so the hook repeats it **once**, sets
     `told=1` and blocks.
   - A phone message is waiting (`$phone` is set): the hook blocks with the message plus "(autopilot is paused for
-    pacing until HH:MM: answer the message, then end your turn; the pause continues)". A pause never swallows a user
-    message. A message typed in the terminal starts its own turn and is answered normally.
+    pacing until HH:MM: answer the message, then end your turn; the pause continues)". A pause never loses a phone
+    message: it stays in the inbox and is delivered at the next stop. It is not delivered promptly: phone messages (and
+    the phone's stop request) reach the session only through the Stop hook, and during a pause the session is idle
+    until the one-shot wake-up, so a phone message can wait up to 5 hours (the wake-up is at the resume time). The
+    phone app says so while the pause lasts. A message typed in the terminal starts its own turn and is answered
+    normally. A fix would be a shorter polling wake-up (for example every 15-30 minutes: `CronCreate` with a recurring
+    schedule, whose prompt only ends the turn when the inbox is empty) in `paceblock` of `autopilot-stop.sh`; it costs
+    a model turn per poll, so it is not done.
   - Otherwise: `rm -f .stamp .idle` and exit 0 silently. No spin is counted.
 
   As built (slice 3): "pacing still applies to its cause" also counts the weekly exclusions (daily_budget, a weekly
