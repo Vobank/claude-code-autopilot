@@ -651,7 +651,8 @@ skills/try                         /autopilot:try (запускает scripts/au
 skills/lessons                     /autopilot:lessons (уроки на одобрении, команда approve)
 skills/task                        /autopilot:task (режим задания: одно дело в мире arms, затем отчёт)
 agents/                            architect, reviewer, scout, saboteur
-hooks/hooks.json                   регистрирует Stop-хук, защиту от заражения (Pre/Post/UserPromptSubmit), шлюз заданий
+hooks/hooks.json                   регистрирует Stop-хук, StopFailure, SessionStart-напоминание (compact|resume),
+                                   защиту от заражения (Pre/Post/UserPromptSubmit), защиту флага, шлюз заданий
                                    (PreToolUse на каждый инструмент, PostToolUse на вызовы мира arms), task-confirm и надёжный старт (UserPromptSubmit)
 scripts/                           исходники хука, защиты от заражения, строки состояния, doctor, отчёта для проверки, worktree и канареек;
                                    autopilot-task-{gate,confirm,start,stop,report,lib}.sh (режим задания); autopilot-try.sh;

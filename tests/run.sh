@@ -1998,12 +1998,12 @@ from=$(git -C "$P" symbolic-ref --short HEAD)" ] && ok "helper: record in the OR
   git -C "$C/other" worktree add -q -b autopilot/w "$C/otherwt" >/dev/null 2>&1
   printf 'worktree=%s\nbranch=autopilot/w\n' "$(git -C "$C/otherwt" rev-parse --show-toplevel)" > "$A/worktree"; doc_iso
   case "$OUT" in *"ok    isolation: the run works"*) bad "doctor foreign worktree" "$OUT" ;; *"warn  "*"is not a git worktree of this project"*) ok "doctor: a recorded worktree of another repository is a warning, not ok" ;; *) bad "doctor foreign worktree" "$OUT" ;; esac
-  # hook, report, doctor and helper share one validation: the code is identical (tests keep it so)
+  # hook, report, doctor, helper and the SessionStart hook share one validation: the code is identical (tests keep it so)
   wtblk() { sed -n '/^# --- begin wtvalid/,/^# --- end wtvalid ---/p' "$1" | cksum; }
   b0="$(wtblk "$WTS")"; same=1
-  for f in "$HOOK" "$REP" "$DOC"; do [ "$(wtblk "$f")" = "$b0" ] || same=0; done
+  for f in "$HOOK" "$REP" "$DOC" "$REPO/scripts/autopilot-session-start.sh"; do [ "$(wtblk "$f")" = "$b0" ] || same=0; done
   [ "$same" = 1 ] && [ "$(sed -n '/^# --- begin wtvalid/,/^# --- end wtvalid ---/p' "$WTS" | wc -l | tr -d ' ')" -gt 20 ] \
-    && ok "helper, hook, report and doctor carry the same wtvalid code" || bad "wtvalid copies" "the four scripts' wtvalid blocks differ"
+    && ok "helper, hook, report, doctor and the SessionStart hook carry the same wtvalid code" || bad "wtvalid copies" "the five scripts' wtvalid blocks differ"
 
   # A later branch-mode run (its run file says so): the hook ignores the record altogether (same output with and without
   # a valid record), with isolation off.
@@ -2306,10 +2306,10 @@ mode=worktree" ] && ok "helper: writes the run's identity .claude/autopilot/run 
     rm -f "$A/run"
   else ok "linked run file tests skipped (no symbolic links here)"; fi
   git -C "$P" worktree remove --force "$WT" >/dev/null 2>&1
-  # hook, report and doctor share one run-identity rule: the code is identical (tests keep it so)
+  # hook, report, doctor and the SessionStart hook share one run-identity rule: the code is identical (tests keep it so)
   ridblk() { sed -n '/^# --- begin runid/,/^# --- end runid ---/p' "$1" | cksum; }
-  [ "$(ridblk "$HOOK")" = "$(ridblk "$REP")" ] && [ "$(ridblk "$HOOK")" = "$(ridblk "$DOC")" ] && [ "$(sed -n '/^# --- begin runid/,/^# --- end runid ---/p' "$HOOK" | wc -l | tr -d ' ')" -gt 30 ] \
-    && ok "hook, report and doctor carry the same runid code" || bad "runid copies" "the three scripts' runid blocks differ"
+  [ "$(ridblk "$HOOK")" = "$(ridblk "$REP")" ] && [ "$(ridblk "$HOOK")" = "$(ridblk "$DOC")" ] && [ "$(ridblk "$HOOK")" = "$(ridblk "$REPO/scripts/autopilot-session-start.sh")" ] && [ "$(sed -n '/^# --- begin runid/,/^# --- end runid ---/p' "$HOOK" | wc -l | tr -d ' ')" -gt 30 ] \
+    && ok "hook, report, doctor and the SessionStart hook carry the same runid code" || bad "runid copies" "the four scripts' runid blocks differ"
   # (r14) the stop order: stamp check -> rm on -> report. A stale run file (W1's, stamped for an earlier flag) must not be
   # trusted again once the flag is gone; the stop skill's command (taken from skills/stop/SKILL.md) settles it first. It
   # runs from another directory (the shell is often inside the run's worktree): the project root is passed absolute.
@@ -4724,6 +4724,8 @@ n_keep=$n; . "$REPO/tests/lessons.sh"; n=$n_keep   # lessons.sh reuses the varia
 . "$REPO/tests/log-trim.sh"
 # shellcheck source=tests/stop-failure.sh
 . "$REPO/tests/stop-failure.sh"
+# shellcheck source=tests/session-start.sh
+. "$REPO/tests/session-start.sh"
 # shellcheck source=tests/sign.sh
 . "$REPO/tests/sign.sh"
 

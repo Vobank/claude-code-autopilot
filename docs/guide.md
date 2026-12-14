@@ -673,7 +673,8 @@ skills/try                         /autopilot:try (runs scripts/autopilot-try.sh
 skills/lessons                     /autopilot:lessons (lists pending lessons, prints the approve command)
 skills/task                        /autopilot:task (task mode: one job in the arms world, then a report)
 agents/                            architect, reviewer, scout, saboteur
-hooks/hooks.json                   registers the Stop hook, the taint guard (Pre/Post/UserPromptSubmit), the task gate
+hooks/hooks.json                   registers the Stop hook, StopFailure, the SessionStart re-anchor (compact|resume),
+                                   the taint guard (Pre/Post/UserPromptSubmit), the flag guard, the task gate
                                    (PreToolUse on every tool, PostToolUse on arms world calls), task-confirm and sure start (UserPromptSubmit)
 scripts/                           hook, taint guard, status-line, doctor, review-packet, worktree and canary sources;
                                    autopilot-task-{gate,confirm,start,stop,report,lib}.sh (task mode); autopilot-try.sh;

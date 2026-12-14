@@ -159,7 +159,7 @@ if [ -f "$cfgdir/autopilot.conf" ] || [ -f "$cfgdir/vobank.conf" ]; then
     break
   done < <(confcat)
 fi
-# --- begin wtvalid (identical in autopilot-stop.sh, autopilot-report.sh, autopilot-doctor.sh, autopilot-worktree.sh; tests/run.sh compares them) ---
+# --- begin wtvalid (identical in autopilot-stop.sh, autopilot-report.sh, autopilot-doctor.sh, autopilot-worktree.sh, autopilot-session-start.sh; tests/run.sh compares them) ---
 gitdirof() {   # gitdirof <checkout> -> R: the git directory its .git names ("" when there is none we trust)
   R=""; local g="$1/.git" ln=""
   if [ -d "$g" ] && [ ! -L "$g" ]; then R="$g"; return 0; fi
@@ -201,7 +201,7 @@ wtvalid() {
   return 1
 }
 # --- end wtvalid ---
-# --- begin runid (identical in autopilot-stop.sh, autopilot-report.sh, autopilot-doctor.sh; tests/run.sh compares them) ---
+# --- begin runid (identical in autopilot-stop.sh, autopilot-report.sh, autopilot-doctor.sh, autopilot-session-start.sh; tests/run.sh compares them) ---
 # runid <state folder>: which run the worktree record belongs to. The run's identity is <state folder>/run — tag=<its
 # autopilot-start-* tag> and mode=branch|worktree, frozen when the run started (written before the flag by the skill, in
 # worktree mode by autopilot-worktree.sh) and kept while it continues. autopilot.conf is global and can change mid-run,

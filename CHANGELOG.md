@@ -36,6 +36,13 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions follo
   it leaves an `api-error` marker (the status line shows "autopilot: stalled (API error)"), adds one line to the log
   (the phone app and the panel show it) and a flight-recorder line; the next Stop round clears the marker and tells the
   model the previous turn was cut (#33).
+- New, to be measured in Arena: a `SessionStart` hook (`scripts/autopilot-session-start.sh`, matcher
+  `compact|resume`). After a compaction or a resume, nothing pointed the model back at the run until the next Stop
+  round. Now, only in the session that owns a live run (the Stop hook's ownership rule, read-only), it adds a short
+  context (about 2 000 bytes at most, usually under 1 000): the goal, the open bar criteria, the first open plan item,
+  the run's worktree in worktree mode, and a reminder to re-open the skill, read the log and run the quality gates
+  before new work. Silent for other sources and sessions, without a flag or log, and for foreign state (a linked or
+  git-tracked `.claude/autopilot`). Plugin only (#29).
 - A small hidden gift. Ask Claude Code for pull requests and see what happens.
 - Pacing, on by default (`pace=on|off` in autopilot.conf; ADR 0006): the Stop hook spreads usage over the 5-hour
   window and the week so a run no longer burns a window in two hours and then sits off. Ahead of an even spend that

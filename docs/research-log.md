@@ -5,7 +5,7 @@ Numbers are the authors' own unless marked measured by us.
 
 | Date | Source | Idea | Decision |
 |---|---|---|---|
-| 2026-12-14 | Samir Eldirini, "Replacing compaction with a handover" (dev.to), comment by Nilesh Sharma | `SessionStart` hook on `compact`/`resume` re-injects the run's state; `PreCompact` can block compaction | #29 (re-anchor); blocking compaction belongs to #27 |
+| 2026-12-14 | Samir Eldirini, "Replacing compaction with a handover" (dev.to), comment by Nilesh Sharma | `SessionStart` hook on `compact`/`resume` re-injects the run's state; `PreCompact` can block compaction | #29 (re-anchor): implemented in fd1f929, arena pending; blocking compaction belongs to #27 |
 | 2026-12-14 | same article, comment by Harpreet Arneja | the handover lists what was *not* verified | #30, implemented in c8d0584 |
 | 2026-12-14 | same article (Samir Eldirini) | rotate at 38% of context at a turn end, 60 s countdown, never while background work runs | already #27; the status line's `context_window.used_percentage` (docs) answers its first open question. 38% is not shown to be tuned: no numbers |
 | 2026-12-14 | Anthropic, "Effective harnesses for long-running agents" | flip-only feature list: agents may only flip `passes`, never edit or remove items | #31 (bar ledger) |
