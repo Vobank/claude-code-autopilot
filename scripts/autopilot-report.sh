@@ -773,9 +773,12 @@ mv -f "$tmp" "$out" || { rm -f "$tmp"; die "cannot write $out"; }
 # receipt.json: a hash chain over the run's commits (scripts/autopilot-receipt.py; verify with tools/verify.py).
 # Best effort: needs python and a start tag; never fails or changes the report.
 if [ -n "$top" ] && [ -n "$tag" ] && [ -n "${ref:-}" ]; then
-  for pyc in python3 python; do
-    if "$pyc" -I -c 'import json' >/dev/null 2>&1; then
-      "$pyc" -I "$(dirname "${BASH_SOURCE[0]}")/autopilot-receipt.py" build --repo "$gr" --base "$tag" --ref "$ref" \
+  for pyc in python3 python py; do
+    command -v "$pyc" >/dev/null 2>&1 || continue
+    pya=""; [ "$pyc" = py ] && pya="-3"   # the Windows launcher needs -3 to pick Python 3
+    # shellcheck disable=SC2086
+    if "$pyc" $pya -I -c 'import json, sys; sys.exit(0 if sys.version_info[0] == 3 else 1)' >/dev/null 2>&1; then
+      "$pyc" $pya -I "$(dirname "${BASH_SOURCE[0]}")/autopilot-receipt.py" build --repo "$gr" --base "$tag" --ref "$ref" \
         --flight "$d/receipt-log.jsonl" --out "$d/receipt.json" >/dev/null || :   # stderr (e.g. "signing requested but ...") reaches the caller
       break
     fi

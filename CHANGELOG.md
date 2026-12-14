@@ -42,6 +42,15 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions follo
 
 ### Fixed
 
+- The doctor and the start disagreed about Python: the doctor accepted `python3`, `python` and `py`, the start only
+  the first two, so on a Windows install with only the `py` launcher the start said "Python 3 is missing" while the
+  doctor said "ok". Both (and the report's receipt, `autopilot-try.sh` and the doctor's family check) now use the same
+  probe list and one test (the interpreter must be Python 3); `py` is run as `py -3` everywhere.
+- The start's no-Python message said the limits were "NOT enforced" even when the status line had been registered by
+  hand and limit data was arriving; it now says the limits still work and only names what is really missing (the
+  block cap). Without Python and without limit data it prints that one statement instead of also saying "the limit
+  rules start as soon as limit data appears".
+- The doctor's "weekly_limit=0.9 is read as 0" (and the same for the other limit keys) now says that 0 turns the rule off.
 - Stopping processes by name could kill the user's other programs: in the Arena an autopilot reviewer cleaned up with
   `taskkill /IM python.exe` and killed every Python process on the machine. While autopilot is on, the PreToolUse guard
   now denies kills by image name or pattern (`taskkill /IM`, `pkill`, `killall`, `Stop-Process -Name` or from

@@ -487,7 +487,7 @@ if [ -f "$usage" ]; then
   done < "$usage"
   digits "${fp%%.*}"; fp="$R"; digits "${fr%%.*}"; fr="${R:-0}"; digits "${wp%%.*}"; wp="$R"; digits "${wr%%.*}"; wr="${R:-0}"
 else
-  tell "no limit data yet: the limit rules start as soon as limit data appears"
+  nodata=1   # told after section 5 (without Python the status line is not registered, and that section says so instead)
 fi
 wexplicit=0
 if [ -f "$here/autopilot-schedule.sh" ]; then
@@ -952,7 +952,7 @@ fi
 
 # ---- 5. plugin-install chores ----
 pyedit() {   # pyedit <config> <config word for the command> <project root>: prints capset / error lines
-  "$PY" -I - "$1" "$2" "$3" "$4" 2>&1 <<'PYEOF'
+  "$PY" ${PYA:-} -I - "$1" "$2" "$3" "$4" 2>&1 <<'PYEOF'
 import json, os, re, stat, sys, tempfile
 cfg, cfgword, root, skiplocal = sys.argv[1], sys.argv[2], sys.argv[3], sys.argv[4] == "1"
 cmd = 'bash "%s/hooks/autopilot-statusline.sh"' % cfgword
@@ -1098,20 +1098,31 @@ if [ -n "$pr" ] && [ -f "$pr/scripts/autopilot-statusline.sh" ]; then
   if ! cmp -s "$pr/scripts/autopilot-statusline.sh" "$cfg/hooks/autopilot-statusline.sh" 2>/dev/null; then
     cp -f "$pr/scripts/autopilot-statusline.sh" "$cfg/hooks/autopilot-statusline.sh" 2>/dev/null || tell "could not copy autopilot-statusline.sh to $cfg/hooks/"
   fi
-  PY=""
-  for c in python3 python; do if "$c" -c 'import json' >/dev/null 2>&1; then PY="$c"; break; fi; done
+  # The same probe list and check as the doctor and the installer: python3, python, py (run as "py -3": the Windows
+  # launcher needs -3 to pick Python 3). A Windows Store stub fails when run, and a Python 2 fails the version test.
+  PY=""; PYA=""
+  for c in python3 python py; do
+    command -v "$c" >/dev/null 2>&1 || continue
+    a=""; [ "$c" = py ] && a="-3"
+    # shellcheck disable=SC2086
+    if "$c" $a -I -c 'import json, sys; sys.exit(0 if sys.version_info[0] == 3 else 1)' >/dev/null 2>&1; then PY="$c"; PYA="$a"; break; fi
+  done
   if [ -z "$PY" ]; then
     # Python is only needed for these JSON edits (the status line and the hook are plain bash). Without it the status line is
     # never registered, so no ~/.claude/autopilot-usage is written and the limit rules have no data; the block cap is not set
     # either. Decision: START, but say so plainly (not refuse): the hook already works without limit data, a refusal would lock
     # out newcomers for a fixable chore, and a user who did the two edits by hand must not be blocked. The warning is skipped
     # when both entries are already there (done by hand earlier).
-    hs=0; hc=0
+    hs=0; hc=0; hf=0
     [ -f "$cfg/settings.json" ] && grep -q 'autopilot-statusline' "$cfg/settings.json" 2>/dev/null && hs=1
+    [ -n "$(find "$usage" -maxdepth 0 -mmin -30 2>/dev/null)" ] && hf=1   # limit data written in the last 30 minutes
     { [ -n "${CLAUDE_CODE_STOP_HOOK_BLOCK_CAP:-}" ] || { [ -f "$root/.claude/settings.local.json" ] && grep -q 'CLAUDE_CODE_STOP_HOOK_BLOCK_CAP' "$root/.claude/settings.local.json" 2>/dev/null; }; } && hc=1
     if [ "$hs" = 1 ] && [ "$hc" = 1 ]; then :
     else
-      tell "Python 3 is missing or does not run, so settings were not edited: the subscription limits (five_hour_limit, weekly_limit) are NOT enforced because the status line that records them is not registered, and the Stop-hook block cap is not raised (the run may end after about 8 rounds). Install Python 3.9+ and run /autopilot:doctor, or by hand: set statusLine in $cfg/settings.json to {\"type\":\"command\",\"command\":\"bash \\\"$cfg/hooks/autopilot-statusline.sh\\\"\"} and env.CLAUDE_CODE_STOP_HOOK_BLOCK_CAP=\"1000\" in $root/.claude/settings.local.json"
+      if [ "$hs" = 1 ] || [ "$hf" = 1 ]; then pm="the status line is already registered or limit data is arriving, so the subscription limits (five_hour_limit, weekly_limit) still work"
+      else pm="the subscription limits (five_hour_limit, weekly_limit) are NOT enforced because the status line that records them is not registered"; limtold=1; fi
+      [ "$hc" = 1 ] || pm="$pm, and the Stop-hook block cap is not raised (the run may end after about 8 rounds)"
+      tell "Python 3 is missing or does not run, so settings were not edited: $pm. Install Python 3.9+ and run /autopilot:doctor, or by hand: set statusLine in $cfg/settings.json to {\"type\":\"command\",\"command\":\"bash \\\"$cfg/hooks/autopilot-statusline.sh\\\"\"} and env.CLAUDE_CODE_STOP_HOOK_BLOCK_CAP=\"1000\" in $root/.claude/settings.local.json"
     fi
   else
     cfgword="\$HOME/.claude"; [ -n "${CLAUDE_CONFIG_DIR:-}" ] && cfgword="$cfg"
@@ -1124,6 +1135,7 @@ if [ -n "$pr" ] && [ -f "$pr/scripts/autopilot-statusline.sh" ]; then
     case "$pyout" in *error*|*Traceback*) tell "a settings file could not be edited ($(printf '%s' "$pyout" | grep -E "^(error|[A-Za-z]*Error)" | head -n 1 | cut -c1-160)); fix it by hand or run /autopilot:doctor" ;; esac
   fi
 fi
+[ "${nodata:-0}" = 1 ] && [ "${limtold:-0}" != 1 ] && tell "no limit data yet: the limit rules start as soon as limit data appears"
 [ "$cap_set" = 1 ] && tell "this first run may end after about 8 rounds (the block cap takes effect in new sessions); resume with claude --continue"
 
 # ---- 6. the flag, LAST ----

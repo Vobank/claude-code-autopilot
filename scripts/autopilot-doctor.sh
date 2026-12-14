@@ -290,8 +290,10 @@ fi
 # data at all the limits are unenforced: a problem. With limit data already there (set up by hand) it is a warning.
 pyok=""
 for c in python3 python py; do
+  pa=""; [ "$c" = py ] && pa="-3"   # the Windows launcher needs -3 to pick Python 3
   command -v "$c" >/dev/null 2>&1 || continue
-  "$c" -I -c 'import json' >/dev/null 2>&1 && { pyok="$c"; break; }
+  # shellcheck disable=SC2086
+  "$c" $pa -I -c 'import json, sys; sys.exit(0 if sys.version_info[0] == 3 else 1)' >/dev/null 2>&1 && { pyok="$c"; [ -z "$pa" ] || pyok="$c $pa"; break; }
 done
 if [ -n "$pyok" ]; then ok "python 3 found ($pyok): autopilot's start can register the status line and set the block cap"
 else
@@ -333,7 +335,7 @@ confcheck() {
           def=70; [ "$k" = idle_limit ] && def=3; [ "$k" = stale_minutes ] && def=30
           fail "$lbl $lw $i: $k=\"$v\" is not a number, so the default ($def) is used" "write a whole number, e.g. $k=$def (0 disables the rule)"
         else
-          [ "$HN" = "$v" ] || warn "$lbl $lw $i: $k=$v is read as $HN" "write a whole number"
+          [ "$HN" = "$v" ] || warn "$lbl $lw $i: $k=$v is read as $HN$([ "$HN" = 0 ] && [ "$k" != stale_minutes ] && echo " (0 turns the rule off)")" "write a whole number"
           [ "$k" = stale_minutes ] && stale=$((10#${HN:0:9}))
         fi ;;
       weekly_free_days)
@@ -1014,7 +1016,9 @@ if [ "$family" = 1 ]; then
   pyv=""
   for c in python3 python py; do
     command -v "$c" >/dev/null 2>&1 || continue
-    v="$("$c" -I -c 'import sys; print("%d.%d" % sys.version_info[:2]) if sys.version_info >= (3, 9) else sys.exit(1)' 2>/dev/null)" && [ -n "$v" ] && { pyv="$v ($c)"; break; }
+    a=""; [ "$c" = py ] && a="-3"
+    # shellcheck disable=SC2086
+    v="$("$c" $a -I -c 'import sys; print("%d.%d" % sys.version_info[:2]) if sys.version_info >= (3, 9) else sys.exit(1)' 2>/dev/null)" && [ -n "$v" ] && { pyv="$v ($c)"; break; }
   done
   if [ -n "$pyv" ]; then ok "python $pyv (3.9 or newer, for remote, fresh-web and arms)"
   else warn "no Python 3.9 or newer found: autopilot's start cannot register the status line or set the block cap, so the subscription limits are NOT enforced (no limit data) and the run may end after about 8 rounds; the run receipt is skipped; remote, fresh-web and arms need it too" "fix: install Python 3.9+ from python.org (Windows: also turn off the Microsoft Store python alias if it shadows it), or brew/apt install python3"; fi

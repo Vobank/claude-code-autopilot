@@ -1003,7 +1003,12 @@ else
   case "$OUT" in *"install Python 3.9+"*) ok "doctor: no Python comes with the fix" ;; *) bad "doctor no-python fix" "$OUT" ;; esac
   rm "$CFG/autopilot-usage"; OUT="$(PATH="$NOPYP" HOME="$H" CLAUDE_PROJECT_DIR="$P" CLAUDE_CONFIG_DIR="" CLAUDE_PLUGIN_ROOT="" "$SH" "$DOC" 2>>"$ERR")"; CODE=$?
   dexpect "doctor: no Python and no limit data: a problem, limits are NOT enforced" 1 "the subscription limits (five_hour_limit, weekly_limit) are NOT enforced"
+  # only the Windows launcher "py" (python.org without "Add to PATH"): found as "py -3", as the start probes it
+  PYSHIMD="$C/pyshim"; mkdir -p "$PYSHIMD"; printf '#!/bin/sh\n[ "$1" = -3 ] || exit 9\nexit 0\n' > "$PYSHIMD/py"; chmod +x "$PYSHIMD/py"
+  doc_case; OUT="$(PATH="$PYSHIMD:$NOPYP" HOME="$H" CLAUDE_PROJECT_DIR="$P" CLAUDE_CONFIG_DIR="" CLAUDE_PLUGIN_ROOT="" "$SH" "$DOC" 2>>"$ERR")"; CODE=$?
+  dexpect "doctor: only py on PATH is found as py -3" 0 "python 3 found (py -3)"
 fi
+doc_case; printf 'weekly_limit=0.9\n' > "$CFG/autopilot.conf"; doc; dexpect "doctor conf: weekly_limit=0.9 is read as 0 and says 0 turns the rule off" 0 "weekly_limit=0.9 is read as 0 (0 turns the rule off)"
 # Orphaned flag.
 doc_case; rm "$CFG/projects/p/live-1.jsonl"; doc; dexpect "flag of a session with no transcript: orphaned, says no transcript" 1 "orphaned flag: the owner session live-1 has no transcript under"
 doc_case; touch -t 202001010000 "$CFG/projects/p/live-1.jsonl"; doc; dexpect "flag of a session silent for long: orphaned" 1 "orphaned flag: the owner session live-1 has written nothing for over 30 min"
