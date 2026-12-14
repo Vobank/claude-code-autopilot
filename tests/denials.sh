@@ -36,6 +36,12 @@ dncase; dng "$DNRMF"; dng "$DNRMF"; dng "$DNRMF"; dng "$DNRMF"
 isdeny && ! hasbrk && [ "$(dnlines)" = 4 ] && grep -q '^[0-9]* flag-guard flag-off$' "$DNA/.denials" \
   && ok "flag guard: every deny is counted (time, guard, reason key); breaker off by default: the reason is unchanged" || bad "count, breaker off" "$(dnlines) lines: $DNO"
 [ ! -e "$DNA/.denials-trip" ] && ok "breaker off: no trip mark for the Stop hook" || bad "trip off" "written"
+# the process guard (a kill by name) is counted too, and the breaker's sentence reaches its reason
+dncase; dng 'pkill node'; dng 'pkill node'
+isdeny && [ "$(dnlines)" = 2 ] && grep -q '^[0-9]* flag-guard kill-by-name$' "$DNA/.denials" \
+  && ok "process guard: a kill by name is counted (kill-by-name)" || bad "kill-by-name count" "$(cat "$DNA/.denials" 2>&1): $DNO"
+dnconf 'denial_breaker=on'; dng 'pkill node'
+isdeny && hasbrk && dnjson && ok "process guard: the third kill by name in a row trips the breaker, still a deny with valid JSON" || bad "kill-by-name breaker" "$DNO"
 dncase; dng 'echo hello'; dng 'rm -f /tmp/x'
 [ -z "$DNO" ] && [ ! -e "$DNA/.denials" ] && ok "allowed calls write nothing" || bad "allowed writes" "$(ls -A "$DNA")"
 dncase; rm -f "$DNA/on"; dng "$DNRMF"

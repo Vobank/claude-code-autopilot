@@ -89,7 +89,8 @@ if [[ $h =~ $re ]] && [ -n "${BASH_REMATCH[1]}" ]; then cwd="${BASH_REMATCH[1]//
 key='"command"'; t="${h%%$key*}"
 if [ "$t" = "$h" ]; then   # no command in the head: none at all (nothing runs), or one further on that is never read
   case "${input:8192}" in *"$key"*)   # fail closed: it could remove the flag unseen (Claude Code puts it far earlier)
-    printf '{"hookSpecificOutput":{"hookEventName":"PreToolUse","permissionDecision":"deny","permissionDecisionReason":"%s"}}\n' "Autopilot flag guard: the command of this call could not be read (it is not in the first 8 KB of the hook input), and it could remove the autopilot flag unseen. Retry it; if this repeats, run /autopilot:doctor and tell the user."
+    dnote unread
+    printf '{"hookSpecificOutput":{"hookEventName":"PreToolUse","permissionDecision":"deny","permissionDecisionReason":"%s"}}\n' "Autopilot flag guard: the command of this call could not be read (it is not in the first 8 KB of the hook input), and it could remove the autopilot flag unseen. Retry it; if this repeats, run /autopilot:doctor and tell the user.$R"
     exit 0 ;;
   esac
   exit 0
@@ -129,7 +130,8 @@ pkdeny=0
 if [[ $lcmd =~ $kre ]] || [[ $lcmd =~ $tre ]] || [[ $lcmd =~ $wre ]] || [[ $lcmd =~ $nre ]]; then pkdeny=1
 elif [[ $lcmd =~ $gre ]] && [[ ${BASH_REMATCH[4]} != *"-id"* ]]; then pkdeny=1; fi
 if [ "$pkdeny" = 1 ]; then
-  printf '{"hookSpecificOutput":{"hookEventName":"PreToolUse","permissionDecision":"deny","permissionDecisionReason":"%s"}}\n' "Autopilot process guard: this stops processes by name or pattern, so it would also kill programs the user is running (seen: taskkill /IM python.exe killed every Python process on the machine). Stop only what you started, by its PID: kill <pid>, taskkill /T /F /PID <pid>, Stop-Process -Id <pid>."
+  dnote kill-by-name
+  printf '{"hookSpecificOutput":{"hookEventName":"PreToolUse","permissionDecision":"deny","permissionDecisionReason":"%s"}}\n' "Autopilot process guard: this stops processes by name or pattern, so it would also kill programs the user is running (seen: taskkill /IM python.exe killed every Python process on the machine). Stop only what you started, by its PID: kill <pid>, taskkill /T /F /PID <pid>, Stop-Process -Id <pid>.$R"
   exit 0
 fi
 # Fast path: only a command text naming .claude or running find (or a shell inside .claude) can matter; not the whole
