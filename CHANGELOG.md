@@ -42,6 +42,14 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions follo
 
 ### Fixed
 
+- A pacing pause is visible: the status line shows "autopilot: pacing pause until HH:MM", and the phone server
+  reports `paused_state: "paused-pace"` with `pace_resume` (epoch) next to `paused`; the phone app shows a "pacing
+  until HH:MM" badge and a hint that a message sent meanwhile is answered at the wake-up. ADR 0006 no longer claims a
+  pause never delays a phone message: it is kept, but delivered only at the next stop (up to 5 hours).
+- The flag guard denies only writes, deletes and moves aimed at the real `autopilot-stopreq` and
+  `autopilot-pace-override` folders (`~`, `$HOME`, the real HOME or CLAUDE_CONFIG_DIR path, relative paths, variables,
+  globs, interpreters). Reading them (cat, ls, grep) and removing a folder under a clearly different absolute path,
+  such as a scratch HOME, are allowed. `autopilot-task-tokens` stays fully off limits.
 - Stopping processes by name could kill the user's other programs: in the Arena an autopilot reviewer cleaned up with
   `taskkill /IM python.exe` and killed every Python process on the machine. While autopilot is on, the PreToolUse guard
   now denies kills by image name or pattern (`taskkill /IM`, `pkill`, `killall`, `Stop-Process -Name` or from
