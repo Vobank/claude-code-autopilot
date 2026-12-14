@@ -62,6 +62,13 @@ scratch directory, follow the README from zero as a new user, and work through t
 
 ## After the review
 
+**A parked criterion or test** (#53). The agent may stop working on a bar criterion or a test that contradicts the goal
+or the spec and record `D-n: criterion <id> looks wrong: <evidence>; parked` (marker `[parked: D-n]` in the Bar, a
+line under "Waiting for you"). The reviewer checks every such decision: it counts as parked, and does not block
+convergence, only if it cites evidence: a failing command with its output, or a contradiction quoted from the spec.
+Re-run the command yourself. No evidence, evidence that does not hold, or a criterion that was edited, special-cased
+or gamed instead of parked: the criterion is open, and that is a finding (major). Never accept "too hard" as evidence.
+
 **Repro rule.** A blocker or major counts only with a runnable repro. Run it yourself before planning the fix;
 if it does not fail, reject the finding and record why in "Decisions to review". Findings without a repro are the
 non-blocking **claimed, unproven** list: they do not block convergence and are not planned, but keep them visible,

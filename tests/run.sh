@@ -1783,6 +1783,9 @@ if [ "$HASGIT" = 1 ]; then
   rep_case; rep; rpt="$(cat "$A/report.md" 2>/dev/null)"
   ! grep -q 'Bar changes during the run' <<< "$rpt" && ok "report: no section when the bar did not change" || bad "report no changes" ""
 fi
+vb_case; sed -i 's/^- \[ \] Not started$/- [ ] Not started [parked: D-4]\n  check: exit 9/' "$A/log.md"; vb "$P"
+case "$OUT" in *"Parked by a decision"*"- Not started — D-4"*) ok "verify: a [parked: D-n] criterion is shown as parked" ;; *) bad "verify parked" "$OUT" ;; esac
+grep -q '^parked=1$' "$A/bar-status" && ! grep -q 'exit 9' "$A/bar-status" && ok "verify: parked is counted, and its check is not run (not a failure)" || bad "verify parked count" "$(cat "$A/bar-status")"
 echo "Isolation (isolation=worktree: the run works in its own git worktree)"
 WTS="$REPO/scripts/autopilot-worktree.sh"; TS=20261123-1010
 # iso_case: a repository with one commit, the user's uncommitted edit to a tracked file, an untracked scratch file,
@@ -3785,6 +3788,27 @@ PYEOF
   rm -f "$A/receipt-log.jsonl" "$RC"; rep
   [ "$CODE" = 0 ] && [ -f "$RC" ] && ok "receipt: built even with no gates recorded" || bad "receipt no flight" "code $CODE"
 fi
+
+echo "Fail-first receipt (autopilot-receipt.py failfirst)"
+RCP="$REPO/scripts/autopilot-receipt.py"
+if [ "$HASGIT" = 1 ] && [ -n "$PY" ]; then
+  n=$((n + 1)); C="$ROOT/case$n"; P="$C/ff"; A="$P/.claude/autopilot"; mkdir -p "$P"
+  gitq init; printf '#!/bin/sh\n[ "$(cat v)" = 2 ]\n' > "$P/t.sh"; echo 1 > "$P/v"; gitq add t.sh v; gitq commit -m test-only
+  echo 2 > "$P/v"; gitq add v; gitq commit -m fix; printf 'scratch\n' > "$P/scratch.txt"
+  OUT="$(cd "$P" && "$PY" -I "$RCP" failfirst --project "$P" --test "sh t.sh" 2>&1)"; CODE=$?
+  [ "$CODE" = 0 ] && grep -q '"base_exit": 1' "$A/receipt-log.jsonl" && grep -q '"head_exit": 0' "$A/receipt-log.jsonl" && grep -q '"result": "ok"' "$A/receipt-log.jsonl" \
+    && grep -q '"kind": "failfirst"' "$A/receipt-log.jsonl" && ok "failfirst: fails on the base and passes on the head -> ok, receipt recorded" || bad "failfirst ok" "$CODE $OUT $(cat "$A/receipt-log.jsonl" 2>/dev/null)"
+  [ "$(git -C "$P" worktree list | wc -l | tr -d ' ')" = 1 ] && [ -z "$(git -C "$P" status --porcelain --untracked-files=no)" ] && [ -f "$P/scratch.txt" ] && ok "failfirst: the temporary worktree is removed and the user's tree is untouched" || bad "failfirst cleanup" "$(git -C "$P" worktree list)"
+  OUT="$(cd "$P" && "$PY" -I "$RCP" failfirst --project "$P" --test "true" 2>&1)"; CODE=$?
+  [ "$CODE" = 3 ] && grep -q '"result": "does not fail first"' "$A/receipt-log.jsonl" && ok "failfirst: a test that passes on the base is noted as 'does not fail first'" || bad "failfirst note" "$CODE $OUT"
+  OUT="$(cd "$P" && "$PY" -I "$RCP" failfirst --project "$P" --test "sleep 30" --timeout 1 2>&1)"; CODE=$?
+  [ "$CODE" = 3 ] && grep -q '"result": "timeout"' "$A/receipt-log.jsonl" && [ "$(git -C "$P" worktree list | wc -l | tr -d ' ')" = 1 ] && ok "failfirst: a timeout is recorded and the worktree still removed" || bad "failfirst timeout" "$CODE $OUT"
+  OUT="$(cd "$P" && "$PY" -I "$RCP" failfirst --project "$P" --test "true" --base HEAD 2>&1)"; CODE=$?
+  [ "$CODE" = 2 ] && ok "failfirst: base equal to HEAD is refused" || bad "failfirst base=head" "$CODE $OUT"
+  OUT="$(cd "$P" && "$PY" -I "$RCP" failfirst --project "$P" --test "true" --base no-such-rev 2>&1)"; CODE=$?
+  [ "$CODE" = 2 ] && [ "$(git -C "$P" worktree list | wc -l | tr -d ' ')" = 1 ] && ok "failfirst: an unknown base is refused, nothing left behind" || bad "failfirst bad base" "$CODE $OUT"
+fi
+
 
 echo "Docs"
 broken=""

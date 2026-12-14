@@ -6,6 +6,13 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions follo
 
 ### Added
 
+- New, not yet measured in Arena (#44, #53): `autopilot-receipt.py failfirst` runs a new test on a temporary detached
+  checkout of the base (expects a failure), then on the current tree (expects a pass) and records a `failfirst` receipt
+  (timeout, 1 MB output cap, worktree removed on error; "does not fail first" is a note, not a block); the quality gates
+  and the engineering playbook say a bug fix records one. A "criterion or test is wrong" outcome: decision
+  `D-n: criterion <id> looks wrong: <evidence>; parked`, the Bar marker `[parked: D-n]` (counted as parked by
+  `autopilot-verify-bar.sh`, its checks not run, `parked=` in `bar-status`), a line under "Waiting for you", and a
+  review rule: it does not block convergence only with evidence (a failing command or a quoted contradiction).
 - Evidence-gated review findings: a blocker or major counts only with a runnable repro (failing command or test, or
   exact steps with the observed output); findings without one go to a non-blocking "claimed, unproven" list,
   out-of-scope findings to a backlog; the reviewer states each axis's evidence or "not verified". The two

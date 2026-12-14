@@ -6,19 +6,27 @@
 
 --in (isolation=worktree): the gate runs in WORKTREE and the commit is WORKTREE's HEAD, while the log stays in the
 project's own state folder (<project>/.claude/autopilot), where the review packet reads it.
+  autopilot-receipt.py failfirst [--project DIR] [--in WORKTREE] --test CMD [--base REV] [--timeout N]
   autopilot-receipt.py build  --repo DIR --base REV --ref REV --flight FILE --out FILE
 
 The receipt log (<project>/.claude/autopilot/receipt-log.jsonl, append-only, separate from the Stop hook's flight.jsonl,
 which the hook rotates and trims) is one JSON object per line:
   {"type":"gate","commit":SHA,"cmd":TEXT,"exit":N,"output_sha256":HEX}
   {"type":"review","commit":SHA,"round":N,"verdict":TEXT}
+  {"type":"failfirst","kind":"failfirst","base":SHA,"head":SHA,"cmd":TEXT,"base_exit":N,"head_exit":N,
+   "base_output_sha256":HEX,"head_output_sha256":HEX,"result":"ok"|"does not fail first"|"head fails"}
+`failfirst` (a new test must fail on the old code): runs --test on --base (default HEAD~1) in a temporary detached
+worktree (removed afterwards, even on error; a dirty base is refused; never the user's tree), expecting a failure, then
+on the current tree (--in WORKTREE or the project) expecting a pass. A test that passes on the base is recorded as
+"does not fail first": a note, not a block. The test must already exist at --base (commit the test first, then the fix). Exit 0 = ok, 3 = does not fail first / head fails / timeout, 2 = refused. Bounded:
+a timeout per run (default 300 s, --timeout) and 1 MB of output each. build ignores these records.
 `build` writes receipt.json: a hash chain over the commits base..ref (oldest first). Each entry carries the commit sha,
 its tree sha, the gates and reviews recorded for it; hash = sha256(prev_hash + canonical entry JSON), prev_hash of the
 first entry is 64 zeros. The receipt proves CONSISTENCY (nothing was edited after the fact), not truth: whoever writes
 the log writes what it says; without a signature it does not prove authorship either. Optional signature:
 AUTOPILOT_RECEIPT_SSH_KEY=<private key> and ssh-keygen -Y sign; if requested but impossible, build says so on stderr.
 """
-import argparse, hashlib, json, os, shlex, shutil, subprocess, sys
+import argparse, hashlib, json, os, shlex, shutil, subprocess, sys, tempfile
 
 ZERO = "0" * 64
 NOTE = ("This receipt proves consistency (the chain was not edited after it was written), not truth: the gate and "
@@ -168,6 +176,86 @@ def build(repo, base, ref, flight, out):
     return 0
 
 
+OUTCAP = 1 << 20
+
+
+def run_capped(text, cwd, timeout):
+    """Run shell text in cwd with a timeout and a 1 MB output cap; (exit, output bytes). Exit 124 = timed out."""
+    argv2 = shell_argv(text)
+    out = tempfile.TemporaryFile()
+    try:
+        p = subprocess.Popen(argv2 or text, shell=argv2 is None, cwd=cwd, stdin=subprocess.DEVNULL,
+                             stdout=out, stderr=subprocess.STDOUT)
+        try:
+            rc = p.wait(timeout=timeout)
+        except subprocess.TimeoutExpired:
+            p.kill()
+            p.wait()
+            rc = 124
+        out.seek(0)
+        return rc, out.read(OUTCAP)
+    finally:
+        out.close()
+
+
+def failfirst(project, work, test, base, timeout):
+    """Run `test` on a detached checkout of base (expect fail), then in work (expect pass); record the receipt."""
+    try:
+        head = git(work, "rev-parse", "HEAD")
+        bsha = git(work, "rev-parse", base + "^{commit}")
+    except RuntimeError:
+        print("failfirst: cannot resolve HEAD or base %s in %s" % (base, work), file=sys.stderr)
+        return 2
+    if bsha == head:
+        print("failfirst: base equals HEAD; give --base (the commit before the fix)", file=sys.stderr)
+        return 2
+    tmp = tempfile.mkdtemp(prefix="autopilot-failfirst-")
+    wt = os.path.join(tmp, "base")
+    added = False
+    try:
+        try:
+            git(work, "worktree", "add", "--detach", wt, bsha)
+            added = True
+        except RuntimeError:
+            print("failfirst: cannot create the temporary worktree", file=sys.stderr)
+            return 2
+        if git(wt, "status", "--porcelain", "--untracked-files=no"):
+            print("failfirst: the base checkout is dirty: refused", file=sys.stderr)
+            return 2
+        brc, bout = run_capped(test, wt, timeout)
+    finally:
+        if added:
+            try:
+                git(work, "worktree", "remove", "--force", wt)
+            except RuntimeError:
+                pass
+        shutil.rmtree(tmp, ignore_errors=True)
+        try:
+            git(work, "worktree", "prune")
+        except RuntimeError:
+            pass
+    hrc, hout = run_capped(test, work, timeout)
+    if 124 in (brc, hrc):
+        result = "timeout"
+    elif brc == 0:
+        result = "does not fail first"
+    elif hrc != 0:
+        result = "head fails"
+    else:
+        result = "ok"
+    rec = {"type": "failfirst", "kind": "failfirst", "base": bsha, "head": head, "cmd": test,
+           "base_exit": brc, "head_exit": hrc,
+           "base_output_sha256": hashlib.sha256(bout).hexdigest(), "head_output_sha256": hashlib.sha256(hout).hexdigest(),
+           "result": result, "dirty": dirty(work)}
+    try:
+        append(os.path.join(project, ".claude", "autopilot", "receipt-log.jsonl"), rec)
+    except OSError as ex:
+        print("receipt: failfirst result not recorded: %s" % ex, file=sys.stderr)
+        return 1
+    print("failfirst: base exit %s, head exit %s: %s" % (brc, hrc, result))
+    return 0 if result == "ok" else 3
+
+
 def main(argv):
     ap = argparse.ArgumentParser(prog="autopilot-receipt")
     sub = ap.add_subparsers(dest="op", required=True)
@@ -181,6 +269,12 @@ def main(argv):
         else:
             p.add_argument("--round", type=int, required=True)
             p.add_argument("--verdict", required=True)
+    f = sub.add_parser("failfirst")
+    f.add_argument("--project", default=os.environ.get("CLAUDE_PROJECT_DIR") or os.getcwd())
+    f.add_argument("--in", dest="work", default="")
+    f.add_argument("--test", required=True)
+    f.add_argument("--base", default="HEAD~1")
+    f.add_argument("--timeout", type=int, default=300)
     b = sub.add_parser("build")
     for k in ("repo", "base", "ref", "flight", "out"):
         b.add_argument("--" + k, required=True)
@@ -196,6 +290,8 @@ def main(argv):
     if not os.path.isdir(work):
         print("receipt: --in %s is not a folder" % work, file=sys.stderr)
         return 2
+    if a.op == "failfirst":
+        return failfirst(a.project, work, a.test, a.base, a.timeout)
     commit = a.commit
     if not commit:
         try:
