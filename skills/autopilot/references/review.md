@@ -33,6 +33,7 @@ scratch directory, follow the README from zero as a new user, and work through t
 > If the packet has a "Not verified yet" section, start there: check each listed gap first, and say which still stand.
 > If the packet has a "Bar changes during the run" section (criteria removed or reworded, or check commands
 > changed since the run's first verification), judge each change: a legitimate correction or a weakening of the bar?
+> If the packet has an "Evidence notes" section (test, test-config, CI or hook-settings changes since the start tag; claims of passing tests without a gate receipt), judge each: a legitimate change or a weakened oracle, a backed claim or an unbacked one?
 
 ## Rubric
 

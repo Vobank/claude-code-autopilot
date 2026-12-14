@@ -8,6 +8,9 @@
 #         [autopilot] section of <config>/vobank.conf);
 #         the bar's verified/claimed status and gap through `autopilot-verify-bar.sh --status` next to this script (it
 #         reads .claude/autopilot/bar-status and runs no check);
+#         the evidence notes through `autopilot-evidence.sh` next to this script (read-only: the tamper note — tests,
+#         test config, CI and hook settings changed since the start tag — and Done claims of passing tests without a
+#         gate receipt in .claude/autopilot/receipt-log.jsonl; #37, #39);
 #         git: the run's start tag (tag= of .claude/autopilot/run when it is on HEAD, else the newest autopilot-start-*
 #         tag on HEAD), the commits since it, diff totals, uncommitted tracked changes; wall time from the run's start
 #         (its run file's tag, else that newest tag). When the run file says mode=worktree — or, with no run file (a run
@@ -360,7 +363,7 @@ if [ "$lang" = ru ]; then
   T_title="Отчёт автопилота для проверки"; T_project="Проект"; T_branch="Ветка"; T_generated="Создан"
   H_barchg="Изменения планки за прогон"; H_goal="Цель"; H_ready="Готовность и планка"; H_done="Что сделано (сначала новое)"; H_commits="Коммиты с"
   H_tests="Тесты и проверки качества"; H_dec="Решения на проверку"; H_unver="Не проверено"; H_wait="Ждёт вас"; H_stuck="Не получилось"
-  H_limits="Лимиты (на момент отчёта)"; H_time="Время работы"; H_rollback="Откат"; H_pr="Описание для PR"
+  H_evid="Заметки о доказательствах"; H_limits="Лимиты (на момент отчёта)"; H_time="Время работы"; H_rollback="Откат"; H_pr="Описание для PR"
   T_readylog="Готовность (по логу)"; T_bar="Планка: выполнено %s из %s критериев."; T_open="Ещё открыто:"; T_nobar="В логе нет критериев планки."
   T_none="В логе ничего не записано."; T_older="Ещё %s старых пунктов в archive.md."; T_more="… и ещё %s строк в логе"
   T_nogit="Нет git-репозитория: коммитов нет."; T_notag="На этой ветке нет тега autopilot-start-*: коммиты с начала прогона неизвестны."
@@ -389,7 +392,7 @@ else
   T_title="Autopilot review packet"; T_project="Project"; T_branch="Branch"; T_generated="Generated"
   H_barchg="Bar changes during the run"; H_goal="Goal"; H_ready="Readiness and bar"; H_done="What was done (newest first)"; H_commits="Commits since"
   H_tests="Tests and quality gates"; H_dec="Decisions to review"; H_unver="Not verified yet"; H_wait="Waiting for you"; H_stuck="Stuck"
-  H_limits="Limits (at report time)"; H_time="Wall time"; H_rollback="Rollback"; H_pr="PR description"
+  H_evid="Evidence notes"; H_limits="Limits (at report time)"; H_time="Wall time"; H_rollback="Rollback"; H_pr="PR description"
   T_readylog="Readiness (from the log)"; T_bar="Bar: %s of %s criteria met."; T_open="Still open:"; T_nobar="No bar criteria in the log."
   T_none="Nothing recorded in the log."; T_older="%s older item(s) in archive.md."; T_more="… and %s more line(s) in the log"
   T_nogit="No git repository: no commits to show."; T_notag="No autopilot-start-* tag on this branch: the commits since the run started are unknown."
@@ -507,6 +510,13 @@ if [ -n "$top" ]; then
   if [ "$wtok" = 1 ] || [ "$iso" = 0 ]; then
     dirty="$(gw_ status --porcelain --untracked-files=no -- . ':(exclude).claude/autopilot' 2>/dev/null | wc -l | tr -d ' ')"
   fi
+fi
+
+# Evidence notes (#37, #39; a note, never a verdict): the tamper note and the claims without a gate receipt, from
+# autopilot-evidence.sh next to this script, for the run's commits (tag..ref, in the checkout the run works in).
+evid=""; ev="${BASH_SOURCE[0]%/*}/autopilot-evidence.sh"
+if [ -n "$top" ] && [ -n "$tag" ] && [ -n "${ref:-}" ] && [ -f "$ev" ]; then
+  evid="$(CLAUDE_CONFIG_DIR="$cfgdir" "${BASH:-bash}" "$ev" --lang "$lang" --repo "$gr" --base "$tag" --ref "$ref" "$root" </dev/null 2>/dev/null)" || evid=""
 fi
 
 # --- wall time: from the latest run's start — its run file's tag, else the run's own record (base=) under isolation,
@@ -630,6 +640,7 @@ tmp="$(mktemp "$d/.report.XXXXXX" 2>/dev/null)" || die "cannot create a file in 
   [ "${dirty:-0}" -gt 0 ] && printf "\n$T_dirty\n" "$dirty"
 
   section "$H_tests" "$gates"
+  [ -n "$evid" ] && printf '\n## %s\n\n%s\n' "$H_evid" "$evid"
   if [ "$can_n" -gt 0 ]; then
     printf '\n## %s\n\n' "$H_canary"
     # shellcheck disable=SC2059  # the formats are label strings above
