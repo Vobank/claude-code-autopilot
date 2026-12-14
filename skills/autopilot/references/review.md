@@ -94,6 +94,10 @@ only, never read the source until something fails). Use a different model tier f
 the final summary how many convergence rounds ran "without canary" (gate said no, or the canary was not caught
 twice): such a run is weaker. That count is a note in the log and summary only; no script records it yet.
 
+**Tree check** (#52). Around every strict review round: `autopilot-canary.sh snapshot --project "<root>"` before
+the reviewer, `check` after it (canary round: add `--canary <ID>`). `tree=changed` (HEAD, tracked or untracked files;
+not ignored files or `.claude/autopilot/`) voids the round: revert it, or keep it only by a logged decision.
+
 ## Canary round
 
 "Only nits" means something only if the reviewer would have caught a real bug. A canary round measures that: 1–2 known bugs are planted into a scratch copy of the run's HEAD, the reviewer reviews that copy
@@ -114,6 +118,11 @@ misses too, fall back to the normal rule (two nits-only reviews in a row) and no
 `~/.claude/autopilot-usage` is above 50%, or when the weekly budget is nearly spent (within 10 points of
 `weekly_limit`, not on a free day) — then skip the canary round and use the normal rule, noting that convergence was
 measured without canary. No usage file: the usage rules cannot apply, the round limit still does.
+
+**Kinds and the clean round** (#50). The saboteur plants bugs, **gate-gaming** (a gate passes without the behaviour:
+special-cased input, weakened assertion, skipped test) and **Potemkin** features (no handler, mock data, dead link). `create --clean` makes an untouched copy: seal it with no
+canary file; `score` reports "clean round: N false findings" (blocker/major; verify each). It never counts toward
+convergence and uses one of the 2 rounds.
 
 1. **Commit**, then create the scratch copy:
    `bash "${CLAUDE_PLUGIN_ROOT}/scripts/autopilot-canary.sh" create --project "<project root>"`

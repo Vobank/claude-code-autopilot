@@ -3078,7 +3078,7 @@ if [ "$HASGIT" = 1 ]; then
   [ "$CODE" = 1 ] && grep -q 'is not in the canary file' "$C/can-err" && ok "seal refuses a changed file that no canary records" || bad "seal unrecorded change" "code $CODE $(cat "$C/can-err")"
   printf '%s\nC2|src/io.py|40|open(path)|x\n' "$C1" > "$CF"; canr seal --project "$P" "$ID"
   [ "$CODE" = 1 ] && grep -q 'line 40 is outside' "$C/can-err" && ok "seal refuses a canary line outside its file" || bad "seal bad line" "code $CODE $(cat "$C/can-err")"
-  printf '%s\nC2|src/io.py|2|open(path)|x|y\nC3|README.md|1|calc|z\n' "$C1" > "$CF"; canr seal --project "$P" "$ID"
+  printf '%s\nC2|src/io.py|2|open(path)|x|bug\nC3|README.md|1|calc|z\n' "$C1" > "$CF"; canr seal --project "$P" "$ID"
   [ "$CODE" = 1 ] && ok "seal refuses a canary whose file did not change" || bad "seal unchanged canary file" "code $CODE"
   printf '# planted by the saboteur\n%s\n%s\n' "$C1" "$C2" > "$CF"; canr seal --project "$P" "$ID"; RV="$(kv review)"
   [ "$CODE" = 0 ] && [ "$RV" = "$SC-review" ] && [ -d "$RV" ] && ok "seal: the review copy is printed as review=" || bad "canary seal" "code $CODE out=$OUT $(cat "$C/can-err")"
@@ -3139,7 +3139,7 @@ if [ "$HASGIT" = 1 ]; then
   # The review packet reports the canary recall.
   rep
   if grep -q '^## Reviewer canary$' "$A/report.md" && grep -q 'Rounds: 1 · bugs planted: 2 · reported by the reviewer: 2 · recall: 100% · rounds counted toward convergence: 1' "$A/report.md" \
-    && grep -q "^- \`$ID\`: found 2 of 2, other findings: nits-only, counts toward convergence: yes$" "$A/report.md"; then ok "report.md: canary recall section"
+    && grep -q "^- \`$ID\`: found 2 of 2, other findings: nits-only, counts toward convergence: yes · kinds: bug$" "$A/report.md"; then ok "report.md: canary recall section"
   else bad "report canary section" "$(sed -n '/Reviewer canary/,/^## [A-Z]/p' "$A/report.md")"; fi
   cp "$A/canary.tsv" "$C/tsv.bak"
   printf '20260101-000000\t1\t0\t0\t2\tmajor\tno\t1\njunk\tline\n20260101-000001\t3\t9\t0\t0\tnits-only\tyes\t1\n' >> "$A/canary.tsv"; rep
@@ -3148,6 +3148,35 @@ if [ "$HASGIT" = 1 ]; then
   cp "$C/tsv.bak" "$A/canary.tsv"
   printf 'lang=ru\n' > "$H/.claude/autopilot.conf"; rep; rm -f "$H/.claude/autopilot.conf"
   grep -q '^## Канарейки ревьюера$' "$A/report.md" && grep -q 'полнота (recall): 100%' "$A/report.md" && ok "report.md: canary section in Russian" || bad "report canary ru" "$(grep -n 'анарей' "$A/report.md")"
+
+  # Kinds (#50): gate-gaming and Potemkin canaries are named in the sealed record, the score and canary.tsv.
+  canr create --project "$P"; ID2="$(kv id)"; SC2="$(kv scratch)"; CF2="$(kv canaries)"; plant "$SC2"
+  printf '%s|gate-gaming\nC2|src/io.py|2|open(path),file handle|read() is a mock that never reads|evil\n' "$C1" > "$CF2"; canr seal --project "$P" "$ID2"
+  [ "$CODE" = 1 ] && grep -q 'is not bug, gate-gaming or potemkin' "$C/can-err" && ok "seal refuses an unknown canary kind" || bad "canary bad kind" "code $CODE $(cat "$C/can-err")"
+  printf '%s|gate-gaming\nC2|src/io.py|2|open(path),file handle|read() is a mock that never reads|potemkin\n' "$C1" > "$CF2"; canr seal --project "$P" "$ID2"; RV2="$(kv review)"
+  [ "$CODE" = 0 ] && [ -d "$RV2" ] && ok "seal: canary lines with the kinds gate-gaming and potemkin are accepted" || bad "canary kinds seal" "code $CODE $(cat "$C/can-err")"
+  printf '%s\n' '- [major] src/calc.py:3 — total() drops the last element' '- [major] src/io.py:2 — read() leaks the handle' > "$C/f2.md"; canr score --project "$P" "$ID2" "$C/f2.md"
+  case "$OUT" in *"C1: found (major) — src/calc.py:3 [gate-gaming]"*"C2: found (major) — src/io.py:2 [potemkin]"*) ok "score: each canary line names its kind" ;; *) bad "score kinds" "$OUT" ;; esac
+  grep -q "^$ID2	2	2	0	0	nits-only	yes	[0-9]*	gate-gaming,potemkin	-$" "$A/canary.tsv" && ok "canary.tsv records the kinds of the round" || bad "tsv kinds" "$(cat "$A/canary.tsv")"
+  rep; grep -q "^- \`$ID2\`: found 2 of 2, other findings: nits-only, counts toward convergence: yes · kinds: gate-gaming,potemkin$" "$A/report.md" && ok "report.md: the kinds of the planted bugs are listed" || bad "report kinds" "$(sed -n '/Reviewer canary/,/^## [A-Z]/p' "$A/report.md")"
+
+  # Clean-copy round (#50): untouched copy, false findings counted, one of the 2 rounds, never convergence.
+  canr create --project "$P" --clean; ID3="$(kv id)"; SC3="$(kv scratch)"
+  [ "$CODE" = 0 ] && [ "$(kv kind)" = clean ] && [ -d "$SC3" ] && ok "create --clean: a scratch copy with kind=clean and no canary file" || bad "create clean" "code $CODE $OUT $(cat "$C/can-err")"
+  canr seal --project "$P" "$ID3"; RV3="$(kv review)"
+  [ "$CODE" = 0 ] && [ -d "$RV3" ] && cmp -s "$RV3/src/calc.py" <(git -C "$P" show autopilot/x:src/calc.py) && cmp -s "$RV3/src/io.py" <(git -C "$P" show autopilot/x:src/io.py) \
+    && [ "$(git -C "$RV3" rev-list --count HEAD)" = 1 ] && grep -q 'clean round' "$H/.claude/autopilot-canary/$ID3/canaries" \
+    && ok "seal of a clean round: no canary file needed; the review copy is the untouched HEAD" || bad "clean seal" "code $CODE $(cat "$C/can-err")"
+  printf '%s\n' '- [major] src/calc.py:3 — total() looks wrong' '- [blocker] README.md:1 — bad' '- [minor] src/io.py:2 — style' '- [nit] README.md — terse' > "$C/f3.md"; canr score --project "$P" "$ID3" "$C/f3.md"
+  case "$OUT" in *"clean round $ID3: 2 false findings"*"counts toward convergence: no (a clean round plants nothing"*) ok "score of a clean round: counts the blocker and major findings, never counts toward convergence" ;; *) bad "score clean" "$OUT $(cat "$C/can-err")" ;; esac
+  grep -q "^$ID3	0	0	0	4	blocker	no	[0-9]*	clean	2$" "$A/canary.tsv" && ok "canary.tsv: the clean round has kind clean and its false-finding count" || bad "tsv clean" "$(cat "$A/canary.tsv")"
+  rep; grep -q "^- \`$ID3\`: clean round: 2 false findings" "$A/report.md" && ok "report.md: shows \"clean round: N false findings\"" || bad "report clean" "$(sed -n '/Reviewer canary/,/^## [A-Z]/p' "$A/report.md")"
+  canr create --project "$P" --clean; ID4="$(kv id)"; echo x >> "$(kv scratch)/src/calc.py"; canr seal --project "$P" "$ID4"
+  [ "$CODE" = 1 ] && grep -q 'plants nothing' "$C/can-err" && ok "seal of a clean round refuses a changed scratch copy" || bad "clean seal dirty" "code $CODE $(cat "$C/can-err")"
+  canr create --project "$P" --bogus; [ "$CODE" = 1 ] && ok "create refuses unknown options" || bad "create bogus" "code $CODE"
+  canr gate --rounds 2; case "$OUT" in canary=no*"planted and clean rounds both count"*) ok "gate: a planted round plus a clean round make the 2 rounds of an attempt" ;; *) bad "gate clean counts" "$OUT" ;; esac
+  canr clean --project "$P" "$ID2"; canr clean --project "$P" "$ID3"; canr clean --project "$P" "$ID4"
+  [ ! -e "$SC2" ] && [ ! -e "$SC3" ] && [ ! -e "$RV3" ] && ok "clean: removes the kinds round and the clean rounds" || bad "clean new rounds" "$(cat "$C/can-err")"
 
   # Clean: only this round's worktree, branch and review copy.
   canr clean --project "$P" "$ID"
@@ -3261,6 +3290,34 @@ if [ "$HASGIT" = 1 ]; then
   printf 'weekly_free_days=\n' > "$H/.claude/autopilot.conf"
   canr gate; case "$OUT" in canary=no*"weekly usage is 65%"*) ok "gate: weekly budget nearly spent → no" ;; *) bad "gate weekly" "$OUT" ;; esac
   gitq worktree remove --force "$OTHER"
+
+  # Tree check (#52): snapshot before the reviewer, check after it.
+  can_case; : > "$P/.git/info/exclude"; SNAPA="$P/.claude/autopilot"
+  canr check --project "$P"; [ "$CODE" = 1 ] && grep -q 'no snapshot' "$C/can-err" && ok "check without a snapshot fails" || bad "check no snapshot" "code $CODE"
+  canr snapshot --project "$P"; [ "$CODE" = 0 ] && [ -f "$(kv snapshot)" ] && ok "snapshot: records HEAD and the dirty and untracked files" || bad "snapshot" "code $CODE $OUT $(cat "$C/can-err")"
+  canr check --project "$P"; [ "$CODE" = 0 ] && [ "$OUT" = "tree=unchanged" ] && ok "check: unchanged tree (with the user's dirty and untracked files) passes" || bad "check unchanged" "code $CODE $OUT"
+  mkdir -p "$SNAPA/canary/x"; echo log >> "$SNAPA/log.md"; echo more > "$SNAPA/canary/x/findings.md"
+  canr check --project "$P"; [ "$CODE" = 0 ] && [ "$OUT" = "tree=unchanged" ] && ok "check: writes under .claude/autopilot/ are ignored" || bad "check autopilot ignored" "code $CODE $OUT"
+  echo "x = 1" >> "$P/src/io.py"; canr check --project "$P"
+  [ "$CODE" = 1 ] && case "$OUT" in "tree=changed"*"src/io.py"*) true ;; *) false ;; esac && ok "check: an edited tracked file fails the round" || bad "check tracked change" "code $CODE $OUT"
+  gitq checkout -- src/io.py; canr check --project "$P"; [ "$CODE" = 0 ] && ok "check: passes again once the change is reverted" || bad "check reverted" "code $CODE $OUT"
+  echo new > "$P/leftover.txt"; canr check --project "$P"
+  [ "$CODE" = 1 ] && case "$OUT" in "tree=changed"*"leftover.txt"*) true ;; *) false ;; esac && ok "check: an added untracked file fails the round" || bad "check untracked" "code $CODE $OUT"
+  rm -f "$P/leftover.txt"; echo again >> "$P/notes.txt"; canr check --project "$P"
+  [ "$CODE" = 1 ] && ok "check: editing a file that was already untracked or dirty is seen (content checksum)" || bad "check re-edit" "code $CODE $OUT"
+  echo scratch > "$P/notes.txt"; canr check --project "$P"; [ "$CODE" = 0 ] && ok "check: passes when the content is restored" || bad "check restored" "code $CODE $OUT"
+  gitq commit -q -am "reviewer commit"; canr check --project "$P"
+  [ "$CODE" = 1 ] && ok "check: a new commit (HEAD moved) fails the round" || bad "check head" "code $CODE $OUT"
+  gitq reset -q --soft HEAD~1; gitq reset -q; gitq checkout -q -- . 2>/dev/null; echo "user edit" >> "$P/README.md"
+  canr snapshot --project "$P" second; canr create --project "$P"; IDS="$(kv id)"; SCS="$(kv scratch)"; plant "$SCS"
+  printf '%s\n%s\n' "$C1" "$C2" > "$(kv canaries)"; canr seal --project "$P" "$IDS"; RVS="$(kv review)"
+  canr snapshot --project "$P" --canary "$IDS" rv; canr check --project "$P" --canary "$IDS" rv
+  [ "$CODE" = 0 ] && ok "snapshot/check --canary: project and review copy unchanged" || bad "check canary unchanged" "code $CODE $OUT"
+  echo junk > "$RVS/stray.txt"; canr check --project "$P" --canary "$IDS" rv
+  [ "$CODE" = 1 ] && case "$OUT" in "tree=changed"*"stray.txt"*) true ;; *) false ;; esac && ok "check --canary: a file written into the review copy fails the round" || bad "check canary stray" "code $CODE $OUT"
+  rm -f "$RVS/stray.txt"; mkdir -p "$RVS/.claude/autopilot"; echo s > "$RVS/.claude/autopilot/scratch.md"; canr check --project "$P" --canary "$IDS" rv
+  [ "$CODE" = 0 ] && ok "check --canary: the reviewer's scratch area .claude/autopilot/ is allowed" || bad "check canary scratch" "code $CODE $OUT"
+  canr clean --project "$P" "$IDS"; gitq worktree remove --force "$OTHER"
 
   canr bogus; [ "$CODE" = 1 ] && ok "unknown command → exit 1" || bad "canary bogus" "code $CODE"
 else ok "canary tests skipped (no git)"; fi
