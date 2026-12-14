@@ -12,6 +12,12 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions follo
   lines under their own heading (nothing when there is none), the strict reviewer starts from them, the final summary
   names what is still unverified, and the log trim keeps the section word for word (#30; idea from Harpreet Arneja's
   comment on Samir Eldirini's dev.to article "Replacing compaction with a handover").
+- A tripwire in the flag guard (`scripts/autopilot-flag-guard.sh`), only while a run is on: any `git push` but
+  `--dry-run` (pushing is the user's step, listed under "Waiting for you"), `git reset --hard`, `git checkout` /
+  `git restore` of the whole tree, `git clean -f` with no pathspec, and a recursive `rm` / `Remove-Item` of the
+  project root (or a folder holding it), its `.git`, the home folder or a drive root are denied with the reason and
+  the safe way. Quoted text, commit messages and heredoc bodies are data; build and temp folders are never denied.
+  New; to be measured in Arena (#32).
 - A bar ledger (`.claude/autopilot/bar-ledger`, kept by `scripts/autopilot-verify-bar.sh`): each criterion's text and
   check commands as the run first saw them. A criterion later removed, reworded or given other checks is reported (new
   `removed=`, `changed=`, `reworded=` lines in `bar-status`, `bar changed: N` in `--status`, a "Bar changes during
@@ -69,6 +75,10 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions follo
     "Désactive le pilote automatique", "Apaga el piloto automático", "Wyłącz autopilota", "Otopilotu kapat",
     「オートパイロットを止めて」, 「오토파일럿 꺼줘」, 「关闭自动驾驶」…) recorded nothing, so the flag guard refused the
     model's stop file. As a whole message they now write a loose record, which lets the model stop the run.
+- The flag guard no longer denies a heredoc body or a commit message that names `autopilot-stopreq` or
+  `autopilot-pace-override`: the record folders are checked per command on the heredoc-stripped text, and only
+  commands that change something (or sit beside one) count; a real `rm -rf ~/.claude/autopilot-stopreq` is still
+  denied (review 35).
 - Arena on Windows: the ledger lock crashed with "Permission denied" when one run took the lock while another was
   deleting it (Windows reports a "delete pending" file as access denied, not as existing). That is retried now like a
   held lock; a real permission problem still stops at the lock timeout and says so.

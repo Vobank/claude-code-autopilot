@@ -19,8 +19,8 @@ supported; fixes ship as a new release with a note in CHANGELOG.md.
   When your whole message in the session that owns a run is "use it all" / «выжми» (or a close form, not a question),
   it writes `~/.claude/autopilot-pace-override/<session id>` (window, that window's reset time, time written) through
   a temporary file and a rename, never through a link or into a linked folder. The Stop hook then stops pacing that
-  window until it resets (ADR 0006); every limit threshold still applies. The flag guard denies any command that names
-  the record, but, as for `autopilot-stopreq`, the Write and Edit tools are not guarded. A forged record would only
+  window until it resets (ADR 0006); every limit threshold still applies. The flag guard denies a command that writes,
+  deletes or moves the record, but, as for `autopilot-stopreq`, the Write and Edit tools are not guarded. A forged record would only
   stop the usage from being spread out within your thresholds; it cannot raise or remove a threshold.
 - The **Stop hook** (`scripts/autopilot-stop.sh`) runs on every attempt of Claude to end a turn. It
   reads `<project>/.claude/autopilot/*`, `~/.claude/autopilot-usage`, `~/.claude/autopilot.conf` and
@@ -46,6 +46,14 @@ supported; fixes ship as a new release with a note in CHANGELOG.md.
   status), skips `git status` when the repository's local config defines a clean filter (`filter.<x>.clean` or
   `.process`, which status would run), and never runs over a repository at the home directory or a filesystem root. It never executes file
   contents, never sources configuration and never accesses the network.
+- The **tripwire** in the flag guard (`scripts/autopilot-flag-guard.sh`, PreToolUse for Bash and PowerShell, plugin
+  installs only; subagents pass it too) acts only while a run is on in the project (`.claude/autopilot/on` exists).
+  It denies, with the reason and the safe way: any `git push` but `--dry-run` (pushing is your step; the run lists
+  it under "Waiting for you"), `git reset --hard`, `git checkout`/`git restore` of the whole tree, `git clean -f`
+  with no pathspec, and a recursive `rm` / `Remove-Item` of the project root (or a folder holding it), its `.git`,
+  the home folder or a drive root. It reads only the command text and never runs anything. Like the rest of the flag
+  guard it is a tripwire against an honest model's mistakes, not a sandbox: variables, `xargs`, scripts and other
+  indirect forms pass on purpose, and removing build or temp folders is never denied.
 - The **taint guard** (`scripts/autopilot-taint.sh`, plugin installs only) is off unless `~/.claude/autopilot.conf`
   says `taint=on`. **Threat model, plainly: it is a pattern-matching tripwire against accidental or naive
   prompt injection (a web page or a window on screen that tells Claude to edit settings, add a hook, push, upload).
