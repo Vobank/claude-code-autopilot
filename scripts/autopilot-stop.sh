@@ -1447,8 +1447,8 @@ idle=0
 digits "$idle"; idle="${R:-0}"
 # Waiting for its own background agents is not spinning (Arena, 01.12: a review subagent ran in the background, the
 # model stopped six times in 15 s waiting for its result, and the idle check switched a 20-minute run off after 4).
-# Without progress and with a background agent of this session still running, the stop is let through and not
-# counted: the agent's completion notice wakes the session up again. Read from Claude Code's own structured
+# With a background agent of this session still running, the stop is let through and not counted (progress, if
+# any, resets the count): the agent's completion notice wakes the session up again. Read from Claude Code's own structured
 # transcript records (the launch result's "status":"async_launched","agentId", and the queued notification or
 # hand-back naming that id), never from text the model wrote; agents only — a background shell (a dev server) may
 # never finish. Unknown format or no transcript: counted as before.
@@ -1483,9 +1483,12 @@ bgwait() {
 # early. So there the stop is blocked instead (the model collects the agent in the foreground) and counted as usual:
 # the spinning limit below still bounds it. (headless() is defined above, before pacing, which has the same exception.)
 fgwait=0
-if { [ "$logmoved" = 0 ] || [ "$gitmoved" = 0 ]; } && bgwait; then
+# With progress too (seen 14.12): blocking a session that just logged and committed, while its agents still work, only
+# cost a turn that re-read the whole context to say "waiting"; the notice wakes it, and the progress resets the count.
+if bgwait; then
   if headless; then fgwait=1
   else
+    if [ "$logmoved" = 1 ] && [ "$gitmoved" = 1 ]; then idle=0; echo 0 > "$idlef"; fi
     [ -n "$gitst" ] && printf '%s' "$gitst" > "$progf"
     : > "$stamp"; fidle="$idle"; fprog=false; flight round wait
     exit 0

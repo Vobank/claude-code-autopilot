@@ -672,7 +672,7 @@ if [ "$(cat "$A/.idle")" = 0 ]; then ok "a log write resets the counter"; else b
 bgspin() { res=""; for _ in $(seq 1 "$1"); do sleep 0.05; hook; case "$OUT" in '') res="${res}-" ;; *spinning*) res="${res}X" ;; *"without progress"*) res="${res}W" ;; *) res="${res}N" ;; esac; done; }
 launch() { printf '{"type":"user","message":{"role":"user","content":[]},"toolUseResult":{"isAsync":true,"status":"async_launched","agentId":"%s","description":"review"}}\n' "$1" >> "$TP"; }
 new_case; printf 'session=bg1\n' > "$A/on"; SID=bg1; TP="$C/bg.jsonl"; : > "$TP"; launch a1b2c3; bgspin 8
-[ "$res" = "N-------" ] && flag_on && [ "$(cat "$A/.idle")" = 0 ] && ok "a running background agent: the stops are let through and not counted" || bad "bg wait" "got:$res idle=$(cat "$A/.idle" 2>/dev/null)"
+[ "$res" = "--------" ] && flag_on && [ "$(cat "$A/.idle")" = 0 ] && ok "a running background agent: the stops are let through and not counted" || bad "bg wait" "got:$res idle=$(cat "$A/.idle" 2>/dev/null)"
 grep -q '"why":"wait"' "$A/flight.jsonl" && ok "the flight recorder marks those stops as waits" || bad "bg wait flight" "$(tail -1 "$A/flight.jsonl" 2>/dev/null)"
 printf '%s\n' '{"type":"queue-operation","operation":"enqueue","timestamp":"t","content":"<task-notification>\n<task-id>a1b2c3</task-id>\n<status>completed</status>"}' >> "$TP"; bgspin 3
 [ "$res" = "NWX" ] && ! flag_on && ok "once its notice is queued, stops count again (switch-off at 3)" || bad "bg done" "got:$res"
@@ -687,11 +687,11 @@ printf '%s\n' '{"type":"user","toolUseResult":{"stdout":"Command running in back
 # An interim notice ("is waiting on its own background work") is not the end; a SendMessage resume reopens a finished agent
 new_case; printf 'session=bg4\n' > "$A/on"; SID=bg4; TP="$C/bg4.jsonl"; : > "$TP"; launch w1
 printf '%s\n' '{"type":"queue-operation","operation":"enqueue","timestamp":"t","content":"<task-notification>\n<task-id>w1</task-id>\n<status>completed</status>\n<summary>Agent \"x\" is waiting on its own background work</summary>"}' >> "$TP"; bgspin 3
-[ "$res" = "N--" ] && [ "$(cat "$A/.idle")" = 0 ] && ok "an interim notice (agent waiting on its own background work) keeps the wait" || bad "bg interim" "got:$res"
+[ "$res" = "---" ] && [ "$(cat "$A/.idle")" = 0 ] && ok "an interim notice (agent waiting on its own background work) keeps the wait" || bad "bg interim" "got:$res"
 new_case; printf 'session=bg5\n' > "$A/on"; SID=bg5; TP="$C/bg5.jsonl"; : > "$TP"; launch w2
 printf '%s\n' '{"type":"queue-operation","operation":"enqueue","timestamp":"t","content":"<agent-message from=\"w2\">\nreport"}' >> "$TP"
 printf '%s\n' '{"type":"user","toolUseResult":{"success":true,"message":"Resuming agent w2","resumedAgentId":"w2"}}' >> "$TP"; bgspin 3
-[ "$res" = "N--" ] && ok "a finished agent resumed through SendMessage is waited for again" || bad "bg resume" "got:$res"
+[ "$res" = "---" ] && ok "a finished agent resumed through SendMessage is waited for again" || bad "bg resume" "got:$res"
 printf '%s\n' '{"type":"queue-operation","operation":"enqueue","timestamp":"t","content":"<task-notification>\n<task-id>w2</task-id>\n<status>completed</status>"}' >> "$TP"; bgspin 2
 [ "$res" = "NW" ] && ok "...until its next final notice" || bad "bg resume done" "got:$res"
 # Headless (claude -p, issue #24): the process exits after a let-through stop, so the stop is blocked with the
@@ -699,16 +699,21 @@ printf '%s\n' '{"type":"queue-operation","operation":"enqueue","timestamp":"t","
 fgspin() { res=""; for _ in $(seq 1 "$1"); do sleep 0.05; hook; case "$OUT" in '') res="${res}-" ;; *"session is headless"*) res="${res}H" ;; *spinning*) res="${res}X" ;; *"without progress"*) res="${res}W" ;; *) res="${res}N" ;; esac; done; }
 new_case; printf 'session=hl1\nuntil=%s\n' $((NOW + 7200)) > "$A/on"; SID=hl1; TP="$C/hl1.jsonl"; : > "$TP"; launch h1
 export CLAUDE_CODE_ENTRYPOINT=sdk-cli; fgspin 4; unset CLAUDE_CODE_ENTRYPOINT
-[ "$res" = "NHHX" ] && ! flag_on && ok "headless (CLAUDE_CODE_ENTRYPOINT=sdk-cli) + background agent: blocked with the foreground-wait reason, counted" || bad "headless bg wait" "got:$res"
+[ "$res" = "HHHX" ] && ! flag_on && ok "headless (CLAUDE_CODE_ENTRYPOINT=sdk-cli) + background agent: blocked with the foreground-wait reason, counted" || bad "headless bg wait" "got:$res"
 grep -q '"why":"fgwait"' "$A/flight.jsonl" && ok "the flight recorder marks those stops as foreground waits" || bad "headless flight" "$(tail -1 "$A/flight.jsonl" 2>/dev/null)"
 new_case; printf 'session=hl2\n' > "$A/on"; SID=hl2; TP="$C/hl2.jsonl"
 printf '%s\n' '{"type":"user","entrypoint":"sdk-cli","message":{"role":"user","content":"go"}}' > "$TP"; launch h2
 export CLAUDE_CODE_ENTRYPOINT=cli; fgspin 2; unset CLAUDE_CODE_ENTRYPOINT
-[ "$res" = "NH" ] && case "$OUT" in *"TaskOutput"*"$A/on"*) true ;; *) false ;; esac && ok "headless by the transcript's entrypoint (inherited cli variable): blocked, names the flag" || bad "headless transcript" "got:$res $OUT"
+[ "$res" = "HH" ] && case "$OUT" in *"TaskOutput"*"$A/on"*) true ;; *) false ;; esac && ok "headless by the transcript's entrypoint (inherited cli variable): blocked, names the flag" || bad "headless transcript" "got:$res $OUT"
 new_case; printf 'session=hl3\n' > "$A/on"; SID=hl3; TP="$C/hl3.jsonl"
 printf '%s\n' '{"type":"user","entrypoint":"cli","message":{"role":"user","content":"go"}}' > "$TP"; launch h3
 export CLAUDE_CODE_ENTRYPOINT=cli; fgspin 4; unset CLAUDE_CODE_ENTRYPOINT
-[ "$res" = "N---" ] && flag_on && ok "interactive (entrypoint cli): the wait is still let through, uncounted" || bad "interactive bg wait" "got:$res"
+[ "$res" = "----" ] && flag_on && ok "interactive (entrypoint cli): the wait is still let through, uncounted" || bad "interactive bg wait" "got:$res"
+# A stop right after progress (a log entry and a project change) while an agent runs is let through too, and resets
+# the count (14.12: the block only cost a turn that said "waiting").
+new_case; printf 'session=bg6\n' > "$A/on"; SID=bg6; TP="$C/bg6.jsonl"; : > "$TP"; echo 3 > "$A/.idle"; launch p1
+hook; sleep 1.1; echo "step" >> "$A/log.md"; echo "x" >> "$P/progress.txt"; hook
+[ -z "$OUT" ] && flag_on && [ "$(cat "$A/.idle")" = 0 ] && ok "progress while an agent runs: let through, the count is reset" || bad "bg progress" "out=$OUT idle=$(cat "$A/.idle" 2>/dev/null)"
 SID=""; TP=""
 
 echo "Stop hook: limits"

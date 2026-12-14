@@ -42,6 +42,10 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions follo
 
 ### Fixed
 
+- A stop right after progress (a log entry and a project change) while a background agent of the session was still
+  running was blocked: the session spent a turn, re-reading its whole context, only to say it was waiting. It is now let
+  through like a stop without progress (the agent's notice wakes the session), and the progress resets the count.
+  Headless sessions still get the foreground-wait block.
 - A pacing pause is visible: the status line shows "autopilot: pacing pause until HH:MM", and the phone server
   reports `paused_state: "paused-pace"` with `pace_resume` (epoch) next to `paused`; the phone app shows a "pacing
   until HH:MM" badge and a hint that a message sent meanwhile is answered at the wake-up. ADR 0006 no longer claims a
