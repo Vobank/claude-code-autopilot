@@ -16,7 +16,10 @@ lanes apply again, and the window rule above still applies.
 
 Only independent work with **disjoint file sets**: different repos or worktrees, translations, docs, reviews of separate
 parts, research. Never two writers on the same files. Work that needs another lane's result waits for it.
-Lanes editing the same repo each get their own worktree (`git worktree add`, branch per lane); you merge them one by one.
+Lanes editing the same repo each get their own worktree, branched from the run branch's HEAD
+(`git worktree add -b <lane> <path> HEAD`; give the lane its absolute path); you merge them one by one. Not the Agent
+tool's `isolation: "worktree"`: it branches from the default branch (origin's main), so a lane would build on code
+without this run's commits.
 Review lanes per dimension (security, tests, docs, performance) may run in parallel; they only read.
 
 ## Scout once
