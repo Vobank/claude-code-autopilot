@@ -95,6 +95,20 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions follo
   pauses: far ahead of pace the run gets the economy note only (no `.pace`), and an existing `.pace` does not hold.
 - Limit data stamped more than 5 minutes in the future (a clock change or a foreign file) counted as fresh forever in
   the Stop hook; it is now reported as stale, as `/autopilot:doctor` already did.
+- The doctor without Python 3 now decides from what is registered, as the start does: a hand-set status line (or fresh
+  limit data) plus a block cap gives no FAIL; a missing block cap alone is a warning; only an unregistered status line
+  with no limit data is a FAIL. The fix text no longer reads "fix: fix:", and the status-line fix without Python no
+  longer says "enable autopilot" (which cannot edit settings without it). `doctor --family` with Python 3.0-3.8 warns
+  only for remote, fresh-web and arms (they need 3.9; the start works), and shows `py -3` instead of `py`.
+- `install.sh --uninstall` and `install.ps1 --uninstall` of `autopilot` now apply the guarded status-line rule of
+  `references/uninstall.md`: autopilot's `statusLine` is restored from `hooks/autopilot-statusline-orig.sh` or removed
+  (only when its command runs `autopilot-statusline.sh`; `CLAUDE_CONFIG_DIR` honoured; `--dry-run` only reports; without
+  Python 3 the exact steps are printed). Uninstalling `autopilot-remote` also stops the running phone server through its
+  own `--stop`. The dry run says "Would remove" for the login autostart, and that message is now translated (ru, de, uk).
+  `install/README.md` lists exactly what uninstall changes.
+- `remote/launcher/autopilot-remote` also probes `py -3`, like the start and the doctor.
+- The guides' manual uninstall step 3 restores or removes the status line only when the current command is autopilot's;
+  the `uninstall.md` one-liner says "no statusLine" when there is none.
 
 ### Fixed
 

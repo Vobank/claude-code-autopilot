@@ -320,9 +320,53 @@ if [ -n "$PSH" ] && [ "$IT_WIN" = 1 ]; then
 fi
 unset STUB_LIST
 
-# the installer touches nothing outside claude plugin commands: no references to the config directory
-grep -q 'claude/settings\|\.claude\.json' "$REPO/install/install.sh" "$REPO/install/install.ps1" \
-  && bad "installer never touches Claude config files" "mentions settings" || ok "installer never touches Claude config files"
+# uninstalling autopilot also fixes the status line it registered in settings.json (the rule of references/uninstall.md):
+# ours is restored from the -orig file or removed, a foreign one and everything else stay as they are; --dry-run changes nothing.
+# CLAUDE_CONFIG_DIR points at a temporary config directory; the user's real one is never read.
+SLD="$IT/statusline"
+sl_seed() { # $1 = statusLine command (JSON text) or "" for none; $2 = orig file text or "" for none
+  rm -rf "$SLD"; mkdir -p "$SLD/cfg/hooks"
+  if [ -n "$1" ]; then printf '{\n  "model": "opus",\n  "statusLine": {\n    "type": "command",\n    "command": %s\n  },\n  "env": {\n    "A": "\xc3\xa9"\n  }\n}\n' "$1" > "$SLD/cfg/settings.json"
+  else printf '{\n  "model": "opus"\n}\n' > "$SLD/cfg/settings.json"; fi
+  [ -n "$2" ] && printf '%s' "$2" > "$SLD/cfg/hooks/autopilot-statusline-orig.sh"
+  cp "$SLD/cfg/settings.json" "$SLD/before.json"
+}
+sl_run() { # <flavour> <extra args...>
+  local fl="$1"; shift
+  export CLAUDE_CONFIG_DIR="$SLD/cfg" STUB_LIST='[{"id":"autopilot@vobank","scope":"user"}]'
+  it "$fl" --uninstall --yes --plugins autopilot "$@"
+  unset CLAUDE_CONFIG_DIR STUB_LIST
+}
+SL_OURS='"bash \"$HOME/.claude/hooks/autopilot-statusline.sh\""'
+for fl in $flavours; do
+  sl_seed "$SL_OURS" ""; sl_run "$fl"
+  printf '{\n  "model": "opus",\n  "env": {\n    "A": "\xc3\xa9"\n  }\n}\n' > "$SLD/want.json"
+  [ "$RC" = 0 ] && cmp -s "$SLD/cfg/settings.json" "$SLD/want.json" && has "autopilot's line removed"; tcase "$fl" "uninstall removes autopilot's status line and keeps the rest of settings.json as it was" $? "rc=$RC $OUT $(cat "$SLD/cfg/settings.json")"
+  sl_seed "$SL_OURS" 'bash "/x/my line.sh"'; sl_run "$fl"
+  printf '{\n  "model": "opus",\n  "statusLine": {\n    "type": "command",\n    "command": "bash \\"/x/my line.sh\\""\n  },\n  "env": {\n    "A": "\xc3\xa9"\n  }\n}\n' > "$SLD/want.json"
+  [ "$RC" = 0 ] && cmp -s "$SLD/cfg/settings.json" "$SLD/want.json" && has "your original line is back"; tcase "$fl" "uninstall restores the user's own status line from the -orig file" $? "rc=$RC $OUT $(cat "$SLD/cfg/settings.json")"
+  sl_seed '"bash /home/me/mine.sh"' 'bash "/x/other.sh"'; sl_run "$fl"
+  [ "$RC" = 0 ] && cmp -s "$SLD/cfg/settings.json" "$SLD/before.json" && ! has "Status line"; tcase "$fl" "a status line that is not autopilot's is left alone (even with an -orig file)" $? "rc=$RC $OUT"
+  sl_seed "$SL_OURS" 'bash "/x/my line.sh"'; sl_run "$fl" --dry-run
+  [ "$RC" = 0 ] && cmp -s "$SLD/cfg/settings.json" "$SLD/before.json" && has "Would put your original status line back"; tcase "$fl" "dry run reports the status line change and changes nothing" $? "rc=$RC $OUT"
+done
+sl_seed "$SL_OURS" ""; export CLAUDE_CONFIG_DIR="$SLD/cfg" STUB_LIST='[{"id":"arms@vobank"}]'; it sh --uninstall --yes --plugins arms; unset CLAUDE_CONFIG_DIR STUB_LIST
+cmp -s "$SLD/cfg/settings.json" "$SLD/before.json"; tcase sh "uninstalling another plugin leaves the status line alone" $? "$OUT"
+sl_seed '{"x":' ""; printf '{ broken' > "$SLD/cfg/settings.json"; cp "$SLD/cfg/settings.json" "$SLD/before.json"; sl_run sh
+[ "$RC" = 0 ] && cmp -s "$SLD/cfg/settings.json" "$SLD/before.json" && has "not valid JSON"; tcase sh "an unreadable settings.json is not touched" $? "rc=$RC $OUT"
+
+# uninstalling autopilot-remote stops the server it started, through the launcher's own --stop (found via installPath)
+SRV="$IT/srv"; rm -rf "$SRV"; mkdir -p "$SRV/plug/launcher"
+printf '#!/bin/sh\necho "launcher $*" >> "%s/calls.log"\n' "$SRV" > "$SRV/plug/launcher/autopilot-remote"
+printf '@bash "%%~dp0autopilot-remote" %%*\r\n' > "$SRV/plug/launcher/autopilot-remote.cmd"
+SRVP="$SRV/plug"; [ "$IT_WIN" = 1 ] && SRVP="$(cygpath -m "$SRV/plug")"
+: > "$SRV/calls.log"
+STUB_LIST="[{\"id\":\"autopilot-remote@vobank\",\"scope\":\"user\",\"installPath\":\"$SRVP\"}]" it sh --uninstall --dry-run --yes --plugins autopilot-remote
+[ "$RC" = 0 ] && [ ! -s "$SRV/calls.log" ] && has "autopilot-remote --stop"; tcase sh "dry run lists the server stop and runs nothing" $? "rc=$RC $OUT"
+STUB_LIST="[{\"id\":\"autopilot-remote@vobank\",\"scope\":\"user\",\"installPath\":\"$SRVP\"}]" it sh --uninstall --yes --plugins autopilot-remote
+grep -qx 'launcher --stop' "$SRV/calls.log"; tcase sh "uninstall stops the phone server with the launcher's --stop" $? "rc=$RC $OUT $(cat "$SRV/calls.log")"
+
+# the installer's only writes outside the claude commands: the autostart entries and autopilot's status line (settings.json)
 grep -Eq 'curl|wget|Invoke-WebRequest|Invoke-RestMethod|\birm\b|DownloadString' "$REPO/install/install.sh" "$REPO/install/install.ps1" \
   && bad "installer downloads nothing" "network call found" || ok "installer downloads nothing"
 [ "$(head -c 3 "$REPO/install/install.ps1")" = "$(printf '\357\273\277')" ] && ok "install.ps1 has a UTF-8 BOM (PowerShell 5.1)" || bad "install.ps1 BOM" "missing"

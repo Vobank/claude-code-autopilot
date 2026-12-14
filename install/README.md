@@ -80,7 +80,7 @@ no keyboard, so that one needs `--yes`; to choose interactively, download the fi
 | `--yes`, `-y` | Do not ask. Installs `--plugins`, or the Recommended preset when omitted |
 | `--plugins a,b,c` | Names from the table (also `all`, `recommended`; `name@vobank` is accepted) |
 | `--dry-run` | Print every command that would run and change nothing. Read-only queries (`claude --version`, `claude plugin list --json`, `claude plugin marketplace list --json`) still run so the plan is accurate |
-| `--uninstall` | Remove plugins instead (you choose among the installed ones; with `--yes`, `--plugins` is required). The marketplace stays |
+| `--uninstall` | Remove plugins instead (you choose among the installed ones; with `--yes`, `--plugins` is required). The marketplace stays. Besides the `claude plugin uninstall` commands it also: for `autopilot-remote`, stops the phone server through its own `--stop` and removes its login autostart entry; for `autopilot`, puts your original status line back in `settings.json` (from `hooks/autopilot-statusline-orig.sh`) or removes autopilot's, only when `statusLine.command` runs `autopilot-statusline.sh` (needs Python 3; without it the exact steps are printed). `--dry-run` lists these and changes nothing |
 | `--lang en\|ru\|de\|uk` | Language. Default: from the OS locale (English, Russian, German, Ukrainian), else English. `--help` is English only |
 | `--purge` | With `--uninstall`: also delete the plugins' saved data (default: kept) |
 | `--simple` | Numbered prompts instead of arrow keys; also reads answers from a pipe |
@@ -109,10 +109,17 @@ install.sh --uninstall --yes --plugins arms
 
 ## Safety
 
-- No admin rights, no system changes: the only commands that change anything are `claude plugin marketplace add|update`
-  and `claude plugin install|update|uninstall`. Everything else is a read-only probe (`--version`, `git --version`,
-  `python --version`, a file check for Windows Sandbox).
-- It never reads or writes files under `~/.claude`; Claude Code does that itself when you run its commands.
+- No admin rights, no system changes. Installing and updating change only what `claude plugin marketplace add|update` and
+  `claude plugin install|update` change. `--uninstall` also does the following, and only that, for the plugin you remove:
+  `autopilot-remote`: `<plugin>/launcher/autopilot-remote --stop` (the server's own stop, never a process name), then
+  `reg delete` of the `VobankAutopilotRemote` Run value (Windows), `launchctl unload -w` and `rm -f` of its LaunchAgent
+  (macOS), `systemctl --user disable` and `rm -f` of its unit or XDG autostart file (Linux), each only if the entry runs
+  `autopilot_remote.py`; `autopilot`: one edit of `settings.json` under `$CLAUDE_CONFIG_DIR` (default `~/.claude`) if
+  its `statusLine.command` runs `autopilot-statusline.sh`: restore it from `hooks/autopilot-statusline-orig.sh` if that
+  exists, else delete the `statusLine` key (the rest of the file is kept; a status line of your own is never touched).
+  Everything else is a read-only probe (`--version`, `git --version`, `python --version`, a file check for Windows
+  Sandbox).
+- Install and update never read or write files under `~/.claude`; Claude Code does that itself when you run its commands.
 - It downloads nothing and runs no remote code. (Plugins from `Vobank/fresh-web`, `Vobank/claude-arms` and `Vobank/vobank-wake` are fetched
   by Claude Code from GitHub, as with a manual install.)
 - An installed plugin is detected in any scope. New installs use Claude Code's default (`user`) scope; update and
