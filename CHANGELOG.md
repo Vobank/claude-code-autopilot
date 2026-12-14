@@ -69,6 +69,18 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions follo
   such, without advice to publish it. The doctor reads `deliver=` as delivery does and its ok line no longer
   promises a pull request. The push sends the exact commit that was checked.
 
+- Watchdog for a dead or silent run (#48). When a run's session dies without a word (the computer restarts, the
+  terminal is closed), its flag stays on and, until now, nothing told the user: hours later a new session in the same
+  project still found autopilot "on". `scripts/autopilot-watchdog.sh <project>` says `off`, `alive`, `silent` (quiet,
+  but in a wait the run recorded: the 5-hour-limit pause, or a task waiting for its user) or `dead`, with the owner
+  session, the age of its last activity and the way back: `claude --resume <id>` in the project folder to continue it,
+  or `/autopilot:stop` to end it. It uses the rule the stop skill, the doctor and the start already apply
+  (`stale_minutes`, default 30) and never deletes, resumes or stops anything. Shown where the user looks: the status
+  line of any other session in the project ("⚠ autopilot: left on", cached for a minute), `/autopilot:status`, the
+  doctor's orphaned-flag fix, the phone server's new `watch` field, the flag guard's denial in another session, and the
+  start (taking over a dead run is now said, and a refusal names the resume command). Reporting only: nothing a live
+  run is told or allowed changes, so it is on by default.
+
 ### Fixed
 
 - Stopping processes by name could kill the user's other programs: in the Arena an autopilot reviewer cleaned up with

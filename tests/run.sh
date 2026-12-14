@@ -834,7 +834,7 @@ rm "$H/.claude/autopilot.conf"
 line "{\"workspace\":{\"project_dir\":\"$P\"},\"rate_limits\":{\"five_hour\":{\"used_percentage\":7,\"resets_at\":$((NOW + 60))}}}"
 [ "$OUT" = "$ONI · 5h: 7%" ] && ok "marker while autopilot runs in the project (the left indicator only, no second marker)" || bad "autopilot marker" "output: $OUT"
 printf 'session=own-1
-' > "$A/on"
+' > "$A/on"; mkdir -p "$H/.claude/projects/p"; : > "$H/.claude/projects/p/own-1.jsonl"   # the owner's session is alive (tests/watchdog.sh: a dead one is marked)
 line "{\"session_id\":\"other-2\",\"workspace\":{\"project_dir\":\"$P\"},\"rate_limits\":{\"five_hour\":{\"used_percentage\":7,\"resets_at\":$((NOW + 60))}}}"
 [ "$OUT" = "5h: 7%" ] && ok "no marker in a session that does not own the run" || bad "foreign marker" "output: $OUT"
 line "{\"session_id\":\"own-1\",\"workspace\":{\"project_dir\":\"$P\"},\"rate_limits\":{\"five_hour\":{\"used_percentage\":7,\"resets_at\":$((NOW + 60))}}}"
@@ -4452,6 +4452,8 @@ grep -qi 'always waits\|before the final submit' docs/guide.md docs/guide.ru.md 
 . "$REPO/tests/start-intent.sh"
 # shellcheck source=tests/lessons.sh
 n_keep=$n; . "$REPO/tests/lessons.sh"; n=$n_keep   # lessons.sh reuses the variable n: keep the case counter, or later cases reuse (and inherit the stale files of) earlier case folders
+# shellcheck source=tests/watchdog.sh
+. "$REPO/tests/watchdog.sh"
 # shellcheck source=tests/start.sh
 . "$REPO/tests/start.sh"   # (n keeps counting: its case folders must not be reused by later cases)
 # shellcheck source=tests/sign.sh

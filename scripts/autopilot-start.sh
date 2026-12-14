@@ -406,8 +406,13 @@ if [ -f "$flag" ]; then
     if [ "$stale" = 0 ]; then
       refuse "another session owns the run here and stale_minutes=0 never takes a run over" "Another session is running autopilot in this project (stale_minutes=0 in autopilot.conf: never taken over). Stop it there, or delete .claude/autopilot/on if that session is gone, then say \"enable autopilot\" again."
     fi
+    resume=""; [ -n "$osid" ] && resume=" To continue it in its own session instead: claude --resume $osid (run in $root)."
     if [ "$alive" = 1 ] && [ "$takeover" = 0 ]; then
-      refuse "another session is running autopilot in this project" "Another session is running autopilot here (its files are not touched). If that session is closed (crashed, terminal closed), tell me and I will take the run over; otherwise stop it there first."
+      refuse "another session is running autopilot in this project" "Another session is running autopilot here (its files are not touched). If that session is closed (crashed, terminal closed), tell me and I will take the run over; otherwise stop it there first.$resume"
+    fi
+    # Taken over: say so, never silently (the other session wrote nothing for over stale_minutes: crashed, closed, rebooted)
+    if [ "$alive" = 0 ] && [ -n "$osid" ]; then
+      tell "the run of session $osid had been silent for over $stale min (crashed, closed or the computer restarted); this session takes it over."
     fi
     [ "$omode" = task ] && tell "the old task of the other session is left behind (its files stay); a project run starts"
   elif [ "$omode" = task ]; then
@@ -1090,6 +1095,10 @@ if [ -n "$pr" ] && [ -f "$pr/scripts/autopilot-statusline.sh" ]; then
   mkdir -p "$cfg/hooks" 2>/dev/null
   if ! cmp -s "$pr/scripts/autopilot-statusline.sh" "$cfg/hooks/autopilot-statusline.sh" 2>/dev/null; then
     cp -f "$pr/scripts/autopilot-statusline.sh" "$cfg/hooks/autopilot-statusline.sh" 2>/dev/null || tell "could not copy autopilot-statusline.sh to $cfg/hooks/"
+  fi
+  # the watchdog beside it: the status line marks another session's run whose session is gone (reporting only)
+  if [ -f "$pr/scripts/autopilot-watchdog.sh" ] && ! cmp -s "$pr/scripts/autopilot-watchdog.sh" "$cfg/hooks/autopilot-watchdog.sh" 2>/dev/null; then
+    cp -f "$pr/scripts/autopilot-watchdog.sh" "$cfg/hooks/autopilot-watchdog.sh" 2>/dev/null || :
   fi
   PY=""
   for c in python3 python; do if "$c" -c 'import json' >/dev/null 2>&1; then PY="$c"; break; fi; done

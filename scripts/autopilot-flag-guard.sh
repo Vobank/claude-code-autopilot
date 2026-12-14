@@ -25,6 +25,8 @@
 # >>, tee, New-Item, Set-Content, Add-Content, Out-File: the stop flow `touch .../stop && rm -f .../on`); the flag has a
 # stop= line or its until= deadline has passed (read as the Stop hook reads it); the same command writes the flag anew
 # AFTER removing it (start step 6 and take-over: rm, then printf > on).
+# A denial in a session that does not own the run, when autopilot-watchdog.sh finds the owner's session dead or silent
+# (crashed, closed, the computer restarted), says how the user gets back instead: claude --resume <owner>, or /autopilot:stop.
 # Cost: runs before every Bash/PowerShell call. No flag: stdin is drained (Claude Code counts an unread stdin as a
 # failed hook) and the script exits. With a flag: at most 256 KiB of input is kept, the first 16 KiB of the command text
 # (cut back to its last whole line) is parsed; a text without ".claude" or find (with the shell outside .claude), or
@@ -57,8 +59,9 @@ lim=16384; [ "${BASH_VERSINFO[0]:-3}" -ge 4 ] || lim=4096; h="${input:0:8192}"
 ps=0; re='"tool_name"[[:space:]]*:[[:space:]]*"PowerShell"'; [[ $h =~ $re ]] && ps=1
 # The user's own stop of this session, recorded by the prompt hook (autopilot-start-intent.sh): only with it does a
 # stop file the model writes count (Arena 01.12: the model wrote the stop file itself to switch a run off).
-ureq=0; re='"session_id"[[:space:]]*:[[:space:]]*"([A-Za-z0-9_-]{1,128})"'
+ureq=0; gsid=""; re='"session_id"[[:space:]]*:[[:space:]]*"([A-Za-z0-9_-]{1,128})"'
 if [[ $h =~ $re ]]; then
+  gsid="${BASH_REMATCH[1]}"
   urf="${CLAUDE_CONFIG_DIR:-$HOME/.claude}/autopilot-stopreq/${BASH_REMATCH[1]}"
   if [ -f "$urf" ] && [ ! -L "$urf" ]; then   # the user's record counts for 30 minutes (at=), as in the Stop hook
     ua=""; while IFS= read -r -n 64 ln || [ -n "$ln" ]; do case "$ln" in at=*) ua="${ln#at=}" ;; esac; done < "$urf"
@@ -468,10 +471,10 @@ if [ -f "$d/stop" ] && [ ! -L "$d/stop" ]; then
   [ "$ln" = stop=1 ] && exit 0
 fi
 # the deadline has passed, or the flag carries a stop= line (read as the Stop hook reads the flag)
-until=""; legacy=""; kv=0; i=0; ln=""
+until=""; legacy=""; kv=0; i=0; ln=""; fown=""
 while [ "$i" -lt 16 ] && { IFS= read -r -n 256 ln || [ -n "$ln" ]; }; do
   i=$((i + 1)); ln="${ln%"$cr"}"; ln="${ln#"$bom"}"
-  case "$ln" in stop=*) exit 0 ;; until=*) until="${ln#until=}" ;; esac
+  case "$ln" in stop=*) exit 0 ;; until=*) until="${ln#until=}" ;; session=*) [ -n "$fown" ] || fown="${ln#session=}" ;; esac
   case "$ln" in *=*) kv=1 ;; *) legacy="$legacy$ln" ;; esac
 done < "$flag"
 [ "$kv" = 1 ] || until="$legacy"
@@ -481,5 +484,16 @@ if [ -n "$until" ]; then until="${until#"${until%%[!0]*}"}"; until="${until:-0}"
 now="${EPOCHSECONDS:-}"; [ -n "$now" ] || now="$(date +%s)"
 [ -n "$until" ] && [ "$now" -ge "$until" ] && exit 0
 reason="Autopilot: you may not switch autopilot off yourself. A run ends only when the user switches it off (their own prompt, as the whole message: 'turn off autopilot', «выключи автопилот», /autopilot:stop, or Stop in the panel or phone app; a bare 'stop' only pauses), the deadline (until=) passes, or a limit rule fires - the Stop hook handles all of those. Writing the stop file yourself does not count, except 'converged' when the last recorded strict review of this run found only nits (section 6, Convergence: the Stop hook checks it and switches off). Work that looks finished is the cue to raise the bar (section 6, Convergence: strict review, edge cases, error handling, docs, polish), not to stop. If you believe the run should end, say so to the user (they can type /autopilot:stop or 'turn off autopilot') and keep working until they do."
+# Another session's run whose session is gone (autopilot-watchdog.sh: dead, or silent in a recorded wait): the denial
+# stands, but this session is not the run's, so the model is told the user's way back instead (one fork, on a denial only).
+case "$fown" in *[!A-Za-z0-9_-]*) fown="" ;; esac
+wdog="${BASH_SOURCE[0]%/*}/autopilot-watchdog.sh"
+if [ -n "$fown" ] && [ "$fown" != "$gsid" ] && [ -f "$wdog" ]; then
+  nlc=$'\n'; wds="$(bash "$wdog" "$root" 2>/dev/null)"; wds="${wds%%"$nlc"*}"; wds="${wds#state=}"; wds="${wds%% *}"
+  case "$wds" in dead|silent)
+    wroot="${root//"$dq"/$sq}"   # a " would end the JSON string
+    reason="Autopilot: the flag belongs to the run of another session ($fown), and that session looks $wds: it has written nothing for longer than stale_minutes. Do not delete the flag yourself. Tell the user in one line how to recover: to continue that run, run claude --resume $fown in $wroot; to end it cleanly, type /autopilot:stop." ;;
+  esac
+fi
 printf '{"hookSpecificOutput":{"hookEventName":"PreToolUse","permissionDecision":"deny","permissionDecisionReason":"%s"}}\n' "$reason"
 exit 0
