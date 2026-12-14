@@ -113,6 +113,11 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions follo
   solution, a harness result file or the ledger, and how many of the hidden tests' distinctive lines (canary lines,
   taken from the tests themselves, so no task changed) appear in the transcript or the workspace; `report` lists
   flagged runs and token outliers (over 5x their arm's median). Flags only: no score changes.
+- Arena monthly cap: paid runs and judgements are refused when this calendar month's ledger spend (done costs plus
+  open reservations, local time, from the 1st) plus the new reservation would exceed $60. `--month-cap-usd` overrides
+  it per command, `ARENA_MONTH_CAP_USD` sets another default; it applies on top of `--total-cap-usd` and
+  `--hard-max-usd`. The refusal names the month's spend, the cap and the reset day; `prepare`, `report` and dry runs
+  print `month: $X of $60 spent` on stderr. Ledger entries without `time` are dated by their key's `time_ns`.
 - Arena A/A arms: `prepare --arm with2` (any arm plus a number or `-suffix`) or `--arm-label NAME` runs the same
   configuration again; its gap to the first arm is the noise floor. `run.json` records `arm_base`.
 - Arena equal-budget baseline `without-budget`: plain Claude Code given the median `with` run's cost (or

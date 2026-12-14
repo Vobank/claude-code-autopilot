@@ -2,7 +2,7 @@
 Never runs `claude`."""
 import io, json, os, shutil, subprocess, sys, tempfile, threading, time, unittest
 from unittest import mock
-from contextlib import redirect_stdout
+from contextlib import redirect_stderr, redirect_stdout
 
 REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(REPO, "tools"))
@@ -1622,7 +1622,8 @@ class BudgetArmTests(unittest.TestCase):
         self.assertEqual(self.calls, [])
         lines = []
         self.assertIsNone(arena.run(rd, model="sonnet", out=lines.append))
-        self.assertIn("without-budget: budget $1.0", lines[-1])
+        self.assertTrue(any("without-budget: budget $1.0" in ln for ln in lines), lines)
+        self.assertTrue(lines[-1].startswith("month: $"), lines)
         self.assertEqual(self.calls, [])
 
     def test_report_compares_it(self):
@@ -1815,3 +1816,124 @@ class JudgeHardeningTests(unittest.TestCase):
         self.assertEqual(rec["scores"]["tests"], 7)
         self.assertAlmostEqual(rec["cost_usd"], 0.35)
         self.assertIsNone(arena.aggregate_judgements([{"error": "x"}]))
+
+class MonthlyCapTests(unittest.TestCase):
+    """The monthly Arena budget (local calendar month, from the 1st), on a test ledger only."""
+    def setUp(self):
+        self.root = tempfile.mkdtemp(prefix="arena-test-")
+        self.addCleanup(shutil.rmtree, self.root, True)
+        self.ledger = os.path.join(self.root + "-ledger", "ledger.json")
+        self.addCleanup(shutil.rmtree, self.root + "-ledger", True)
+        env = {"ARENA_LEDGER": self.ledger, "ARENA_TEST": "1", "ANTHROPIC_API_KEY": "test-key"}
+        pa = mock.patch.dict(os.environ, env)
+        pa.start()
+        self.addCleanup(pa.stop)
+        os.environ.pop("ARENA_MONTH_CAP_USD", None)
+        self.fake = FakeClaude()
+        for target, new in (("find_claude", lambda: "claude"), ("_run_tree", self.fake),
+                            ("_run_watched", watched_via_run_tree)):
+            pa = mock.patch.object(arena, target, new)
+            pa.start()
+            self.addCleanup(pa.stop)
+
+    @staticmethod
+    def local(y, mo, d, h=0, mi=0, s=0):
+        return time.mktime((y, mo, d, h, mi, s, 0, 0, -1))
+
+    def ledger_with(self, runs):
+        arena._write_ledger({"runs": runs, "roots": []})
+
+    def test_cap_value_flag_env_default(self):
+        self.assertEqual(arena.month_cap(), 60.0)
+        with mock.patch.dict(os.environ, {"ARENA_MONTH_CAP_USD": "80"}):
+            self.assertEqual(arena.month_cap(), 80.0)
+            self.assertEqual(arena.month_cap(100), 100.0)        # the flag wins over the env and the default
+        for bad in (0, -1, float("nan"), 501):
+            with self.assertRaises(arena.ArenaError):
+                arena.month_cap(bad)
+        with mock.patch.dict(os.environ, {"ARENA_MONTH_CAP_USD": "lots"}):
+            with self.assertRaises(arena.ArenaError):
+                arena.month_cap()
+
+    def test_month_boundary(self):
+        nov_end, dec_start = self.local(2026, 11, 30, 23, 59, 59), self.local(2026, 12, 1, 0, 0, 0)
+        led = {"runs": {"a#%d" % int(nov_end * 1e9): {"status": "done", "cost_usd": 50.0},
+                        "b#%d" % int(dec_start * 1e9): {"status": "done", "cost_usd": 7.0}}}
+        self.assertEqual(arena.month_spend(led, now=self.local(2026, 12, 14, 12))[:2], (7.0, (2026, 12)))
+        self.assertEqual(arena.month_spend(led, now=self.local(2026, 11, 30, 23, 59, 59))[0], 50.0)
+        self.assertEqual(arena.month_spend(led, now=self.local(2027, 1, 1, 0, 0, 1))[:2], (0.0, (2027, 1)))
+        self.assertEqual(arena._month_reset((2026, 12)), "2027-01-01")
+        self.assertEqual(arena._month_reset((2026, 11)), "2026-12-01")
+
+    def test_reservations_count_and_time_wins_over_the_key(self):
+        now, last_month = self.local(2026, 12, 14, 9), self.local(2026, 11, 20)
+        led = {"runs": {
+            "r#%d" % int(now * 1e9): {"status": "reserved", "reserved_usd": 3.0, "time": int(now)},
+            "old#%d" % int(last_month * 1e9): {"status": "reserved", "reserved_usd": 3.0, "time": int(last_month)},
+            # the key says November, `time` says December: `time` decides
+            "moved#%d" % int(last_month * 1e9): {"status": "done", "cost_usd": 2.0, "time": int(now)}}}
+        self.assertEqual(arena.month_spend(led, now=now), (5.0, (2026, 12), 0))
+
+    def test_old_entries_without_time(self):
+        now = self.local(2026, 12, 14, 9)
+        led = {"runs": {
+            "md2html-with-1#%d" % int(self.local(2026, 12, 2) * 1e9): {"status": "done", "cost_usd": 1.5, "root": "x"},
+            "md2html-with-2#%d" % int(self.local(2026, 11, 2) * 1e9): {"status": "done", "cost_usd": 9.0, "root": "x"},
+            "rebuilt-by-hand#1": {"status": "done", "cost_usd": 0.5}}}          # undated: counted, to be safe
+        self.assertEqual(arena.month_spend(led, now=now), (2.0, (2026, 12), 1))
+        led["runs"]["broken#%d" % int(now * 1e9)] = {"status": "unknown"}
+        with self.assertRaises(arena.ArenaError):
+            arena.month_spend(led, now=now)
+
+    def test_refusal_at_the_cap(self):
+        t = time.time_ns()
+        self.ledger_with({"earlier#%d" % t: {"status": "done", "cost_usd": 57.5, "root": "elsewhere"}})
+        (rd,) = arena.prepare("todo-cli", "without", self.root)
+        rec = arena.run(rd, model="m", accept_cost=True, dry_run=False, out=lambda *_: None, total_cap_usd=100,
+                        hard_max_usd=200, max_budget_usd=2.5)   # 57.5 + 2.5 = 60: exactly at the cap is allowed
+        self.assertEqual(len(self.fake.calls), 1)
+        self.assertEqual(rec["cost_usd"], 1.0)                 # month: 58.5
+        (rd,) = arena.prepare("todo-cli", "without", self.root)
+        with self.assertRaises(arena.ArenaError) as e:
+            arena.run(rd, model="m", accept_cost=True, dry_run=False, out=lambda *_: None, total_cap_usd=100,
+                      hard_max_usd=200, max_budget_usd=2.5)
+        msg = str(e.exception)
+        for part in ("monthly cap reached", "$58.50", "$60 monthly cap", "resets on", "--month-cap-usd"):
+            self.assertIn(part, msg)
+        self.assertEqual(len(self.fake.calls), 1)               # refused before claude started
+        self.assertEqual(sum(1 for r in arena.read_ledger()["runs"].values() if r["status"] == "reserved"), 0)
+        # the flag overrides the default, per command (the CLI too)
+        rec = arena.run(rd, model="m", accept_cost=True, dry_run=False, out=lambda *_: None, total_cap_usd=100,
+                        hard_max_usd=200, max_budget_usd=2.5, month_cap_usd=70)
+        self.assertEqual(len(self.fake.calls), 2)
+        (rd,) = arena.prepare("todo-cli", "without", self.root)
+        with redirect_stdout(io.StringIO()), redirect_stderr(io.StringIO()) as err:
+            self.assertEqual(arena.main(["run", rd, "--model", "m", "--i-accept-cost", "--total-cap-usd", "100",
+                                         "--hard-max-usd", "200"]), 1)
+            self.assertIn("monthly cap reached", err.getvalue())
+            self.assertEqual(arena.main(["run", rd, "--model", "m", "--i-accept-cost", "--total-cap-usd", "100",
+                                         "--hard-max-usd", "200", "--month-cap-usd", "70"]), 0)
+        self.assertEqual(len(self.fake.calls), 3)
+
+    def test_judge_is_capped_too(self):
+        self.ledger_with({"earlier#%d" % time.time_ns(): {"status": "done", "cost_usd": 59.9, "root": "elsewhere"}})
+        (rd,) = arena.prepare("todo-cli", "with", self.root)
+        with mock.patch.object(arena, "check_clean_cwd", lambda *a: []):
+            with self.assertRaisesRegex(arena.ArenaError, "monthly cap reached"):
+                arena.judge(rd, model="sonnet", accept_cost=True, dry_run=False, out=lambda *_: None,
+                            total_cap_usd=100, hard_max_usd=200)
+        self.assertEqual(self.fake.calls, [])
+
+    def test_prepare_and_report_print_the_month_line(self):
+        self.ledger_with({"earlier#%d" % time.time_ns(): {"status": "done", "cost_usd": 12.345, "root": "x"}})
+        with redirect_stdout(io.StringIO()) as out, redirect_stderr(io.StringIO()) as err:
+            arena.main(["prepare", "todo-cli", "--arm", "with", "--root", self.root])
+        self.assertTrue(out.getvalue().strip().endswith("todo-cli-with-1"))     # stdout: run directories only
+        self.assertIn("month: $12.35 of $60 spent", err.getvalue())
+        with redirect_stdout(io.StringIO()) as out, redirect_stderr(io.StringIO()) as err:
+            arena.main(["report", "--root", self.root, "--json", "--month-cap-usd", "75"])
+        json.loads(out.getvalue())                                              # --json stays clean
+        self.assertIn("month: $12.35 of $75 spent", err.getvalue())
+        self.assertIn("resets", err.getvalue())
+        self.ledger_with({"broken#%d" % time.time_ns(): {"status": "unknown"}})
+        self.assertIn("month: spend unknown", arena.month_line())

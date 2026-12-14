@@ -141,6 +141,15 @@ can read the token.
 - Before each paid run the budget `min(--max-budget-usd, cap - spent)` (default per run 3) is reserved in the
   ledger and always passed to `claude --max-budget-usd`; in-flight runs count as their reserved budget, so
   parallel processes cannot overshoot the cap together. A run is refused at the cap.
+- **Monthly cap** (default $60 per calendar month, local time, counted from the 1st), on top of `--total-cap-usd` and
+  `--hard-max-usd`. This month's spend is the ledger's done costs plus its open reservations whose time falls in the
+  current month (the entry's `time`, else the `time_ns` its key ends with; an entry with neither, such as a
+  hand-rebuilt `<run>#1`, is counted in the current month, to be safe). A run or judgement whose reservation would take
+  the month above the cap is refused before `claude` starts; the message gives the month's spend, the cap and the day
+  it resets. `--month-cap-usd X` on `run` or `judge` overrides it for that command; `ARENA_MONTH_CAP_USD` sets
+  another default (the flag still wins). Stale reservations of crashed runs count until fixed by hand. `prepare`,
+  `report` and every dry run print one line on stderr, so `--json`, `--markdown` and the run-directory list stay
+  clean: `month: $X of $60 spent (YYYY-MM, resets YYYY-MM-01 local time)`.
 - Unknown cost = stop: if a result has no parsable, finite, non-negative `total_cost_usd`, or an earlier
   run's cost is missing, the batch stops and nothing more is started until you check the billing page and
   fix the ledger by hand. A crashed run leaves its reservation in the ledger (counted, conservative). Limit: deleting the whole `autopilot-arena` folder (ledger and marker), the roots index and all run roots is indistinguishable from a first-ever run and resets the guard to $0 - the guard protects against mistakes, not against wiping it; your billing page is the ground truth.
