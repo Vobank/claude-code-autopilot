@@ -6,6 +6,16 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions follo
 
 ### Added
 
+- The re-anchor hook works the same under `claude -p` (tested with `CLAUDE_CODE_ENTRYPOINT=sdk-cli`: a compact or a
+  resume re-anchors the owner session, a non-owner or a missing run stays silent) and confirms delivery: on each
+  injection it leaves `.claude/autopilot/.anchored` (time and source) and one `{"ev":"anchor","source":...}` line in
+  `flight.jsonl`, so Arena can count anchors; `.anchored` is a known state file of the start script, `tools/replay.py`
+  skips the line (#40).
+- Hook output size audit (#49): `tests/hook-sizes.sh` measures the worst case of every hook that injects text (the
+  Stop hook's continue and switch-off reasons, SessionStart, the start-intent messages; StopFailure prints nothing and
+  no hook injects the review packet) against a 9,000-character budget, under the 10,000-character per-string cap of
+  Claude Code's hooks docs (over it the model sees only a file path and the first 2,000 characters).
+
 - A "Not verified yet" section in the run log (`Не проверено` in a Russian log): a Done entry that skipped a check (a
   platform not run, a live path only read, a test on a stale snapshot) adds one line there with what, why not
   checked and how to check it, and the round that verifies it deletes the line. The review packet carries the open
@@ -61,6 +71,13 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions follo
 
 ### Fixed
 
+- The Stop hook's reasons could pass Claude Code's 10,000-character hook-output cap (over it the model sees only a
+  file path and the first 2,000 characters): phone messages were taken up to 12,000 characters per stop and 48,000 at a
+  switch-off, a kept switch-off reason was repeated up to 128 KB. Now phone messages go in whole up to 4,500 (6,000 at a
+  switch-off) characters, the rest waits or is reported as not delivered as before; the notes at the end of a continue
+  reason are added by rank (worktree, convergence, signing, limits, daily budget, burn, pacing, churn), whole, until the
+  next one would not fit under 9,000 characters, and the reason says how many were left out; a repeated switch-off reason
+  is cut at 9,216 characters. Typical reasons are unchanged (#49).
 - A scheduler fire (CronCreate, `/loop`, a wake-up) lifted the pause the user had asked for, autopilot's own pacing
   wake-up included. Only the user's own prompt lifts it now.
 - The user's stop request (`<config>/autopilot-stopreq/<session>`), from review 35:

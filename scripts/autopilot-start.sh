@@ -447,7 +447,7 @@ if ! known_project; then
   for f in "$d"/* "$d"/.[!.]* "$d"/..?*; do
     { [ -e "$f" ] || [ -L "$f" ]; } || continue
     [ -L "$f" ] || case "${f##*/}" in
-      .startlock|task.md|task-*|.task-*|.stamp|.idle|.progress|.paused|.pace|..pace.*|api-error|.api-error.*|.churn|.bgwait|.flight|stop|paused-user|flight.jsonl|flight.*.jsonl|.offnote*|.claim.lock|.on.*) continue ;;
+      .startlock|task.md|task-*|.task-*|.stamp|.idle|.progress|.paused|.pace|..pace.*|api-error|.api-error.*|.anchored|.anchored.*|.churn|.bgwait|.flight|stop|paused-user|flight.jsonl|flight.*.jsonl|.offnote*|.claim.lock|.on.*) continue ;;
       on) [ -n "$ownflag" ] && continue ;;
     esac
     [ "${f##*/}" = .startlock ] && continue
@@ -1139,7 +1139,7 @@ fi
 [ "$cap_set" = 1 ] && tell "this first run may end after about 8 rounds (the block cap takes effect in new sessions); resume with claude --continue"
 
 # ---- 6. the flag, LAST ----
-for f in .stamp .idle .progress .paused .pace .bgwait api-error stop; do rm -f "$d/$f"; done
+for f in .stamp .idle .progress .paused .pace .bgwait .anchored api-error stop; do rm -f "$d/$f"; done
 [ "$unlocked" = 1 ] && { rm -f "$d/unlocked"; : > "$d/unlocked"; } || rm -f "$d/unlocked"
 flag6="${nonce: -6}"
 rm -f "$flag"

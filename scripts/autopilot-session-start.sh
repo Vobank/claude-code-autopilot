@@ -18,9 +18,16 @@
 #         Silent otherwise: another session's run, no flag, a task flag (task mode has no log), foreign state (a
 #         .claude/autopilot reached through a link, a linked flag or log, or a state folder git tracks: it came with the
 #         repository), a missing log.
+# Writes: only when it injects: the marker .claude/autopilot/.anchored ("at=<epoch>", "source=<compact|resume>"; a temp file
+#         and one mv, never through a link) and one flight line {"v":1,"t":…,"ev":"anchor","source":…} (as the StopFailure
+#         hook writes its line; never through a link). The Stop hook ignores both: they let Arena and replay.py count the
+#         anchors that were delivered. Nothing is claimed or written for a non-owner, a task flag or foreign state.
+# Headless: the hook reads only stdin and the project folder, so `claude -p` (CLAUDE_CODE_ENTRYPOINT=sdk-cli) needs no
+#         special case: a long -p run compacts like an interactive one and gets the same text. A -p --resume says
+#         "a resume", which is true there too. The output is JSON on stdout only, nothing on stderr, no prompt, no stall.
 # Reads:  the flag, log.md, run and worktree in <project>/.claude/autopilot (bounded, never through a link), the run's
 #         worktree's .git and gitdir files (wtvalid), git ls-files for the tracked check, and — only for an unowned
-#         flag — the run record and this session's transcript. Never writes anything, never blocks, always exits 0.
+#         flag — the run record and this session's transcript. Never blocks, always exits 0.
 # Speed:  no fork unless this session owns the run; then one git call (plus awk and grep for an unowned flag). Builtins
 #         read the log (at most 1 500 reads of 1 024 bytes). Bash 3.2+, GNU and BSD userlands, Git Bash on Windows.
 LC_ALL=C
@@ -283,6 +290,17 @@ if [ -n "$nxt" ]; then txt="$txt${nl}Next plan item: $nxt"; else txt="$txt${nl}P
 sk="the autopilot skill"; [ -n "${CLAUDE_PLUGIN_ROOT:-}" ] && { sq "${CLAUDE_PLUGIN_ROOT}/skills/autopilot/SKILL.md"; sk="the autopilot skill ($R)"; }
 txt="$txt${nl}Before any new work: re-open $sk, read .claude/autopilot/log.md in full, and run the quality gates of its Quality gates section (baseline check: fix what fails first)."
 cut_ "$txt" 2000; txt="$R"
+
+# Delivery marker and flight line (best effort, never through a link; a failed write changes nothing).
+now="${EPOCHSECONDS:-}"; [ -n "$now" ] || now="$(date +%s 2>/dev/null)"
+case "$now" in ''|*[!0-9]*) now=0 ;; esac
+am="$d/.anchored"; at="$d/.anchored.$$"; fl="$d/flight.jsonl"
+if [ ! -L "$am" ] && [ ! -d "$am" ]; then
+  { printf 'at=%s\nsource=%s\n' "$now" "$src" > "$at" && mv -f "$at" "$am"; } 2>/dev/null || rm -f "$at" 2>/dev/null
+fi
+if [ ! -L "$fl" ] && [ ! -d "$fl" ]; then
+  printf '{"v":1,"t":%s,"ev":"anchor","source":"%s"}\n' "$now" "$src" >> "$fl" 2>/dev/null
+fi
 
 # JSON, without forks: backslash and quote escaped, newlines as \n, other control characters as spaces.
 s="${txt//\\/\\\\}"; s="${s//\"/\\\"}"; s="${s//$nl/\\n}"; s="${s//[[:cntrl:]]/ }"

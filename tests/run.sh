@@ -383,7 +383,7 @@ hook; case "$OUT" in *"MESSAGE FROM THE USER"*) bad "phone message" "delivered t
 long="$(head -c 1990 /dev/zero | tr '\0' 'w')"
 for i in $(seq 10 29); do printf '2026-11-22 00:%s · m%s %s\n' "$i" "$i" "$long" > "$IB/000000000000000000$i-cccc.msg"; done
 got=""; rounds=0
-while ls "$IB" | grep -q '\.msg$' && [ "$rounds" -lt 10 ]; do
+while ls "$IB" | grep -q '\.msg$' && [ "$rounds" -lt 12 ]; do
   rounds=$((rounds + 1)); ACTIVE=true hook; json_ok "$OUT" || bad "queue JSON" "$OUT"
   for i in $(seq 10 29); do case "$OUT" in *" m$i $long"*) got="$got $i" ;; esac; done
 done
@@ -456,16 +456,19 @@ expect "redelivered .sent, then the deadline: switched off" off "deadline has pa
 case "$OUT" in *"sent again"*redeliver-me*) ok "the dated .sent is delivered again with the off reason" ;; *) bad ".sent before off" "$OUT" ;; esac
 [ -f "$A/.offnote" ] && grep -q "deadline has passed" "$A/.offnote" \
   && ok "regression: a dated .sent leaves the state folder variable intact (the off reason is kept in .claude/autopilot/.offnote)" || bad ".sent clobbers \$d" "$(ls -a "$A")"
-# Messages deferred by the per-stop budget when the run switches off are handed over now, not dropped later.
+# Messages deferred by the per-stop budget when the run switches off are handed over now, not dropped later: as many
+# whole ones as fit the switch-off budget (6000 characters: the whole reason stays under Claude Code's 10,000-character
+# hook-output cap, issue #49), the rest reported as not delivered.
 new_case; printf 'session=lo-1\n' > "$A/on"; IB="$H/.claude/autopilot-remote/inbox/lo-1"; mkdir -p "$IB"
 for i in 1 2 3 4 5 6 7 8; do printf 'm%s %s\n' "$i" "$long" > "$IB/0000000000000000000$i-a.msg"; done
 printf 'stop=1\n' > "$A/stop"; SID=lo-1; hook; expect "switch-off with deferred phone messages" off "Stop was requested"
 got=""; for i in 1 2 3 4 5 6 7 8; do case "$OUT" in *" m$i $long"*) got="$got$i" ;; esac; done
-case "$OUT" in *"arrive at the next stop"*|*"NOT delivered"*) bad "leftover messages at switch-off" "promised or dropped: $(printf '%s' "$OUT" | grep -o '([0-9]* more message[^)]*)')" ;;
-  *) [ "$got" = 12345678 ] && ok "switch-off: all 8 waiting phone messages are in the off reason" || bad "leftover messages at switch-off" "got: $got" ;; esac
+case "$OUT" in *"arrive at the next stop"*) bad "leftover messages at switch-off" "promised for a next stop that never comes" ;;
+  *"(5 more message(s) from the phone were NOT delivered, because autopilot is now off: tell the user"*) [ "$got" = 123 ] && ok "switch-off: the 3 messages that fit the budget are in the off reason, the other 5 reported as not delivered" || bad "leftover messages at switch-off" "got: $got" ;;
+  *) bad "leftover messages at switch-off" "got: $got; $(printf '%s' "$OUT" | grep -o '([0-9]* more message[^)]*)')" ;; esac
 json_ok "$OUT" || bad "switch-off with messages: JSON" "$OUT"
-grep -q " m8 $long" "$A/.offnote" && ok "the kept off reason carries them too (repeated if dropped)" || bad "offnote with leftovers" "m8 missing"
-# More than even the generous budget: the rest is reported as not delivered, never silently dropped.
+grep -q " m3 $long" "$A/.offnote" && ok "the kept off reason carries them too (repeated if dropped)" || bad "offnote with leftovers" "m3 missing"
+# More than the budget: the rest is reported as not delivered, never silently dropped.
 new_case; printf 'session=lo-2\n' > "$A/on"; IB="$H/.claude/autopilot-remote/inbox/lo-2"; mkdir -p "$IB"
 for i in $(seq 10 39); do printf 'm%s %s\n' "$i" "$long" > "$IB/000000000000000000$i-a.msg"; done
 printf 'stop=1\n' > "$A/stop"; SID=lo-2; hook
@@ -533,7 +536,7 @@ printf 'session=planted\nat=99999999999\nanything\n' > "$A/.offnote"; hook
 printf 'session=pl-1\nat=%s\nyour own reason\n' $((NOW + 3600)) > "$A/.offnote"; hook
 [ ! -e "$A/.offnote" ] && expect "own .offnote dated in the future: dropped, not repeated" release || bad "own future .offnote" "kept"
 printf 'session=pl-1\nat=%s\n%s\n' "$NOW" "$(head -c 300000 /dev/zero | tr '\0' 'c')" > "$A/.offnote"; hook
-[ ${#OUT} -lt 140000 ] && [ ! -e "$A/.offnote" ] && expect "own oversized reason: repeated, cut to a cap" off "AUTOPILOT IS OFF. Repeated" \
+[ ${#OUT} -lt 10000 ] && [ ! -e "$A/.offnote" ] && expect "own oversized reason: repeated, cut to a cap" off "AUTOPILOT IS OFF. Repeated" \
   || bad "oversized own .offnote" "reason ${#OUT} chars"
 printf 'session=pl-1\nat=%s\nline one\nline two\n' "$NOW" > "$C/note"
 if mklink "$C/note" "$A/.offnote"; then
@@ -4726,6 +4729,8 @@ n_keep=$n; . "$REPO/tests/lessons.sh"; n=$n_keep   # lessons.sh reuses the varia
 . "$REPO/tests/stop-failure.sh"
 # shellcheck source=tests/session-start.sh
 . "$REPO/tests/session-start.sh"
+# shellcheck source=tests/hook-sizes.sh
+. "$REPO/tests/hook-sizes.sh"
 # shellcheck source=tests/sign.sh
 . "$REPO/tests/sign.sh"
 
