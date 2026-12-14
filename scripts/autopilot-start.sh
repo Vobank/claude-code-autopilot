@@ -99,7 +99,7 @@ confcat() {   # confcat [config folder, default $cfgdir] [autopilot.conf path, d
   local cd="${1:-$cfgdir}" ln k val h t sec=0 last="" ki=-1 ind=0 have=" " size=0 out="" cr=$'\r' bom=$'\xef\xbb\xbf' nl=$'\n'
   local f="${2:-$cd/autopilot.conf}" v="$cd/vobank.conf" limits=0 LC_ALL=C
   local up=ABCDEFGHIJKLMNOPQRSTUVWXYZ lo=abcdefghijklmnopqrstuvwxyz
-  local known=" five_hour_limit weekly_limit weekly_free_days idle_limit stale_minutes lang isolation flight_recorder daily_budget five_hour_action schedule taint lanes sign deliver "
+  local known=" five_hour_limit weekly_limit weekly_free_days idle_limit stale_minutes lang isolation flight_recorder daily_budget five_hour_action schedule taint lanes sign deliver loop_nudge "
   if [ -f "$f" ]; then
     while IFS= read -r ln || [ -n "$ln" ]; do
       [ "${3:-}" = only ] || printf '%s\n' "$ln"
@@ -166,7 +166,7 @@ confcat() {   # confcat [config folder, default $cfgdir] [autopilot.conf path, d
 d="$root/.claude/autopilot"; flag="$d/on"; log="$d/log.md"; runf="$d/run"
 
 # ---- settings: <config>/autopilot.conf, first occurrence of a key wins (same parsing as the Stop hook) ----
-stale=30; isolation=branch; free_days="7"; lanes=3; signset=auto; seen=" "
+stale=30; isolation=branch; free_days="7"; lanes=3; signset=auto; loopn=off; seen=" "
 conf="$cfg/autopilot.conf"; lim5=70; limw=70
 if [ -f "$conf" ] || [ -f "$cfg/vobank.conf" ]; then
   while IFS= read -r ln || [ -n "$ln" ]; do
@@ -186,6 +186,7 @@ if [ -f "$conf" ] || [ -f "$cfg/vobank.conf" ]; then
                         if [[ $lv =~ ^[0-9]{1,3}$ ]] && [ "$((10#$lv))" -ge 1 ] && [ "$((10#$lv))" -le 6 ]; then lanes="$((10#$lv))"; fi ;;
       sign)             sv="$(printf '%s' "${raw//[[:space:]]/}" | tr 'A-Z' 'a-z')"   # auto|always|never; else auto
                         case "$sv" in auto|always|never) signset="$sv" ;; esac ;;
+      loop_nudge)       case "${raw//[[:space:]]/}" in [Oo][Nn]|1|[Yy][Ee][Ss]|[Tt][Rr][Uu][Ee]) loopn=on ;; esac ;;   # the loop detector's notes (autopilot-loop.sh)
       *) continue ;;
     esac
     seen="$seen$k "
@@ -464,7 +465,7 @@ if ! known_project; then
   for f in "$d"/* "$d"/.[!.]* "$d"/..?*; do
     { [ -e "$f" ] || [ -L "$f" ]; } || continue
     [ -L "$f" ] || case "${f##*/}" in
-      .startlock|task.md|task-*|.task-*|.stamp|.idle|.progress|.paused|.churn|.flight|stop|paused-user|flight.jsonl|flight.*.jsonl|.offnote*|.claim.lock|.on.*|.denials|.denials-trip|.denials-told) continue ;;
+      .startlock|task.md|task-*|.task-*|.stamp|.idle|.progress|.paused|.churn|.flight|.loop|stop|paused-user|flight.jsonl|flight.*.jsonl|.offnote*|.claim.lock|.on.*|.denials|.denials-trip|.denials-told) continue ;;
       on) [ -n "$ownflag" ] && continue ;;
     esac
     [ "${f##*/}" = .startlock ] && continue
@@ -1138,6 +1139,8 @@ fi
 # ---- 6. the flag, LAST ----
 # the guards' denial counter and the breaker's marks (scripts/autopilot-denials.sh) count per run
 for f in .stamp .idle .progress .paused stop .denials .denials-trip .denials-told; do rm -f "$d/$f"; done
+# The loop detector's ring (autopilot-loop.sh, PostToolUse): every start begins it afresh, with loop_nudge= of now
+rm -f "$d/.loop"; printf 'loop1 %s 0 - 0 0\n' "$loopn" > "$d/.loop" 2>/dev/null
 [ "$unlocked" = 1 ] && { rm -f "$d/unlocked"; : > "$d/unlocked"; } || rm -f "$d/unlocked"
 flag6="${nonce: -6}"
 rm -f "$flag"

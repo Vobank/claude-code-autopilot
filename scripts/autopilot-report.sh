@@ -4,7 +4,7 @@
 # https://github.com/Vobank/claude-code-autopilot
 #
 # Usage:  bash autopilot-report.sh [project dir]   (default: $CLAUDE_PROJECT_DIR, else the current directory)
-# Reads:  .claude/autopilot/{log.md,archive.md,canary.tsv,pr,.denials}; <config>/autopilot-usage and <config>/autopilot.conf (lang=; else the
+# Reads:  .claude/autopilot/{log.md,archive.md,canary.tsv,pr,.denials,.loop}; <config>/autopilot-usage and <config>/autopilot.conf (lang=; else the
 #         [autopilot] section of <config>/vobank.conf);
 #         the bar's verified/claimed status and gap through `autopilot-verify-bar.sh --status` next to this script (it
 #         reads .claude/autopilot/bar-status and runs no check); the processes the run left running through
@@ -44,7 +44,7 @@ confcat() {   # confcat [config folder, default $cfgdir] [autopilot.conf path, d
   local cd="${1:-$cfgdir}" ln k val h t sec=0 last="" ki=-1 ind=0 have=" " size=0 out="" cr=$'\r' bom=$'\xef\xbb\xbf' nl=$'\n'
   local f="${2:-$cd/autopilot.conf}" v="$cd/vobank.conf" limits=0 LC_ALL=C
   local up=ABCDEFGHIJKLMNOPQRSTUVWXYZ lo=abcdefghijklmnopqrstuvwxyz
-  local known=" five_hour_limit weekly_limit weekly_free_days idle_limit stale_minutes lang isolation flight_recorder daily_budget five_hour_action schedule taint lanes sign deliver "
+  local known=" five_hour_limit weekly_limit weekly_free_days idle_limit stale_minutes lang isolation flight_recorder daily_budget five_hour_action schedule taint lanes sign deliver loop_nudge "
   if [ -f "$f" ]; then
     while IFS= read -r ln || [ -n "$ln" ]; do
       [ "${3:-}" = only ] || printf '%s\n' "$ln"
@@ -368,6 +368,7 @@ if [ "$lang" = ru ]; then
   T_ncommits="Коммитов: %s"; T_dirty="Незакоммиченные изменения в %s отслеживаемых файлах: закоммитьте или откатите их перед слиянием."
   T_nolimits="Неизвестны (нет данных о лимитах)."; T_five="5 часов"; T_week="неделя"; T_resets="сброс"; T_asof="данные от"; T_stale="могли устареть"
   T_denials="Отказы защит автопилота"; T_started="Начало"; T_now="сейчас"; T_total="итого"; T_notime="Неизвестно (нет тега autopilot-start-*)."
+  T_loop="Повторы вызовов инструментов: максимум %s× (%s) в окне из 20 вызовов · петель (8+ одинаковых вызовов): %s · подсказок о петле: %s"
   T_reset="Откатить весь прогон на этой ветке (крайняя мера): \`git reset --hard %s\` — только после проверки."; T_added="Файлы, добавленные после тега (сброс удалит их с диска):"
   T_unsigned='Коммиты прогона не подписаны: %s. Подпишите их при слиянии — squash-merge с подписью или `git rebase --exec "git commit --amend --no-edit -S" %s`.'
   T_sig_asks="ваш ключ просит подтверждения"; T_sig_never="так задано в autopilot.conf (sign=never)"; T_sig_fails="подпись не сработала без вас"
@@ -397,6 +398,7 @@ else
   T_ncommits="%s commit(s)"; T_dirty="Uncommitted changes to %s tracked file(s): commit or revert them before merging."
   T_nolimits="Not known (no limit data)."; T_five="5-hour"; T_week="weekly"; T_resets="resets"; T_asof="as of"; T_stale="may be out of date"
   T_denials="Guard denials"; T_started="Started"; T_now="now"; T_total="total"; T_notime="Unknown (no autopilot-start-* tag)."
+  T_loop="Repeated tool calls: max %s× (%s) in a window of 20 calls · loops (8+ identical calls): %s · loop notes sent: %s"
   T_reset="To undo the whole run on this branch (last resort): \`git reset --hard %s\` — only after review."; T_added="Files added since the tag (a reset deletes them from disk):"
   T_unsigned='The run'"'"'s commits are not signed: %s. Sign them when you merge: a signed squash merge, or `git rebase --exec "git commit --amend --no-edit -S" %s`.'
   T_sig_asks="your key asks for confirmation"; T_sig_never="sign=never is set in autopilot.conf"; T_sig_fails="signing did not work without you"
@@ -438,6 +440,18 @@ if [ -f "$d/canary.tsv" ] && [ ! -L "$d/canary.tsv" ]; then
     can_n=$((can_n + 1)); can_p=$((can_p + c_p)); can_f=$((can_f + c_f)); [ "$c_y" = yes ] && can_y=$((can_y + 1))
     can_rows="$can_rows$c_id$tab$c_f$tab$c_p$tab$c_v$tab$c_y$nl"
   done < "$d/canary.tsv"
+fi
+
+# --- loop detector: .claude/autopilot/.loop, its header "loop1 <nudge> <max> <tool> <incidents> <notes>" (autopilot-loop.sh)
+loop_max=""; loop_tool=""; loop_inc=0; loop_notes=0
+if [ -f "$d/.loop" ] && [ ! -L "$d/.loop" ]; then
+  IFS=' ' read -r l_h _ l_m l_t l_i l_n _ < "$d/.loop" 2>/dev/null
+  if [ "${l_h:-}" = loop1 ]; then
+    case "$l_m" in ''|*[!0-9]*) ;; *) loop_max=$((10#${l_m:0:6})) ;; esac
+    loop_tool="${l_t//[!A-Za-z0-9_.-]/}"; loop_tool="${loop_tool:0:64}"; [ -n "$loop_tool" ] || loop_tool="-"
+    case "$l_i" in ''|*[!0-9]*) ;; *) loop_inc=$((10#${l_i:0:6})) ;; esac
+    case "$l_n" in ''|*[!0-9]*) ;; *) loop_notes=$((10#${l_n:0:6})) ;; esac
+  fi
 fi
 
 # --- log sections -------------------------------------------------------------------------------------------------------
@@ -655,6 +669,8 @@ tmp="$(mktemp "$d/.report.XXXXXX" 2>/dev/null)" || die "cannot create a file in 
     dur $((now - start)); printf '%s %s · %s %s · %s: %s\n' "$T_started" "$(fmt "$start" '%Y-%m-%d %H:%M')" "$T_now" "$(fmt "$now" '%Y-%m-%d %H:%M')" "$T_total" "$R"
   else printf '%s\n' "$T_notime"; fi
   printf '\n%s: %s\n' "$T_denials" "$dsum"
+  # shellcheck disable=SC2059  # the format is a label string above
+  [ "${loop_max:-0}" -gt 0 ] && printf "\n$T_loop\n" "$loop_max" "$loop_tool" "$loop_inc" "$loop_notes"
 
   # Commands are printed with every path and branch single-quoted: a space or a $(…) in a path stays inert when pasted.
   if [ "$iso" = 1 ] && [ -n "$ref" ]; then

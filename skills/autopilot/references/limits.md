@@ -34,6 +34,12 @@ minutes) or the 20th of a run the deny reason ends with "Denial breaker: …". T
 park the item under "Stuck" in the log (what you tried, why it was refused) and take the next plan item. The deny
 stands either way; never look for a way around it. The count is in the review packet ("Guard denials").
 
+`loop_nudge=` (`off` by default; read at run start) belongs to the loop detector (`scripts/autopilot-loop.sh`, a
+PostToolUse hook): it always records repeated identical tool calls for the review packet; with `on` it also tells you
+when you made the same call with the same input 8 times in your last 20 calls, and once more at 16. On that note do not
+repeat the call: re-read the error, change the approach, or park the item (3 failed attempts → Stuck). Polling a status
+(`gh run view`, `gh pr checks`, `git status`, `tail`, a command with `sleep`, Monitor) is not counted.
+
 A usage stop for one run comes from the user's start command ("enable autopilot until 14% of the weekly limit",
 «включи автопилот до 14% лимита»): the prompt hook records it, the start script copies it into the flag as `weekstop=`
 (you pass nothing) and prints it as a `tell user:` line, and the Stop hook switches autopilot off when the weekly limit

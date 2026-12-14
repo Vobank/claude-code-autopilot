@@ -101,6 +101,14 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions follo
   before every start of a plugin install and refuses, with the reason and the fix, while a guard cannot run, crashes,
   prints invalid JSON or lets its probe through; `/autopilot:doctor` and the self-test report the same. On by default:
   it changes the start only when a guard is broken (about 0.3 s per start on Windows Git Bash). Not measured in Arena.
+- In-turn loop detector (#56): a PostToolUse hook for every tool (`scripts/autopilot-loop.sh`, bash builtins only)
+  keeps hashes of the run's last 20 tool calls in `.claude/autopilot/.loop` (reset at every start) and counts repeats
+  of the same call with the same input, which the Stop hook cannot see inside one long turn. The review packet shows
+  "Repeated tool calls: max K× (tool)", the loops (8+ identical calls in 20) and the notes sent. With the new key
+  `loop_nudge=on` the model is told at 8 identical calls to step back (re-read the error, change the approach or park
+  the item), and once more at 16. Polling (`gh run view`, `gh pr checks`, `git status`, `tail`, `sleep`, Monitor,
+  background-task output, MCP `wait`/`status` tools) is exempt. The nudge is not measured in Arena; off by default.
+  Cost on Windows Git Bash: about 2 ms over bash start-up without a run, 10-20 ms with one.
 
 ### Fixed
 
