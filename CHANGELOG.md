@@ -6,6 +6,10 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions follo
 
 ### Added
 
+- Lessons record their evidence (date, project, run tag, log line, commit, mentioned files) and usage (times injected,
+  applied); an approved lesson idle for 90 days is shown stale and no longer selected, one whose files changed since its
+  commit is injected marked re-check; `select` caps the injection at 10 lessons and about 2,000 characters and says how
+  many it left out. Old lesson files keep working; nothing is deleted automatically. New, not yet measured in Arena (#46).
 - Evidence-gated review findings: a blocker or major counts only with a runnable repro (failing command or test, or
   exact steps with the observed output); findings without one go to a non-blocking "claimed, unproven" list,
   out-of-scope findings to a backlog; the reviewer states each axis's evidence or "not verified". The two

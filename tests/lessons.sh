@@ -272,7 +272,7 @@ put bbbbbbb6 node docs "Failing lesson on node failed a little" 1 2 2 0 2 approv
 put bbbbbbb7 generic docs "Weak generic lesson that nobody found useful" 1 0 0 0 0 approved
 put bbbbbbb8 node docs "Pending lesson on node that must stay hidden" 1 0 0 0 0 pending
 sel="$("$LS" select "$LT/p3" 10 | sed -n 's/^\([0-9a-f]*\) \[.*/\1/p' | tr '\n' ' ')"
-[ "$sel" = "bbbbbbb2 bbbbbbb4 bbbbbbb1 bbbbbbb6 bbbbbbb3 " ] && ok "select ranks by stack match 10, helped 3, failed 1, recency; no-overlap -8; weak ones and pending hidden" || bad "scoring" "got: $sel"
+[ "$sel" = "bbbbbbb4 bbbbbbb2 bbbbbbb6 bbbbbbb1 " ] && ok "select ranks by applied count, then recency; the stack-score floor hides weak, failing, pending and stale (200 days) ones" || bad "scoring" "got: $sel"
 [ "$("$LS" select "$LT/p3" 2 | grep -c '^[0-9a-f]\{8\} ')" = 2 ] && ok "select prints top-k" || bad "top-k" ""
 
 # bounds, UTF-8, mode, lock
@@ -347,6 +347,64 @@ mkproj s4 package.json; printf 'Lesson: [docs] A lesson whose lock is taken over
 AUTOPILOT_TEST=1 AUTOPILOT_TEST_LESSONS_STEAL=3 "$LS" record "$LT/s4" > "$LT/s4.out" 2>&1
 [ "$(wc -l < "$ST" | tr -d ' ')" = 2 ] && grep -q 'taken over three times, nothing recorded' "$LT/s4.out" \
   && ok "a lock taken over three times: nothing written, said so" || bad "takeover x3" "$(cat "$LT/s4.out"); $(wc -l < "$ST") lines"
+# evidence, usage counters, expiry, size cap, re-check (#46): a store of its own
+ST_MAIN="$ST"; ST="$LT/ev.jsonl"; export AUTOPILOT_LESSONS_FILE="$ST"; rm -f "$ST"
+gitq() { git -C "$LT/p5" -c user.name=t -c user.email=t@example.com "$@" >/dev/null 2>&1; }
+mkproj p5 package.json; mkdir -p "$LT/p5/src"; echo one > "$LT/p5/src/app.js"; git -C "$LT/p5" init -q >/dev/null 2>&1; gitq add -A; gitq commit -q -m first
+c1="$(git -C "$LT/p5" rev-parse --short HEAD)"
+newrun p5 70 <<'EOT'
+filler line
+Lesson: [build] The handler in src/app.js reads cwd at import time, so run the build from the root
+EOT
+"$LS" record "$LT/p5" >/dev/null
+eid="$(lessonid build)"; eline="$(grep "\"id\":\"$eid\"" "$ST")"
+case "$eline" in *"\"date\":\"$(date +%Y-%m-%d)\""*"\"project\":\"p5\""*"\"run\":\"autopilot-start-20260101-0070\""*"\"evidence\":\"log.md:3\""*"\"commit\":\"$c1\""*"\"files\":\"src/app.js\""*) ok "a new lesson stores date, project, run tag, evidence line, commit and mentioned files" ;; *) bad "evidence fields" "$eline" ;; esac
+"$LS" list | grep "^$eid" | grep -q 'project=p5 run=autopilot-start-20260101-0070 evidence=log.md:3 commit=' && ok "list shows the evidence" || bad "list evidence" "$("$LS" list)"
+# old format: no new fields at all
+old="$(( $(date +%s) - 86400 ))"
+printf '{"id":"00000000000000a1","stack":"node","class":"tests","text":"An old lesson without any evidence fields at all","created":%s,"last":%s,"applied":2,"judged":1,"helped":1,"failed":0,"state":"approved"}\n' "$old" "$old" >> "$ST"
+"$LS" list | grep '^00000000000000a1' | grep -q 'applied=2 judged=1 helped=1 failed=0 state=approved "An old lesson' && ok "an old-format lesson still lists" || bad "old format list" "$("$LS" list)"
+"$LS" select "$LT/p5" 5 | grep -q '^00000000000000a1 \[tests\] "An old lesson' && ok "an old-format lesson is still selected" || bad "old format select" "$("$LS" select "$LT/p5" 5)"
+# usage counter: select counted it once; an Applied-lesson line counts applied
+[ "$(field 00000000000000a1 sel)" = 1 ] && "$LS" list | grep '^00000000000000a1' | grep -q 'sellast=' && ok "select records that the lesson was injected (count and date)" || bad "sel counter" "$("$LS" list | grep ^00000000000000a1)"
+"$LS" select "$LT/p5" 5 >/dev/null
+[ "$(field 00000000000000a1 sel)" = 2 ] && ok "every select counts again" || bad "sel counter 2" "$("$LS" list | grep ^00000000000000a1)"
+newrun p5 71 <<'EOT'
+Applied-lesson: 00000000000000a1
+Review-found: none
+EOT
+"$LS" record "$LT/p5" >/dev/null
+[ "$(field 00000000000000a1 applied)" = 3 ] && "$LS" list | grep '^00000000000000a1' | grep -q 'applast=' && [ "$(field 00000000000000a1 sel)" = 2 ] && ok "Applied-lesson increments applied (and keeps the sel counter)" || bad "applied counter" "$("$LS" list | grep ^00000000000000a1)"
+# the user's state change keeps the evidence
+force_approve "$eid"; "$LS" reject "$eid" >/dev/null
+grep "\"id\":\"$eid\"" "$ST" | grep -q '"evidence":"log.md:3"' && ok "reject keeps the evidence fields" || bad "set keeps fields" "$(grep "$eid" "$ST")"
+# stale: not selected or applied for 90 days
+: > "$ST"
+put 00000000000000b1 node tests "A lesson untouched for a hundred days" 100 0 0 0 0 approved
+put 00000000000000b2 node tests "A lesson touched yesterday and fresh" 1 0 0 0 0 approved
+"$LS" list | grep '^00000000000000b1' | grep -q 'STALE' && ! "$LS" list | grep '^00000000000000b2' | grep -q 'STALE' && ok "list shows a lesson idle for 90 days as stale" || bad "stale list" "$("$LS" list)"
+so="$("$LS" select "$LT/p5" 5)"
+printf '%s' "$so" | grep -q '^00000000000000b2' && ! printf '%s' "$so" | grep -q '00000000000000b1' && ok "a stale lesson is not selected by default" || bad "stale select" "$so"
+grep -q '00000000000000b1' "$ST" && ok "a stale lesson is never deleted" || bad "stale deleted" ""
+AUTOPILOT_LESSON_STALE_DAYS=0 "$LS" select "$LT/p5" 5 | grep -q '^00000000000000b1' && ok "AUTOPILOT_LESSON_STALE_DAYS=0 turns expiry off" || bad "stale off" ""
+# size cap: 14 lessons of 160 characters
+: > "$ST"
+long="$(printf 'x%.0s' $(seq 1 150))"
+for i in 01 02 03 04 05 06 07 08 09 10 11 12 13 14; do put "0000000000000c$i" node tests "Lesson $i $long" "$((10#$i))" 0 0 0 0 approved; done
+put 0000000000000d01 node tests "Applied three times so it comes first $long" 20 3 0 0 0 approved
+so="$("$LS" select "$LT/p5" 10)"
+nl_="$(printf '%s\n' "$so" | grep -c '^[0-9a-f]\{16\} \[')"
+body="$(printf '%s\n' "$so" | grep '^[0-9a-f]\{16\} \[')"
+[ "$nl_" -le 10 ] && [ "$nl_" -ge 1 ] && [ "${#body}" -le 2000 ] && printf '%s\n' "$so" | grep -q 'more left out' && ok "select caps count and characters and says how many were left out ($nl_ shown)" || bad "size cap" "$nl_ lines, ${#body} chars: $so"
+printf '%s\n' "$so" | sed -n 2p | grep -q '^0000000000000d01' && ok "the most applied lesson ranks first" || bad "rank" "$(printf '%s\n' "$so" | sed -n 2p | cut -c1-60)"
+# re-check: a mentioned file changed since the lesson's commit
+: > "$ST"
+printf '{"id":"00000000000000e1","stack":"node","class":"build","text":"The handler in src/app.js reads cwd at import time","created":%s,"last":%s,"applied":0,"judged":0,"helped":0,"failed":0,"state":"approved","project":"p5","commit":"%s","files":"src/app.js"}\n' "$old" "$old" "$c1" >> "$ST"
+"$LS" select "$LT/p5" 5 | grep '^00000000000000e1' | grep -q 'RE-CHECK' && bad "re-check early" "flagged without a change" || ok "no re-check while the mentioned files are unchanged"
+echo two > "$LT/p5/src/app.js"; gitq add -A; gitq commit -q -m second
+"$LS" select "$LT/p5" 5 | grep '^00000000000000e1' | grep -q "RE-CHECK: src/app.js changed since commit $c1" && ok "a lesson whose file changed since its commit is marked re-check, with the commit" || bad "re-check" "$("$LS" select "$LT/p5" 5)"
+"$LS" select "$LT/p2" 5 | grep -q RE-CHECK && bad "re-check other project" "" || ok "re-check only looks at the project the lesson came from"
+ST="$ST_MAIN"; export AUTOPILOT_LESSONS_FILE="$ST"
 # the user's way in: skill and docs
 [ -f "$REPO/skills/lessons/SKILL.md" ] && grep -q '^name: lessons$' "$REPO/skills/lessons/SKILL.md" && grep -q 'disable-model-invocation: true' "$REPO/skills/lessons/SKILL.md" && grep -q 'Never run `approve` or `reject` yourself' "$REPO/skills/lessons/SKILL.md" && grep -q 'autopilot-lessons.sh" pending' "$REPO/skills/lessons/SKILL.md" && ok "/autopilot:lessons skill lists pending, never approves" || bad "lessons skill" "missing parts"
 grep -q 'never run' "$REPO/skills/autopilot/SKILL.md" && grep -q 'tell them to run the command' "$REPO/skills/autopilot/SKILL.md" && ok "autopilot skill: never approve, tell the user to run it" || bad "autopilot skill approve" "missing"
