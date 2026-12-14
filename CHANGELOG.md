@@ -57,7 +57,13 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions follo
   session whose agents were still working were counted as spinning. The transcript is now read in order and the last
   event per agent decides.
 - "Turn off autopilot" / «выключи автопилот» now switches the run off at the next stop by itself; before, the Stop
-  hook waited for the model to write a stop file, so a model that kept working kept the run going.
+  hook waited for the model to write a stop file, so a model that kept working kept the run going. Only an exact
+  switch-off does this (the whole message is "turn off autopilot", «выключи автопилот» or a like phrase,
+  `/autopilot:stop`, `/autopilot stop|off`): its record says `kind=exact`. A loose match, an ordinary message that
+  names autopilot with an off word ("autopilot: don't stop until all tests pass", "make autopilot stop when tests
+  pass", "autopilot, stop asking me questions"), is recorded as `kind=loose` and, as before, only lets the model stop
+  the run; in an earlier build of this change each of those switched the run off. A record without `kind` (written
+  by an older prompt hook) counts as loose.
 - Limit data stamped more than 5 minutes in the future (a clock change or a foreign file) counted as fresh forever in
   the Stop hook; it is now reported as stale, as `/autopilot:doctor` already did.
 

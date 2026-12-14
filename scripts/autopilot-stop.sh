@@ -1053,9 +1053,12 @@ pacewin() {
 # was written by the model on its own and is removed. Only the owner session gets here; project runs and tasks alike.
 ureqf="$cfgdir/autopilot-stopreq/$sid"
 # The record counts for 30 minutes (at= is when the user wrote it): an old record, left by a message long ago, is
-# removed instead of letting the model end a later run whenever it likes.
+# removed instead of letting the model end a later run whenever it likes. kind=exact: the whole message was an exact
+# switch-off ("turn off autopilot", «выключи автопилот», /autopilot:stop, "/autopilot stop"); anything else (kind=loose,
+# or no kind: an older record) came from the loose match and only permits the model's own stop file.
+ukind=""
 if [ -n "$sid" ] && [ -f "$ureqf" ] && [ ! -L "$ureqf" ]; then
-  ua=""; while IFS= read -r -n 64 ln || [ -n "$ln" ]; do case "$ln" in at=*) ua="${ln#at=}" ;; esac; done < "$ureqf"
+  ua=""; while IFS= read -r -n 64 ln || [ -n "$ln" ]; do ln="${ln%"$cr"}"; case "$ln" in at=*) ua="${ln#at=}" ;; kind=*) ukind="${ln#kind=}" ;; esac; done < "$ureqf"
   digits "$ua"; ua="$R"
   if [ -z "$ua" ] || [ $((now - ua)) -gt 1800 ] || [ $((ua - now)) -gt 60 ]; then rm -f "$ureqf" 2>/dev/null; fi
 fi
@@ -1089,9 +1092,11 @@ if [ -z "$stopreq" ] && [ -f "$stopf" ] && [ ! -L "$stopf" ]; then
     convok || convnote=" Your 'converged' stop file was NOT accepted and is removed: the last strict review recorded in this run is not exactly 'nits only' at HEAD, a commit of this run (commit nothing after the deciding review) (record the deciding review with autopilot-receipt.py review --verdict \"nits only\" after committing, per section 6, Convergence)."
   else rm -f "$stopf"; fi
 fi
-# The user's own stop request (the prompt hook's fresh record for this session; the flag guard never lets the model
-# write it) switches off by itself, also when the model kept working and wrote no stop file (review 33).
-if [ -z "$stopreq" ] && [ -n "$sid" ] && [ -f "$ureqf" ] && [ ! -L "$ureqf" ]; then stopreq=1; fi
+# The user's own exact stop request (the prompt hook's fresh kind=exact record for this session; the flag guard never
+# lets the model write it) switches off by itself, also when the model kept working and wrote no stop file (review 33).
+# A loose one ("autopilot: don't stop until all tests pass", "make autopilot stop when tests pass") does not: it only
+# lets the model's own stop file count (a later review: with any record switching off, each of those ended a run).
+if [ -z "$stopreq" ] && [ "$ukind" = exact ] && [ -n "$sid" ] && [ -f "$ureqf" ] && [ ! -L "$ureqf" ]; then stopreq=1; fi
 # Task mode (flag mode=task): its own finish rules and reason, in a sourced file that always ends in block or exit; nothing
 # below applies to a task. Without that file (a standalone install copies only this hook) a task cannot run: switch off
 # once with a note instead of falling into the project rules.
@@ -1102,7 +1107,7 @@ fi
 
 # Stop requested: the panel's or phone app's `stop` file ("stop=1"; older panels appended stop=1 to the flag), or a
 # stop file written after the user's own stop in this session (/autopilot:stop, "/autopilot stop", «выключи автопилот»; a bare «стоп» only pauses: the prompt
-# hook's record <config>/autopilot-stopreq/<session id>). A stop file the model wrote on its own is not the user's
+# hook's record <config>/autopilot-stopreq/<session id>), or the user's exact stop alone (kind=exact, above). A stop file the model wrote on its own is not the user's
 # (Arena 01.12: "the goal was met", so it wrote one): it is removed and the run goes on. Classified above, before the
 # task branch, so a task follows the same rule.
 if [ -n "$stopreq" ]; then

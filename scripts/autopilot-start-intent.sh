@@ -155,6 +155,8 @@ asks() {   # asks <text>: does the argument end with "?" ("/autopilot status?", 
 # "please" before or "thanks"/"now" after; «выключи/отключи/останови автопилот», «стоп автопилот», with «пожалуйста» or
 # «спасибо»). Not a question ("turn off autopilot?"), and a bare "stop"/«стоп» only pauses. Recorded per session in <config>/autopilot-stopreq/<session id>; the flag guard and the
 # Stop hook honour a stop file written by the model only with this record (the panel's and phone's stop=1 need none).
+# These exact forms write kind=exact, and the Stop hook switches off on such a record by itself; the loose match further
+# down writes kind=loose, which only permits the model's own stop file.
 sd="$cfg/autopilot-stopreq"
 # A later message of the user's own that is, as a whole, a take-back ("no wait, keep going", "don't stop",
 # «нет, продолжай», «не выключай») withdraws an earlier stop request: the model may not use it any more. Any other
@@ -170,12 +172,15 @@ if [ -z "$notuser" ] && { [ -f "$sd/$sid" ] || [ -L "$sd/$sid" ]; }; then
   [[ $x =~ $re ]] && wk=1
   [ -n "$wk" ] && rm -f "$sd/$sid" 2>/dev/null
 fi
+# stopreq [exact]: kind=exact for a whole message that is an exact switch-off (the Stop hook then switches off by
+# itself); kind=loose (the default) for the loose match below, which only permits the model's own stop file.
 stopreq() {
   [ -L "$sd" ] && return 0
   mkdir -p "$sd" 2>/dev/null || return 0
-  local t="$sd/.$sid.$$" n="${EPOCHSECONDS:-}"; [ -n "$n" ] || n="$(date +%s)"
+  local t="$sd/.$sid.$$" n="${EPOCHSECONDS:-}" k=loose; [ -n "$n" ] || n="$(date +%s)"
+  [ "${1:-}" = exact ] && k=exact
   rm -f "$t" 2>/dev/null
-  { printf 'session=%s\nat=%s\n' "$sid" "$n" > "$t" && mv -f "$t" "$sd/$sid"; } 2>/dev/null || rm -f "$t" 2>/dev/null
+  { printf 'session=%s\nat=%s\nkind=%s\n' "$sid" "$n" "$k" > "$t" && mv -f "$t" "$sd/$sid"; } 2>/dev/null || rm -f "$t" 2>/dev/null
   rm -f "$pu" 2>/dev/null   # switching off ends a pause (no "pause lifted" note)
   return 0
 }
@@ -201,6 +206,19 @@ isstop() {   # isstop <argument>: an off-word that switches off (not status, hel
   shopt -s nocasematch; if [[ $1 =~ $offen ]]; then shopt -u nocasematch; return 0; fi; shopt -u nocasematch
   offru "$1"
 }
+# exactoff <argument>: the WHOLE argument is one off command ("/autopilot stop", "/autopilot off, please", «/autopilot
+# выключи»): an exact stop. A sentence that only starts with one ("/autopilot stop asking me questions") or a pause
+# word ("/autopilot pause") is a loose one: it permits the model's stop file but never switches off by itself.
+exactoff() {
+  local t="${1#"${1%%[![:space:]]*}"}" re v
+  t="${t%%[$'\xc2\xe2\xe3\xf0']*}"; t="${t%"${t##*[![:space:][:punct:]]}"}"
+  re='^((please|pls),?[[:space:]]+)?(stop|off|disable|deactivate|cancel|halt|quit|exit|kill|abort|end|enough|(turn|switch)[[:space:]]+(it[[:space:]]+)?off|shut[[:space:]]+(it[[:space:]]+)?down)([[:space:],]+(please|pls|thanks|now))?$'
+  shopt -s nocasematch; if [[ $t =~ $re ]]; then shopt -u nocasematch; return 0; fi; shopt -u nocasematch
+  for v in "пожалуйста" "Пожалуйста" "ПОЖАЛУЙСТА" "спасибо" "Спасибо" "СПАСИБО"; do t="${t#"$v"}"; t="${t%"$v"}"; done
+  t="${t#"${t%%[![:space:],]*}"}"; t="${t%"${t##*[![:space:],]}"}"
+  case "$t" in ""|*[[:space:]]*|пауза|Пауза|ПАУЗА|стой|Стой|СТОЙ) return 1 ;; esac
+  offru "$t"
+}
 e="${p%"${p##*[![:space:][:punct:]]}"}"
 # Emoji / non-ASCII signs after the word ("стоп🛑", "stop。"): UTF-8 lead bytes C2 E2 E3 F0 never start a Cyrillic letter
 w="${e%%[$'\xc2\xe2\xe3\xf0']*}"; w="${w%"${w##*[![:space:][:punct:]]}"}"
@@ -210,7 +228,7 @@ shopt -s nocasematch
 re='^((please|pls)[[:space:],]+)?((stop|disable|deactivate|end|kill|exit|quit)[[:space:]]+(the[[:space:]]+)?autopilot|(the[[:space:]]+)?autopilot[[:space:]]+(stop|off)|(turn|switch|shut)[[:space:]]+off[[:space:]]+(the[[:space:]]+)?autopilot|(turn|switch|shut)[[:space:]]+(the[[:space:]]+)?autopilot[[:space:]]+off)([[:space:],]+(please|pls|thanks|thank[[:space:]]+you|now))?$'
 # a question ("turn off autopilot?") asks about switching off; it is not the command
 pq="${p%"${p##*[![:space:]]}"}"; isq=""; case "$pq" in *"?"|*$'\xef\xbc\x9f') isq=1 ;; esac   # "?" or the fullwidth "？"
-if [ -z "$isq" ] && [[ $w =~ $re ]]; then shopt -u nocasematch; stopreq; miss; fi
+if [ -z "$isq" ] && [[ $w =~ $re ]]; then shopt -u nocasematch; stopreq exact; miss; fi
 shopt -u nocasematch
 # a polite word before or after the Russian phrase ("пожалуйста, выключи автопилот", "выключи автопилот, спасибо")
 for pw in "пожалуйста" "Пожалуйста" "ПОЖАЛУЙСТА" "спасибо" "Спасибо" "СПАСИБО"; do
@@ -221,17 +239,19 @@ case "$w" in   # explicit: the phrase names the autopilot (Cyrillic: lower case,
   "стоп автопилот"|"Стоп автопилот"|"СТОП АВТОПИЛОТ"|"автопилот стоп"|"Автопилот стоп"|"АВТОПИЛОТ СТОП"|\
   "автопилот выкл"|"Автопилот выкл"|"АВТОПИЛОТ ВЫКЛ"|"выключи автопилот"|"Выключи автопилот"|"ВЫКЛЮЧИ АВТОПИЛОТ"|\
   "останови автопилот"|"Останови автопилот"|"ОСТАНОВИ АВТОПИЛОТ"|"отключи автопилот"|"Отключи автопилот"|"ОТКЛЮЧИ АВТОПИЛОТ"|\
-  /autopilot:stop|"/autopilot:stop "*) [ -n "$isq" ] || { stopreq; miss; } ;;
+  /autopilot:stop|"/autopilot:stop "*) [ -n "$isq" ] || { stopreq exact; miss; } ;;
   # a bare stop word is only a pause
   [Ss]top|STOP|[Pp]ause|PAUSE|[Ww]ait|WAIT|[Ee]nough|ENOUGH|[Hh]alt|HALT|\
   стоп|Стоп|СТОП|стой|Стой|СТОЙ|хватит|Хватит|ХВАТИТ|пауза|Пауза|ПАУЗА|подожди|Подожди|ПОДОЖДИ) pause ;;
 esac
-case "$p" in "<command-"*"<command-name>/autopilot:stop</command-name>"*|"<command-"*"<command-name>autopilot:stop</command-name>"*) stopreq; miss ;; esac
+case "$p" in "<command-"*"<command-name>/autopilot:stop</command-name>"*|"<command-"*"<command-name>autopilot:stop</command-name>"*) stopreq exact; miss ;; esac
 # Fail toward stopping: beyond the exact phrases above, a short message of the user's own that names autopilot together
 # with an off word is a stop request ("great work, stop autopilot, I'm going to sleep", «выключи уже этот автопилот»,
-# «пора выключать автопилот», "autopilot, enough"). The record only PERMITS the model to switch off (the flag guard and
-# the Stop hook honour its stop file with it); the model still reads the message and decides, so an unneeded record
-# ("autopilot, stop asking questions") costs little, while a missed stop keeps a run going that the user wants ended.
+# «пора выключать автопилот», "autopilot, enough"). This record is kind=loose: it only PERMITS the model to switch off
+# (the flag guard and the Stop hook honour its stop file with it) and never switches off by itself, unlike the exact
+# forms above (kind=exact); the model still reads the message and decides, so an unneeded record ("autopilot, stop
+# asking questions", "autopilot: don't stop until all tests pass") costs little, while a missed stop keeps a run going
+# that the user wants ended.
 # Not when the off word is negated next to autopilot ("don't stop autopilot", "never, ever stop the autopilot", «не
 # выключай автопилот»), the sentence with it is a question rather than a request ("autopilot off? no, keep it on",
 # "how do I turn off autopilot?"; "can you stop autopilot please?" counts), the words name a part of autopilot
@@ -405,7 +425,7 @@ shopt -s nocasematch
 re='^/(autopilot:)?autopilot([[:space:]]|\.+([[:space:]]|$)|$)'   # "/autopilot.sh …" is not the command
 if [[ $p =~ $re ]]; then
   after="${p:${#BASH_REMATCH[0]}}"; after=" $after"
-  shopt -u nocasematch; isstop "$after" && stopreq; shopt -s nocasematch
+  shopt -u nocasematch; isstop "$after" && { if exactoff "$after"; then stopreq exact; else stopreq; fi; }; shopt -s nocasematch
   if [[ $after =~ $offen ]]; then shopt -u nocasematch; miss; fi
   shopt -u nocasematch; offru "$after" && miss; asks "$after" && miss; shopt -s nocasematch
   hit=1
@@ -415,7 +435,7 @@ case "$p" in
     re='<command-name>/?(autopilot:)?autopilot</command-name>'
     if [[ $p =~ $re ]]; then
       after=""; are='<command-args>([^<]*)'; [[ $p =~ $are ]] && after=" ${BASH_REMATCH[1]}"
-      shopt -u nocasematch; isstop "$after" && stopreq; shopt -s nocasematch
+      shopt -u nocasematch; isstop "$after" && { if exactoff "$after"; then stopreq exact; else stopreq; fi; }; shopt -s nocasematch
       if [[ $after =~ $offen ]]; then shopt -u nocasematch; miss; fi
       shopt -u nocasematch; offru "$after" && miss; asks "$after" && miss; shopt -s nocasematch
       hit=1

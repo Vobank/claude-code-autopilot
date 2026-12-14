@@ -274,8 +274,22 @@ for rq in "at=$((NOW - 2000))" "at=$((NOW + 3600))" ""; do
   [ ! -e "$(SRQ)" ] && ok "...and the stale stop request (${rq:-no time}) is removed" || bad "stale stopreq left" "${rq:-no time}"
 done
 new_case; printf 'session=su-3c\n' > "$A/on"; SID=su-3c; mkdir -p "$(dirname "$(SRQ)")"
-printf 'session=su-3c\nat=%s\n' "$NOW" > "$(SRQ)"; hook
-expect "the user's stop request alone (the model wrote no stop file): switched off" off "Stop was requested"
+printf 'session=su-3c\nat=%s\nkind=exact\n' "$NOW" > "$(SRQ)"; hook
+expect "the user's exact stop request alone (the model wrote no stop file): switched off" off "Stop was requested"
+[ ! -e "$(SRQ)" ] && ok "...and the exact stop request is used up" || bad "exact stopreq left" "$(SRQ)"
+# a loose record (kind=loose, or an older record with no kind) only permits the model's stop file: alone it stops nothing
+for kd in "kind=loose" "" "kind=exactly" "kind=Exact"; do
+  new_case; printf 'session=su-3d\n' > "$A/on"; SID=su-3d; mkdir -p "$(dirname "$(SRQ)")"
+  printf 'session=su-3d\nat=%s\n%s\n' "$NOW" "$kd" > "$(SRQ)"; hook
+  expect "a loose stop request (${kd:-no kind}) alone does not switch off" continue "$ON"
+  [ -f "$(SRQ)" ] && ok "...and the loose stop request (${kd:-no kind}) is kept for the model" || bad "loose stopreq kept" "${kd:-no kind}"
+done
+new_case; printf 'session=su-3e\n' > "$A/on"; : > "$A/stop"; SID=su-3e; mkdir -p "$(dirname "$(SRQ)")"
+printf 'session=su-3e\nat=%s\nkind=loose\n' "$NOW" > "$(SRQ)"; hook
+expect "a loose stop request plus the model's own stop file: switched off" off "Stop was requested"
+new_case; printf 'session=su-3f\n' > "$A/on"; SID=su-3f; mkdir -p "$(dirname "$(SRQ)")"
+printf 'session=su-3f\nat=%s\nkind=exact\r\n' "$NOW" > "$(SRQ)"; hook
+expect "an exact stop request with a CRLF line end still switches off" off "Stop was requested"
 new_case; printf 'session=su-4\n' > "$A/on"; : > "$A/stop"; mkdir -p "$H/.claude/autopilot-stopreq"
 printf 'session=other\n' > "$H/.claude/autopilot-stopreq/other"; SID=su-4; hook
 expect "another session's stop request does not count for this run" continue "$ON"

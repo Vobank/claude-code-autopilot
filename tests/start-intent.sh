@@ -472,6 +472,40 @@ new_case; rm -f "$A/on"; SID=sq2; mkdir -p "$H/.claude/autopilot-stopreq"; print
 intent 'Enable autopilot'
 [ ! -e "$(SREQ)" ] && ok "a new start clears an old stop request" || bad "stopreq after start" "still there"
 rm -f "$(PEND)"
+# Exact and loose records (review: with any record switching off by itself, ordinary instructions to autopilot ended
+# the run): only an exact switch-off writes kind=exact and ends the run at the next stop without the model's stop file;
+# a loose match writes kind=loose and only permits the model's own stop file.
+want_kind() {   # want_kind <name> <exact|loose> <prompt>
+  rm -f "$(SREQ)"; intent "$3"
+  if grep -qx "kind=$2" "$(SREQ)" 2>/dev/null; then ok "$1"; else bad "$1" "record: $(cat "$(SREQ)" 2>/dev/null || printf none)"; fi
+  rm -f "$(SREQ)" "$(PEND)"
+}
+new_case; SID=sk1; printf 'session=sk1\n' > "$A/on"
+for pr in 'turn off autopilot' 'Turn off autopilot, thanks' 'выключи автопилот' 'Пожалуйста, выключи автопилот' '/autopilot:stop' \
+          '<command-message>autopilot:stop</command-message>\n<command-name>/autopilot:stop</command-name>' '/autopilot stop' \
+          '/autopilot off, please' '/autopilot стоп' '/autopilot выключи' '/autopilot:autopilot stop'; do
+  want_kind "exact stop «${pr}»: kind=exact" exact "$pr"
+done
+for pr in "autopilot: don't stop until all tests pass" 'autopilot, stop asking me questions and just work' 'make autopilot stop when tests pass' \
+          'autopilot: end each step with a commit' 'I want you to stop autopilot' '/autopilot stop asking me questions' '/autopilot pause'; do
+  want_kind "loose stop «${pr}»: kind=loose" loose "$pr"
+done
+# end to end, the owner session: the prompt hook, then the Stop hook
+for pr in "autopilot: don't stop until all tests pass" 'autopilot, stop asking me questions and just work' 'make autopilot stop when tests pass' \
+          'autopilot: end each step with a commit'; do
+  new_case; SID=sk2; printf 'session=sk2\n' > "$A/on"; intent "$pr"; hook
+  expect "«${pr}» alone does not switch autopilot off" continue "$ON"
+done
+for pr in 'turn off autopilot' 'выключи автопилот' '/autopilot:stop' '<command-message>autopilot:stop</command-message>\n<command-name>/autopilot:stop</command-name>'; do
+  new_case; SID=sk3; printf 'session=sk3\n' > "$A/on"; intent "$pr"; hook
+  expect "«${pr}» switches autopilot off with no stop file from the model" off "Stop was requested"
+done
+new_case; SID=sk4; printf 'session=sk4\n' > "$A/on"; intent 'make autopilot stop when tests pass'; : > "$A/stop"; hook
+expect "a loose stop request plus the model's own stop file still stops" off "Stop was requested"
+new_case; SID=sk5; printf 'session=sk5\n' > "$A/on"; intent 'make autopilot stop when tests pass'; hook; hook
+expect "a loose stop request stays usable at later stops (the model may still decide to stop)" continue "$ON"
+[ -f "$(SREQ)" ] && ok "...and the loose record is kept" || bad "loose record kept" "gone"
+rm -f "$(SREQ)" "$(PEND)"
 
 # A bare stop word PAUSES (user's rule, 02.12): <project>/.claude/autopilot/paused-user, the answer ends, autopilot stays
 # on; it is not a stop request. Any other prompt lifts the pause. Only an explicit phrase naming autopilot switches off.
