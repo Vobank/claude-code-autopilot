@@ -62,22 +62,18 @@ scratch directory, follow the README from zero as a new user, and work through t
 
 ## After the review
 
-**A parked criterion or test** (#53). The agent may stop working on a bar criterion or a test that contradicts the goal
-or the spec and record `D-n: criterion <id> looks wrong: <evidence>; parked` (marker `[parked: D-n]` in the Bar, a
-line under "Waiting for you"). The reviewer checks every such decision: it counts as parked, and does not block
-convergence, only if it cites evidence: a failing command with its output, or a contradiction quoted from the spec.
-Re-run the command yourself. No evidence, evidence that does not hold, or a criterion that was edited, special-cased
-or gamed instead of parked: the criterion is open, and that is a finding (major). Never accept "too hard" as evidence.
+**A parked criterion or test** (#53): one that contradicts the goal or spec may be parked with
+`D-n: criterion <id> looks wrong: <evidence>; parked` (`[parked: D-n]` in the Bar, a line under "Waiting for you").
+It does not block convergence only with evidence the reviewer re-runs: a failing command with its output, or a
+contradiction quoted from the spec. Otherwise, or if it was edited, special-cased or gamed instead, it is open: a
+major. "Too hard" is never evidence.
 
-**Repro rule.** A blocker or major counts only with a runnable repro. Run it yourself before planning the fix;
-if it does not fail, reject the finding and record why in "Decisions to review". Findings without a repro are the
-non-blocking **claimed, unproven** list: they do not block convergence and are not planned, but keep them visible,
-and re-promote one when you or a later review gets a repro (a hard-to-reproduce real bug must not vanish).
-Out-of-scope findings (outside the goal or the bar) go to a **backlog** list in the log: not fixed in this run,
-listed in the summary. An axis the reviewer marks "not verified" is a gap: put it in "Not verified yet".
+**Repro rule.** A blocker or major counts only with a runnable repro; run it before planning the fix, and if it
+does not fail, reject the finding (why: "Decisions to review"). Findings without a repro go to the non-blocking
+**claimed, unproven** list: not planned, kept visible, re-promoted once someone gets a repro. Out-of-scope findings go
+to a **backlog** list (listed in the summary, not fixed now). An axis marked "not verified" goes to "Not verified yet".
 
-- Verify each finding yourself before acting (reviewers are wrong sometimes — record rejected
-  findings and why in "Decisions to review").
+- Verify each finding yourself; record rejected ones and why in "Decisions to review".
 - Blockers and majors go to the top of the plan; minors and nits are batched into one "small stuff"
   item.
 - If the review found only nits, the bar is met: **raise it** — add next-level criteria (what the
@@ -91,15 +87,13 @@ listed in the summary. An axis the reviewer marks "not verified" is a gap: put i
   reported every canary** (below). So the strict review that would confirm convergence (the one after
   a nits-only round) runs as a canary round. A plain nits-only review raises the bar as above but starts no convergence count.
 
-**Vary the two convergence reviews** (#54, part of #36): two same-family reviews that both say "nits only" can share
-one blind spot. Give them different briefs: the first diff and spec first (read the changes against the goal and
-the bar, then run it); the second "use the product from outside the repo as a newcomer" (a scratch copy, README
-only, never read the source until something fails). Use a different model tier for them where this skill allows it
-(regular rounds `sonnet`, the canary round `opus`). Never drop the second review.
+**Vary the two convergence reviews** (#54): same-family reviews can share a blind spot.
+The first: diff and spec first (changes against the goal and bar, then run it).
+The second: use the product from outside the repo as a newcomer (scratch copy, README only, source only once
+something fails). Different tiers where allowed (`sonnet`, canary round `opus`). Never drop the second.
 
-**Report the evidence.** The review packet (`report.md`) carries the canary recall (from `canary.tsv`). Also say in
-the final summary how many convergence rounds ran "without canary" (gate said no, or the canary was not caught
-twice): such a run is weaker. That count is a note in the log and summary only; no script records it yet.
+**Report the evidence.** `report.md` carries the canary recall (`canary.tsv`); the final summary also says how many
+convergence rounds ran "without canary" (a weaker run; no script counts it yet).
 
 **Tree check** (#52). Around every strict review round: `autopilot-canary.sh snapshot --project "<root>"` before
 the reviewer, `check` after it (canary round: add `--canary <ID>`). `tree=changed` (HEAD, tracked or untracked files;
