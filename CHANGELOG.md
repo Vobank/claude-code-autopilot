@@ -87,6 +87,12 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions follo
   List only: nothing is ever stopped, and never by name. "None" when nothing is left, "Not checked" when it cannot
   tell. Linux, macOS (`ps`) and Windows Git Bash (PowerShell CIM, bounded by a timeout); detached processes are
   found on Linux only. Reporting only, so on by default; not measured in Arena (it changes no run behaviour).
+- Guard probe (#42): `scripts/autopilot-guard-probe.sh` fires every PreToolUse guard (flag guard, taint guard, task
+  gate) once with a known-bad input, in a temporary home and project with fake state (nothing is executed), and checks
+  that it stops it; it also checks their registration in `hooks/hooks.json` (and, when a probe fails, the bash on PATH). The start runs it
+  before every start of a plugin install and refuses, with the reason and the fix, while a guard cannot run, crashes,
+  prints invalid JSON or lets its probe through; `/autopilot:doctor` and the self-test report the same. On by default:
+  it changes the start only when a guard is broken (about 0.3 s per start on Windows Git Bash). Not measured in Arena.
 
 ### Fixed
 
@@ -95,8 +101,20 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions follo
   now denies kills by image name or pattern (`taskkill /IM`, `pkill`, `killall`, `Stop-Process -Name` or from
   `Get-Process`, `wmic process … delete`) and says to stop one's own processes by PID; every agent says the same (#19).
 
+- Flag guard (found by the new fuzz tests, `tests/guard-probe.sh`): a PowerShell assignment in front of the removal
+  (`$null = Remove-Item .claude\autopilot\on`, `$r=ri ...`) and quoted parts glued into one word (`.clau""de`) hid a
+  literal removal of the flag; both are denied now. Removals inside `$( )`, backticks and `eval` stay allowed, as
+  documented (indirect forms).
+
 ### Changed
 
+- The flag guard fails closed (#42): `hooks/hooks.json` sets `"onFailure": "block"` on it (documented for Claude Code
+  2.1.295+), so a flag guard that cannot start, crashes, times out or prints invalid JSON blocks the Bash or PowerShell
+  call instead of letting it through. The taint guard and the task gate keep the default: their matchers cover Write,
+  Edit or every tool in every session, autopilot or not, so a broken bash would block all work; the start's probe
+  covers them instead. The flag guard now also denies when the command of a call sits past the first 8 KB
+  of the hook input (it could not be read). The price: without a working bash, Bash and PowerShell calls are blocked
+  until bash is fixed (bash is already required). Not measured in Arena; on by default.
 - The marketplace installs fresh-web 0.1.2 (same code as 0.1.1, whose release did not publish; 0.1.2 also ships the
   MCPB bundle for Claude Desktop).
 - Start: a project that is the home directory, a filesystem root or a parent of the home directory is refused with

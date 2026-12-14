@@ -5083,6 +5083,9 @@ unset AUTOPILOT_TEST_NOW AUTOPILOT_TEST TZ
 # shellcheck source=tests/try.sh
 . "$REPO/tests/try.sh"
 
+# shellcheck source=tests/guard-probe.sh
+. "$REPO/tests/guard-probe.sh"
+
 echo
 echo "Flag guard (autopilot-flag-guard.sh: the model may not switch autopilot off on its own)"
 GUARD="$REPO/scripts/autopilot-flag-guard.sh"

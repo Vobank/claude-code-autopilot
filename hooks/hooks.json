@@ -31,7 +31,7 @@
       {
         "matcher": "^(Bash|PowerShell)$",
         "hooks": [
-          { "type": "command", "command": "bash \"${CLAUDE_PLUGIN_ROOT}/scripts/autopilot-flag-guard.sh\"", "timeout": 10 }
+          { "type": "command", "command": "bash \"${CLAUDE_PLUGIN_ROOT}/scripts/autopilot-flag-guard.sh\"", "timeout": 10, "onFailure": "block" }
         ]
       },
       {
