@@ -604,11 +604,23 @@ run_recipe, ...) требует подтверждения, с пометкой 
 Скажите `удали автопилот совсем` (или `remove autopilot completely`; шаги описаны в
 [`skills/autopilot/references/uninstall.md`](../skills/autopilot/references/uninstall.md)) либо вручную:
 
-1. `claude plugin uninstall autopilot@vobank` (и `/plugin uninstall autopilot-panel@vobank` /
+1. Если включали автозапуск сервера для телефона (`--autostart on`), сначала выключите его:
+   `python3 <папка плагина>/server/autopilot_remote.py --autostart off` (папка — в `~/.claude/plugins/cache/`,
+   `autopilot-remote/<версия>/`). Если плагина уже нет, удалите ровно его запись: Windows — значение
+   `VobankAutopilotRemote` в `HKCU\Software\Microsoft\Windows\CurrentVersion\Run`
+   (`reg delete HKCU\Software\Microsoft\Windows\CurrentVersion\Run /v VobankAutopilotRemote /f`); macOS —
+   `~/Library/LaunchAgents/com.vobank.autopilot-remote.plist` (`launchctl unload -w`, затем удалить файл); Linux —
+   `~/.config/systemd/user/autopilot-remote.service` (`systemctl --user disable autopilot-remote.service`, затем
+   удалить файл) или `~/.config/autostart/autopilot-remote.desktop`. Запись, которая не запускает
+   `autopilot_remote.py`, не трогайте.
+   Затем `claude plugin uninstall autopilot@vobank` (и `/plugin uninstall autopilot-panel@vobank` /
    `/plugin uninstall autopilot-remote@vobank`, если ставили их, до удаления маркетплейса).
 2. Удалите любую запись `autopilot-stop.sh` из `hooks.Stop` в `~/.claude/settings.json`.
-3. Восстановите `statusLine` из `~/.claude/hooks/autopilot-statusline-orig.sh` (или удалите `statusLine`, если такого
-   файла нет).
+3. `statusLine` в `~/.claude/settings.json`: если есть `~/.claude/hooks/autopilot-statusline-orig.sh`, верните его
+   текст как `command`; иначе удалите `statusLine`, только если его команда запускает `autopilot-statusline.sh` (ваша
+   собственная строка остаётся). В `.claude/settings.local.json` проекта удалите `statusLine`, который запускает
+   `autopilot-statusline.sh` (собственная строка проекта, если её заменили, лежит в
+   `.claude/autopilot/originals/statusline-local.txt`: верните её как `command`).
 4. В каждом проекте, где есть `.claude/autopilot/block-cap-set`, удалите `CLAUDE_CODE_STOP_HOOK_BLOCK_CAP` из
    `.claude/settings.local.json` этого проекта.
 5. Удалите в `~/.claude` (это `$CLAUDE_CONFIG_DIR`, если он задан):

@@ -109,6 +109,7 @@ m_en() {
     phone) echo "Phone app (Android APK, or any phone browser as a PWA): %s" ;;
     phone_open) echo "Open the phone-app download page in your browser? [y/N] " ;;
     removed_note) echo "Per-project files stay in .claude/autopilot/ (see Uninstall in docs/guide.md)." ;;
+    autostart_off) echo "Removed the phone server's login autostart (autopilot-remote)." ;;
     update_note) echo "Updated plugins apply after a restart." ;;
     yes_chars) echo "yY" ;;
   esac
@@ -817,6 +818,54 @@ run_claude() { # $1 = label, rest = arguments
   return 1
 }
 
+# autopilot-remote can register itself to start at login (its --autostart on). Its uninstall must not leave that entry
+# pointing into the deleted plugin cache. Names and paths are exactly those of remote/server/autopilot_remote.py
+# (autostart()): Windows HKCU Run value VobankAutopilotRemote, macOS LaunchAgent com.vobank.autopilot-remote.plist,
+# Linux systemd user unit autopilot-remote.service or XDG autostart autopilot-remote.desktop. An entry is removed only
+# when it runs autopilot_remote.py; anything else of the user's is left alone, and a missing entry is not an error.
+# AUTOPILOT_INSTALL_OS (windows|macos|linux) overrides the detected platform; the tests use it.
+step() { # $1 = label, rest = a command; prints it with --dry-run, else runs it quietly (failure is not an error)
+  local label="$1"; shift
+  if [ "$DRY" = 1 ]; then
+    printf '  %s$ %s%s   %s# %s%s\n' "$C_C" "$*" "$C_0" "$C_D" "$label" "$C_0"
+    return 0
+  fi
+  "$@" >/dev/null 2>&1 </dev/null || true
+}
+remove_remote_autostart() {
+  local os="${AUTOPILOT_INSTALL_OS:-}" found=0 f q
+  local rkey='HKCU\Software\Microsoft\Windows\CurrentVersion\Run' rname=VobankAutopilotRemote
+  if [ -z "$os" ]; then
+    case "$(uname -s 2>/dev/null)" in Darwin) os=macos ;; MINGW*|MSYS*|CYGWIN*) os=windows ;; *) os=linux ;; esac
+  fi
+  case "$os" in
+    windows)
+      export MSYS2_ARG_CONV_EXCL='*'   # Git Bash must not rewrite /v and /f
+      if command -v reg >/dev/null 2>&1 && q="$(reg query "$rkey" /v "$rname" 2>/dev/null)" \
+         && printf '%s' "$q" | grep -qF autopilot_remote.py; then
+        step "autopilot-remote autostart" reg delete "$rkey" /v "$rname" /f; found=1
+      fi ;;
+    macos)
+      f="$HOME/Library/LaunchAgents/com.vobank.autopilot-remote.plist"
+      if [ -f "$f" ] && grep -qF autopilot_remote.py "$f"; then
+        step "autopilot-remote autostart" launchctl unload -w "$f"
+        step "autopilot-remote autostart" rm -f "$f"; found=1
+      fi ;;
+    *)
+      f="$HOME/.config/systemd/user/autopilot-remote.service"
+      if [ -f "$f" ] && grep -qF autopilot_remote.py "$f"; then
+        step "autopilot-remote autostart" systemctl --user disable autopilot-remote.service
+        step "autopilot-remote autostart" rm -f "$f"; found=1
+      fi
+      f="$HOME/.config/autostart/autopilot-remote.desktop"
+      if [ -f "$f" ] && grep -qF autopilot_remote.py "$f"; then
+        step "autopilot-remote autostart" rm -f "$f"; found=1
+      fi ;;
+  esac
+  [ "$found" = 1 ] && printf '  %s\n' "$(t autostart_off)"
+  return 0
+}
+
 open_url() {
   if command -v xdg-open >/dev/null 2>&1; then xdg-open "$1" >/dev/null 2>&1
   elif command -v open >/dev/null 2>&1; then open "$1" >/dev/null 2>&1
@@ -876,11 +925,13 @@ section "$([ "$DRY" = 1 ] && t dry || t run)"
 if [ "$UNINSTALL" = 1 ]; then
   # shellcheck disable=SC2046
   for p in $TODO; do
+    FAILS_BEFORE="$FAILS"
     for sc in $(plugin_scopes "$p"); do
       if [ "$sc" = managed ]; then printf '  %s\n' "$(tf managed_skip "$p")"; continue; fi
       if [ "$PURGE" = 1 ]; then run_claude "$p ($sc)" plugin uninstall "$p@$MARKET" $(scope_flag "$sc")
       else run_claude "$p ($sc)" plugin uninstall "$p@$MARKET" $(scope_flag "$sc") --keep-data; fi
     done
+    if [ "$p" = autopilot-remote ] && [ "$FAILS" = "$FAILS_BEFORE" ]; then remove_remote_autostart; fi
   done
 else
   if has_market; then

@@ -240,6 +240,86 @@ PS_EOF
   has '$ claude plugin install autopilot@vobank' && has 'LEAKED=0' && has '$ claude plugin install fresh-web@vobank' && has 'Systemprüfung'; tcase ps "one-liner with a BOM, CamelCase flags, no leaked names" $? "$OUT"
 fi
 
+# uninstall removes the phone server's login autostart (autopilot-remote --autostart on), and only that: fake reg,
+# launchctl and systemctl on PATH, a temporary HOME, the platform forced with AUTOPILOT_INSTALL_OS (sh flavour).
+RA="$IT/autostart"; RASH="$RA/bin"; rm -rf "$RA"; mkdir -p "$RASH"
+cat > "$RASH/reg" <<'SH_EOF'
+#!/bin/sh
+# fake reg: state file REG_STATE holds "name|data" lines; every call is logged
+echo "reg $*" >> "$SHIM_LOG"
+KEY='HKCU\Software\Microsoft\Windows\CurrentVersion\Run'
+[ "$2" = "$KEY" ] || exit 1
+name="$4"
+case "$1" in
+  query) l="$(grep "^$name|" "$REG_STATE" 2>/dev/null)" || exit 1; printf '\n%s\n    %s    REG_SZ    %s\n' "$KEY" "$name" "${l#*|}"; exit 0 ;;
+  delete) grep -q "^$name|" "$REG_STATE" 2>/dev/null || exit 1; grep -v "^$name|" "$REG_STATE" > "$REG_STATE.n"; mv "$REG_STATE.n" "$REG_STATE"; exit 0 ;;
+esac
+exit 1
+SH_EOF
+for c in launchctl systemctl; do printf '#!/bin/sh\necho "%s $*" >> "$SHIM_LOG"\nexit 0\n' "$c" > "$RASH/$c"; done
+chmod +x "$RASH/reg" "$RASH/launchctl" "$RASH/systemctl"
+[ "$IT_WIN" = 1 ] && printf '@bash "%%~dp0reg" %%*\r\n' > "$RASH/reg.cmd"
+RA_CMD='"C:\py\pythonw.exe" "C:\cache\autopilot-remote\server\autopilot_remote.py" --no-browser'
+# ra_run <flavour> <os> <installer args...>: runs the installer with HOME=$RA/home and the shims first on PATH
+ra_run() {
+  local fl="$1" os="$2" oh="$HOME"; shift 2
+  : > "$RA/shim.log"; export HOME="$RA/home" SHIM_LOG="$RA/shim.log" REG_STATE="$RA/reg.state" AUTOPILOT_INSTALL_OS="$os"
+  PATH="$RASH:$PATH" it "$fl" "$@"
+  export HOME="$oh"; unset SHIM_LOG REG_STATE AUTOPILOT_INSTALL_OS
+}
+ra_seed() { # our entries plus unrelated ones, for linux, macos and windows
+  rm -rf "$RA/home"; mkdir -p "$RA/home/.config/systemd/user" "$RA/home/.config/autostart" "$RA/home/Library/LaunchAgents"
+  H="$RA/home"
+  printf '[Service]\nExecStart=/usr/bin/python3 /c/autopilot_remote.py --no-browser\n' > "$H/.config/systemd/user/autopilot-remote.service"
+  printf '[Desktop Entry]\nExec=/usr/bin/python3 /c/autopilot_remote.py --no-browser\n' > "$H/.config/autostart/autopilot-remote.desktop"
+  printf '[Service]\nExecStart=/usr/bin/other\n' > "$H/.config/systemd/user/other.service"
+  printf '[Desktop Entry]\nExec=other\n' > "$H/.config/autostart/other.desktop"
+  printf '<plist><string>/c/autopilot_remote.py</string></plist>\n' > "$H/Library/LaunchAgents/com.vobank.autopilot-remote.plist"
+  printf '<plist><string>other</string></plist>\n' > "$H/Library/LaunchAgents/com.example.other.plist"
+  printf 'VobankAutopilotRemote|%s\nOtherApp|"C:\\other\\app.exe"\n' "$RA_CMD" > "$RA/reg.state"
+}
+export STUB_LIST='[{"id":"autopilot-remote@vobank"},{"id":"arms@vobank"}]'
+ra_seed
+ra_run sh linux --uninstall --yes --plugins autopilot-remote
+[ "$RC" = 0 ] && [ ! -e "$H/.config/systemd/user/autopilot-remote.service" ] && [ ! -e "$H/.config/autostart/autopilot-remote.desktop" ] \
+  && grep -qx 'systemctl --user disable autopilot-remote.service' "$RA/shim.log"; tcase sh "uninstall removes the phone server's systemd unit and XDG entry" $? "rc=$RC $OUT $(cat "$RA/shim.log")"
+[ -f "$H/.config/systemd/user/other.service" ] && [ -f "$H/.config/autostart/other.desktop" ] && [ -f "$H/Library/LaunchAgents/com.vobank.autopilot-remote.plist" ]; tcase sh "linux uninstall leaves unrelated and other-platform entries" $? "$(ls -R "$H")"
+ra_run sh linux --uninstall --yes --plugins autopilot-remote
+[ "$RC" = 0 ] && ! grep -q systemctl "$RA/shim.log" && ! has 'login autostart'; tcase sh "a missing autostart entry is no error" $? "rc=$RC $OUT"
+ra_seed; printf '[Service]\nExecStart=/usr/bin/mine\n' > "$H/.config/systemd/user/autopilot-remote.service"
+ra_run sh linux --uninstall --yes --plugins autopilot-remote
+[ -f "$H/.config/systemd/user/autopilot-remote.service" ] && ! grep -q systemctl "$RA/shim.log"; tcase sh "a unit of that name that does not run autopilot_remote.py is kept" $? "$OUT"
+ra_seed
+ra_run sh linux --uninstall --yes --plugins arms
+[ -f "$H/.config/systemd/user/autopilot-remote.service" ] && ! grep -q systemctl "$RA/shim.log"; tcase sh "uninstalling other plugins leaves the autostart alone" $? "$OUT"
+ra_run sh linux --uninstall --dry-run --yes --plugins autopilot-remote
+[ -f "$H/.config/systemd/user/autopilot-remote.service" ] && [ -f "$H/.config/autostart/autopilot-remote.desktop" ] && ! grep -q systemctl "$RA/shim.log" \
+  && has '$ systemctl --user disable autopilot-remote.service'; tcase sh "dry run lists the autostart removal and changes nothing" $? "$OUT"
+ra_run sh macos --uninstall --yes --plugins autopilot-remote
+[ ! -e "$H/Library/LaunchAgents/com.vobank.autopilot-remote.plist" ] && [ -f "$H/Library/LaunchAgents/com.example.other.plist" ] \
+  && grep -q "^launchctl unload -w .*com.vobank.autopilot-remote.plist" "$RA/shim.log" && [ -f "$H/.config/systemd/user/autopilot-remote.service" ]; tcase sh "macOS: our LaunchAgent is unloaded and removed, others stay" $? "$OUT $(cat "$RA/shim.log")"
+ra_run sh macos --uninstall --yes --plugins autopilot-remote
+[ "$RC" = 0 ] && ! grep -q launchctl "$RA/shim.log"; tcase sh "macOS: missing LaunchAgent is no error" $? "rc=$RC $OUT"
+ra_seed
+ra_run sh windows --uninstall --yes --plugins autopilot-remote
+! grep -q '^VobankAutopilotRemote|' "$RA/reg.state" && grep -q '^OtherApp|' "$RA/reg.state" && [ "$RC" = 0 ] && has 'login autostart'; tcase sh "Windows: only the VobankAutopilotRemote Run value is deleted" $? "rc=$RC $OUT $(cat "$RA/reg.state")"
+ra_run sh windows --uninstall --yes --plugins autopilot-remote
+[ "$RC" = 0 ] && ! grep -q '^reg delete' "$RA/shim.log"; tcase sh "Windows: a missing Run value is no error" $? "rc=$RC $OUT"
+printf 'VobankAutopilotRemote|"C:\\mine\\tool.exe"\n' > "$RA/reg.state"
+ra_run sh windows --uninstall --yes --plugins autopilot-remote
+grep -q '^VobankAutopilotRemote|' "$RA/reg.state" && ! grep -q '^reg delete' "$RA/shim.log"; tcase sh "Windows: a same-named value that does not run autopilot_remote.py is kept" $? "$OUT"
+if [ -n "$PSH" ] && [ "$IT_WIN" = 1 ]; then
+  ra_seed
+  ra_run ps x --uninstall --yes --plugins autopilot-remote
+  ! grep -q '^VobankAutopilotRemote|' "$RA/reg.state" && grep -q '^OtherApp|' "$RA/reg.state" && [ "$RC" = 0 ] && has 'login autostart'; tcase ps "Windows: only the VobankAutopilotRemote Run value is deleted" $? "rc=$RC $OUT $(cat "$RA/reg.state")"
+  ra_run ps x --uninstall --yes --plugins autopilot-remote
+  [ "$RC" = 0 ] && ! grep -q '^reg delete' "$RA/shim.log"; tcase ps "Windows: a missing Run value is no error" $? "rc=$RC $OUT"
+  ra_seed
+  ra_run ps x --uninstall --dry-run --yes --plugins autopilot-remote
+  grep -q '^VobankAutopilotRemote|' "$RA/reg.state" && ! grep -q '^reg delete' "$RA/shim.log" && has 'reg delete HKCU'; tcase ps "dry run lists the Run value removal and changes nothing" $? "$OUT"
+fi
+unset STUB_LIST
+
 # the installer touches nothing outside claude plugin commands: no references to the config directory
 grep -q 'claude/settings\|\.claude\.json' "$REPO/install/install.sh" "$REPO/install/install.ps1" \
   && bad "installer never touches Claude config files" "mentions settings" || ok "installer never touches Claude config files"

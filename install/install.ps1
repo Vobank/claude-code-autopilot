@@ -107,6 +107,7 @@ $S = @{
         'phone' = 'Phone app (Android APK, or any phone browser as a PWA): {0}'
         'phone_open' = 'Open the phone-app download page in your browser? [y/N] '
         'removed_note' = 'Per-project files stay in .claude/autopilot/ (see Uninstall in docs/guide.md).'
+        'autostart_off' = "Removed the phone server's login autostart (autopilot-remote)."
         'update_note' = 'Updated plugins apply after a restart.'
         'yes_chars' = 'yY'
     }
@@ -786,6 +787,26 @@ function Invoke-Claude([string]$label, [string[]]$cargs) {
     $Z.Fails++
 }
 
+# autopilot-remote can register itself to start at login (its --autostart on). Its uninstall must not leave that entry
+# pointing into the deleted plugin cache. The name is exactly the one remote/server/autopilot_remote.py writes (HKCU Run
+# value VobankAutopilotRemote); it is removed only when its command runs autopilot_remote.py. Anything else of the
+# user's is left alone, and a missing entry is not an error. Windows only (the other platforms are install.sh's).
+function Remove-RemoteAutostart {
+    $key = 'HKCU\Software\Microsoft\Windows\CurrentVersion\Run'; $name = 'VobankAutopilotRemote'
+    if (-not (Get-Command reg -ErrorAction SilentlyContinue)) { return }
+    $ErrorActionPreference = 'Continue'
+    $q = ''
+    try { $q = (& reg query $key /v $name 2>$null | Out-String) } catch { return }
+    if ($LASTEXITCODE -ne 0 -or $q -notmatch 'autopilot_remote\.py') { return }
+    if ($Z.Dry) {
+        W ('  $ reg delete ' + $key + ' /v ' + $name + ' /f') 'Cyan' -nn
+        W '   # autopilot-remote autostart' 'DarkGray'
+    } else {
+        try { & reg delete $key /v $name /f 2>$null | Out-Null } catch { }
+    }
+    Write-Host "  $(T 'autostart_off')"
+}
+
 # ---------------------------------------------------------------- main
 function Invoke-Installer([object[]]$argv) {
     $purge = $false; $yes = $false; $Z.Dry = $false; $uninstall = $false; $simple = $false; $noColor = $false; $help = $false
@@ -934,12 +955,14 @@ function Invoke-Installer([object[]]$argv) {
     if ($Z.Dry) { Section (T 'dry') } else { Section (T 'run') }
     if ($uninstall) {
         foreach ($p in $todo) {
+            $failsBefore = $Z.Fails
             foreach ($sc in (Get-Scope $p)) {
                 if ($sc -eq 'managed') { Write-Host ('  ' + (TF 'managed_skip' $p)); continue }
                 $ua = @('plugin', 'uninstall', "$p@$($Z.Market)") + @(Get-ScopeFlag $sc)
                 if (-not $purge) { $ua += '--keep-data' }
                 Invoke-Claude "$p ($sc)" $ua
             }
+            if (($p -eq 'autopilot-remote') -and ($Z.Fails -eq $failsBefore)) { Remove-RemoteAutostart }
         }
     } else {
         if (Test-Market) {

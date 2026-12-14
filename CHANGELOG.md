@@ -61,6 +61,15 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions follo
 - Limit data stamped more than 5 minutes in the future (a clock change or a foreign file) counted as fresh forever in
   the Stop hook; it is now reported as stale, as `/autopilot:doctor` already did.
 
+### Fixed
+
+- Uninstall now also removes the phone server's login autostart (autopilot-remote: the Windows `HKCU\...\Run` value
+  `VobankAutopilotRemote`, the macOS LaunchAgent, the Linux systemd user unit and XDG entry), so it no longer points into the
+  deleted plugin cache. `install.sh --uninstall`, `install.ps1` and `uninstall.cmd` remove only entries that run
+  `autopilot_remote.py`; other entries are left alone and a missing entry is not an error.
+- The manual uninstall steps in the English and Russian guides now match `uninstall.md`: they turn off the autostart and
+  delete `statusLine` only when it is Autopilot's own, instead of whenever the `-orig` backup is missing.
+
 ### Changed
 
 - `autopilot-start.sh` without a working Python 3 still starts but now says plainly that the subscription limits are not
