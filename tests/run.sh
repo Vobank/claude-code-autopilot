@@ -5615,8 +5615,8 @@ o="$(gall allow Bash 'shopt -s extglob; rm -rf !(.claude)' 'shopt -s extglob; rm
   'F=.claude/autopilot/on; cat \"$F\"; F=/tmp/x.log; rm -f \"$F\"' 'for f in .claude/*; do echo \"$f\"; done; for f in build/*.o; do rm -f \"$f\"; done' \
   'find .claude -path \"*/canary/*\" -delete' 'find .claude -type d -empty -delete' 'cat <<\\EOF > notes.md\nrm -f .claude/autopilot/on\nEOF' \
   'cat <<-EOF > notes.md\n\trm -f .claude/autopilot/on\n\tEOF\necho ok' 'echo $(rm -f build.log) .claude/autopilot/on' 'git rm -r --cached .claude/autopilot' \
-  'git clean -fdx -e .claude' 'echo ${#x}; cat .claude/autopilot/on')"
-o="$o$(gall allow PowerShell 'Remove-Item * -Recurse -Force -Exclude .git,.claude' 'Remove-Item .claude\\autopilot\\* -Include *.tmp' \
+  'git clean -fdx -e .claude build' 'echo ${#x}; cat .claude/autopilot/on')"
+o="$o$(gall allow PowerShell 'Remove-Item out\\* -Recurse -Force -Exclude .git,.claude' 'Remove-Item .claude\\autopilot\\* -Include *.tmp' \
   'Remove-Item .claude\\autopilot\\* -Filter *.log' '<#\nRemove-Item .claude\\autopilot\\on\n#>\nWrite-Host x' '<# Remove-Item .claude\\autopilot\\on #> Write-Host x' \
   'if (Test-Path out.log) { Remove-Item out.log } else { Get-Content .claude\\autopilot\\on }' 'Remove-Item .claude\\autopilot\\on -WhatIf' \
   'pwsh -c \"Remove-Item out.log; Get-Content .claude\\autopilot\\on\"')"
@@ -5624,7 +5624,7 @@ o="$o$(gall allow PowerShell 'Remove-Item * -Recurse -Force -Exclude .git,.claud
 o="$(gall deny Bash 'git rm -f .claude/autopilot/on' 'git clean -fdx .claude' 'find .claude -type f -delete' 'echo ${#x}; rm -f .claude/autopilot/on')"
 [ -z "$o" ] && ok "guard: git rm / git clean naming the flag or .claude, find .claude -type f -delete, a removal after \${#x} are denied" || bad "guard git/find" "allowed:$o"
 # review 5: clustered dry-run flags, folders-only globs and env -C are allowed; the plain forms stay denied
-o="$(gall allow Bash 'git clean -dn .claude' 'git clean -ndx -- .claude/worktrees .claude' 'git rm -rn .claude' 'git clean -e .claude -fd' \
+o="$(gall allow Bash 'git clean -dn .claude' 'git clean -ndx -- .claude/worktrees .claude' 'git rm -rn .claude' 'git clean -e .claude -fd build' \
   'rm -rf .claude/autopilot/*/' 'env -C /tmp/fx rm -rf .claude')"
 [ -z "$o" ] && ok "guard: git -dn/-ndx/-rn dry runs, a folders-only glob (.claude/autopilot/*/) and env -C are allowed" || bad "guard r5 false deny" "denied:$o"
 o="$(gall deny Bash 'git rm -rf .claude' 'git rm --force .claude/autopilot/on' 'rm -rf .claude/autopilot/*' 'rm -rf .claude/autopilot/' \
@@ -5769,6 +5769,46 @@ awk '/^## \[2\.1\.0\]/ {f=1; next} f && /^## \[/ {exit} f' CHANGELOG.md | grep -
   && grep -q '/autopilot:stop` and the skill.s section 9 touch it' docs/architecture.md \
   && grep -q 'comes with the plugin only' skills/autopilot/references/standalone-setup.md && grep -q 'standalone installs have none' "$STOPM" \
   && ok "docs: CHANGELOG, architecture (scripts table, who writes stop), plugin-only guard in SKILL.md and standalone setup" || bad "guard docs" "missing"
+# Tripwire (issue #32): while a run is on, destructive git and rm commands are denied with the reason and the safe way
+gflag
+o="$(gall deny Bash 'git push' 'git push origin main' 'git push --force' 'git push -f origin feat' 'git push --force-with-lease' 'git push origin +main' \
+  'git status && git push -u origin HEAD' 'git -C sub push' 'bash -c \"git push --force\"' 'git reset --hard' 'git reset --hard HEAD~1' \
+  'git checkout -- .' 'git checkout .' 'git checkout HEAD -- ./' 'git restore .' 'git restore --worktree --staged .' 'git clean -f' 'git clean -fd' \
+  'git clean -fdx' 'git clean -xdf' 'git clean --force -d' 'git clean -fdx -e .claude' 'git clean -fd .' \
+  'rm -rf .' 'rm -fr ./' 'rm -r -f *' 'rm -rf ./*' 'rm --recursive --force .' 'rm -rf .git' 'rm -Rf .git/' 'rm -r .' 'rm -rf ..' \
+  'rm -rf ~' 'rm -rf ~/' 'rm -rf $HOME' 'rm -rf \"$HOME\"' 'rm -rf ${HOME}/*' 'rm -rf /' 'rm -rf /*' "rm -rf '$gpu'" \
+  'ls; rm -rf .' 'sudo rm -rf /' 'sh -c \"rm -rf .git\"')"
+o="$o$(gall deny PowerShell 'Remove-Item -Recurse -Force .' 'Remove-Item -Recurse -Force .git' 'Remove-Item . -Recurse' 'ri -r -fo $HOME' 'rm -r -fo .\\*' \
+  'Remove-Item -Recurse -Force $env:USERPROFILE' 'Remove-Item -Path C:\\ -Recurse -Force' 'Remove-Item * -Recurse -Force -Exclude .git,.claude' 'git push --force')"
+o="$o$(GCWD="$gpw\\\\sub" gall deny Bash 'rm -rf ..' 'git checkout .')"
+[ -z "$o" ] && ok "tripwire: any git push, reset --hard, checkout/restore of the whole tree, clean -f, and a recursive rm/Remove-Item of the root, .git, ~ or / are denied during a run" || bad "tripwire deny" "allowed:$o"
+o="$(gall allow Bash 'git commit -m \"git reset --hard\"' 'git commit -m \"docs: rm -rf . and git push -f are denied\"' 'cat > notes.md <<EOF\nrm -rf .\ngit push --force\nEOF' \
+  'rm -rf node_modules dist build' 'rm -rf \"$TMPDIR/x\"' 'rm -rf __pycache__ .pytest_cache' 'rm -rf src/*' 'rm -rf /tmp/scratch' 'rm -f *' 'rm -rf ~/.cache/pip' \
+  'git push --dry-run' 'git push -n origin main' 'git reset --soft HEAD~1' 'git reset HEAD~1' 'git checkout -- path/to/file' 'git checkout main' 'git checkout -b feat/x' \
+  'git restore src/a.py' 'git restore --staged .' 'git clean -n' 'git clean -fdn' 'git clean -fd build/' 'git stash' 'cd /tmp/x && rm -rf *' 'echo rm -rf .' \
+  'git log --grep \"push --force\"')"
+o="$o$(gall allow PowerShell 'Remove-Item -Recurse -Force node_modules' 'Remove-Item -Recurse -Force . -WhatIf' 'Remove-Item * -Recurse -Include *.tmp' 'Remove-Item .git' 'Remove-Item -Force build.log')"
+o="$o$(GCWD="$gpw\\\\sub" gall allow Bash 'rm -rf .' 'rm -rf *')"
+[ -z "$o" ] && ok "tripwire: quoted text, heredoc bodies, build/temp folders, \$TMPDIR, --dry-run, reset --soft, one file, restore --staged, clean -n, a subfolder's . are allowed" || bad "tripwire false deny" "denied:$o"
+o=""
+case "$(grun Bash 'git push origin main')" in *"Waiting for you"*) ;; *) o="$o [push]" ;; esac
+case "$(grun Bash 'git reset --hard')" in *"git stash"*) ;; *) o="$o [reset]" ;; esac
+case "$(grun Bash 'rm -rf .')" in *"by name"*) ;; *) o="$o [rm]" ;; esac
+[ -z "$o" ] && ok "tripwire: each deny gives the reason and the safe way (Waiting for you, git stash, remove by name)" || bad "tripwire reasons" "missing:$o"
+rm -f "$gp/.claude/autopilot/on"
+o="$(gall allow Bash 'git push --force' 'git reset --hard' 'rm -rf .' 'git clean -fdx' 'git checkout .')$(gall allow PowerShell 'Remove-Item -Recurse -Force .')"
+[ -z "$o" ] && ok "tripwire: silent when no run is on" || bad "tripwire off" "denied:$o"
+gflag
+# review 35 m2: the record folders are checked per command on the heredoc-stripped text; a heredoc body or a commit message is data
+o="$(gall allow Bash 'cat > scratch/x.sh <<'"'"'EOF'"'"'\nrm -rf $H/.claude/autopilot-stopreq\nEOF' 'git commit -m \"fix: rm of ~/.claude/autopilot-stopreq is denied now\"' \
+  'git commit -m \"note: autopilot-pace-override\" && rm -f build.log' 'cat <<EOF > notes.md\necho x > ~/.claude/autopilot-pace-override/s1\nEOF')"
+[ -z "$o" ] && ok "guard: a heredoc body or a commit message naming a record folder (with rm in it) is allowed" || bad "guard records m2 allow" "denied:$o"
+o="$(gall deny Bash 'rm -rf ~/.claude/autopilot-stopreq' 'echo ~/.claude/autopilot-stopreq | xargs rm -rf' 'echo $(rm -rf ~/.claude/autopilot-stopreq)' \
+  'rm -rf \"$CLAUDE_CONFIG_DIR/autopilot-stopreq\"' 'cat > x <<EOF\ndata\nEOF\nrm -rf ~/.claude/autopilot-stopreq' 'bash -c \"rm -rf ~/.claude/autopilot-pace-override\"')"
+[ -z "$o" ] && ok "guard: a real rm of a record folder (also after a heredoc, through xargs, \$( ), bash -c, \$CLAUDE_CONFIG_DIR) is still denied" || bad "guard records m2 deny" "allowed:$o"
+grep -q 'autopilot-flag-guard.sh.*tripwire' docs/architecture.md && grep -qi 'tripwire' SECURITY.md \
+  && awk '/^## \[Unreleased\]/ {f=1; next} f && /^## \[/ {exit} f' CHANGELOG.md | grep -q 'tripwire' \
+  && ok "docs: the tripwire is in architecture.md, SECURITY.md and the Unreleased CHANGELOG" || bad "tripwire docs" "missing"
 rm -rf "$gp" "$ROOT/guard-home"
 
 pass="$(grep -c . "$ROOT/.passed" 2>/dev/null)"; fails="$(grep -c . "$ROOT/.failed" 2>/dev/null)"
