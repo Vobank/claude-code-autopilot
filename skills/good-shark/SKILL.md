@@ -101,7 +101,7 @@ Then send nothing until the user answers.
 - **Spend effort to match.** A small task gets a small, direct fix: no new abstractions, no refactor around it, no extra features. If you pass twice the estimate, stop, re-check the approach, and either finish the simple version or drop the task and log why.
 - **Human pace, not a flood.** `gs.py limits` enforces it: at most 2 new PRs, 3 answers and 4 comments a day, at least 20 minutes between any two public actions and an hour between PRs, one open PR per project. Change these numbers (in `STATE.json`) only when the user asks.
 - **Write like a person.** Short texts in plain words: what, why, how tested. No emoji, no headings for a three-line change, no long bullet lists, no "Certainly!" or filler. Match the project's tone.
-- **Always disclose, briefly.** One plain line at the end of each PR: "Prepared with help from Claude Code; I reviewed and tested the change." If the project has its own disclosure format, use theirs. Never hide AI help and never pretend it was not used: many projects require disclosure, undisclosed AI PRs get people banned, and honesty is the point of this skill.
+- **Always disclose, briefly.** One plain line at the end of each PR: "Claude helped write the code." If the project has its own disclosure format, use theirs. Never hide AI help and never pretend it was not used: many projects require disclosure, undisclosed AI PRs get people banned, and honesty is the point of this skill.
 
 ## Stop rule
 

@@ -4,7 +4,7 @@ Plain words, short, specific. What changed, why, how it was tested. Match the pr
 the project has a PR template, fill it in instead of these. Never invent results, never claim a test ran when it
 did not. Every PR ends with the disclosure line (or the project's own format):
 
-> Prepared with help from Claude Code; I reviewed and tested the change.
+> Claude helped write the code.
 
 Fill in the angle-bracket parts; delete lines that do not apply.
 
@@ -21,7 +21,7 @@ Tested: added <test name>, which fails before this change and passes after. Full
 
 Fixes #<N>
 
-Prepared with help from Claude Code; I reviewed and tested the change.
+Claude helped write the code.
 ```
 
 ## PR: CI or build fix
@@ -34,7 +34,7 @@ name it in one sentence: "Another option is to drop Python 3.9, which reached en
 
 Tested: green run in my fork: <link>.
 
-Prepared with help from Claude Code; I reviewed and tested the change.
+Claude helped write the code.
 ```
 
 ## Comment: plan before a non-trivial fix
