@@ -77,6 +77,9 @@ lift() {   # any prompt but a pause or an explicit stop ends a pause: say so (bu
   # A subagent's report or a background-task notification arrives as a prompt too, but it is not the user: it never
   # lifts the user's pause (02.12: a hand-back quoting "switches autopilot off" reached this hook).
   case "$hd" in *'<agent-message'*|*'<task-notification'*|*'"prompt":"Another Claude session'*|*'[SYSTEM NOTIFICATION'*) return 0 ;; esac
+  # Nor does a scheduler fire (CronCreate, /loop, a wake-up: a "source" field): autopilot's own pacing wake-up
+  # ("continue autopilot: back on pace") must not end a pause the user asked for (14.12, review 35 follow-up).
+  local re='"source"[[:space:]]*:[[:space:]]*[^[:space:]]'; [[ $input =~ $re ]] && return 0
   if [ -e "$pu" ] && [ ! -L "$pu" ] && ownrun; then   # another session in the same folder never lifts the owner's pause
     rm -f "$pu" 2>/dev/null
     printf '%s\n' "[autopilot] Pause lifted: do what the user asks, then continue the autopilot work."

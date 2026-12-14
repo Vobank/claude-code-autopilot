@@ -61,6 +61,8 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions follo
 
 ### Fixed
 
+- A scheduler fire (CronCreate, `/loop`, a wake-up) lifted the pause the user had asked for, autopilot's own pacing
+  wake-up included. Only the user's own prompt lifts it now.
 - The user's stop request (`<config>/autopilot-stopreq/<session>`), from review 35:
   - A scheduler fire (CronCreate, `/loop`, a scheduled wake-up: a prompt with a `source` field) whose whole text was
     "turn off autopilot", `/autopilot stop` or `/autopilot:stop` switched the run off. A scheduled "stop" paused it

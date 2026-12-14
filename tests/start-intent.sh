@@ -618,6 +618,8 @@ intent 'Another Claude session sent a message: <agent-message from="x">done</age
 [ -z "$IOUT" ] && [ -e "$(PU)" ] && ok "a subagent report is not the user: the pause stays" || bad "agent message lifted the pause" "$IOUT"
 intent '<task-notification><task-id>b1</task-id><status>completed</status></task-notification>'
 [ -z "$IOUT" ] && [ -e "$(PU)" ] && ok "a task notification is not the user: the pause stays" || bad "notification lifted the pause" "$IOUT"
+IOUT="$(SRC_PROMPT 'continue autopilot: back on pace' | HOME="$H" CLAUDE_PROJECT_DIR="$P" "$SH" "$INTENT" 2>/dev/null)"
+[ -z "$IOUT" ] && [ -e "$(PU)" ] && ok "a scheduler fire (pacing wake-up) is not the user: the pause stays" || bad "scheduler lifted the pause" "$IOUT"
 intent 'сделай ещё тест'
 case "$IOUT" in *"Pause lifted"*"continue the autopilot work"*) ok "next prompt while paused: pause lifted message" ;; *) bad "pause lifted message" "$IOUT" ;; esac
 [ ! -e "$(PU)" ] && ok "next prompt while paused: the marker is removed" || bad "pause marker" "left behind"
