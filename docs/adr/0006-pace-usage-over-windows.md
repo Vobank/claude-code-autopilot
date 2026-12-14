@@ -144,6 +144,11 @@ Pacing goes after the `.paused` hold and before the spinning check.
   If `.pace` cannot be written (a directory, or a read-only folder), the hook **fails open to the ahead note** with
   "(the pacing pause could not be recorded)". It does not switch off, and it does not re-announce at every stop, which
   would spin.
+
+  Amended (review, 14.12): a headless session (`claude -p`, the Agent SDK; the same `headless` test as the
+  background-agent wait) never pauses. There the stop after the block is let through, the process exits and the
+  CronCreate wake-up dies with it, so the run silently ended. Far ahead it gets the ahead note with "(no pause under
+  claude -p or the Agent SDK: …)" instead, no `.pace` is written, and an existing `.pace` is removed, not honoured.
 - **While paused**: `.pace` = `<resume> <cause five|week|both> <five_reset> <week_reset> <told 0|1>`. The marker is
   valid while all of these hold:
   - it is a regular file;

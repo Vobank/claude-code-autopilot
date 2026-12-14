@@ -274,8 +274,22 @@ for rq in "at=$((NOW - 2000))" "at=$((NOW + 3600))" ""; do
   [ ! -e "$(SRQ)" ] && ok "...and the stale stop request (${rq:-no time}) is removed" || bad "stale stopreq left" "${rq:-no time}"
 done
 new_case; printf 'session=su-3c\n' > "$A/on"; SID=su-3c; mkdir -p "$(dirname "$(SRQ)")"
-printf 'session=su-3c\nat=%s\n' "$NOW" > "$(SRQ)"; hook
-expect "the user's stop request alone (the model wrote no stop file): switched off" off "Stop was requested"
+printf 'session=su-3c\nat=%s\nkind=exact\n' "$NOW" > "$(SRQ)"; hook
+expect "the user's exact stop request alone (the model wrote no stop file): switched off" off "Stop was requested"
+[ ! -e "$(SRQ)" ] && ok "...and the exact stop request is used up" || bad "exact stopreq left" "$(SRQ)"
+# a loose record (kind=loose, or an older record with no kind) only permits the model's stop file: alone it stops nothing
+for kd in "kind=loose" "" "kind=exactly" "kind=Exact"; do
+  new_case; printf 'session=su-3d\n' > "$A/on"; SID=su-3d; mkdir -p "$(dirname "$(SRQ)")"
+  printf 'session=su-3d\nat=%s\n%s\n' "$NOW" "$kd" > "$(SRQ)"; hook
+  expect "a loose stop request (${kd:-no kind}) alone does not switch off" continue "$ON"
+  [ -f "$(SRQ)" ] && ok "...and the loose stop request (${kd:-no kind}) is kept for the model" || bad "loose stopreq kept" "${kd:-no kind}"
+done
+new_case; printf 'session=su-3e\n' > "$A/on"; : > "$A/stop"; SID=su-3e; mkdir -p "$(dirname "$(SRQ)")"
+printf 'session=su-3e\nat=%s\nkind=loose\n' "$NOW" > "$(SRQ)"; hook
+expect "a loose stop request plus the model's own stop file: switched off" off "Stop was requested"
+new_case; printf 'session=su-3f\n' > "$A/on"; SID=su-3f; mkdir -p "$(dirname "$(SRQ)")"
+printf 'session=su-3f\nat=%s\nkind=exact\r\n' "$NOW" > "$(SRQ)"; hook
+expect "an exact stop request with a CRLF line end still switches off" off "Stop was requested"
 new_case; printf 'session=su-4\n' > "$A/on"; : > "$A/stop"; mkdir -p "$H/.claude/autopilot-stopreq"
 printf 'session=other\n' > "$H/.claude/autopilot-stopreq/other"; SID=su-4; hook
 expect "another session's stop request does not count for this run" continue "$ON"
@@ -5363,6 +5377,19 @@ pace_fresh; mkdir "$A/.pace"; pusage 30 $PF 5 $PW; prun "$N"
 expect "pacing: .pace cannot be written: fails open to the note, autopilot stays on" continue "$ON"
 case "$OUT" in *"Pacing: the 5-hour window is far ahead of pace"*"(the pacing pause could not be recorded)"*) ok "pacing: ... the note says the pause could not be recorded" ;; *) bad "pacing fail open" "$OUT" ;; esac
 prun "$((N + 60))"; expect "pacing: ... and again at the next stop: no OFF, no loop" continue "could not be recorded"
+# headless (claude -p, the SDK): a pause would end the run (the process exits, the wake-up with it): the note only, no .pace
+export CLAUDE_CODE_ENTRYPOINT=sdk-cli
+pace_fresh; pusage 30 $PF 5 $PW; prun "$N"
+case "$OUT" in *PAUSES*) bad "pacing headless: paused" "$OUT" ;; *) expect "pacing: headless and far ahead: no pause, the run goes on" continue "$ON" ;; esac
+case "$OUT" in *"Pacing: the 5-hour window is far ahead of pace"*"(no pause under claude -p or the Agent SDK"*"This is not a reason to stop."*) ok "pacing: ... headless gets the note, saying why there is no pause" ;; *) bad "pacing headless note" "$OUT" ;; esac
+[ ! -e "$A/.pace" ] && ok "pacing: ... headless writes no .pace" || bad "pacing headless marker" "$(cat "$A/.pace")"
+prun "$((N + 60))" true; expect "pacing: ... the next stop (stop_hook_active) is not let through either" continue "(no pause under claude -p"
+pace_fresh; pusage 30 $PF 5 $PW; printf '%s five %s %s 1\n' $((N + 3600)) "$PF" "$PW" > "$A/.pace"; prun "$N" true
+expect "pacing: headless: an existing .pace does not hold (no silent release)" continue "$ON"
+[ ! -e "$A/.pace" ] && ok "pacing: ... and the marker is removed" || bad "pacing headless old marker" "kept"
+unset CLAUDE_CODE_ENTRYPOINT
+pace_fresh; pusage 30 $PF 5 $PW; TP="$C/tx.jsonl"; printf '{"type":"user","entrypoint":"sdk-cli","message":{}}\n' > "$TP"; prun "$N"; TP=""
+case "$OUT" in *PAUSES*) bad "pacing headless transcript: paused" "$OUT" ;; *) expect "pacing: headless by the transcript's entrypoint: no pause either" continue "(no pause under claude -p" ;; esac
 pace_fresh; pusage 10 $PF 5 $PW; if mklink "$C/elsewhere" "$A/.pace"; then printf '%s five %s %s 1\n' $((N + 600)) "$PF" "$PW" > "$C/elsewhere"; prun "$N"
   expect "pacing: a linked .pace is not trusted" continue "$ON"
   [ ! -L "$A/.pace" ] && [ -f "$C/elsewhere" ] && ok "pacing: ... the link is removed, its target left alone" || bad "pacing link" "$(ls -lA "$A")"
