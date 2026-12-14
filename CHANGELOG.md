@@ -49,6 +49,9 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions follo
 - The process guard denied commands that only quoted a kill: a CHANGELOG line written through `cat <<EOF`, a commit
   message naming the WMI form. Heredoc bodies are data for it now, as for the flag guard, and the WMI form counts
   only at a command position, like the other forms.
+- `autopilot-receipt.py gate` joined a multi-argument command with spaces, losing its quoting: `-- bash -c 'bash
+  tests/run.sh'` ran an empty `bash` (exit 0, no output) and was recorded as a passing gate. Arguments are now quoted
+  one by one, and a gate that prints nothing is flagged on stderr and recorded with `bytes=0`.
 - The Stop hook's wait for a background agent ended too early: an interim notice ("waiting on its own background
   work") counted as the agent's end, and an agent resumed through SendMessage was not waited for, so the stops of a
   session whose agents were still working were counted as spinning. The transcript is now read in order and the last

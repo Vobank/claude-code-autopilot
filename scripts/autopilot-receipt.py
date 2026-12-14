@@ -18,7 +18,7 @@ first entry is 64 zeros. The receipt proves CONSISTENCY (nothing was edited afte
 the log writes what it says; without a signature it does not prove authorship either. Optional signature:
 AUTOPILOT_RECEIPT_SSH_KEY=<private key> and ssh-keygen -Y sign; if requested but impossible, build says so on stderr.
 """
-import argparse, hashlib, json, os, shutil, subprocess, sys
+import argparse, hashlib, json, os, shlex, shutil, subprocess, sys
 
 ZERO = "0" * 64
 NOTE = ("This receipt proves consistency (the chain was not edited after it was written), not truth: the gate and "
@@ -215,15 +215,20 @@ def main(argv):
     if not cmd:
         print("gate: no command", file=sys.stderr)
         return 2
-    text = " ".join(cmd) if len(cmd) > 1 else cmd[0]
+    # One argument is shell text as given; several are quoted one by one, so `-- bash -c 'bash tests/run.sh'` runs that
+    # script and is not mangled into `bash -c bash tests/run.sh` (an empty interactive bash: exit 0, no output, seen live).
+    text = " ".join(shlex.quote(c) for c in cmd) if len(cmd) > 1 else cmd[0]
     argv2 = shell_argv(text)
     r = subprocess.run(argv2 or text, shell=argv2 is None, cwd=work,
                        stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
     sys.stdout.buffer.write(r.stdout)
     sys.stdout.buffer.flush()
+    if not r.stdout.strip():
+        print("gate: the command printed nothing: check that it really ran your gate (recorded with bytes=0)", file=sys.stderr)
     try:
         append(flight, {"type": "gate", "commit": commit, "cmd": text, "exit": r.returncode,
-                        "output_sha256": hashlib.sha256(r.stdout).hexdigest(), "dirty": dirty(work)})
+                        "output_sha256": hashlib.sha256(r.stdout).hexdigest(), "bytes": len(r.stdout),
+                        "dirty": dirty(work)})
     except OSError as ex:
         print("receipt: gate result not recorded: %s" % ex, file=sys.stderr)
         return 1

@@ -3487,6 +3487,16 @@ if [ "$HASGIT" = 1 ] && [ -n "$PY" ]; then
   # record through the helper: a passing gate at HEAD, a review at the first commit
   (cd "$P" && CLAUDE_PROJECT_DIR="$P" "$PY" "$RCP" gate --project "$P" -- "echo tests ok") >/dev/null
   CLAUDE_PROJECT_DIR="$P" "$PY" "$RCP" review --project "$P" --round 1 --verdict "changes requested" --commit "$c1"
+  # several arguments are quoted one by one (seen live: `-- bash -c 'X Y'` ran `bash -c X Y`, an empty bash, exit 0)
+  printf 'echo hi from script\n' > "$C/g.sh"
+  gout="$(cd "$P" && CLAUDE_PROJECT_DIR="$P" "$PY" "$RCP" gate --project "$P" --in "$P" -- bash -c "bash '$C/g.sh'" 2>&1)"
+  case "$gout" in "hi from script"*) ok "receipt gate: a multi-argument command keeps its quoting" ;; *) bad "receipt gate quoting" "$gout" ;; esac
+  gout="$(cd "$P" && CLAUDE_PROJECT_DIR="$P" "$PY" "$RCP" gate --project "$P" -- "true" 2>&1)"
+  case "$gout" in *"printed nothing"*) ok "receipt gate: a command with no output is flagged" ;; *) bad "receipt gate empty" "$gout" ;; esac
+  tail -n 1 "$A/receipt-log.jsonl" | grep -q '"bytes": 0' && ok "receipt gate: bytes=0 recorded" || bad "receipt bytes" "$(tail -n 1 "$A/receipt-log.jsonl")"
+  : > "$A/receipt-log.jsonl"
+  (cd "$P" && CLAUDE_PROJECT_DIR="$P" "$PY" "$RCP" gate --project "$P" -- "echo tests ok") >/dev/null
+  CLAUDE_PROJECT_DIR="$P" "$PY" "$RCP" review --project "$P" --round 1 --verdict "changes requested" --commit "$c1"
   rep
   RC="$A/receipt.json"
   [ -f "$RC" ] && ok "receipt: receipt.json written next to report.md" || bad "receipt" "missing"
