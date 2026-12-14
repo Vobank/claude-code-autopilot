@@ -282,6 +282,14 @@ scase; grepo; wsuse 4; wsrec 140 "$(date +%s)"; st
 okif "weekly stop: out of range (140) is ignored" '[ "$SCODE" = 0 ] && ! grep -q weekstop "$A/on"'
 scase; grepo; st
 okif "no limit data: a note" 'printf "%s" "$SOUT" | grep -q "^tell user:.*no limit data"'
+okif "...and no pacing line (pacing needs limit data)" '! printf "%s" "$SOUT" | grep -q "pacing"'
+# pacing (ADR 0006): one tell line with the word that lifts it; none with pace=off or a nopace rule
+scase; grepo; wsuse 4; st
+okif "pacing on: one tell line names the word that lifts it" '[ "$SCODE" = 0 ] && [ "$(printf "%s\n" "$SOUT" | grep -c "^tell user: pacing is on:.*use it all.*pace=off")" = 1 ]'
+scase; grepo; wsuse 4; printf 'pace=off\n' > "$CF/autopilot.conf"; st
+okif "pace=off: no pacing line" '[ "$SCODE" = 0 ] && ! printf "%s" "$SOUT" | grep -q "pacing is on"'
+scase; grepo; wsuse 4; printf 'schedule=nopace\n' > "$CF/autopilot.conf"; st
+okif "a matching nopace rule: no pacing line" '[ "$SCODE" = 0 ] && ! printf "%s" "$SOUT" | grep -q "pacing is on"'
 
 # 14. v1 leftovers
 scase; grepo; mkdir -p "$P/.claude"; printf 'old log\n' > "$P/.claude/autopilot-log.md"; printf 'x\n' > "$P/.claude/autopilot.on"; st

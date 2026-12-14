@@ -16,6 +16,12 @@ supported; fixes ship as a new release with a note in CHANGELOG.md.
   Only on such a command it writes one small file, `~/.claude/autopilot-pending/<session id>` (session, time,
   deadline, project path — never the prompt text), which the Stop hook uses to hold that turn at most twice until
   the run has started or the model has recorded that it declined. Any other prompt of that session deletes it.
+  When your whole message in the session that owns a run is "use it all" / «выжми» (or a close form, not a question),
+  it writes `~/.claude/autopilot-pace-override/<session id>` (window, that window's reset time, time written) through
+  a temporary file and a rename, never through a link or into a linked folder. The Stop hook then stops pacing that
+  window until it resets (ADR 0006); every limit threshold still applies. The flag guard denies any command that names
+  the record, but, as for `autopilot-stopreq`, the Write and Edit tools are not guarded. A forged record would only
+  stop the usage from being spread out within your thresholds; it cannot raise or remove a threshold.
 - The **Stop hook** (`scripts/autopilot-stop.sh`) runs on every attempt of Claude to end a turn. It
   reads `<project>/.claude/autopilot/*`, `~/.claude/autopilot-usage`, `~/.claude/autopilot.conf` and
   `~/.claude/settings.json` plus the project's `.claude/settings.json` and `.claude/settings.local.json`

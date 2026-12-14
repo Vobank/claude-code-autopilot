@@ -32,7 +32,13 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions follo
   (`.claude/autopilot/.pace`, at most 5 h at a time, announced again once if Claude Code dropped the announcement,
   phone messages still delivered). Never with stale limit data, in task mode, on a free day or the week's last 24 h,
   near a reset that only pauses, with `daily_budget`, a weekly stop or an unlock (week), or under a schedule rule with
-  `nopace` (new word), `burn` or `only`; every threshold still wins (#16).
+  `nopace` (new word), `burn` or `only`; every threshold still wins (#16). The user's word lifts pacing for the
+  current window: a whole message "use it all" / «выжми» (or a close form, with an optional window word such as "this
+  week" / «неделю» and a time clause such as «до сброса 20 минут»), from the run's own session and not a question, is
+  recognised by the prompt hook, never by the model, and recorded per session in
+  `<config>/autopilot-pace-override/<session id>` with that window's reset (the flag guard denies commands that touch
+  it; a week override lifts both windows; it ends with its window). The pause names the word, the start says once that
+  pacing is on, and `/autopilot:doctor` shows the pacing level per window, a pacing pause and a lifted window.
 
 ### Fixed
 

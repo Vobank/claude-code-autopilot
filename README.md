@@ -38,7 +38,7 @@ Autopilot is on. To pause: Esc, then "stop". To switch off: "turn off autopilot"
 - **Plans before it builds.** Architecture and a written bar of checkable criteria first, then verified vertical slices.
 - **Proves its work.** Your quality gates on every change, an independent reviewer, and a receipt of what was actually run.
 - **Keeps your code safe.** Its own branch with a rollback tag, local commits only, never a push. A signing key that asks for a passphrase or a touch does not stall it: with `sign=auto` (the default) the run's commits are then made unsigned, your git config untouched, and it tells you how to sign them when you merge.
-- **Respects your limits.** Stops at the 5-hour and weekly thresholds you set (70% by default; the weekly one is off on Sundays by default and in the last 24 hours before the weekly reset), or at a figure you name for one run.
+- **Respects your limits.** Stops at the 5-hour and weekly thresholds you set (70% by default; the weekly one is off on Sundays by default and in the last 24 hours before the weekly reset), or at a figure you name for one run; it also paces its usage so that a window is not used up long before it resets (saying "use it all" lifts that for the current window).
 
 ## Install
 

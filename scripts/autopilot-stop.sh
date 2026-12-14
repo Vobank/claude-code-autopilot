@@ -1222,7 +1222,27 @@ fi
 # Only with fresh limit data (the stale or missing data note above already says why there is none). Builtins only on the
 # way to a note; the far-ahead pause forks only for its HH:MM (date) and its marker (mktemp + mv).
 pacenote=""; p5lv=0; pwlv=0; p5res=0; pwres=0; p5cap=0; pwcap=0; pd5=""; pdw=""; p5back=0; pwback=0
-paceovr() { PO=none; }   # the user's word lifting pacing for one window (ADR 0006, slice 4): none recorded yet
+# The user's word lifting pacing for one window ("use it all" / «выжми»): the prompt hook's record, never the model's,
+# <config>/autopilot-pace-override/<session id> = window=five|week, until=<that window's reset>, at=<when written>. It
+# counts while it is a regular file (never through a linked folder), at <= now + 60, now < until, until within the
+# window's length (+ 10 min / 1 h) of at, and until within 30 min (5-hour) / 1 h (week) of the current reset (without
+# limit data: the record's own bounds). Anything else is removed. -> PO = none | five | week (a week lifts both windows)
+paceovr() {
+  PO=none
+  local f="$cfgdir/autopilot-pace-override/$sid" ln ow="" ou=0 oa=0 i=0 cur=0 span=18600 tol=1800
+  [ -n "$sid" ] && { [ -e "$f" ] || [ -L "$f" ]; } || return 0
+  [ -L "${f%/*}" ] && return 0   # a linked folder is not the prompt hook's: neither read nor touched
+  if [ -f "$f" ] && [ ! -L "$f" ]; then
+    while [ "$i" -lt 4 ] && { IFS= read -r -n 64 ln || [ -n "$ln" ]; }; do
+      i=$((i + 1)); ln="${ln%"$cr"}"
+      case "$ln" in window=*) ow="${ln#window=}" ;; until=*) digits "${ln#until=}"; ou="${R:-0}" ;; at=*) digits "${ln#at=}"; oa="${R:-0}" ;; esac
+    done < "$f"
+    case "$ow" in five) cur="${fr:-0}" ;; week) cur="${wr:-0}"; span=608400; tol=3600 ;; *) ow="" ;; esac
+    if [ -n "$ow" ] && [ "$oa" -gt 0 ] && [ "$oa" -le $((now + 60)) ] && [ "$now" -lt "$ou" ] && [ "$ou" -le $((oa + span)) ] \
+       && { [ "$cur" = 0 ] || { [ $((ou - cur)) -le "$tol" ] && [ $((cur - ou)) -le "$tol" ]; }; }; then PO="$ow"; return 0; fi
+  fi
+  rm -f "$f" 2>/dev/null
+}
 paceovr
 p5ok=0; pwok=0
 if [ "$pace" = on ] && [ "${SCH_NOPACE:-0}" = 0 ] && [ "$PO" != week ]; then   # a week override lifts both windows
@@ -1241,9 +1261,16 @@ fi
 # its cause and, with fresh data, the cause window has not moved to a new reset; with stale or missing data it keeps
 # holding, like .paused. Anything else is removed and the stop is judged normally. told=0: the announcement may not
 # have arrived; a turn our block started (stop_hook_active) proves it did, a fresh turn repeats it once.
-paceexit="putting pace=off in $conf switches pacing off"   # slice 4 of ADR 0006 adds the user's word for one window
 paceblock() {   # paceblock <resume> <cause> <what is far ahead, with figures, or ""> <1 = capped> [repeat]: block
-  local t w h="" when=", when it is back on pace"
+  local t w h="" when=", when it is back on pace" paceexit
+  # the exits: the user's word for the paused window (the prompt hook records it; a week lifts both), or pace=off
+  # (a standalone install has no prompt hook to hear the word: there pace=off is the one exit)
+  paceexit="putting pace=off in $conf switches pacing off"
+  if [ -f "${BASH_SOURCE[0]%/*}/autopilot-start-intent.sh" ]; then
+    paceexit="saying 'use it all' (or «выжми») lifts pacing for this 5-hour window"
+    [ "$2" = five ] || paceexit="saying 'use it all this week' (or «выжми неделю») lifts pacing until the weekly reset"
+    paceexit="$paceexit, and pace=off in $conf switches it off"
+  fi
   t="$(hm "$1")"; w="$3"
   if [ -z "$w" ]; then
     case "$2" in five) w="the 5-hour window is" ;; week) w="the week is" ;; *) w="the 5-hour window and the week are" ;; esac

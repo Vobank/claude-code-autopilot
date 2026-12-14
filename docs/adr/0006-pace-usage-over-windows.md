@@ -230,6 +230,21 @@ Safety:
   `autopilot-stopreq`. A forged override only removes the spreading of usage within the thresholds, which still
   apply. Slice 6 below closes the gap for all user records.
 
+As built (slice 4):
+- Phrases also take `do not pace`, `five hour`, `remaining` and `until|till|before the reset`, and «N минут осталось».
+  A glued `5h` alone is the window word; `5h left` or `5 h` is a time clause. The message must be read whole and be at
+  most 120 bytes; a notification anywhere in the input (`notstart`) excludes it too. A matching message also lifts a
+  bare-"stop" pause and drops a pending start record, like any other prompt.
+- The context line under `five_hour_action=off` does not give N%: the prompt hook does not compute the effective cap
+  (schedule rules, the family profile). It reads only `five_hour_action` from `autopilot.conf` and leaves the OFF
+  sentence out when that says `pause`.
+- The Stop hook compares `until` with the current reset only when the usage file gives one. Without limit data, the
+  record's own bounds apply (`now < until ≤ at + span`). A record inside a linked folder is neither read nor removed.
+- `paceexit` is set per pause cause: a 5-hour pause names 'use it all' (or «выжми»), while a weekly or both-window
+  pause names 'use it all this week' (or «выжми неделю»), because a bare word lifts only the 5-hour window. Each
+  version still adds "and pace=off in <autopilot.conf> switches it off". A standalone install has no prompt hook next to
+  the Stop hook, so it names only pace=off.
+
 ### Configuration and doctor
 - `pace=on` (default) or `pace=off`. `0` also counts as off; any other value counts as on and the doctor warns.
 - `pace` is added to the `known=` list in **all eight** `confcat` copies (the identity test enforces this) and to the
@@ -247,6 +262,17 @@ Safety:
   - for a bad value: `warn: pace=maybe is neither on nor off, so on is used`
 - Optional: the start script prints `pace: ahead (5-hour)` so the first step already economises. It uses the same
   `pacewin` copy.
+
+As built (slice 5):
+- The doctor carries the only other `pacewin` copy, and a test keeps it identical to the Stop hook's. It reads the
+  effective caps through `autopilot-schedule.sh --show`, together with `pace`, `five_hour_action`, `daily_budget` and
+  `weekly_free_days` from the effective conf. For the week it names `daily_budget`, the unlock and a free day; it does
+  not model a weekly stop or the deadline, so its line is a close reading, not the hook's verdict. The lifted-window line
+  reads the record of the flag's owner session.
+- The start script does not run `pacewin`. Its one tell line says that pacing is on, with the word that lifts it and
+  `pace=off`. It is shown only with limit data and when no `nopace`, `burn` or `only` rule matches.
+- SKILL.md section 2 has no room under its size test (9 bytes left), so the pacing rules for the model live in
+  `references/limits.md`, which section 2 already says to read on every limit or pause message.
 
 ### Tests (tests/run.sh, fake clock `AUTOPILOT_TEST_NOW`)
 1. Default on, fresh data, on pace: the reason has no "Pacing".

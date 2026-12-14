@@ -5209,10 +5209,23 @@ pw week 300 $((1000000 + 80000)) 70 1 86400; pweq "pacewin: the week's last 24 h
 pw week 300 $((1000000 + 604800 + 3601)) 70 1 86400; pweq "pacewin: a weekly reset more than 7 d 1 h ahead is no window" "0 0 0 1000 0"
 if [ "$HASGIT" = 1 ]; then
   doc_case; printf 'pace=off\n' >> "$CFG/autopilot.conf"; doc
-  case "$OUT" in *"pace="*|*'"pace"'*) bad "doctor pace=off" "reported: $OUT" ;; *) ok "doctor: pace=off is a known key and a valid value" ;; esac
+  case "$OUT" in *"pace=off is"*|*'"pace"'*) bad "doctor pace=off" "reported: $OUT" ;; *"ok    pacing: off (pace=off)"*) ok "doctor: pace=off is a known key and a valid value, and pacing is reported off" ;; *) bad "doctor pace=off" "$OUT" ;; esac
   doc_case; printf 'pace=bogus\n' >> "$CFG/autopilot.conf"; doc
   case "$OUT" in *"pace=bogus is neither on nor off, so on is used"*) ok "doctor: a bad pace value warns (on is used)" ;; *) bad "doctor bad pace" "$OUT" ;; esac
+  # the pacing line: the level per window through the hook's own formula (a copy of pacewin, kept identical)
+  doc_case; doc   # (NOW may be minutes old: the elapsed share is not pinned)
+  case "$OUT" in *"ok    pacing: on — 5-hour 10% at "*"% of the window (budget 58%): on pace"*) ok "doctor: pacing on, the 5-hour window on pace" ;; *) bad "doctor pacing on pace" "$OUT" ;; esac
+  dn="$(date +%s)"; doc_case; printf 'five_pct=30\nfive_reset=%s\nweek_pct=5\nweek_reset=%s\nupdated=%s\n' $((dn + 14400)) $((dn + 432000)) "$dn" > "$CFG/autopilot-usage"; doc   # the real clock: NOW is the case's, maybe long ago
+  case "$OUT" in *"pacing: on — 5-hour 30% at "*"% of the window (budget 58%): far ahead; week"*) ok "doctor: pacing: far ahead named per window" ;; *) bad "doctor pacing far ahead" "$OUT" ;; esac
+  doc_case; printf 'five_pct=30\nfive_reset=%s\nupdated=%s\n' $((NOW + 14400)) $(( $(date +%s) - 2000 )) > "$CFG/autopilot-usage"; doc
+  dexpect "doctor: stale data: pacing waits for fresh limit data" 0 "ok    pacing waits for fresh limit data"
+  doc_case; mkdir -p "$CFG/autopilot-pace-override"; dn="$(date +%s)"; printf 'window=five\nuntil=%s\nat=%s\n' $((dn + 3600)) "$dn" > "$CFG/autopilot-pace-override/live-1"; doc
+  dexpect "doctor: the user's word lifting pacing is shown" 0 "ok    pacing lifted by your word for the 5-hour window until"
+  dn="$(date +%s)"; doc_case; printf '%s five %s %s 1\n' $((dn + 3600)) $((dn + 3600)) $((dn + 400000)) > "$A/.pace"; doc
+  dexpect "doctor: a pace-paused run is shown with its resume time" 0 "ok    paused for pacing until"
 fi
+pwblk() { sed -n '/^# >>> pacewin/,/^# <<< pacewin/p' "$1"; }
+[ -n "$(pwblk "$HOOK")" ] && [ "$(pwblk "$HOOK")" = "$(pwblk "$REPO/scripts/autopilot-doctor.sh")" ] && ok "the doctor's pacewin is identical to the Stop hook's" || bad "pacewin drift" "hook and doctor differ"
 
 # --- pacing (ADR 0006): the ahead note and the exclusions (a Wednesday noon; a 5-hour window 1 h old, a week 2 days old) ---
 pace_fresh() { pfresh; printf '%b' "${1:-}" > "$PC/autopilot.conf"; export AUTOPILOT_TEST_NOW="$N"; }   # defaults: pace on, OFF at 70%
@@ -5337,6 +5350,36 @@ pace_fresh; pusage 10 $PF 5 $PW; printf '%s five %s %s 1\n' $((N + 20000)) "$PF"
 expect "pacing: a marker resuming more than 5 h ahead is ignored" continue "$ON"; [ ! -e "$A/.pace" ] && ok "pacing: ... and removed" || bad "pacing far marker" "kept"
 pace_fresh; pusage 10 $PF 5 $PW; printf 'garbage\n' > "$A/.pace"; prun "$N"; expect "pacing: a malformed marker is ignored" continue "$ON"
 pace_fresh; touch "$A/.pace"; rm -f "$A/on"; hook; [ ! -e "$A/.pace" ] && ok "pacing: no flag: .pace is cleaned up" || bad "pacing no-flag cleanup" "kept"
+# --- pacing (ADR 0006): the user's word ("use it all"), recorded by the prompt hook and honoured for that window only ---
+POV() { printf '%s' "$PC/autopilot-pace-override/${1:-pa1}"; }
+povw() { mkdir -p "$PC/autopilot-pace-override"; printf 'window=%s\nuntil=%s\nat=%s\n' "$2" "$3" "$4" > "$(POV "$1")"; }   # povw <session> <window> <until> <at>
+pace_fresh; pusage 30 $PF 5 $PW; prun "$N"
+case "$OUT" in *"Tell the user briefly about the pause and that saying 'use it all' (or «выжми») lifts pacing for this 5-hour window, and pace=off in $PC/autopilot.conf switches it off, then end your turn."*) ok "pacing word: the pause names the word for its window" ;; *) bad "pacing word in the pause" "$OUT" ;; esac
+intent 'use it all'
+pfile "pacing word: the prompt hook records the 5-hour window, its reset and the time" "$(POV)" "$(printf 'window=five\nuntil=%s\nat=%s' "$PF" "$N")"
+case "$IOUT" in *"lifted pacing for the current 5-hour window until 16:00"*) ok "pacing word: ... and tells the model until when" ;; *) bad "pacing word context" "$IOUT" ;; esac
+prun "$((N + 60))"; nopacing "pacing word: the next stop is not paced at far-ahead figures"
+[ ! -e "$A/.pace" ] && ok "pacing word: ... the pause it covers is removed" || bad "pacing word marker" "$(cat "$A/.pace")"
+[ -f "$(POV)" ] && ok "pacing word: ... the record stays for its window" || bad "pacing word record" "gone"
+pace_fresh; pusage 5 $PF 30 $PW; prun "$N"
+case "$OUT" in *"saying 'use it all this week' (or «выжми неделю») lifts pacing until the weekly reset"*) ok "pacing word: a weekly pause names the week's word" ;; *) bad "pacing week word" "$OUT" ;; esac
+intent 'use it all this week'; prun "$((N + 60))"; nopacing "pacing word: 'use it all this week' lifts the weekly pause"
+pace_fresh; pusage 30 $PF 30 $PW; povw pa1 week "$PW" "$N"; prun "$N"; nopacing "pacing word: a week override lifts both windows"
+pace_fresh; pusage 30 $PF 30 $PW; povw pa1 five "$PF" "$N"; prun "$N"
+expect "pacing word: a 5-hour override leaves the week paced" continue "PACING: the week is far ahead of pace"
+# nothing honoured: another session's record, a rolled window, a record from the future or too long, a link
+pace_fresh; pusage 30 $PF 5 $PW; povw other five "$PF" "$N"; prun "$N"
+expect "pacing word: another session's record lifts nothing" continue "PACING: the 5-hour window is far ahead"
+for bad_ovr in "five $((PF + 18000)) $N rolled window" "five $PF $((N + 120)) at in the future" "five $PF $((N - 20000)) until past the window's length" "fives $PF $N bad window"; do
+  read -r ow ou oa why <<< "$bad_ovr"; pace_fresh; pusage 30 $PF 5 $PW; povw pa1 "$ow" "$ou" "$oa"; prun "$N"
+  expect "pacing word: $why lifts nothing" continue "PACING: the 5-hour window is far ahead"; [ ! -e "$(POV)" ] || bad "pacing word $why record" "kept"
+done
+pace_fresh; pusage 30 $PF 5 $PW
+if mklink "$C/ovr" "$(mkdir -p "$PC/autopilot-pace-override"; POV)"; then
+  printf 'window=five\nuntil=%s\nat=%s\n' "$PF" "$N" > "$C/ovr"; prun "$N"
+  expect "pacing word: a linked record lifts nothing" continue "PACING: the 5-hour window is far ahead"
+  [ ! -L "$(POV)" ] && [ -f "$C/ovr" ] && ok "pacing word: ... the link is removed, its target left alone" || bad "pacing word link" "$(ls -lA "$PC/autopilot-pace-override")"
+fi
 # --- grammar of the new conditions ---
 for bad_line in 'present away five<=50' 'present present' 'alone alone' 'five-last five<=50' 'five-last 30 five<=50' 'five-last 30m five-last 40m' \
     'five-resets-by 25:00' 'five-resets-by' 'five-resets-by 07:10 five-resets-by 08:00' 'present until 19:00' 'alone 02:00-06:30' 'five-last 5x'; do
@@ -5464,9 +5507,9 @@ gdeny Bash 'touch .claude/autopilot/stop && rm -f .claude/autopilot/on' && ok "g
 rm -f "$gureq/s1"
 # the user's records are not the model's to touch; the panel's stop=1 is not the model's to write without the user's stop
 o="$(gall deny Bash 'printf stop=1 > .claude/autopilot/stop' 'echo stop=1 | tee .claude/autopilot/stop' 'printf at=1 > ~/.claude/autopilot-stopreq/s1' \
-  'cat ~/.claude/autopilot-task-tokens/s1')"
-o="$o$(gall deny PowerShell 'Set-Content .claude\\autopilot\\stop stop=1')"
-[ -z "$o" ] && ok "guard: without the user's stop the model may not write stop=1, and never touches autopilot-stopreq / autopilot-task-tokens" || bad "guard stop=1 / records" "allowed:$o"
+  'cat ~/.claude/autopilot-task-tokens/s1' 'echo x > ~/.claude/autopilot-pace-override/s1')"
+o="$o$(gall deny PowerShell 'Set-Content .claude\\autopilot\\stop stop=1' 'Set-Content $HOME\\.claude\\autopilot-pace-override\\s1 window=week')"
+[ -z "$o" ] && ok "guard: without the user's stop the model may not write stop=1, and never touches autopilot-stopreq / autopilot-task-tokens / autopilot-pace-override" || bad "guard stop=1 / records" "allowed:$o"
 o="$(gall deny Bash 'touch .claude/autopilot/stop && rm -f .claude/autopilot/on' 'echo stop=1 > .claude/autopilot/stop && rm -f .claude/autopilot/on')"
 o="$o$(gall deny PowerShell 'New-Item -ItemType File .claude\\autopilot\\stop; Remove-Item .claude\\autopilot\\on')"
 touch "$gp/.claude/autopilot/stop"; o="$o$(gall deny Bash 'rm -f .claude/autopilot/on')"; rm -f "$gp/.claude/autopilot/stop"

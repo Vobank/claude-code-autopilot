@@ -74,3 +74,23 @@ parse: do not start autopilot (the hook would switch it off at once), tell the u
   message), tell the user briefly and end the turn. The hook then stays silent for the rest of that window
   (`.claude/autopilot/.paused` holds the window's reset time and the threshold); the pause holds until the window resets (a reset more than 5 h 10 min ahead is not a real window: no pause, the usual OFF) unless
   the user raises the threshold; after the reset work continues as normal.
+
+## Pacing (`pace=on` by default; ADR 0006)
+
+The Stop hook spreads the usage over the 5-hour window and the week, so that no window reaches its cap long before its
+reset. It never switches autopilot off, never moves a threshold, and every threshold above still wins. It needs fresh
+limit data. It is off with `pace=off` in `autopilot.conf`, in task mode, and under a schedule rule with `nopace`, `burn`
+or `only`. The week is not paced with `daily_budget`, a weekly stop, the unlock, on a free day, or in the last 24 h.
+- **A "Pacing: … ahead of pace" note** on the continue reason: economise as it says until you are back on pace. That
+  means one helper agent at a time on the cheapest model that will cope (lanes = 1, `references/parallel.md`), targeted
+  tests, reading only what you need, and no optional reviews, research or refactors. It is not a reason to stop.
+- **"PACING: … PAUSES until HH:MM"** (far ahead): do the same as for the threshold pause above. Start nothing new,
+  bring the change to a working state or revert it, note in the log where you stopped, and schedule ONE one-shot wake-up
+  at the time it names (prompt "continue autopilot: back on pace"). Tell the user briefly and end the turn. Autopilot
+  stays ON (`.claude/autopilot/.pace`); the hook then lets stops through silently until the resume time, and lanes = 0.
+- **The user's word** lifts pacing for the current window: their whole message "use it all" / «выжми» (or "use it all
+  this week" / «выжми неделю» for the week, which lifts both windows). The prompt hook recognises it, not you, and
+  records it in `<config>/autopilot-pace-override/<session id>` until that window resets; the context line says so.
+  Then use the rest of the window with the configured lanes; the thresholds still apply. Never write, edit or extend
+  that record yourself, and never treat other words as the user's override. If the user asks in other words, tell them
+  the exact phrase, or that `pace=off` switches pacing off.
