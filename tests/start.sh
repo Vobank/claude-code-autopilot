@@ -453,6 +453,26 @@ else
   printf '{"env":{"CLAUDE_CODE_STOP_HOOK_BLOCK_CAP":"1000"}}\n' > "$P/.claude/settings.local.json"; PATH="$NOPY" st
   want "no Python but both settings done by hand: STARTED" 0 STARTED
   okif "no Python but both settings done by hand: no warning" '! printf "%s" "$SOUT" | grep -q "Python 3 is missing"'
+  # the message says the accurate thing: a status line registered by hand keeps the limits working; no data and no
+  # status line is ONE statement (NOT enforced), not "limits start as soon as data appears" next to it
+  scase; grepo; PLUG="$REPO"; mkdir -p "$P/.claude"
+  printf '{"statusLine":{"type":"command","command":"bash \\"$HOME/.claude/hooks/autopilot-statusline.sh\\""}}\n' > "$CF/settings.json"
+  printf 'five_pct=10\nupdated=%s\n' "$(date +%s)" > "$CF/autopilot-usage"; PATH="$NOPY" st
+  okif "no Python, status line registered by hand with fresh data: the limits are not called NOT enforced; the cap is" 'printf "%s" "$SOUT" | grep -q "^tell user: Python 3 is missing.*limits.*still work.*block cap is not raised" && ! printf "%s" "$SOUT" | grep -q "NOT enforced"'
+  scase; grepo; PLUG="$REPO"; PATH="$NOPY" st
+  okif "no Python, no limit data: one statement (NOT enforced), no \"start as soon as limit data appears\"" 'printf "%s" "$SOUT" | grep -q "NOT enforced" && ! printf "%s" "$SOUT" | grep -q "no limit data yet"'
+fi
+
+# Only the Windows launcher "py" is installed (python.org without "Add to PATH"): it is probed as "py -3" and used for the
+# settings edits, like the doctor does. The shim accepts only "py -3 ..." and runs the real interpreter for the rest.
+REALPY=""; for c in python3 python; do "$c" -c 'import json' >/dev/null 2>&1 && { REALPY="$(command -v "$c")"; break; }; done
+if [ -z "$REALPY" ] || [ -z "$NOPY" ]; then ok "py-only start case (skipped: no real python to delegate to)"
+else
+  PYSHIM="$C/pyshim"; mkdir -p "$PYSHIM"
+  printf '#!/bin/sh\n[ "$1" = -3 ] || exit 9\nshift\nexec "%s" "$@"\n' "$REALPY" > "$PYSHIM/py"; chmod +x "$PYSHIM/py"
+  scase; grepo; PLUG="$REPO"; PATH="$PYSHIM:$NOPY" st
+  want "only py on PATH: the start STARTS" 0 STARTED
+  okif "only py on PATH: no \"Python 3 is missing\", the status line and the block cap are set" '! printf "%s" "$SOUT" | grep -q "Python 3 is missing" && grep -q autopilot-statusline "$CF/settings.json" && grep -q STOP_HOOK_BLOCK_CAP "$P/.claude/settings.local.json"'
 fi
 
 # 17. review round 2: each case below failed on the first review-fixed version of the script
