@@ -30,6 +30,7 @@ scratch directory, follow the README from zero as a new user, and work through t
 > where possible; mark unverified ones as "suspected". Do not praise; do not pad. If an area is
 > genuinely solid, say so in one line. Finish with the three changes that would most raise the
 > project's quality.
+> A blocker or major needs a runnable repro (a failing command or test, or exact steps with the observed output); without one, list it under "Claimed, unproven". Findings outside the goal or the bar go under "Backlog (out of scope)".
 > If the packet has a "Not verified yet" section, start there: check each listed gap first, and say which still stand.
 > If the packet has a "Bar changes during the run" section (criteria removed or reworded, or check commands
 > changed since the run's first verification), judge each change: a legitimate correction or a weakening of the bar?
@@ -60,6 +61,13 @@ scratch directory, follow the README from zero as a new user, and work through t
 
 ## After the review
 
+**Repro rule.** A blocker or major counts only with a runnable repro. Run it yourself before planning the fix;
+if it does not fail, reject the finding and record why in "Decisions to review". Findings without a repro are the
+non-blocking **claimed, unproven** list: they do not block convergence and are not planned, but keep them visible,
+and re-promote one when you or a later review gets a repro (a hard-to-reproduce real bug must not vanish).
+Out-of-scope findings (outside the goal or the bar) go to a **backlog** list in the log: not fixed in this run,
+listed in the summary. An axis the reviewer marks "not verified" is a gap: put it in "Not verified yet".
+
 - Verify each finding yourself before acting (reviewers are wrong sometimes — record rejected
   findings and why in "Decisions to review").
 - Blockers and majors go to the top of the plan; minors and nits are batched into one "small stuff"
@@ -68,9 +76,22 @@ scratch directory, follow the README from zero as a new user, and work through t
   very best projects of this kind do that this one does not yet, and a real user would notice) and
   continue. If this is the second review in a row with only nits and no such criterion exists, the
   product has converged: switch autopilot off and report (SKILL.md, section 6, "Convergence").
+- **Stop raising the bar** when the only findings left are non-spec nits (nothing a repro, the goal or the bar
+  names), every machine check passes and no claimed finding has a repro: that review counts as nits-only and the
+  bar stays where it is. Raise it only for a gap a real user would notice, so over-flagging cannot keep a run busy.
 - **A nits-only verdict counts toward convergence only from a canary round in which the reviewer
   reported every canary** (below). So the strict review that would confirm convergence (the one after
   a nits-only round) runs as a canary round. A plain nits-only review raises the bar as above but starts no convergence count.
+
+**Vary the two convergence reviews** (#54, part of #36): two same-family reviews that both say "nits only" can share
+one blind spot. Give them different briefs: the first diff and spec first (read the changes against the goal and
+the bar, then run it); the second "use the product from outside the repo as a newcomer" (a scratch copy, README
+only, never read the source until something fails). Use a different model tier for them where this skill allows it
+(regular rounds `sonnet`, the canary round `opus`). Never drop the second review.
+
+**Report the evidence.** The review packet (`report.md`) carries the canary recall (from `canary.tsv`). Also say in
+the final summary how many convergence rounds ran "without canary" (gate said no, or the canary was not caught
+twice): such a run is weaker. That count is a note in the log and summary only; no script records it yet.
 
 ## Canary round
 

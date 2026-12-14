@@ -6,6 +6,13 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions follo
 
 ### Added
 
+- Evidence-gated review findings: a blocker or major counts only with a runnable repro (failing command or test, or
+  exact steps with the observed output); findings without one go to a non-blocking "claimed, unproven" list,
+  out-of-scope findings to a backlog; the reviewer states each axis's evidence or "not verified". The two
+  convergence reviews get different briefs (diff and spec first; newcomer from outside the repo) and, where allowed,
+  different model tiers; a nits-only review with passing machine checks no longer raises the bar; the final summary
+  names the convergence rounds that ran without canary. Skill and agent text only. New, to be measured in Arena
+  (#38; parts of #36, #54).
 - A "Not verified yet" section in the run log (`Не проверено` in a Russian log): a Done entry that skipped a check (a
   platform not run, a live path only read, a test on a stale snapshot) adds one line there with what, why not
   checked and how to check it, and the round that verifies it deletes the line. The review packet carries the open

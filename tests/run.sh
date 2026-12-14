@@ -3278,6 +3278,14 @@ grep -q 'not a sandbox' "$RV_MD" && grep -q 'not a sandbox' docs/guide.md && gre
   && grep -q 'canary not caught — convergence measured without canary' "$RV_MD" && grep -q 'canary not caught — convergence measured without canary' "$SKILL" \
   && grep -q 'autopilot-canary.sh" gate' "$RV_MD" && grep -q 'above 50%' "$RV_MD" \
   && ok "docs: the canary is hidden, not sandboxed; rounds bounded (confirming round only, max 2, usage gate, fallback note)" || bad "canary docs honesty/bounds" "review.md/SKILL/README wording missing"
+RVA=agents/reviewer.md
+grep -q 'runnable repro' "$RVA" && grep -q 'Claimed, unproven' "$RVA" && grep -q 'Backlog (out of scope)' "$RVA" && grep -q 'not verified' "$RVA" \
+  && grep -q '^\*\*Repro rule\.\*\*' "$RV_MD" && grep -q 'claimed, unproven' "$RV_MD" && grep -q 'backlog' "$RV_MD" && grep -q 'Claimed, unproven' "$RV_MD" \
+  && ok "docs: blocker/major findings need a runnable repro; unproven and out-of-scope findings do not block (#38)" || bad "repro rule docs" "reviewer.md/review.md wording missing"
+grep -q '^\*\*Vary the two convergence reviews\*\*' "$RV_MD" && grep -q 'diff and spec first' "$RV_MD" && grep -q 'from outside the repo as a newcomer' "$RV_MD" && grep -q '#54' "$RV_MD" \
+  && grep -q 'Stop raising the bar' "$RV_MD" && grep -q 'without canary' "$RV_MD" && grep -q 'canary recall' "$RV_MD" \
+  && ok "docs: the two convergence reviews differ; nits-only with green checks stops raising the bar; canary evidence reported (#36)" || bad "convergence docs" "review.md wording missing"
+[ "$(wc -c < "$RVA" | tr -d ' ')" -le 6000 ] && [ "$(wc -c < "$RV_MD" | tr -d ' ')" -le 14000 ] && ok "docs: reviewer.md and review.md stay within size caps" || bad "review docs size" "$(wc -c < "$RVA") / $(wc -c < "$RV_MD") bytes"
 grep -q 'Edit only files inside the scratch path' agents/saboteur.md && grep -q 'Do not describe the bugs' agents/saboteur.md \
   && ok "saboteur agent: scratch copy only, never describes the bugs to the caller" || bad "saboteur agent" "rules missing"
 grep -q 'autopilot-canary.sh' docs/guide.md && grep -q 'autopilot-canary.sh' docs/guide.ru.md && ok "README documents the reviewer canary" || bad "README canary" "missing"
