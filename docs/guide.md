@@ -12,9 +12,11 @@ Everything in detail. The [README](../README.md) is the short version.
   uncommitted changes to *tracked* files there as "State before autopilot", and tags the start
   `autopilot-start-YYYYMMDD-HHMM`; your own branch stays untouched. Everything after that is local
   commits only — it never pushes. Say `roll everything back` to return to the tag. With no repository it
-  runs `git init` locally (never in your home directory or a filesystem root), creates a `.gitignore` if
+  runs `git init` locally, creates a `.gitignore` if
   there is none and commits the project's files as the starting point (secrets stay untracked); without
-  git there is no rollback point. `.claude/autopilot/` (its state) is added to `.git/info/exclude`.
+  git there is no rollback point. It refuses to start when the project is your home directory, a filesystem root or
+  a folder above your home directory (no rollback point there, and any file below could change): open Claude Code in
+  the project's own folder instead. `.claude/autopilot/` (its state) is added to `.git/info/exclude`.
 - **Settings it edits.** `~/.claude/settings.json`: sets `statusLine` (an existing one is saved and still
   shown); its status-line script is copied to `~/.claude/hooks/`. The project's
   `.claude/settings.local.json`: sets `CLAUDE_CODE_STOP_HOOK_BLOCK_CAP` to `"1000"` (this project only),
@@ -157,7 +159,7 @@ agents, log): [docs/how-it-works.md](../docs/how-it-works.md).
 | Say | What happens |
 |---|---|
 | `enable autopilot` · `/autopilot:autopilot` | Starts. If a log exists, continues where it left off |
-| `autopilot for 3 hours` · `autopilot until 8 am` | Starts with a deadline; the hook switches it off on time |
+| `autopilot for 3 hours` · `enable autopilot for 3 hours` · `autopilot until 8 am` | Starts with a deadline; the hook switches it off on time. A duration (with or without "enable") is caught by the prompt hook for sure; a clock time ("until 8 am") is left to Claude |
 | `enable autopilot until 14% of the weekly limit` | Starts with a usage stop for this run: it switches off when the weekly limit reaches 14% (the daily budget is not applied to the run; the 70% weekly rule still is). Also with a deadline, in either order. Only right after the command; a start at or past the figure is refused |
 | Esc → `how much is left?` · `/autopilot:status` | Readiness %, hours left as a range, main remaining blocks, what waits for you, limits. Work continues |
 | `turn off autopilot` (also inside a short message: "great work, stop autopilot, I'm going to sleep"; the model reads it and decides, and if the hook refuses, it asks you for `/autopilot:stop`) · `/autopilot:stop` (a bare `stop`, `wait`, `pause`, `enough` or `halt` only pauses: autopilot stays on, the next message resumes; only the session running autopilot pauses or resumes it) | Saves, commits, and summarises: what was done, decisions to review, what waits for you. Also writes a review packet, `.claude/autopilot/report.md`: goal, readiness, commits since the start tag with diff totals, tests, decisions, limits, wall time and a ready-to-paste PR description. Only you can stop a run: if the model decides on its own that it is done and writes the stop file, that does not count and the work goes on, with one checked exception: `converged`, accepted only after a recorded nits-only strict review of this run (Convergence). |
@@ -504,7 +506,10 @@ See `scripts/autopilot-lessons.sh`.
   are never committed; they are listed under "Waiting for you"), then tags `autopilot-start-…`. Your
   original branch is untouched; your uncommitted work is preserved as the first commit of the autopilot
   branch. Each step afterwards is its own local commit of only the files autopilot changed (never
-  `git add -A`). Autopilot never runs `git init` in your home directory or a filesystem root.
+  `git add -A`). Autopilot never runs `git init` in your home directory or a filesystem root. When the run ends, the
+  review packet names the ways out, non-destructive first: merge the run's branch into the branch you started from
+  (`git switch <yours>` · `git merge autopilot/…`), or go back to your branch and keep the run's branch for later; a
+  `git reset --hard` to the start tag is the last resort.
 - **Isolation (opt-in).** With `isolation=worktree` autopilot leaves your checkout alone — no branch
   switch, no commit of your changes — and works in a git worktree of its own next to the project,
   `<project>-autopilot-YYYYMMDD-HHMM` on the branch `autopilot/YYYYMMDD-HHMM` (started from your last commit),
@@ -572,8 +577,10 @@ watch get past it. See [SECURITY.md](../SECURITY.md) for the exact threat model.
 
 ## Limitations
 
-- Activation is decided by Claude from the skill description: very reliable, but an instruction, not a
-  lock. A wrong start is obvious ("Autopilot is on") and stoppable (Esc → stop).
+- Activation: an explicit command (`enable autopilot`, `/autopilot`, «включи автопилот», also with a duration such
+  as "for 3 hours" or "until 20% of the weekly limit", and "autopilot for 3 hours" without a verb) is recognised by a prompt hook, which holds the turn until the
+  start has run. Other phrasings, a clock time ("until 8 am") included, are left to Claude reading the skill
+  description: very reliable, but an instruction, not a lock. A wrong start is obvious ("Autopilot is on") and stoppable (Esc → stop).
 - Limit percentages reach the hook through `~/.claude/autopilot-usage`, which the terminal status line
   and the autopilot panel refresh (at least once a minute while they run), so a threshold may trigger one
   step late (72%). Without either (desktop app or VS Code without the panel) the data goes stale: when it
@@ -606,16 +613,27 @@ watch get past it. See [SECURITY.md](../SECURITY.md) for the exact threat model.
 
 Say `remove autopilot completely` (the steps live in
 [`skills/autopilot/references/uninstall.md`](../skills/autopilot/references/uninstall.md)), or manually:
-`claude plugin uninstall autopilot@vobank` (and `/plugin uninstall autopilot-panel@vobank` / `/plugin uninstall autopilot-remote@vobank` if you installed them, before removing the marketplace); remove any `autopilot-stop.sh` entry from `hooks.Stop` in
-`~/.claude/settings.json`; restore `statusLine` from `~/.claude/hooks/autopilot-statusline-orig.sh` (or
-delete `statusLine` if that file does not exist); in each project where `.claude/autopilot/block-cap-set`
-exists, remove `CLAUDE_CODE_STOP_HOOK_BLOCK_CAP` from that project's `.claude/settings.local.json`; delete
-`~/.claude/hooks/autopilot-*`, `~/.claude/autopilot-usage`, `~/.claude/autopilot.conf`, `~/.claude/autopilot-remote.json`, `~/.claude/autopilot-remote/`,
-`~/.claude/autopilot-taint/` (taint records), `~/.claude/autopilot-daybase`, `~/.claude/autopilot-lastseen`, `~/.claude/autopilot-other`
-(markers the Stop hook writes), `~/.claude/autopilot-present` and `~/.claude/autopilot-five-cap` (only if you made them),
-`~/.claude/autopilot/` (approved and pending lessons), `~/.claude/autopilot-canary/` (sealed reviewer-canary files; normally removed
-after each round), `~/.claude/autopilot-pending/` (sure-start records), `~/.claude/autopilot-stopreq/` (your recorded switch-off requests) and `~/.claude/autopilot-week-stop` (only if you made it), the folders `~/.claude/autopilot-projects/`, `~/.claude/autopilot-runs/` and `~/.claude/autopilot-task-tokens/` (records the start helpers and hooks write) and `~/.claude/autopilot-untrusted/` (state moved out of projects at their first 2.3.0 start: it may hold your only copy of an old log, so look before deleting it). Everything under `~/.claude` is `$CLAUDE_CONFIG_DIR` when that is set. Project state
-(`.claude/autopilot/`, `autopilot-start-*` tags, `autopilot/*` branches) is left alone unless you ask
+
+1. `claude plugin uninstall autopilot@vobank` (and `/plugin uninstall autopilot-panel@vobank` /
+   `/plugin uninstall autopilot-remote@vobank` if you installed them, before removing the marketplace).
+2. Remove any `autopilot-stop.sh` entry from `hooks.Stop` in `~/.claude/settings.json`.
+3. Restore `statusLine` from `~/.claude/hooks/autopilot-statusline-orig.sh` (or delete `statusLine` if that file does
+   not exist).
+4. In each project where `.claude/autopilot/block-cap-set` exists, remove `CLAUDE_CODE_STOP_HOOK_BLOCK_CAP` from that
+   project's `.claude/settings.local.json`.
+5. Delete under `~/.claude` (that is `$CLAUDE_CONFIG_DIR` when it is set):
+   - `hooks/autopilot-*`, `autopilot-usage`, `autopilot.conf`, `autopilot-remote.json`, `autopilot-remote/`
+   - `autopilot-taint/` (taint records); `autopilot-daybase`, `autopilot-lastseen`, `autopilot-other` (markers the Stop
+     hook writes)
+   - `autopilot-present`, `autopilot-five-cap` and `autopilot-week-stop` (only if you made them)
+   - `autopilot/` (approved and pending lessons); `autopilot-canary/` (sealed reviewer-canary files; normally removed
+     after each round)
+   - `autopilot-pending/` (sure-start records), `autopilot-stopreq/` (your recorded switch-off requests),
+     `autopilot-projects/`, `autopilot-runs/` and `autopilot-task-tokens/` (records the start helpers and hooks write)
+   - `autopilot-untrusted/` (state moved out of projects at their first 2.3.0 start: it may hold your only copy of an old
+     log, so look before deleting it)
+
+Project state (`.claude/autopilot/`, `autopilot-start-*` tags, `autopilot/*` branches) is left alone unless you ask
 for it to be deleted.
 
 ## Development

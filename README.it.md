@@ -34,7 +34,7 @@ Autopilot is on. To pause: Esc, then "stop". To switch off: "turn off autopilot"
 - **Pianifica prima di costruire.** Prima l'architettura e una soglia scritta di criteri verificabili, poi fette verticali verificate.
 - **Dimostra il proprio lavoro.** I tuoi controlli di qualità a ogni modifica, un revisore indipendente e una ricevuta di ciò che è stato davvero eseguito.
 - **Tiene al sicuro il tuo codice.** Un branch dedicato con tag di rollback, solo commit locali, mai un push.
-- **Rispetta i tuoi limiti.** Si ferma alle soglie delle 5 ore e settimanale che imposti (70% di default), o a una cifra che indichi per una singola esecuzione.
+- **Rispetta i tuoi limiti.** Si ferma alle soglie delle 5 ore e settimanale che imposti (70% di default; quella settimanale non vale di domenica per default né nelle 24 ore prima del reset settimanale), o a una cifra che indichi per una singola esecuzione.
 
 ## Installazione
 
@@ -51,7 +51,7 @@ installer guidato ([install.sh / install.ps1](https://github.com/Vobank/claude-c
 Dopo il primo `enable autopilot`, esegui `/autopilot:doctor`: controlla che i dati sui limiti e l'hook Stop siano configurati e indica una soluzione per ogni problema. Un avviso che i dati sui limiti non ci sono ancora è normale finché la riga di stato non è stata eseguita una volta.
 
 **Requisiti:** Claude Code con supporto ai plugin, bash (su Windows: [Git for Windows](https://git-scm.com/download/win)),
-git per il punto di rollback e un login claude.ai Pro o Max per le regole sui limiti. Windows, Linux e macOS.
+git per il punto di rollback e un login claude.ai Pro o Max per le regole sui limiti. Windows, Linux e macOS. La sessione principale usa Opus (Sonnet e Haiku funzionano, peggio); su Fable o Mythos non parte: passa con `/model opus`.
 
 **Aggiornamento da 2.2.x:** il primo avvio in un progetto usato in precedenza viene rifiutato una volta. Autopilot mette da parte
 il vecchio stato e stampa un comando che lo rimette a posto.

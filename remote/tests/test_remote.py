@@ -15,6 +15,9 @@ import tempfile
 import threading
 import time
 import unittest
+
+# Servers started by these tests must never re-point the login autostart (HKCU Run, LaunchAgent, systemd).
+os.environ["AUTOPILOT_REMOTE_NO_AUTOSTART"] = "1"
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
@@ -838,6 +841,24 @@ process.stdout.write(JSON.stringify({ hidden: els.err.hidden, text: els.err.text
         self.assertLess(html.index('id="qrWeb"'), html.index('id="qrApp"'))   # browser code first, app code collapsed
         self.assertIn("<details", html)
 
+    def test_a_pairing_link_never_silently_replaces_a_saved_pairing(self):
+        # Review round 29: any page could link to http://<pc>:8787/#pair=X and replace the saved token unasked.
+        app = HERE.parent / "web" / "app.js"
+        out = run_node(
+            "const s=require('fs').readFileSync(process.argv[1],'utf8');"
+            "const f=s.slice(s.indexOf('function takePairingFromUrl()'), s.indexOf('\\nfunction showPair'));"
+            "let saved='', asked=0, answer=false;"
+            "const storage={set(v){saved=v;}}; const token=()=>saved; const t=k=>k;"
+            "const window={confirm(){asked++; return answer;}}; const history={replaceState(){}};"
+            "let location={hash:'', pathname:'/', search:''}; eval(f);"
+            "const A='a'.repeat(40), B='b'.repeat(40), r=[];"
+            "location.hash='#pair='+A; r.push(takePairingFromUrl(), saved===A, asked);"
+            "location.hash='#pair='+B; r.push(takePairingFromUrl(), saved===A, asked);"
+            "answer=true; location.hash='#pair='+B; r.push(takePairingFromUrl(), saved===B, asked);"
+            "process.stdout.write(JSON.stringify(r))",
+            app)
+        self.assertEqual(json.loads(out), [True, True, 0, False, True, 1, True, True, 2])
+
     def test_every_language_explains_a_waiting_stop(self):
         app = HERE.parent / "web" / "app.js"
         missing = json.loads(run_node(
@@ -874,6 +895,22 @@ class SignedReplies(ServerCase):
         self.assertNotIn("X-AR-Reply-Sig", self.req("GET", "/", sign=False)[2])
         self.assertNotIn("X-AR-Reply-Sig", self.req("GET", "/api/status", sign=False)[2])   # no nonce, nothing to sign over
 
+    def test_unverified_requests_never_get_a_signed_reply(self):
+        # Review round 29: a signed 204/401 for an unsigned request carrying the phone's nonce let a man in the
+        # middle drop a real POST /api/message and answer it with a reply the phone accepts as "sent".
+        nonce = secrets.token_hex(16)
+        status, _, h = self.req("OPTIONS", "/api/message", sign=False, headers={"X-AR-Nonce": nonce})
+        self.assertEqual(status, 204)
+        self.assertNotIn("X-AR-Reply-Sig", h)
+        status, _, h = self.req("POST", "/api/message", body={"text": "x"}, sign=False, headers={"X-AR-Nonce": nonce})
+        self.assertEqual(status, 401)
+        self.assertNotIn("X-AR-Reply-Sig", h)
+        status, _, h = self.req("GET", "/api/status", token="f" * 64, nonce=nonce)   # signed with a wrong token
+        self.assertEqual(status, 401)
+        self.assertNotIn("X-AR-Reply-Sig", h)
+
+
+
     @unittest.skipUnless(shutil.which("node"), "node not available")
     def test_phone_accepts_the_servers_signature_and_rejects_a_rewritten_reply(self):
         nonce = secrets.token_hex(16)
@@ -909,6 +946,26 @@ class SignedReplies(ServerCase):
         self.assertLess(api.index("verifyReply"), api.index("JSON.parse"))   # verified first, parsed after
         self.assertIn("unauthentic", src.split("function handleError", 1)[1])
 
+
+
+class AutostartSafety(unittest.TestCase):
+    def test_only_an_installed_plugin_copy_refreshes_the_login_entry(self):
+        with tempfile.TemporaryDirectory() as d:
+            cfg = Path(d) / "cfg"
+            inst = cfg / "plugins" / "cache" / "vobank" / "autopilot-remote" / "server" / "autopilot_remote.py"
+            inst.parent.mkdir(parents=True)
+            inst.write_text("# copy\n", encoding="utf-8")
+            old = os.environ.get("CLAUDE_CONFIG_DIR")
+            os.environ["CLAUDE_CONFIG_DIR"] = str(cfg)
+            try:
+                self.assertTrue(ar._installed_copy(inst))
+                self.assertFalse(ar._installed_copy(Path(ar.__file__)))   # this clone or a scratch copy
+            finally:
+                if old is None:
+                    os.environ.pop("CLAUDE_CONFIG_DIR", None)
+                else:
+                    os.environ["CLAUDE_CONFIG_DIR"] = old
+        self.assertEqual(os.environ.get("AUTOPILOT_REMOTE_NO_AUTOSTART"), "1")   # every server these tests start
 
 class UnsignedBodyFlood(ServerCase):
     """An unsigned POST is refused from its headers, before its body is read; slow unsigned ones cannot lock the phone out."""

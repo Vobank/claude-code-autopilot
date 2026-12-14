@@ -74,7 +74,8 @@ set, otherwise `~/.claude`.
      `.claude/autopilot/run` — two lines, `tag=autopilot-start-YYYYMMDD-HHMM` and `mode=branch` or
      `mode=worktree` — written in this step, before the flag (step 6), and stamped in step 6 with a third
      line `flag=<the last 6 characters of the flag's nonce>`, which ties the file to that flag: the hook
-     ignores a run file whose `flag=` is not the live flag's (a leftover of an earlier run). A new run
+     ignores a run file whose `flag=` is not the live flag's (a leftover of an earlier run). An optional
+     `from=<the branch checked out at the start>` lets the review packet name the branch to merge back into. A new run
      writes it afresh (replacing an earlier run's); a continuing run keeps it (and restamps it in step 6). The hook, the review packet, the doctor and
      the stop/status commands use it to tell this run's worktree record from an earlier run's, so a
      change to the global `autopilot.conf` never redirects a live run. A run whose flag still exists
@@ -82,7 +83,8 @@ set, otherwise `~/.claude`.
      now: `mode=worktree` — run the worktree helper below (it returns the run's worktree); `mode=branch`
      — stay on its branch. `isolation=` applies to new runs.
    - Never run `git init` in the home directory or a filesystem root — if the project root is one of
-     those, skip git and note it in the log. The same goes for an enclosing repository: if
+     those (or a parent of the home directory), do not start: tell the user to open Claude Code in the
+     project's own folder. The same goes for an enclosing repository: if
      `git rev-parse --show-toplevel` is the home directory or a filesystem root (a dotfiles repo at
      `~`), do not branch, commit or reset in it — skip git and note it in the log.
    - No repository: `git init` (local only). Before the first commit create a `.gitignore` if there

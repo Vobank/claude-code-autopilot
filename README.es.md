@@ -34,7 +34,7 @@ Autopilot is on. To pause: Esc, then "stop". To switch off: "turn off autopilot"
 - **Planifica antes de construir.** Primero la arquitectura y un listón escrito de criterios comprobables, después porciones verticales verificadas.
 - **Demuestra su trabajo.** Tus controles de calidad en cada cambio, un revisor independiente y un recibo de lo que realmente se ejecutó.
 - **Mantiene tu código a salvo.** Su propia rama con una etiqueta de reversión, solo commits locales, nunca un push.
-- **Respeta tus límites.** Se detiene en los umbrales de 5 horas y semanal que fijes (70 % por defecto), o en una cifra que indiques para una ejecución.
+- **Respeta tus límites.** Se detiene en los umbrales de 5 horas y semanal que fijes (70 % por defecto; el semanal no se aplica los domingos por defecto ni en las 24 horas previas al reinicio semanal), o en una cifra que indiques para una ejecución.
 
 ## Instalación
 
@@ -51,7 +51,7 @@ guiado ([install.sh / install.ps1](https://github.com/Vobank/claude-code-autopil
 Después del primer `enable autopilot`, ejecuta `/autopilot:doctor`: comprueba que los datos de límites y el hook Stop están configurados e indica una solución para cada problema. Un aviso de que aún no hay datos de límites es normal hasta que la línea de estado se haya ejecutado una vez.
 
 **Requisitos:** Claude Code con soporte de plugins, bash (en Windows: [Git for Windows](https://git-scm.com/download/win)),
-git para el punto de reversión y un inicio de sesión de claude.ai Pro o Max para las reglas de límites. Windows, Linux y macOS.
+git para el punto de reversión y un inicio de sesión de claude.ai Pro o Max para las reglas de límites. Windows, Linux y macOS. La sesión principal usa Opus (Sonnet y Haiku funcionan, peor); no arranca en Fable ni Mythos: cambia con `/model opus`.
 
 **Actualización desde 2.2.x:** el primer arranque en un proyecto que ya usaste se rechaza una vez. Autopilot aparta el estado
 antiguo e imprime un comando que lo devuelve a su sitio.

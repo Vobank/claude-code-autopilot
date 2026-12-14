@@ -137,6 +137,7 @@ scase; grepo; st; B1="$(g symbolic-ref --short HEAD)"; R1="$(cat "$A/run" | head
 NONCE1="zzzzzzzz9999"; st
 want "continuing run: CONTINUED" 0 CONTINUED
 okif "continuing run: same branch, same tag, restamped with the new nonce, log continues" '[ "$(g symbolic-ref --short HEAD)" = "$B1" ] && [ "$(head -n 2 "$A/run")" = "$R1" ] && grep -qx "flag=zz9999" "$A/run" && printf "%s\n" "$SOUT" | grep -qx "log: continue" && [ "$(g branch --list "autopilot/*" | wc -l | tr -d " ")" = 1 ]'
+okif "run file: from= names the branch the run started from, and a continued run keeps it" 'grep -qx "from=main" "$A/run"'
 NONCE1="abcdefgh1234"
 
 # 5. a run file with mode=worktree while the checkout is on the user's branch: a new run
@@ -230,8 +231,8 @@ okif "...and no flag was written" '[ ! -e "$A/on" ]'
 
 # 11. the home directory: git skipped, with a note
 scase; SROOT="$H"; st; SROOT=""
-want "project = home directory: STARTED" 0 STARTED
-okif "...git skipped with a note, no repository created, no run file" 'printf "%s" "$SOUT" | grep -q "^tell user:.*git was skipped" && [ ! -e "$H/.git" ] && [ ! -e "$H/.claude/autopilot/run" ] && [ -f "$H/.claude/autopilot/on" ]'
+want "project = home directory: REFUSED (no rollback point there)" 2 REFUSED
+okif "...says why and what to do; no repository, no run file, no flag" 'printf "%s" "$SOUT" | grep -q "^tell user:.*does not run in your home directory.*own folder" && [ ! -e "$H/.git" ] && [ ! -e "$H/.claude/autopilot/run" ] && [ ! -e "$H/.claude/autopilot/on" ]'
 
 # 12. the name clash within a minute: -2 suffix on branch and tag
 scase; grepo; T0="$(date +%Y%m%d-%H%M)"; g branch "autopilot/$T0"; st; T1="$(date +%Y%m%d-%H%M)"
@@ -357,9 +358,9 @@ if mklink "$C/outside.txt" "$P/.gitignore"; then st; okif ".gitignore is a link:
 # --until
 scase; grepo; st --until 99999999999999999999; okif "--until with more than 18 digits: REFUSED as invalid, not as past" '[ "$SCODE" = 2 ] && printf "%s" "$SOUT" | grep -q "invalid\|valid" && ! printf "%s" "$SOUT" | grep -qi "past"'
 
-# git skipped: mode none, no branch and tag lines
+# the home directory refused: no branch, tag or mode lines
 scase; SROOT="$H"; st; SROOT=""
-okif "git skipped: mode: none, no branch or tag line" 'printf "%s\n" "$SOUT" | grep -qx "mode: none" && ! printf "%s\n" "$SOUT" | grep -q "^branch:\|^tag:"'
+okif "home directory refused: no mode, branch or tag line" '! printf "%s\n" "$SOUT" | grep -q "^mode:\|^branch:\|^tag:"'
 
 # the tag of the run file: the first tag= line wins (as in the hook), even when the worktree helper left two
 scase; grepo; mkdir -p "$C/s"; cp "$START" "$C/s/autopilot-start.sh"; printf 'isolation=worktree\n' > "$CF/autopilot.conf"
@@ -593,7 +594,7 @@ scase; grepo; for i in 1 2 3 4 5 6 7 8 9 10 11 12 13; do printf 'x\n' > "$P/u$i.
 okif "untracked files: at most 10 names and 'and N more'" 'printf "%s\n" "$SOUT" | grep -q "^tell user: untracked files.*and 3 more"'
 # isolation=worktree without a usable git: refused
 scase; printf 'isolation=worktree\n' > "$CF/autopilot.conf"; SROOT="$H"; st; SROOT=""
-okif "isolation=worktree in the home directory: REFUSED with the isolation=branch hint, no flag" '[ "$SCODE" = 2 ] && printf "%s" "$SOUT" | grep -q "REFUSED" && printf "%s" "$SOUT" | grep -q "isolation=branch" && [ ! -e "$H/.claude/autopilot/on" ]'
+okif "isolation=worktree in the home directory: REFUSED (the home directory is refused first), no flag" '[ "$SCODE" = 2 ] && printf "%s" "$SOUT" | grep -q "REFUSED" && printf "%s" "$SOUT" | grep -q "home directory" && [ ! -e "$H/.claude/autopilot/on" ]'
 # a .gitignore negation of the state folder
 scase; grepo; printf '!.claude/autopilot/\n' > "$P/.gitignore"; g add .gitignore; g commit -q -m gi; st
 okif "!.claude/autopilot/ in .gitignore: REFUSED, exclude entry taken back, no flag" '[ "$SCODE" = 2 ] && printf "%s" "$SOUT" | grep -q "^REFUSED:.*re-includes" && ! grep -qF ".claude/autopilot/" "$P/.git/info/exclude" && [ ! -e "$A/on" ] && [ "$(g symbolic-ref --short HEAD)" = main ]'
@@ -632,7 +633,7 @@ scase; grepo; printf 'two\n' >> "$P/f.txt"; mkdir -p "$P/.git/hooks"; printf '#!
 okif "a pre-commit fixer hook: STARTED, files untouched" '[ "$SCODE" = 0 ] && ! grep -q fixed "$P/f.txt" && [ "$(g log --format=%s -1)" = "State before autopilot" ]'
 # the project is a parent of the home directory
 scase; SROOT="$C"; st; SROOT=""
-okif "project is a parent of HOME: git skipped, no .git created" '[ "$SCODE" = 0 ] && [ ! -e "$C/.git" ] && printf "%s\n" "$SOUT" | grep -q "^mode: none"'
+okif "project is a parent of HOME: REFUSED, no .git created, no flag" '[ "$SCODE" = 2 ] && [ ! -e "$C/.git" ] && [ ! -e "$C/.claude/autopilot/on" ] && printf "%s\n" "$SOUT" | grep -q "^REFUSED:.*parent of the home directory"'
 # unborn HEAD with partially staged content
 scase; g init -q; g checkout -q -b main 2>/dev/null; printf 'v2\n' > "$P/f.txt"; g add f.txt; printf 'v3\n' > "$P/f.txt"; st
 okif "unborn, f staged v2 and worktree v3: Staged commit is the root, v3 on top" '[ "$SCODE" = 0 ] && [ "$(g log --format=%s -1)" = "State before autopilot" ] && [ "$(g show HEAD:f.txt)" = v3 ] && [ "$(g log --format=%s -2 | tail -n 1)" = "Staged before autopilot" ] && [ "$(g show HEAD~1:f.txt)" = v2 ]'
@@ -664,11 +665,11 @@ else ok "folder with brackets (skipped: this shell cannot create it)"; fi
 # the project is a parent of HOME, reached through another spelling of the path (different case, or a link)
 scase; U="$(printf '%s' "$C" | tr 'a-z' 'A-Z')"
 if [ "$U" != "$C" ] && [ -d "$U" ] && [ "$U" -ef "$C" ]; then SROOT="$U"; st; SROOT=""
-  okif "parent of HOME spelled in another case: git skipped, no .git" '[ "$SCODE" = 0 ] && [ ! -e "$C/.git" ] && printf "%s\n" "$SOUT" | grep -q "^mode: none"'
+  okif "parent of HOME spelled in another case: REFUSED, no .git" '[ "$SCODE" = 2 ] && [ ! -e "$C/.git" ] && [ ! -e "$C/.claude/autopilot/on" ] && printf "%s\n" "$SOUT" | grep -q "^REFUSED:.*parent of the home directory"'
 else ok "parent of HOME in another case (skipped: case-sensitive filesystem)"; fi
 scase
 if mklink "$C" "$ROOT/alias$n"; then SROOT="$ROOT/alias$n"; st; SROOT=""
-  okif "parent of HOME reached through a link: git skipped, no .git" '[ "$SCODE" = 0 ] && [ ! -e "$C/.git" ] && printf "%s\n" "$SOUT" | grep -q "^mode: none"'
+  okif "parent of HOME reached through a link: REFUSED, no .git" '[ "$SCODE" = 2 ] && [ ! -e "$C/.git" ] && [ ! -e "$C/.claude/autopilot/on" ] && printf "%s\n" "$SOUT" | grep -q "^REFUSED:.*parent of the home directory"'
 else ok "parent of HOME through a link (skipped: no symbolic links here)"; fi
 # the size guard of a fresh git init
 scase; for i in 1 2 3 4 5 6; do printf 'x\n' > "$P/u$i.txt"; done; AUTOPILOT_START_MAX_FILES=5 st

@@ -38,7 +38,7 @@ Autopilot is on. To pause: Esc, then "stop". To switch off: "turn off autopilot"
 - **Plans before it builds.** Architecture and a written bar of checkable criteria first, then verified vertical slices.
 - **Proves its work.** Your quality gates on every change, an independent reviewer, and a receipt of what was actually run.
 - **Keeps your code safe.** Its own branch with a rollback tag, local commits only, never a push.
-- **Respects your limits.** Stops at the 5-hour and weekly thresholds you set (70% by default), or at a figure you name for one run.
+- **Respects your limits.** Stops at the 5-hour and weekly thresholds you set (70% by default; the weekly one is off on Sundays by default and in the last 24 hours before the weekly reset), or at a figure you name for one run.
 
 ## Install
 
@@ -55,7 +55,8 @@ available ([install.sh / install.ps1](https://github.com/Vobank/claude-code-auto
 After your first `enable autopilot`, run `/autopilot:doctor`: it checks that the limit data and the Stop hook are set up and names a fix for each problem. A warning that there is no limit data yet is normal until the status line has run once.
 
 **Requirements:** Claude Code with plugin support, bash (on Windows: [Git for Windows](https://git-scm.com/download/win)),
-git for the rollback point, and a claude.ai Pro or Max login for the limit rules. Windows, Linux and macOS.
+git for the rollback point, and a claude.ai Pro or Max login for the limit rules. Windows, Linux and macOS. The main
+session runs on Opus (Sonnet and Haiku work, less well); it does not start on Fable or Mythos — switch with `/model opus`.
 
 **Upgrading from 2.2.x:** the first start in a project you ran before is refused once. Autopilot sets the old state aside
 and prints one command that puts it back.

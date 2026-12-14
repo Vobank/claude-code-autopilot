@@ -34,7 +34,7 @@ Autopilot is on. To pause: Esc, then "stop". To switch off: "turn off autopilot"
 - **Planuje, zanim zbuduje.** Najpierw architektura i spisana poprzeczka sprawdzalnych kryteriów, potem zweryfikowane pionowe wycinki.
 - **Dowodzi swojej pracy.** Twoje bramki jakości przy każdej zmianie, niezależny recenzent i potwierdzenie tego, co faktycznie uruchomiono.
 - **Chroni twój kod.** Własna gałąź z tagiem do wycofania, tylko lokalne commity, nigdy push.
-- **Szanuje twoje limity.** Zatrzymuje się na ustawionych przez ciebie progach 5-godzinnym i tygodniowym (domyślnie 70%) albo na wartości podanej na jeden przebieg.
+- **Szanuje twoje limity.** Zatrzymuje się na ustawionych przez ciebie progach 5-godzinnym i tygodniowym (domyślnie 70%; tygodniowy domyślnie nie obowiązuje w niedziele ani w ostatnich 24 godzinach przed resetem tygodnia) albo na wartości podanej na jeden przebieg.
 
 ## Instalacja
 
@@ -51,7 +51,7 @@ instalator z przewodnikiem ([install.sh / install.ps1](https://github.com/Vobank
 Po pierwszym `enable autopilot` wykonaj `/autopilot:doctor`: sprawdza, czy dane o limitach i hook Stop są skonfigurowane, i podaje poprawkę dla każdego problemu. Ostrzeżenie, że nie ma jeszcze danych o limitach, jest normalne, dopóki linia statusu nie uruchomi się raz.
 
 **Wymagania:** Claude Code z obsługą wtyczek, bash (w Windows: [Git for Windows](https://git-scm.com/download/win)),
-git dla punktu wycofania oraz konto claude.ai Pro lub Max dla reguł limitów. Windows, Linux i macOS.
+git dla punktu wycofania oraz konto claude.ai Pro lub Max dla reguł limitów. Windows, Linux i macOS. Główna sesja działa na Opus (Sonnet i Haiku działają, gorzej); na Fable ani Mythos się nie uruchamia — przełącz `/model opus`.
 
 **Aktualizacja z 2.2.x:** pierwszy start w projekcie, z którego korzystałeś wcześniej, zostaje raz odrzucony. Autopilot odkłada
 stary stan na bok i wypisuje jedno polecenie, które go przywraca.
