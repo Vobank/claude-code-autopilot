@@ -19,7 +19,7 @@ plugcopy() {   # the scripts the probe, the start, the doctor and the self-test 
   for f in guard-probe flag-guard taint task-gate task-lib start doctor selftest stop statusline; do cp "$REPO/scripts/autopilot-$f.sh" "$PL/scripts/"; done
 }
 probe() { POUT="$("$SH" "$PL/scripts/autopilot-guard-probe.sh" "$PL" 2>&1)"; PCODE=$?; }
-fake() {   # fake <script name>: replace that guard with the script on stdin (it reads its input first, as a hook must)
+gpfake() {   # gpfake <script name>: replace that guard with the script on stdin (it reads its input first, as a hook must)
   { printf '#!/usr/bin/env bash\ncat >/dev/null\n'; cat; } > "$PL/scripts/$1"
 }
 
@@ -35,20 +35,20 @@ case "$code:$out" in "0:guard probe ok: flag guard denies, taint guard asks, tas
 # --- what a broken guard looks like: each is a FAIL with the guard, the reason and the fix
 plugcopy missing; rm -f "$PL/scripts/autopilot-flag-guard.sh"; probe
 case "$PCODE:$POUT" in "1:guard probe FAIL: flag guard: "*"missing or unreadable"*"-- fix: update or reinstall the plugin"*) ok "a missing guard script is a FAIL with the fix" ;; *) bad "missing guard" "$PCODE: $POUT" ;; esac
-plugcopy allows; echo 'exit 0' | fake autopilot-flag-guard.sh; probe
+plugcopy allows; echo 'exit 0' | gpfake autopilot-flag-guard.sh; probe
 case "$PCODE:$POUT" in "1:guard probe FAIL: flag guard: it let a call through that it must stop (deny expected)"*) ok "a guard that lets its probe through is a FAIL" ;; *) bad "allowing guard" "$PCODE: $POUT" ;; esac
-plugcopy crash; printf 'echo boom >&2\nexit 3\n' | fake autopilot-taint.sh; probe
+plugcopy crash; printf 'echo boom >&2\nexit 3\n' | gpfake autopilot-taint.sh; probe
 case "$PCODE:$POUT" in *"guard probe FAIL: taint guard: autopilot-taint.sh exited with code 3 (boom"*) ok "a guard that crashes (exit 3) is a FAIL naming its error" ;; *) bad "crashing guard" "$PCODE: $POUT" ;; esac
-plugcopy syntax; echo 'if then fi' | fake autopilot-flag-guard.sh; probe
+plugcopy syntax; echo 'if then fi' | gpfake autopilot-flag-guard.sh; probe
 case "$PCODE:$POUT" in *"guard probe FAIL: flag guard: autopilot-flag-guard.sh exited with code 2"*) ok "a guard with a syntax error is a FAIL" ;; *) bad "syntax guard" "$PCODE: $POUT" ;; esac
-plugcopy badjson; echo "echo '{\"hookSpecificOutput\":{\"permissionDecision\":\"deny\"}'" | fake autopilot-task-gate.sh; probe
+plugcopy badjson; echo "echo '{\"hookSpecificOutput\":{\"permissionDecision\":\"deny\"}'" | gpfake autopilot-task-gate.sh; probe
 case "$PCODE:$POUT" in *"guard probe FAIL: task gate: it printed something that is not a PreToolUse decision in valid JSON"*) ok "a guard printing invalid JSON is a FAIL" ;; *) bad "invalid json guard" "$PCODE: $POUT" ;; esac
-plugcopy ctrl; fake autopilot-task-gate.sh <<'EOS'
+plugcopy ctrl; gpfake autopilot-task-gate.sh <<'EOS'
 printf '{"hookSpecificOutput":{"hookEventName":"PreToolUse","permissionDecision":"deny","permissionDecisionReason":"a\tb"}}\n'
 EOS
 probe
 case "$PCODE:$POUT" in *"guard probe FAIL: task gate: it printed something that is not"*) ok "a raw control character in the reason is invalid JSON too" ;; *) bad "control char json" "$PCODE: $POUT" ;; esac
-plugcopy wrongdec; fake autopilot-task-gate.sh <<'EOS'
+plugcopy wrongdec; gpfake autopilot-task-gate.sh <<'EOS'
 printf '%s\n' '{"hookSpecificOutput":{"hookEventName":"PreToolUse","permissionDecision":"ask","permissionDecisionReason":"x \"y\" \\ «z» \u00e9"}}'
 EOS
 probe
@@ -75,7 +75,7 @@ POUT="$(PATH="$GT/nobash:$PATH" "$RB" "$PL/scripts/autopilot-guard-probe.sh" "$P
 case "$PCODE:$POUT" in "1:guard probe FAIL: bash: bash is not on PATH"*) ok "no working bash on PATH is a FAIL" ;; *) bad "no bash" "$PCODE: $POUT" ;; esac
 
 # --- the start refuses with a broken guard, before it changes anything; the doctor and the self-test report it
-plugcopy start; echo 'exit 0' | fake autopilot-flag-guard.sh
+plugcopy start; echo 'exit 0' | gpfake autopilot-flag-guard.sh
 SP="$GT/sproj"; mkdir -p "$SP" "$GT/shome/.claude"; printf 'x\n' > "$SP/app.txt"; before="$(find "$SP" -print | sort)"
 SOUT="$(cd "$SP" && env -u CLAUDE_PLUGIN_ROOT HOME="$GT/shome" CLAUDE_CONFIG_DIR="$GT/shome/.claude" CLAUDE_CODE_SESSION_ID=gp-s1 "$SH" "$PL/scripts/autopilot-start.sh" "$SP" --nonce abcdefgh1234 2>&1)"; SCODE=$?
 case "$SCODE:$SOUT" in "2:REFUSED: a guard failed its probe: flag guard: it let a call through that it must stop"*"tell user: Autopilot did not start: a safety guard does not work"*"Fix: update or reinstall the plugin"*) ok "start: a guard that lets its probe through refuses the start (exit 2), with the reason and the fix" ;; *) bad "start refusal" "$SCODE: $SOUT" ;; esac
@@ -89,7 +89,7 @@ printf '[user]\n\tname = t\n\temail = t@t\n' > "$GT/gitconfig"   # hermetic git:
 SOUT="$(cd "$SP" && env -u CLAUDE_PLUGIN_ROOT HOME="$GT/shome" CLAUDE_CONFIG_DIR="$GT/shome/.claude" GIT_CONFIG_GLOBAL="$GT/gitconfig" GIT_CONFIG_NOSYSTEM=1 \
   "$SH" "$GT/standalone/autopilot-start.sh" "$SP" --nonce abcdefgh1234 2>&1)"; SCODE=$?
 case "$SOUT" in *REFUSED*|*"failed its probe"*) bad "standalone start" "$SCODE: $SOUT" ;; *) [ "$SCODE" = 0 ] && ok "start: a copy outside a plugin (no hooks.json, no guards) skips the probe" || bad "standalone start" "$SCODE: $SOUT" ;; esac
-plugcopy doctor; echo 'exit 0' | fake autopilot-task-gate.sh
+plugcopy doctor; echo 'exit 0' | gpfake autopilot-task-gate.sh
 DOUT="$(cd "$SP" && env -u CLAUDE_PLUGIN_ROOT HOME="$GT/shome" CLAUDE_CONFIG_DIR="$GT/shome/.claude" "$SH" "$PL/scripts/autopilot-doctor.sh" "$SP" 2>&1)"; DCODE=$?
 case "$DCODE:$DOUT" in "1:"*"FAIL  task gate: it let a call through that it must stop (deny expected); a run does not start until it is fixed"*"fix: update or reinstall the plugin"*) ok "doctor: a broken guard is a FAIL with its fix" ;; *) bad "doctor broken guard" "$DCODE: $DOUT" ;; esac
 DOUT="$(cd "$SP" && env -u CLAUDE_PLUGIN_ROOT HOME="$GT/shome" CLAUDE_CONFIG_DIR="$GT/shome/.claude" "$SH" "$REPO/scripts/autopilot-doctor.sh" "$SP" 2>&1)"
