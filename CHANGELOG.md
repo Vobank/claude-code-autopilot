@@ -17,6 +17,13 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions follo
   applied); an approved lesson idle for 90 days is shown stale and no longer selected, one whose files changed since its
   commit is injected marked re-check; `select` caps the injection at 10 lessons and about 2,000 characters and says how
   many it left out. Old lesson files keep working; nothing is deleted automatically. New, not yet measured in Arena (#46).
+- Canary rounds plant two more kinds of bug, **gate-gaming** (a test or gate passes without the behaviour) and
+  **Potemkin** features (no handler, mock data, dead link), named in the sealed canary line (6th field), the score and
+  `canary.tsv`; `autopilot-canary.sh create --clean` makes a clean-copy round whose blocker/major findings are reported
+  as "clean round: N false findings" in the review packet (a clean round never counts toward convergence and uses one
+  of the 2 canary rounds). `autopilot-canary.sh snapshot` / `check` fail a review round if the reviewer changed the
+  working tree (HEAD, tracked or untracked files; `.claude/autopilot/` and ignored files excepted; with `--canary ID`
+  also the review copy). New, not yet measured in Arena (#50, #52).
 - Evidence-gated review findings: a blocker or major counts only with a runnable repro (failing command or test, or
   exact steps with the observed output); findings without one go to a non-blocking "claimed, unproven" list,
   out-of-scope findings to a backlog; the reviewer states each axis's evidence or "not verified". The two

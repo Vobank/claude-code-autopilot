@@ -368,6 +368,7 @@ if [ "$lang" = ru ]; then
   T_none="В логе ничего не записано."; T_older="Ещё %s старых пунктов в archive.md."; T_more="… и ещё %s строк в логе"
   T_nogit="Нет git-репозитория: коммитов нет."; T_notag="На этой ветке нет тега autopilot-start-*: коммиты с начала прогона неизвестны."
   H_canary="Канарейки ревьюера"; T_canary="Раундов: %s · заложено ошибок: %s · ревьюер нашёл: %s · полнота (recall): %s%% · раундов, засчитанных к сходимости: %s"
+  T_cclean="чистый раунд: ложных замечаний (blocker/major) на нетронутой копии: %s"; T_ckind="виды: %s"
   T_cround="найдено %s из %s, остальные замечания: %s, к сходимости: %s"
   T_ncommits="Коммитов: %s"; T_dirty="Незакоммиченные изменения в %s отслеживаемых файлах: закоммитьте или откатите их перед слиянием."
   T_nolimits="Неизвестны (нет данных о лимитах)."; T_five="5 часов"; T_week="неделя"; T_resets="сброс"; T_asof="данные от"; T_stale="могли устареть"
@@ -397,6 +398,7 @@ else
   T_none="Nothing recorded in the log."; T_older="%s older item(s) in archive.md."; T_more="… and %s more line(s) in the log"
   T_nogit="No git repository: no commits to show."; T_notag="No autopilot-start-* tag on this branch: the commits since the run started are unknown."
   H_canary="Reviewer canary"; T_canary="Rounds: %s · bugs planted: %s · reported by the reviewer: %s · recall: %s%% · rounds counted toward convergence: %s"
+  T_cclean="clean round: %s false findings (blocker or major on an untouched copy)"; T_ckind="kinds: %s"
   T_cround="found %s of %s, other findings: %s, counts toward convergence: %s"
   T_ncommits="%s commit(s)"; T_dirty="Uncommitted changes to %s tracked file(s): commit or revert them before merging."
   T_nolimits="Not known (no limit data)."; T_five="5-hour"; T_week="weekly"; T_resets="resets"; T_asof="as of"; T_stale="may be out of date"
@@ -429,9 +431,9 @@ digits() { R="${1%%[.,]*}"; R="${R//[!0-9]/}"; R="${R:0:12}"; [ -n "$R" ] && R=$
 
 # --- reviewer canary: .claude/autopilot/canary.tsv, one line per scored round (scripts/autopilot-canary.sh) ------------
 # id, planted, found, nit_rated, other, verdict, counts, scored. Only well-formed lines are counted; the newest 5 listed.
-can_n=0; can_p=0; can_f=0; can_y=0; can_rows=""
+can_n=0; can_p=0; can_f=0; can_y=0; can_rows=""; can_cn=0; can_cfp=0   # + kinds (bug,gate-gaming,potemkin,clean) and the clean round's false findings
 if [ -f "$d/canary.tsv" ] && [ ! -L "$d/canary.tsv" ]; then
-  while IFS="$tab" read -r c_id c_p c_f _ _ c_v c_y _ || [ -n "$c_id" ]; do
+  while IFS="$tab" read -r c_id c_p c_f _ _ c_v c_y _ c_k c_fp || [ -n "$c_id" ]; do
     case "$c_id" in ''|*[!0-9-]*) continue ;; esac
     case "$c_p" in ''|*[!0-9]*) continue ;; esac
     case "$c_f" in ''|*[!0-9]*) continue ;; esac
@@ -440,7 +442,10 @@ if [ -f "$d/canary.tsv" ] && [ ! -L "$d/canary.tsv" ]; then
     [ "$can_n" -lt 1000 ] || break
     c_p=$((10#${c_p:0:3})); c_f=$((10#${c_f:0:3})); [ "$c_f" -le "$c_p" ] || continue
     can_n=$((can_n + 1)); can_p=$((can_p + c_p)); can_f=$((can_f + c_f)); [ "$c_y" = yes ] && can_y=$((can_y + 1))
-    can_rows="$can_rows$c_id$tab$c_f$tab$c_p$tab$c_v$tab$c_y$nl"
+    case "$c_k" in ''|*[!a-z,-]*) c_k="-" ;; esac; c_k="${c_k:0:60}"
+    case "$c_fp" in ''|*[!0-9]*) c_fp="-" ;; *) c_fp=$((10#${c_fp:0:6})) ;; esac
+    if [ "$c_k" = clean ] && [ "$c_fp" != - ]; then can_cn=$((can_cn + 1)); can_cfp=$((can_cfp + c_fp)); fi
+    can_rows="$can_rows$c_id$tab$c_f$tab$c_p$tab$c_v$tab$c_y$tab$c_k$tab$c_fp$nl"
   done < "$d/canary.tsv"
 fi
 
@@ -645,9 +650,15 @@ tmp="$(mktemp "$d/.report.XXXXXX" 2>/dev/null)" || die "cannot create a file in 
     printf '\n## %s\n\n' "$H_canary"
     # shellcheck disable=SC2059  # the formats are label strings above
     printf "$T_canary\n\n" "$can_n" "$can_p" "$can_f" "$(( can_p > 0 ? can_f * 100 / can_p : 0 ))" "$can_y"
-    printf '%s' "$can_rows" | tail -n 5 | while IFS="$tab" read -r c_id c_f c_p c_v c_y; do
+    printf '%s' "$can_rows" | tail -n 5 | while IFS="$tab" read -r c_id c_f c_p c_v c_y c_k c_fp; do
+      if [ "$c_k" = clean ] && [ "$c_fp" != - ]; then
+        # shellcheck disable=SC2059
+        printf -- "- \`%s\`: $T_cclean\n" "$c_id" "$c_fp"; continue
+      fi
       # shellcheck disable=SC2059
-      printf -- "- \`%s\`: $T_cround\n" "$c_id" "$c_f" "$c_p" "$c_v" "$c_y"
+      printf -- "- \`%s\`: $T_cround" "$c_id" "$c_f" "$c_p" "$c_v" "$c_y"
+      # shellcheck disable=SC2059
+      if [ "$c_k" != - ]; then printf " · $T_ckind" "$c_k"; fi; printf '\n'
     done
   fi
   [ -n "$unverified" ] && section "$H_unver" "$unverified"
