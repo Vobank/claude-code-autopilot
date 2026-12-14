@@ -1285,7 +1285,24 @@ paceblock() {   # paceblock <resume> <cause> <what is far ahead, with figures, o
   [ -n "${5:-}" ] && { h="Repeated because Claude Code may have dropped this message at the previous stop; if you have already done what it asks, just end your turn. "; when=""; }
   block "${h}PACING: $w, so autopilot PAUSES until $t$when; autopilot stays ON. Start nothing new: bring the current change to a working state or revert it and note in $logref where you stopped. Then schedule ONE one-shot wake-up at $(hm $(($1 + 60))) (the CronCreate tool, non-recurring, prompt 'continue autopilot: back on pace'); if no such tool exists, tell the user you continue after $t as soon as they send any message. Tell the user briefly about the pause and that $paceexit, then end your turn."
 }
+# Headless sessions (claude -p, the Agent SDK): the process exits after a stop that is let through, and whatever was
+# meant to resume it (a background agent's completion notice, a CronCreate wake-up) dies with it. So a headless run
+# never pauses for pacing: far ahead of pace it gets the note only (as when .pace cannot be written), and an old
+# .pace is not honoured there. The signal: CLAUDE_CODE_ENTRYPOINT, which Claude Code sets for its own process and so
+# for its hooks (cli and the IDE/desktop names interactively, sdk-cli under -p, sdk-ts/sdk-py under the SDK; the Stop
+# input has no such field); when it is not sdk-*, the "entrypoint" Claude Code records in this session's transcript
+# (the same value; a launch from inside another session can inherit that session's variable). Either one saying sdk-*
+# is enough: a wrong guess costs a block or a note, never an early end.
+headless() {
+  case "${CLAUDE_CODE_ENTRYPOINT:-}" in sdk-*) return 0 ;; esac
+  [ -n "$tpath" ] && [ -f "$tpath" ] && [ ! -L "$tpath" ] || return 1
+  case "$(tail -c 200000 "$tpath" 2>/dev/null | grep -oE '"entrypoint":"[A-Za-z0-9_-]{1,32}"' 2>/dev/null | tail -n 1)" in
+    *'"sdk-'*) return 0 ;;
+  esac
+  return 1
+}
 if [ -L "$pacef" ]; then rm -f "$pacef"   # a linked marker is never the hook's own
+elif [ -f "$pacef" ] && headless; then rm -f "$pacef"   # no pause holds under claude -p (above)
 elif [ -f "$pacef" ]; then
   mr=""; mc=""; mf=""; mw=""; mt=""; pv=1
   { IFS=' ' read -r -n 128 mr mc mf mw mt < "$pacef"; } 2>/dev/null || :
@@ -1342,12 +1359,16 @@ if [ "$p5lv" = 3 ] || [ "$pwlv" = 3 ]; then
     if [ "$pwres" -gt "$pr" ]; then pr="$pwres"; pcap="$pwcap"; fi
   elif [ "$pwlv" = 3 ]; then pc=week; pr="$pwres"; pcap="$pwcap"; pwhat="the week is far ahead of pace ($pdw)"
   fi
-  if wstate "$pacef" "$pr $pc ${fr:-0} ${wr:-0} 0"; then   # atomic, never through a link
-    flight pause pace; rm -f "$stamp" "$idlef"
-    paceblock "$pr" "$pc" "$pwhat" "$pcap"
+  if headless; then   # claude -p / the SDK: a pause would end the run (above): the note only, no .pace
+    pacefail=" (no pause under claude -p or the Agent SDK: the session would exit at the pause and its wake-up with it)"
+  else
+    if wstate "$pacef" "$pr $pc ${fr:-0} ${wr:-0} 0"; then   # atomic, never through a link
+      flight pause pace; rm -f "$stamp" "$idlef"
+      paceblock "$pr" "$pc" "$pwhat" "$pcap"
+    fi
+    # the marker cannot be written (a folder, a read-only state folder): fail open to the note, never OFF, never a re-announcement loop
+    pacefail=" (the pacing pause could not be recorded)"
   fi
-  # the marker cannot be written (a folder, a read-only state folder): fail open to the note, never OFF, never a re-announcement loop
-  pacefail=" (the pacing pause could not be recorded)"
 fi
 if [ "$p5lv" -ge 2 ] || [ "$pwlv" -ge 2 ]; then
   pn=""
@@ -1460,19 +1481,7 @@ bgwait() {
 # Headless sessions (claude -p, the Agent SDK) are the exception (Arena v8, 10.12, issue #24): there the process exits
 # after a stop that is let through, the completion notice never resumes it, and a run with a deadline ended hours
 # early. So there the stop is blocked instead (the model collects the agent in the foreground) and counted as usual:
-# the spinning limit below still bounds it. The signal: CLAUDE_CODE_ENTRYPOINT, which Claude Code sets for its own
-# process and so for its hooks (cli and the IDE/desktop names interactively, sdk-cli under -p, sdk-ts/sdk-py under
-# the SDK; the Stop input has no such field); when it is not sdk-*, the "entrypoint" Claude Code records in this
-# session's transcript (the same value; a launch from inside another session can inherit that session's variable).
-# Either one saying sdk-* is enough: a wrong guess costs a block, never an early end.
-headless() {
-  case "${CLAUDE_CODE_ENTRYPOINT:-}" in sdk-*) return 0 ;; esac
-  [ -n "$tpath" ] && [ -f "$tpath" ] && [ ! -L "$tpath" ] || return 1
-  case "$(tail -c 200000 "$tpath" 2>/dev/null | grep -oE '"entrypoint":"[A-Za-z0-9_-]{1,32}"' 2>/dev/null | tail -n 1)" in
-    *'"sdk-'*) return 0 ;;
-  esac
-  return 1
-}
+# the spinning limit below still bounds it. (headless() is defined above, before pacing, which has the same exception.)
 fgwait=0
 if { [ "$logmoved" = 0 ] || [ "$gitmoved" = 0 ]; } && bgwait; then
   if headless; then fgwait=1

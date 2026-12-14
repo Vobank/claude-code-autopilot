@@ -64,6 +64,9 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions follo
   pass", "autopilot, stop asking me questions"), is recorded as `kind=loose` and, as before, only lets the model stop
   the run; in an earlier build of this change each of those switched the run off. A record without `kind` (written
   by an older prompt hook) counts as loose.
+- A pacing pause ended headless runs (`claude -p`, the Agent SDK): the hook blocked once with "PAUSES until HH:MM" and
+  let the next stop through, the process exited, and the CronCreate wake-up died with it. Headless, pacing now never
+  pauses: far ahead of pace the run gets the economy note only (no `.pace`), and an existing `.pace` does not hold.
 - Limit data stamped more than 5 minutes in the future (a clock change or a foreign file) counted as fresh forever in
   the Stop hook; it is now reported as stale, as `/autopilot:doctor` already did.
 

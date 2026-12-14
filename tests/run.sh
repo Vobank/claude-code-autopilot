@@ -5366,6 +5366,19 @@ pace_fresh; mkdir "$A/.pace"; pusage 30 $PF 5 $PW; prun "$N"
 expect "pacing: .pace cannot be written: fails open to the note, autopilot stays on" continue "$ON"
 case "$OUT" in *"Pacing: the 5-hour window is far ahead of pace"*"(the pacing pause could not be recorded)"*) ok "pacing: ... the note says the pause could not be recorded" ;; *) bad "pacing fail open" "$OUT" ;; esac
 prun "$((N + 60))"; expect "pacing: ... and again at the next stop: no OFF, no loop" continue "could not be recorded"
+# headless (claude -p, the SDK): a pause would end the run (the process exits, the wake-up with it): the note only, no .pace
+export CLAUDE_CODE_ENTRYPOINT=sdk-cli
+pace_fresh; pusage 30 $PF 5 $PW; prun "$N"
+case "$OUT" in *PAUSES*) bad "pacing headless: paused" "$OUT" ;; *) expect "pacing: headless and far ahead: no pause, the run goes on" continue "$ON" ;; esac
+case "$OUT" in *"Pacing: the 5-hour window is far ahead of pace"*"(no pause under claude -p or the Agent SDK"*"This is not a reason to stop."*) ok "pacing: ... headless gets the note, saying why there is no pause" ;; *) bad "pacing headless note" "$OUT" ;; esac
+[ ! -e "$A/.pace" ] && ok "pacing: ... headless writes no .pace" || bad "pacing headless marker" "$(cat "$A/.pace")"
+prun "$((N + 60))" true; expect "pacing: ... the next stop (stop_hook_active) is not let through either" continue "(no pause under claude -p"
+pace_fresh; pusage 30 $PF 5 $PW; printf '%s five %s %s 1\n' $((N + 3600)) "$PF" "$PW" > "$A/.pace"; prun "$N" true
+expect "pacing: headless: an existing .pace does not hold (no silent release)" continue "$ON"
+[ ! -e "$A/.pace" ] && ok "pacing: ... and the marker is removed" || bad "pacing headless old marker" "kept"
+unset CLAUDE_CODE_ENTRYPOINT
+pace_fresh; pusage 30 $PF 5 $PW; TP="$C/tx.jsonl"; printf '{"type":"user","entrypoint":"sdk-cli","message":{}}\n' > "$TP"; prun "$N"; TP=""
+case "$OUT" in *PAUSES*) bad "pacing headless transcript: paused" "$OUT" ;; *) expect "pacing: headless by the transcript's entrypoint: no pause either" continue "(no pause under claude -p" ;; esac
 pace_fresh; pusage 10 $PF 5 $PW; if mklink "$C/elsewhere" "$A/.pace"; then printf '%s five %s %s 1\n' $((N + 600)) "$PF" "$PW" > "$C/elsewhere"; prun "$N"
   expect "pacing: a linked .pace is not trusted" continue "$ON"
   [ ! -L "$A/.pace" ] && [ -f "$C/elsewhere" ] && ok "pacing: ... the link is removed, its target left alone" || bad "pacing link" "$(ls -lA "$A")"

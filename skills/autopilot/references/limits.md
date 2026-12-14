@@ -88,6 +88,8 @@ or `only`. The week is not paced with `daily_budget`, a weekly stop, the unlock,
   bring the change to a working state or revert it, note in the log where you stopped, and schedule ONE one-shot wake-up
   at the time it names (prompt "continue autopilot: back on pace"). Tell the user briefly and end the turn. Autopilot
   stays ON (`.claude/autopilot/.pace`); the hook then lets stops through silently until the resume time, and lanes = 0.
+  In a headless run (`claude -p`, the Agent SDK) there is no pause (the process would exit and the wake-up with it):
+  far ahead you get the note only, "(no pause under claude -p …)"; economise as it says and keep working.
 - **The user's word** lifts pacing for the current window: their whole message "use it all" / «выжми» (or "use it all
   this week" / «выжми неделю» for the week, which lifts both windows). The prompt hook recognises it, not you, and
   records it in `<config>/autopilot-pace-override/<session id>` until that window resets; the context line says so.
