@@ -23,6 +23,19 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions follo
   no hook injects the review packet) against a 9,000-character budget, under the 10,000-character per-string cap of
   Claude Code's hooks docs (over it the model sees only a file path and the first 2,000 characters).
 
+- New, to be measured in Arena (#37, #39): evidence notes for the review (`scripts/autopilot-evidence.sh`, read-only;
+  a note, never a block). The **tamper note** lists what changed since the run's start tag in test files (with the
+  assertion-line count old vs new, new skip markers such as `@pytest.mark.skip`, `it.skip`, `xit(`, `t.Skip(`, and
+  removed test files), test-runner and coverage config (conftest.py, pytest.ini, the test sections of pyproject.toml,
+  setup.cfg, package.json and a Makefile, jest/vitest config…), CI files and the project's hook settings in
+  `.claude/settings*.json`; a change the log names on a `Declared test changes:` line or in a decision D-n is marked
+  as declared. The **claim check** lists Done entries (and the final message) that say "tests pass", "verified",
+  «проверено» or «тесты зелёные» when no passing gate receipt of the run (`receipt-log.jsonl`) covers their commit,
+  and gate receipts with exit 0 and no output. The review packet prints both under "Evidence notes", the Stop hook
+  names them in its reason when the model writes `converged` (accepted or not), and the strict reviewer's brief asks
+  to judge them. Line heuristics, language-agnostic, biased toward false negatives (ideas from Sion Jang's dev.to
+  article on taskattest and uehara's dev.to article "The AI said it added one line…", among others in the research
+  log).
 - A "Not verified yet" section in the run log (`Не проверено` in a Russian log): a Done entry that skipped a check (a
   platform not run, a live path only read, a test on a stale snapshot) adds one line there with what, why not
   checked and how to check it, and the round that verifies it deletes the line. The review packet carries the open

@@ -23,6 +23,9 @@
 # Safety: the hook never pulls a session into autopilot: it holds only the session that owns the flag — and, at most
 #         twice, a turn whose own prompt was the user's explicit autopilot command (sure start) that ended unstarted.
 #         A stale flag is taken over only by the skill, on an explicit "enable autopilot".
+# Evidence: on a stop file reading "converged" it runs scripts/autopilot-evidence.sh (read-only, plugin only) and names
+#         its note — tests, test config, CI or hook settings changed since the start tag, claims of passing tests
+#         without a gate receipt — in the reason. A note, never a block.
 # Churn:   rarely (every 5th progress stop) it also runs scripts/autopilot-churn.sh (read-only) and
 #         adds a one-line advice when the same code keeps flipping across the run's commits.
 # Speed:  runs on every stop, so the hot path uses bash builtins (no fork at all without a flag); external
@@ -1105,12 +1108,34 @@ convok() {
   h="$(git -C "$w" rev-parse -q --verify HEAD 2>/dev/null)"; case "$h" in "$c"*) ;; *) return 1 ;; esac
   convc="$c"
 }
+# Evidence note (#37, #39), only on a 'converged' stop file: scripts/autopilot-evidence.sh (read-only, cut off after
+# 8 s) lists tests, test config, CI and hook settings changed since the run's start tag, and Done entries (and the last
+# assistant message, when Claude Code passes last_assistant_message) that claim passing tests or verification with no
+# passing gate receipt of this run behind them. Never a block: the reason names it, whether convergence is accepted or
+# not, so the deciding review and the summary account for it. A standalone install has no such script: nothing.
+evnote=""
+evidence() {
+  local ev="${0%/*}/autopilot-evidence.sh" w="$root" m="" re tmo="" o
+  [ -n "$rtag" ] && [ -f "$ev" ] || return 0
+  [ "$wtok" = 1 ] && w="$wt"
+  case "$flat" in *'"last_assistant_message"'*)
+    m="${flat#*\"last_assistant_message\"}"; m="${m:0:16384}"
+    re='^[[:space:]]*:[[:space:]]*"(([^"\\]|\\.)*)'
+    if [[ $m =~ $re ]]; then m="${BASH_REMATCH[1]}"; m="${m//\\n/$nl}"; m="${m//\\\"/\"}"; else m=""; fi ;;
+  esac
+  command -v timeout >/dev/null 2>&1 && tmo="timeout 8"
+  o="$(printf '%s\n' "$m" | $tmo bash "$ev" --short --repo "$w" --base "$rtag" --ref HEAD --text - "$root" 2>/dev/null)" || o=""
+  o="${o%%"$nl"*}"
+  [ -n "$o" ] && evnote=" $o The strict review must have been shown this note (the review packet lists it in full); if the deciding review did not see it, say so in your summary."
+  return 0
+}
 if [ -z "$stopreq" ] && [ -f "$stopf" ] && [ ! -L "$stopf" ]; then
   sl=""; { IFS= read -r -n 64 sl < "$stopf"; } 2>/dev/null; sl="${sl%"$cr"}"; sl="${sl#"$bom"}"
   if [ "$sl" = stop=1 ] || { [ -n "$sid" ] && [ -f "$ureqf" ] && [ ! -L "$ureqf" ]; }; then stopreq=1
   elif [ "${sl%% *}" = converged ]; then
     rm -f "$stopf"
-    convok || convnote=" Your 'converged' stop file was NOT accepted and is removed: the last strict review recorded in this run is not exactly 'nits only' at HEAD, a commit of this run (commit nothing after the deciding review) (record the deciding review with autopilot-receipt.py review --verdict \"nits only\" after committing, per section 6, Convergence)."
+    evidence
+    convok || convnote=" Your 'converged' stop file was NOT accepted and is removed: the last strict review recorded in this run is not exactly 'nits only' at HEAD, a commit of this run (commit nothing after the deciding review) (record the deciding review with autopilot-receipt.py review --verdict \"nits only\" after committing, per section 6, Convergence).$evnote"
   else rm -f "$stopf"; fi
 fi
 # The user's own exact stop request (the prompt hook's fresh kind=exact record for this session; the flag guard never
@@ -1138,7 +1163,7 @@ fi
 
 # Convergence confirmed above (convok): switch off for the model, which may not delete the flag itself.
 if [ -n "$convc" ]; then
-  offblock "Convergence accepted: the last strict review of this run found only nits (at ${convc:0:12}), and autopilot is now OFF. Start nothing new: follow section 9 (Stopping) of the autopilot skill from step 2 (log, lessons, review packet) and give the user the summary in their language."
+  offblock "Convergence accepted: the last strict review of this run found only nits (at ${convc:0:12}), and autopilot is now OFF. Start nothing new: follow section 9 (Stopping) of the autopilot skill from step 2 (log, lessons, review packet) and give the user the summary in their language.$evnote"
 fi
 
 # Paused by the user (a bare "stop"/«стоп», recorded by the prompt hook): let this turn end and keep autopilot on; the

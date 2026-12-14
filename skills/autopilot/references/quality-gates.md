@@ -14,7 +14,8 @@ formatter, no CI), adding it is a plan item — usually a high-value one.
    reduce it opportunistically.
 3. **Never weaken a gate to pass it** — no deleting tests, `skip`, `xfail`, `// @ts-ignore`,
    `# noqa`, `eslint-disable`, lowered coverage thresholds — unless the test itself is wrong, and
-   then say so in the commit message and the log.
+   then say so in the commit message and the log: a `Declared test changes: <paths> — <why>` line or a
+   decision D-n naming the files (the review packet's tamper note lists such changes as declared).
 4. **Fast feedback loop:** run only the affected tests while iterating (`pytest path -x`,
    `vitest related`, `go test ./pkg/...`), full suite before commit. Long runs go to the background.
 5. **Trim output** — quiet flags and `| tail -n 40`; read only failures.

@@ -1500,6 +1500,8 @@ case "$(cat "$A/report.md")" in *"Неизвестны (нет данных о �
 grep -q 'autopilot-report.sh' skills/stop/SKILL.md && grep -q 'autopilot-report.sh' "$STOPM" \
   && ok "stop skill and the skill's stop section run the review packet" || bad "report wiring" "autopilot-report.sh not in the stop skill or SKILL.md section 9"
 
+# shellcheck source=tests/evidence.sh
+. "$REPO/tests/evidence.sh"
 echo "Verified vs claimed (autopilot-verify-bar.sh: the bar's check: commands)"
 VB="$REPO/scripts/autopilot-verify-bar.sh"
 # vb_case: a project whose log's bar carries check: and judged by: lines (sub-line and inline forms), plus a check
