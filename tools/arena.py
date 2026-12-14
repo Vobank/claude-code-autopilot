@@ -304,8 +304,13 @@ def _ledger_lock(timeout=None):
         try:
             fd = os.open(path, os.O_CREAT | os.O_EXCL | os.O_WRONLY)
             break
-        except FileExistsError:
+        except (FileExistsError, PermissionError) as e:
+            # Windows: creating the lock file while another holder is deleting it ("delete pending") fails with
+            # access denied, not "exists": the same contention, so it is retried too. A real permission problem
+            # still ends at the deadline, and the message says which it was.
             if time.time() >= deadline:
+                if isinstance(e, PermissionError):
+                    raise ArenaError("cannot create the ledger lock %s: %s" % (path, e))
                 raise ArenaError("ledger is locked (%s); if no arena process is running, delete that file" % path)
             time.sleep(0.05)
     try:

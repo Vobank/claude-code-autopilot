@@ -42,6 +42,11 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions follo
 
 ### Fixed
 
+- Arena on Windows: the ledger lock crashed with "Permission denied" when one run took the lock while another was
+  deleting it (Windows reports a "delete pending" file as access denied, not as existing). That is retried now like a
+  held lock; a real permission problem still stops at the lock timeout and says so.
+- Tests: every case helper takes a fresh `NOW`, not only `new_case`; a suite running over an hour aged the canary gate's
+  "resets in an hour" fixture past its reset and failed "gate five".
 - A stop right after progress (a log entry and a project change) while a background agent of the session was still
   running was blocked: the session spent a turn, re-reading its whole context, only to say it was waiting. It is now let
   through like a stop without progress (the agent's notice wakes the session), and the progress resets the count.

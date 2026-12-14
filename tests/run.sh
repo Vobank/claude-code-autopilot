@@ -930,7 +930,7 @@ DOC="$REPO/scripts/autopilot-doctor.sh"
 HASGIT=0; git --version >/dev/null 2>&1 && HASGIT=1
 # doc_case: a healthy plugin install with a live run here (every check passes); tests then break one thing each.
 doc_case() {
-  n=$((n + 1)); C="$ROOT/case$n"; H="$C/home"; P="$C/proj"; A="$P/.claude/autopilot"; ERR="$ROOT/doctor-stderr"; CFG="$H/.claude"
+  n=$((n + 1)); NOW="$(date +%s)"; C="$ROOT/case$n"; H="$C/home"; P="$C/proj"; A="$P/.claude/autopilot"; ERR="$ROOT/doctor-stderr"; CFG="$H/.claude"
   mkdir -p "$CFG/hooks" "$CFG/projects/p" "$A"; cp "$LINE" "$CFG/hooks/"
   printf '{\n  "enabledPlugins": {"autopilot@vobank": true},\n  "statusLine": {"type": "command", "command": "bash \\"$HOME/.claude/hooks/autopilot-statusline.sh\\""}\n}\n' > "$CFG/settings.json"
   printf '{"env": {"CLAUDE_CODE_STOP_HOOK_BLOCK_CAP": "1000"}}\n' > "$P/.claude/settings.local.json"
@@ -1257,7 +1257,7 @@ REP="$REPO/scripts/autopilot-report.sh"
 when() { date -d "@$1" "+$2" 2>/dev/null || date -r "$1" "+$2"; }
 # rep_case: a run that started 2 h 05 min ago (tag), two commits since, an English log, limit data.
 rep_case() {
-  n=$((n + 1)); C="$ROOT/case$n"; H="$C/home"; P="$C/proj"; A="$P/.claude/autopilot"; ERR="$ROOT/report-stderr"
+  n=$((n + 1)); NOW="$(date +%s)"; C="$ROOT/case$n"; H="$C/home"; P="$C/proj"; A="$P/.claude/autopilot"; ERR="$ROOT/report-stderr"
   mkdir -p "$H/.claude" "$A"
   cat > "$A/log.md" <<'EOF'
 # Goal
@@ -1419,7 +1419,7 @@ VB="$REPO/scripts/autopilot-verify-bar.sh"
 # vb_case: a project whose log's bar carries check: and judged by: lines (sub-line and inline forms), plus a check
 # outside the bar (in the plan) that must never run.
 vb_case() {
-  n=$((n + 1)); C="$ROOT/case$n"; H="$C/home"; P="$C/proj"; A="$P/.claude/autopilot"; ERR="$ROOT/verify-stderr"
+  n=$((n + 1)); NOW="$(date +%s)"; C="$ROOT/case$n"; H="$C/home"; P="$C/proj"; A="$P/.claude/autopilot"; ERR="$ROOT/verify-stderr"
   mkdir -p "$H/.claude" "$A" "$P/keep"; : > "$P/keep/file"; : > "$P/in-root"
   cat > "$A/log.md" <<'EOF'
 # Goal
@@ -1483,7 +1483,7 @@ sed 's/test -f in-root/test -d keep/' "$A/log.md" > "$C/l" && mv "$C/l" "$A/log.
 vb --status
 case "$OUT" in *"- [x] Tests pass — check not run since it was written: \`test -d keep\`"*) ok "verify --status: an edited check counts as not run, until it runs again" ;; *) bad "verify edited check" "$OUT" ;; esac
 # Everything passes: exit 0, no gap, no bar-status.out left.
-n=$((n + 1)); C="$ROOT/case$n"; H="$C/home"; P="$C/proj"; A="$P/.claude/autopilot"; ERR="$ROOT/verify-stderr"; mkdir -p "$H/.claude" "$A"
+n=$((n + 1)); NOW="$(date +%s)"; C="$ROOT/case$n"; H="$C/home"; P="$C/proj"; A="$P/.claude/autopilot"; ERR="$ROOT/verify-stderr"; mkdir -p "$H/.claude" "$A"
 printf '# Планка\n- [x] Сборка\n  check: true\n- [x] Вид\n  judged by: ревью #1\n' > "$A/log.md"; : > "$A/bar-status.out"
 mkdir -p "$H/.claude/autopilot-projects"; printf 'project=%s\n' "$A" > "$H/.claude/autopilot-projects/p$n"   # started here
 vb "$P"
@@ -1539,7 +1539,7 @@ vb_case; rm -f "$H/.claude/autopilot-projects/"*; vb "$P"; [ "$CODE" != 0 ] && [
 vb_case; vb --timeout abc "$P"; [ "$CODE" = 2 ] && [ ! -e "$A/bar-status" ] && ok "verify: a bad --timeout is a usage error, nothing run" || bad "verify usage" "code $CODE"
 grep -v -e '^run ' -e '^запуск ' -e '^autopilot-verify-bar: ' "$ROOT/verify-stderr" > "$C/unexpected" 2>/dev/null; [ ! -s "$C/unexpected" ] && ok "verify: stderr carries only progress lines and its own messages" || bad "verify stderr" "$(head -3 "$C/unexpected")"
 # Output is bounded: a newline-free flood neither hangs nor grows bar-status.out.
-n=$((n + 1)); C="$ROOT/case$n"; mkdir -p "$C/p/.claude/autopilot"
+n=$((n + 1)); NOW="$(date +%s)"; C="$ROOT/case$n"; mkdir -p "$C/p/.claude/autopilot"
 printf '# Bar
 - [x] flood
   check: yes | head -c 50000000
@@ -1702,7 +1702,7 @@ WTS="$REPO/scripts/autopilot-worktree.sh"; TS=20261123-1010
 # where the worktree must appear. iso_case [project folder name] (default proj).
 iso_case() {
   local name="${1:-proj}"
-  n=$((n + 1)); C="$ROOT/case$n"; H="$C/home"; P="$C/$name"; A="$P/.claude/autopilot"; ERR="$C/stderr"; SID=""; TP=""
+  n=$((n + 1)); NOW="$(date +%s)"; C="$ROOT/case$n"; H="$C/home"; P="$C/$name"; A="$P/.claude/autopilot"; ERR="$C/stderr"; SID=""; TP=""
   mkdir -p "$H/.claude" "$A"
   # Git Bash cannot convert a POSIX path with a quote for git (a native program): use the Windows form there.
   [ "$name" = proj ] || { P="$(cd "$P" && { pwd -W 2>/dev/null || pwd; })"; A="$P/.claude/autopilot"; }
@@ -1969,7 +1969,7 @@ from=$(git -C "$P" symbolic-ref --short HEAD)" ] && ok "helper: record in the OR
   rmdir "$WT"
   iso_case; mkdir -p "$P/sub"; wth "$P/sub" "$TS"
   [ "$CODE" = 1 ] && grep -q "repository's top level" "$C/wt-err" && ok "helper: a project in a repository subfolder is refused" || bad "helper subfolder" "code $CODE $(cat "$C/wt-err")"
-  n=$((n + 1)); C="$ROOT/case$n"; P="$C/proj"; mkdir -p "$P"; git -C "$P" init -q; wth "$P" "$TS"
+  n=$((n + 1)); NOW="$(date +%s)"; C="$ROOT/case$n"; P="$C/proj"; mkdir -p "$P"; git -C "$P" init -q; wth "$P" "$TS"
   [ "$CODE" = 1 ] && grep -q "no commit yet" "$C/wt-err" && ok "helper: a repository without a commit is refused" || bad "helper no commit" "code $CODE $(cat "$C/wt-err")"
   iso_case; gitq add -f .claude/autopilot/log.md; gitq commit -m planted; wth "$P" "$TS"
   [ "$CODE" = 1 ] && [ ! -e "$WT" ] && ok "helper: git-tracked state refused, no worktree" || bad "helper tracked state" "code $CODE"
@@ -2312,7 +2312,7 @@ echo "Taint guard (taint=on: confirm sensitive actions after web or screen conte
 TAINT="$REPO/scripts/autopilot-taint.sh"
 # tcase: an empty home with taint=on and no record yet
 tcase() {
-  n=$((n + 1)); C="$ROOT/case$n"; H="$C/home"; P="$C/proj"; ERR="$C/stderr"; TD="$H/.claude/autopilot-taint"
+  n=$((n + 1)); NOW="$(date +%s)"; C="$ROOT/case$n"; H="$C/home"; P="$C/proj"; ERR="$C/stderr"; TD="$H/.claude/autopilot-taint"
   mkdir -p "$H/.claude" "$P"; printf 'taint = on   # confirm sensitive actions\n' > "$H/.claude/autopilot.conf"
 }
 # trun <mode> <stdin JSON>: run the taint script as Claude Code would
@@ -2940,7 +2940,7 @@ if [ "$HASGIT" = 1 ]; then
   # can_case: a repository on the run's branch autopilot/x with two source files, the user's uncommitted edit to a
   # tracked file and an untracked file, an unrelated worktree and branch of the user's — none of which may change.
   can_case() {
-    n=$((n + 1)); C="$ROOT/case$n"; H="$C/home"; P="$C/proj"; A="$P/.claude/autopilot"; ERR="$C/stderr"
+    n=$((n + 1)); NOW="$(date +%s)"; C="$ROOT/case$n"; H="$C/home"; P="$C/proj"; A="$P/.claude/autopilot"; ERR="$C/stderr"
     mkdir -p "$H/.claude" "$A" "$P/src"
     printf '# Goal\nA calculator.\n' > "$A/log.md"
     printf 'def total(xs):\n    s = 0\n    for i in range(len(xs)):\n        s += xs[i]\n    return s\n' > "$P/src/calc.py"
@@ -3112,7 +3112,7 @@ if [ "$HASGIT" = 1 ]; then
   gitq worktree remove --force "$RW"; gitq worktree remove --force "$OTHER"
 
   # A project in a repository subfolder: canary paths are relative to the project, the review copy is the project.
-  n=$((n + 1)); C="$ROOT/case$n"; H="$C/home"; R="$C/repo"; P="$R/app"; A="$P/.claude/autopilot"; mkdir -p "$H/.claude" "$A" "$P/src"
+  n=$((n + 1)); NOW="$(date +%s)"; C="$ROOT/case$n"; H="$C/home"; R="$C/repo"; P="$R/app"; A="$P/.claude/autopilot"; mkdir -p "$H/.claude" "$A" "$P/src"
   printf 'def total(xs):\n    s = 0\n    for i in range(len(xs)):\n        s += xs[i]\n    return s\n' > "$P/src/calc.py"; echo other > "$R/top.txt"
   git -C "$R" init -q; git -C "$R" add -A; git -C "$R" -c user.name=t -c user.email=t@t commit -qm base 2>/dev/null
   printf 'app/.claude/autopilot/\n' >> "$R/.git/info/exclude"
@@ -3125,7 +3125,7 @@ if [ "$HASGIT" = 1 ]; then
   canr clean --project "$P" "$ID4"; [ "$CODE" = 0 ] && [ ! -e "$RV4" ] && ok "subfolder project: clean" || bad "subfolder clean" "$(cat "$C/can-err")"
 
   # Foreign state: a state folder git tracks came with the repository.
-  n=$((n + 1)); C="$ROOT/case$n"; H="$C/home"; P="$C/proj"; A="$P/.claude/autopilot"; mkdir -p "$H/.claude" "$A"
+  n=$((n + 1)); NOW="$(date +%s)"; C="$ROOT/case$n"; H="$C/home"; P="$C/proj"; A="$P/.claude/autopilot"; mkdir -p "$H/.claude" "$A"
   echo x > "$A/log.md"; gitq init; gitq add -f .claude/autopilot/log.md; gitq commit -m base
   canr create --project "$P"
   [ "$CODE" = 1 ] && grep -q 'git tracks files' "$C/can-err" && [ -z "$(git -C "$P" branch --list 'autopilot-canary/*')" ] && ok "create refuses a git-tracked state folder" || bad "canary tracked state" "code $CODE"
@@ -3279,7 +3279,7 @@ sblk() { sed -n '/^# --- begin settle/,/^# --- end settle ---/p' "$1" | cksum; }
 grep -q '^off() { settle "\$d"; rm -f "\$flag"' "$HOOK" && ok "hook: off() settles the run file before it deletes the flag" || bad "hook off settle" "off() does not settle first"
 # stl <flag text> <run text>: a fresh state folder, settled from another directory; ST = the state folder
 stl() {
-  n=$((n + 1)); C="$ROOT/case$n"; P="$C/proj"; ST="$P/.claude/autopilot"; mkdir -p "$ST" "$C/elsewhere"
+  n=$((n + 1)); NOW="$(date +%s)"; C="$ROOT/case$n"; P="$C/proj"; ST="$P/.claude/autopilot"; mkdir -p "$ST" "$C/elsewhere"
   [ -n "$1" ] && printf '%b' "$1" > "$ST/on"    # %b: \n, \r and octal escapes in the test data
   [ -n "$2" ] && printf '%b' "$2" > "$ST/run"
   ( cd "$C/elsewhere" && "$SH" "$SETTLE" "$P" ); CODE=$?
