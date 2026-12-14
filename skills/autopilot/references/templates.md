@@ -137,6 +137,12 @@ Updated: DD.MM HH:MM
 newest 12 and earlier runs' marker lines to archive.md; every start does it too)
 - [x] ... — how verified — estimate N h, took M h (HH:MM–HH:MM)
 
+# Not verified yet
+(only real gaps: a Done entry that skipped a check — a platform not run, a live path only read, a test run on a
+stale snapshot — adds one line: what, why not checked, how to check it; the round that verifies it deletes the line;
+section empty: leave it out; "Не проверено" in a Russian log)
+- <what> — <why not checked> — <how to check>
+
 # Decisions to review
 (where you chose without the user, and what you chose; one line each, numbered D-1, D-2… in order —
 never renumber or reuse an id; the phone app approves, vetoes or asks about them by id)

@@ -47,6 +47,19 @@ grep -q 'moved 10 done item(s)' <<< "$OUT" && grep -q '^# Перенесено �
 ltcase; sed -i.bak 's/^# Done (newest first)$/# Erledigt/' "$L"; rm -f "$L.bak"; ltrun "$P"
 grep -q 'moved 0 done item(s) and 5 old run line(s)' <<< "$OUT" && grep -qx -- '- item 1' "$L" && ok "an unknown Done heading keeps its items; markers still move" || bad "unknown heading" "$OUT"
 
+# "Not verified yet" / "Не проверено" stay word for word (a section the script does not know is never touched)
+for hd in "Not verified yet" "Не проверено"; do
+  ltcase; txt="$(cat "$L")"; txt="${txt/\# Decisions to review/\# $hd
+- Windows path not run — no Windows box here — run tests/run.sh there
+  more: the second line of that item
+
+\# Decisions to review}"; printf '%s\n' "$txt" > "$L"
+  ltrun "$P"
+  { [ "$CODE" = 0 ] && grep -qxF "# $hd" "$L" && grep -qxF -- '- Windows path not run — no Windows box here — run tests/run.sh there' "$L" \
+    && grep -qxF '  more: the second line of that item' "$L" && ! grep -q 'Windows path' "$A"; } \
+    && ok "trim keeps the \"$hd\" section word for word" || bad "unverified section kept ($hd)" "$CODE $(cat "$L")"
+done
+
 # Foreign state and bad input are refused; no log is not an error
 ltcase; ln -s "$L" "$P/.claude/autopilot/archive.md" 2>/dev/null
 if [ -L "$P/.claude/autopilot/archive.md" ]; then

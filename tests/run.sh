@@ -1388,6 +1388,18 @@ A CLI that converts CSV to JSON for data engineers.
   rep_case; printf '# Цель\nКонвертер CSV в JSON.\n\n# Планка\n- [x] работает\n- [ ] ошибки понятны\n\n# Сделано (сначала новое)\n- [x] Потоковая конвертация\n\n# Решения на проверку\n- Потоковый парсер\n\n# Ждёт вас\n- Опубликовать ветку\n' > "$A/log.md"
   rep; rpt="$(cat "$A/report.md")"
   case "$rpt" in *"# Отчёт автопилота"*"## Цель"*"Конвертер CSV в JSON."*"Планка: выполнено 1 из 2"*"- [x] Потоковая конвертация"*"## Решения на проверку"*"- Потоковый парсер"*"## Ждёт вас"*"- Опубликовать ветку"*"Описание для PR"*) ok "report: a Russian log gets Russian labels and its sections" ;; *) bad "report RU" "$rpt" ;; esac
+  # "Not verified yet" / "Не проверено": its lines are carried into the packet under their own heading; none, nothing.
+  rep_case; printf '# Not verified yet\n(a hint)\n- Windows run skipped — no Windows box — run tests/run.sh there\n\n# Decisions to review\n- Streaming parser\n' >> "$A/log.md"
+  rep; rpt="$(cat "$A/report.md")"
+  case "$rpt" in *"## Not verified yet"*"- Windows run skipped — no Windows box — run tests/run.sh there"*"## Decisions to review"*) ok "report: the Not verified yet items are carried into report.md" ;; *) bad "report unverified en" "$rpt" ;; esac
+  case "$rpt" in *"a hint"*) bad "report: unverified hint" "copied" ;; *) ok "report: a template hint in the Not verified yet section is not copied" ;; esac
+  rep_case; printf '# Не проверено\n- Запуск на Windows пропущен — нет машины — прогнать tests/run.sh там\n\n# Решения на проверку\n- Потоковый парсер\n' > "$A/log.md"
+  rep; rpt="$(cat "$A/report.md")"
+  case "$rpt" in *"## Не проверено"*"- Запуск на Windows пропущен — нет машины — прогнать tests/run.sh там"*"## Решения на проверку"*) ok "report: a Russian Не проверено section is carried into report.md" ;; *) bad "report unverified ru" "$rpt" ;; esac
+  rep_case; printf '# Not verified yet\n\n# Waiting for you\n- x\n' >> "$A/log.md"; rep; rpt="$(cat "$A/report.md")"
+  case "$rpt" in *"Not verified yet"*) bad "report: empty unverified section" "shown" ;; *) ok "report: an empty Not verified yet section shows nothing" ;; esac
+  rep_case; rep; rpt="$(cat "$A/report.md")"
+  case "$rpt" in *"Not verified yet"*|*"Не проверено"*) bad "report: no unverified section" "shown" ;; *) ok "report: no Not verified yet section, nothing shown" ;; esac
   # Foreign state is refused: tracked by git.
   rep_case; gitq add -f .claude/autopilot/log.md; gitq commit -m planted; rep
   [ "$CODE" = 1 ] && [ -z "$OUT" ] && [ ! -e "$A/report.md" ] && ok "report: git-tracked state refused, nothing written" || bad "report tracked" "code $CODE out=$OUT"

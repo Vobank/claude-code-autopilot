@@ -309,6 +309,7 @@ parsed="$(head -c 1048576 "$log" | LC_ALL=C awk '
     else if (any(lt, "estimate|estimates"))                    sec = "estimate"
     else if (any(lt, "plan"))                                  sec = "plan"
     else if (any(lt, "done"))                                  sec = "done"
+    else if (any(lt, "not verified"))                          sec = "unverified"
     else if (any(lt, "decisions"))                             sec = "decisions"
     else if (any(lt, "waiting"))                               sec = "waiting"
     else if (any(lt, "stuck"))                                 sec = "stuck"
@@ -319,6 +320,7 @@ parsed="$(head -c 1048576 "$log" | LC_ALL=C awk '
       else if (any(t, "Оценка|оценка|Прогноз|прогноз"))                       sec = "estimate"
       else if (any(t, "План|план"))                                          sec = "plan"
       else if (any(t, "Сделано|сделано|Выполнено|выполнено|Готово|готово"))   sec = "done"
+      else if (any(t, "Не проверено|не проверено"))                          sec = "unverified"
       else if (any(t, "Решения|решения"))                                    sec = "decisions"
       else if (any(t, "Ждёт|ждёт|Ждет|ждет|Ожидает|ожидает"))                 sec = "waiting"
       else if (any(t, "Застряло|застряло|Тупик|тупик"))                       sec = "stuck"
@@ -357,7 +359,7 @@ case "$lang" in [Rr][Uu]) lang=ru ;; *) getval lang && lang=ru || lang=en ;; esa
 if [ "$lang" = ru ]; then
   T_title="Отчёт автопилота для проверки"; T_project="Проект"; T_branch="Ветка"; T_generated="Создан"
   H_barchg="Изменения планки за прогон"; H_goal="Цель"; H_ready="Готовность и планка"; H_done="Что сделано (сначала новое)"; H_commits="Коммиты с"
-  H_tests="Тесты и проверки качества"; H_dec="Решения на проверку"; H_wait="Ждёт вас"; H_stuck="Не получилось"
+  H_tests="Тесты и проверки качества"; H_dec="Решения на проверку"; H_unver="Не проверено"; H_wait="Ждёт вас"; H_stuck="Не получилось"
   H_limits="Лимиты (на момент отчёта)"; H_time="Время работы"; H_rollback="Откат"; H_pr="Описание для PR"
   T_readylog="Готовность (по логу)"; T_bar="Планка: выполнено %s из %s критериев."; T_open="Ещё открыто:"; T_nobar="В логе нет критериев планки."
   T_none="В логе ничего не записано."; T_older="Ещё %s старых пунктов в archive.md."; T_more="… и ещё %s строк в логе"
@@ -386,7 +388,7 @@ if [ "$lang" = ru ]; then
 else
   T_title="Autopilot review packet"; T_project="Project"; T_branch="Branch"; T_generated="Generated"
   H_barchg="Bar changes during the run"; H_goal="Goal"; H_ready="Readiness and bar"; H_done="What was done (newest first)"; H_commits="Commits since"
-  H_tests="Tests and quality gates"; H_dec="Decisions to review"; H_wait="Waiting for you"; H_stuck="Stuck"
+  H_tests="Tests and quality gates"; H_dec="Decisions to review"; H_unver="Not verified yet"; H_wait="Waiting for you"; H_stuck="Stuck"
   H_limits="Limits (at report time)"; H_time="Wall time"; H_rollback="Rollback"; H_pr="PR description"
   T_readylog="Readiness (from the log)"; T_bar="Bar: %s of %s criteria met."; T_open="Still open:"; T_nobar="No bar criteria in the log."
   T_none="Nothing recorded in the log."; T_older="%s older item(s) in archive.md."; T_more="… and %s more line(s) in the log"
@@ -461,6 +463,7 @@ if [ -f "$arch" ] && [ ! -L "$arch" ]; then
 fi
 older=$((older + (ndone > 15 ? ndone - 15 : 0)))
 sect gates 15; gates="$R"
+sect unverified 20; unverified="$R"
 sect decisions 20; decisions="$R"
 sect waiting 20; waiting="$R"
 sect stuck 10; stuck="$R"
@@ -636,6 +639,7 @@ tmp="$(mktemp "$d/.report.XXXXXX" 2>/dev/null)" || die "cannot create a file in 
       printf -- "- \`%s\`: $T_cround\n" "$c_id" "$c_f" "$c_p" "$c_v" "$c_y"
     done
   fi
+  [ -n "$unverified" ] && section "$H_unver" "$unverified"
   section "$H_dec" "$decisions"
   section "$H_wait" "$waiting"
   [ -n "$stuck" ] && section "$H_stuck" "$stuck"

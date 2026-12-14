@@ -42,6 +42,7 @@ When the user asks to stop:
    - what was done (the essentials, not everything);
    - readiness in percent and roughly how much is left to a finished product;
    - decisions worth reviewing;
+   - what is still unverified (the log's "Not verified yet" lines);
    - what waits for the user;
    - what would come next;
    - how to roll everything back at once if needed: the run's `autopilot-start-…` tag (`tag=` in

@@ -6,6 +6,12 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions follo
 
 ### Added
 
+- A "Not verified yet" section in the run log (`Не проверено` in a Russian log): a Done entry that skipped a check (a
+  platform not run, a live path only read, a test on a stale snapshot) adds one line there with what, why not
+  checked and how to check it, and the round that verifies it deletes the line. The review packet carries the open
+  lines under their own heading (nothing when there is none), the strict reviewer starts from them, the final summary
+  names what is still unverified, and the log trim keeps the section word for word (#30; idea from Harpreet Arneja's
+  comment on Samir Eldirini's dev.to article "Replacing compaction with a handover").
 - A bar ledger (`.claude/autopilot/bar-ledger`, kept by `scripts/autopilot-verify-bar.sh`): each criterion's text and
   check commands as the run first saw them. A criterion later removed, reworded or given other checks is reported (new
   `removed=`, `changed=`, `reworded=` lines in `bar-status`, `bar changed: N` in `--status`, a "Bar changes during

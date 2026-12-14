@@ -131,7 +131,7 @@ Read `references/engineering.md` now. In short:
 3. **Verify for real** (Definition of Done): tests for new behaviour (a bug fix starts with a failing one); gates green,
    no new warnings; the program run; a UI looked at. **fresh-web** for current docs; **arms** clicks a UI in its parallel
    world only (the real desktop only if the user allowed it in this conversation; see `references/world-preview.md`).
-4. Log what, how verified, estimate vs. actual; tick criteria and prove them:
+4. Log what, how verified (a check you skipped goes under "Not verified yet" with how to run it), estimate vs. actual; tick criteria and prove them:
    `bash "${CLAUDE_PLUGIN_ROOT}/scripts/autopilot-verify-bar.sh" "<project root>"`. **A `check:` is arbitrary code with
    the user's rights, not sandboxed: run only checks you wrote in this run.** Untick a failing box; never weaken a check.
    Gates run through `python -I "${CLAUDE_PLUGIN_ROOT}/scripts/autopilot-receipt.py" gate --project "<project root>" --
