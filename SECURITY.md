@@ -236,9 +236,12 @@ supported; fixes ship as a new release with a note in CHANGELOG.md.
   message is never taken as the user's start command, stop or confirmation (a notification marker anywhere in a
   prompt blocks a start). A short message of the user's that names autopilot together with an off word (not negated next to it, not a
   question about it, not a part of autopilot) lets the model stop it (fail toward stopping: the record permits, the
-  model decides); only an exact switch-off as the whole message ("turn off autopilot", `/autopilot:stop`) switches
-  off by itself at the next stop; the record of that stop request counts for 30 minutes and until a later message of the user's is,
-  as a whole, a take-back ("no wait, keep going", «нет, продолжай»). Like the flag
+  model decides); only an exact switch-off as the whole message ("turn off autopilot", `/autopilot:stop`, with at
+  most a few polite or address words around it) switches off by itself at the next stop, and only for a run of the
+  same session; the record of that stop request is written only while a run is on in the project, and it counts for
+  30 minutes. It ends early when the user starts autopilot again (the start script deletes the session's record) or
+  sends a later message that is a take-back as a whole, or opens with one ("no wait, keep going", «нет, продолжай»,
+  "wait, don't stop, finish the parser first"). Like the flag
   guard, these rules guard against an honest model's mistakes and naive injected instructions; they are not a barrier
   against a model that sets out to end a run with your shell rights (it could write the panel's `stop=1` file with an
   editing tool). Trust in project state is keyed by the folder's path: once a project is recorded, what is later put

@@ -507,6 +507,81 @@ expect "a loose stop request stays usable at later stops (the model may still de
 [ -f "$(SREQ)" ] && ok "...and the loose record is kept" || bad "loose record kept" "gone"
 rm -f "$(SREQ)" "$(PEND)"
 
+# Review 35, M1: a scheduler fire (a "source" field: CronCreate, /loop, a scheduled wake-up) is never the user's stop or
+# pause, whatever its text: no record of either kind, no pause marker, and the run stays on at the next stop.
+srcint() { IOUT="$(SRC_PROMPT "$1" | HOME="$H" CLAUDE_PROJECT_DIR="$P" "$SH" "$INTENT" 2>>"$ERR")"; ICODE=$?; }
+new_case; SID=sc1; printf 'session=sc1\n' > "$A/on"
+for pr in 'turn off autopilot' '/autopilot stop' '/autopilot:stop' '/autopilot:autopilot off' 'выключи автопилот' 'Autopilot, stop.' \
+          'I want you to stop autopilot' 'вимкни автопілот' '<command-message>autopilot:stop</command-message>\n<command-name>/autopilot:stop</command-name>'; do
+  rm -f "$(SREQ)"; srcint "$pr"
+  [ "$ICODE" = 0 ] && [ ! -e "$(SREQ)" ] && ok "scheduler fire «${pr}»: no stop record" || bad "scheduler stop «${pr}»" "record: $(cat "$(SREQ)" 2>/dev/null)"
+done
+for pr in 'stop' 'Стоп!' 'pause' 'pause autopilot' 'хватит'; do
+  rm -f "$A/paused-user"; srcint "$pr"
+  [ ! -e "$A/paused-user" ] && case "$IOUT" in *"bare stop word"*|*PAUSE*) false ;; *) true ;; esac \
+    && ok "scheduler fire «${pr}»: no pause and no pause message" || bad "scheduler pause «${pr}»" "marker or message: $IOUT"
+done
+new_case; SID=sc2; printf 'session=sc2\n' > "$A/on"; srcint 'turn off autopilot'; hook
+expect "a scheduled «turn off autopilot» does not switch the run off" continue "$ON"
+rm -f "$(SREQ)" "$(PEND)"
+# M2 (b): an exact stop is recorded only for a run of this session (or an unowned flag); another session's run gets a
+# loose record (its model may write the panel's stop=1); with no run on, nothing is recorded, so nothing outlives it
+new_case; rm -f "$A/on"; SID=sn1
+for pr in 'turn off autopilot' '/autopilot stop' '/autopilot:stop' 'выключи автопилот' 'Autopilot, stop.' \
+          '<command-message>autopilot:stop</command-message>\n<command-name>/autopilot:stop</command-name>' 'Schalte den Autopilot aus'; do
+  want_nostop "no run on: «${pr}» records nothing" "$pr"
+done
+new_case; printf 'session=someone-else\n' > "$A/on"; SID=sn2
+want_kind "another session's run: «turn off autopilot» is only loose here" loose 'turn off autopilot'
+want_kind "another session's run: «/autopilot:stop» is only loose here" loose '/autopilot:stop'
+# M2 (c): a message that OPENS with a negated stop clause takes the stop back, whatever follows; one that only starts
+# with "don't stop <something else>" does not
+new_case; SID=sn3; printf 'session=sn3\n' > "$A/on"
+for pr in "wait, don't stop, finish the parser first" "Don't turn off autopilot yet - finish the parser" 'no, do not stop. Fix the build first' \
+          "Hold on, don't switch it off, one more test" 'не выключай, сначала допиши парсер' 'Подожди, не выключай - сначала тесты' \
+          'Не останавливайся, допиши парсер' 'нет, не выключай автопилот, ещё рано'; do
+  rm -f "$(SREQ)"; intent 'turn off autopilot'; intent "$pr"
+  [ ! -e "$(SREQ)" ] && ok "«${pr}» after an exact stop takes it back" || bad "take-back «${pr}»" "record left"
+done
+for pr in "Don't stop the dev server, just switch off" 'не останавливай сервер, только выключись'; do
+  rm -f "$(SREQ)"; intent 'turn off autopilot'; intent "$pr"
+  [ -f "$(SREQ)" ] && ok "«${pr}» after a stop is no take-back" || bad "no take-back «${pr}»" "record gone"
+done
+rm -f "$(SREQ)" "$(PEND)"
+# m3: a hyphen continues a word: «стоп-кран» is a goal like "stop-motion", not a stop
+new_case; rm -f "$A/on"; SID=sh1
+want_hit    "/autopilot стоп-кран is a goal (start)" '/autopilot стоп-кран'
+want_hit    "/autopilot stop-motion is a goal (start)" '/autopilot stop-motion'
+new_case; SID=sh2; printf 'session=sh2\n' > "$A/on"
+want_nostop "/autopilot стоп-кран records no stop" '/autopilot стоп-кран'
+want_nostop "/autopilot СТОП-КРАН records no stop" '/autopilot СТОП-КРАН'
+want_nostop "/autopilot stop-motion records no stop" '/autopilot stop-motion'
+want_kind   "/autopilot стоп - still a stop" exact '/autopilot стоп'
+# m4: short polite or address words around the exact phrase keep it exact; the other README languages record a loose stop
+for pr in 'Autopilot, stop.' 'okay, turn off autopilot' 'Hey Claude, turn off autopilot' 'Ok. Turn off autopilot, please' 'autopilot: off' \
+          'Thanks, stop the autopilot now' 'Автопилот, стоп' 'автопилот: выкл'; do
+  want_kind "exact stop «${pr}»: kind=exact" exact "$pr"
+done
+for pr in "autopilot: don't stop until all tests pass" 'Hey Claude, stop autopilot asking me questions' 'okay, autopilot, stop asking me questions'; do
+  want_kind "never exact: «${pr}»" loose "$pr"
+done
+want_nostop "a question stays no stop: «Hey Claude, turn off autopilot?»" 'Hey Claude, turn off autopilot?'
+for pr in 'вимкни автопілот' 'Зупини автопілот!' 'Будь ласка, вимкни автопілот' 'Schalte den Autopilot aus' 'Autopilot ausschalten, bitte' \
+          'Stoppe den Autopilot' 'Désactive le pilote automatique' "Arrête l'autopilote" 'Apaga el piloto automático' 'Desactiva el autopilot, por favor' \
+          'Desligue o piloto automático' 'Spegni il pilota automatico' "Disattiva l'autopilota" 'Wyłącz autopilota' 'Otopilotu kapat' \
+          'オートパイロットを止めてください。' 'オートパイロットをオフにして' '오토파일럿 꺼줘' '오토파일럿 중지' '关闭自动驾驶' '停止 autopilot'; do
+  want_kind "localized stop «${pr}»: kind=loose" loose "$pr"
+done
+for pr in 'Schalte den Autopilot nicht aus' 'Spegni il pilota automatico quando i test passano' 'Wie schalte ich den Autopilot aus?' \
+          'Desactiva el piloto automático del dron' '自动驾驶怎么关闭'; do
+  want_nostop "localized, not a stop: «${pr}»" "$pr"
+done
+new_case; SID=sl9; printf 'session=sl9\n' > "$A/on"; intent 'вимкни автопілот'; hook
+expect "a localized (loose) stop alone does not switch off" continue "$ON"
+: > "$A/stop"; hook
+expect "...but it lets the model's own stop file through" off "Stop was requested"
+rm -f "$(SREQ)" "$(PEND)"
+
 # A bare stop word PAUSES (user's rule, 02.12): <project>/.claude/autopilot/paused-user, the answer ends, autopilot stays
 # on; it is not a stop request. Any other prompt lifts the pause. Only an explicit phrase naming autopilot switches off.
 PU() { printf '%s' "$A/paused-user"; }

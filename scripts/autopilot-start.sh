@@ -1184,6 +1184,13 @@ tmpf="$d/.start-on.$$"
   && mv -f "$tmpf" "$flag" || { rm -f "$tmpf"; die "cannot write the flag in '$d'"; }
 
 rm -f "$wpf" 2>/dev/null   # the weekly stop record is used up by this start
+# A stop request of this session from before this start (the prompt hook's <config>/autopilot-stopreq/<session>) is
+# used up too: the user started again, so a "turn off autopilot" said after the last run ended (or at its end) must
+# not end this one at its first stop (review 35: "enable autopilot again" was not a start command the prompt hook
+# knows, so the record stayed). STARTED and CONTINUED alike; a linked folder or record is never followed (rm removes
+# a link itself, not what it points to).
+srq="$cfg/autopilot-stopreq"
+if [ -n "$sid" ] && [ -d "$srq" ] && [ ! -L "$srq" ] && { [ -e "$srq/$sid" ] || [ -L "$srq/$sid" ]; }; then rm -f "$srq/$sid" 2>/dev/null; fi
 
 # ---- output ----
 printf '%s\n' "$verdict"

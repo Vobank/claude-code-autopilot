@@ -48,6 +48,27 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions follo
 
 ### Fixed
 
+- The user's stop request (`<config>/autopilot-stopreq/<session>`), from review 35:
+  - A scheduler fire (CronCreate, `/loop`, a scheduled wake-up: a prompt with a `source` field) whose whole text was
+    "turn off autopilot", `/autopilot stop` or `/autopilot:stop` switched the run off. A scheduled "stop" paused it
+    and told the model the user had written a bare stop word. Such a prompt now never records a stop and never
+    pauses, as SECURITY.md promised.
+  - An exact stop record outlived its run and ended the next one at its first stop. A "turn off autopilot" said
+    after a run had ended, followed within 30 minutes by "enable autopilot again" or «включи автопилот снова», left
+    the record in place. Now a stop is recorded only while a run is on in the project: an exact one only for this
+    session's run, a loose one for another session's. The start script also deletes this session's record whenever it
+    writes a new flag, for STARTED and CONTINUED alike.
+  - A take-back that opens a longer message ("wait, don't stop, finish the parser first", «не выключай, сначала допиши
+    парсер») now withdraws the stop. Before, only a message that was entirely a take-back did.
+  - `/autopilot стоп-кран` switched off like `/autopilot стоп`. A hyphen now continues a word, as it already did for
+    "stop-motion", so the hyphenated word is read as the goal.
+  - "Autopilot, stop.", "okay, turn off autopilot" and "Hey Claude, turn off autopilot" were only loose. Up to three
+    short polite or address words around the exact phrase now keep it exact. "autopilot: don't stop until tests pass"
+    is still never exact.
+  - Common ways to say it in the other README languages («вимкни автопілот», "Schalte den Autopilot aus",
+    "Désactive le pilote automatique", "Apaga el piloto automático", "Wyłącz autopilota", "Otopilotu kapat",
+    「オートパイロットを止めて」, 「오토파일럿 꺼줘」, 「关闭自动驾驶」…) recorded nothing, so the flag guard refused the
+    model's stop file. As a whole message they now write a loose record, which lets the model stop the run.
 - Arena on Windows: the ledger lock crashed with "Permission denied" when one run took the lock while another was
   deleting it (Windows reports a "delete pending" file as access denied, not as existing). That is retried now like a
   held lock; a real permission problem still stops at the lock timeout and says so.

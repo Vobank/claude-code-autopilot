@@ -40,7 +40,8 @@
 # A prompt that is ONLY a stop word (стоп, стой, хватит, пауза, подожди, stop, pause, wait) PAUSES: it writes
 # <project>/.claude/autopilot/paused-user (the Stop hook lets the turn end) and tells the model so; the next prompt
 # removes it ("pause lifted"). Only a phrase naming autopilot ("turn off autopilot", «выключи автопилот», /autopilot
-# stop) is a stop request. Writes there: that marker only, and only while a run is on.
+# stop) is a stop request. Writes there: that marker only, and only while a run is on. A stop request is recorded only
+# while a run is on in the project, and neither it nor a pause ever comes from a scheduler fire or a notification.
 # A prompt of this session that is not a command removes the session's record, so a command from an earlier turn
 # (interrupted with Esc, superseded, or not started because another session's run was on) never holds a later one.
 # Deadline: only right after the command — "/autopilot for 3 hours …", "Enable autopilot for the next 90 min",
@@ -126,7 +127,9 @@ offru() {   # offru <text>: does it start with a Russian/Ukrainian off-word? (ca
   # whole words: followed by the end, a space, punctuation or a non-Cyrillic sign («Пауза!», «пауза, потом…»,
   # «ВЫКЛ», «Стоп…», «стоп🛑»; typographic signs are ASCII by now; UTF-8 lead bytes C2 E2 E3 F0 never start a
   # Cyrillic letter)
+  # A hyphen continues the word, as in English ("stop-motion"): «стоп-кран» is a goal, not «стоп» (review 35).
   for w in стоп Стоп СТОП стой Стой СТОЙ пауза Пауза ПАУЗА выкл Выкл ВЫКЛ отмена Отмена ОТМЕНА хватит Хватит ХВАТИТ; do
+    case "$t" in "$w"-[![:space:][:punct:]]*) continue ;; esac
     case "$t" in "$w"|"$w"[[:space:][:punct:]]*|"$w"$'\xc2'*|"$w"$'\xe2'*|"$w"$'\xe3'*|"$w"$'\xf0'*) return 0 ;; esac
   done
   # English off-words followed by such a sign ("stop🛑", "stop。"): the off-word regex cannot see non-ASCII bytes
@@ -159,7 +162,8 @@ asks() {   # asks <text>: does the argument end with "?" ("/autopilot status?", 
 # down writes kind=loose, which only permits the model's own stop file.
 sd="$cfg/autopilot-stopreq"
 # A later message of the user's own that is, as a whole, a take-back ("no wait, keep going", "don't stop",
-# «нет, продолжай», «не выключай») withdraws an earlier stop request: the model may not use it any more. Any other
+# «нет, продолжай», «не выключай»), or that opens with a negated stop clause ("wait, don't stop, finish the parser
+# first"), withdraws an earlier stop request: the model may not use it any more. Any other
 # message leaves it: replies while the model is switching off ("wait, push the branch first", "continue with the
 # summary") are not a take-back. A stop below writes it again.
 if [ -z "$notuser" ] && { [ -f "$sd/$sid" ] || [ -L "$sd/$sid" ]; }; then
@@ -170,11 +174,21 @@ if [ -z "$notuser" ] && { [ -f "$sd/$sid" ] || [ -L "$sd/$sid" ]; }; then
   rk='(продолжай|Продолжай|ПРОДОЛЖАЙ|работай[[:space:]]+дальше|Работай[[:space:]]+дальше|не[[:space:]]+выключай|Не[[:space:]]+выключай|не[[:space:]]+останавливай(ся)?|Не[[:space:]]+останавливай(ся)?|не[[:space:]]+отключай|Не[[:space:]]+отключай|я[[:space:]]+передумал|Я[[:space:]]+передумал|передумал|Передумал|шучу|Шучу)'
   re="^((нет|Нет|НЕТ|стой|Стой|ой|Ой|подожди|Подожди)[[:space:],!.-]+)*${rk}([[:space:],!.-]+(${rk}|работать|дальше|пожалуйста|автопилот|автопилота))*\$"
   [[ $x =~ $re ]] && wk=1
+  # A message that OPENS with a negated stop as a clause of its own takes it back too, whatever follows (review 35:
+  # "wait, don't stop, finish the parser first", «не выключай, сначала допиши парсер» kept the record). Only the off
+  # verb itself, optionally with autopilot/it/yet, then a , ; : . ! or -: "don't stop the server, ..." is no take-back.
+  if [ -z "$wk" ]; then
+    re='^((no|sorry|oh|ok|okay|wait|actually|hold[[:space:]]+on|hang[[:space:]]+on)[[:space:],!.-]+)*(don.?t|do[[:space:]]+not)[[:space:]]+(stop|quit|end|disable|(turn|switch)[[:space:]]+(it[[:space:]]+|(the[[:space:]]+)?autopilot[[:space:]]+)?off|shut[[:space:]]+(it[[:space:]]+|(the[[:space:]]+)?autopilot[[:space:]]+)?down)([[:space:]]+((the[[:space:]]+)?autopilot|it|yet|now|just[[:space:]]+yet))*[[:space:]]*[,;:.!-]'
+    shopt -s nocasematch; [[ $x =~ $re ]] && wk=1; shopt -u nocasematch
+    re='^((нет|Нет|НЕТ|стой|Стой|ой|Ой|подожди|Подожди|ПОДОЖДИ|погоди|Погоди)[[:space:],!.-]+)*(не|Не|НЕ)[[:space:]]+(выключай|отключай|останавливай(ся)?|ВЫКЛЮЧАЙ|ОТКЛЮЧАЙ|ОСТАНАВЛИВАЙ(СЯ)?)([[:space:]]+(автопилот|АВТОПИЛОТ|его|пока|ещё|еще))*[[:space:]]*[,;:.!-]'
+    [[ $x =~ $re ]] && wk=1
+  fi
   [ -n "$wk" ] && rm -f "$sd/$sid" 2>/dev/null
 fi
 # stopreq [exact]: kind=exact for a whole message that is an exact switch-off (the Stop hook then switches off by
 # itself); kind=loose (the default) for the loose match below, which only permits the model's own stop file.
 stopreq() {
+  [ -z "$notuser" ] || return 0   # a scheduler fire, a notification or an agent's message is never the user's stop
   [ -L "$sd" ] && return 0
   mkdir -p "$sd" 2>/dev/null || return 0
   local t="$sd/.$sid.$$" n="${EPOCHSECONDS:-}" k=loose; [ -n "$n" ] || n="$(date +%s)"
@@ -184,6 +198,16 @@ stopreq() {
   rm -f "$pu" 2>/dev/null   # switching off ends a pause (no "pause lifted" note)
   return 0
 }
+# ustop exact|loose: the user's stop phrase, recorded only when there is a run to stop (review 35: a record written with
+# no run on outlived it and ended the user's next run at its first stop). The run of this session (or an unowned flag)
+# gets the given kind; a run of another session in this project a loose record (it only lets this session's model write
+# the panel's stop=1, which the owner's Stop hook honours); no run, nothing.
+ustop() {
+  [ -z "$notuser" ] || return 0
+  if ownrun; then stopreq "$1"
+  elif [ -f "$root/.claude/autopilot/on" ] && [ ! -L "$root/.claude/autopilot/on" ]; then stopreq loose; fi
+  return 0
+}
 # A prompt that is ONLY a stop word (стоп, стой, хватит, пауза, подожди, stop, pause, wait, enough, halt; any case,
 # trailing punctuation/emoji ignored) is a PAUSE, not a stop (user's rule, 02.12): the current answer ends, autopilot
 # stays on, the next message resumes. Marker: <project>/.claude/autopilot/paused-user (the Stop hook lets the turn
@@ -191,8 +215,8 @@ stopreq() {
 pause() {
   local ad="$root/.claude/autopilot"
   # only the session that owns the run pauses it: a bare "stop" typed in another session in the same folder is not
-  # the owner's (review: it released the owner's Stop hook)
-  if [ -f "$ad/on" ] && [ ! -L "$ad/on" ] && [ ! -L "$ad" ] && [ ! -L "$root/.claude" ] && [ ! -L "$pu" ] && ownrun && : > "$pu" 2>/dev/null; then
+  # the owner's (review: it released the owner's Stop hook); a scheduler fire or a notification never pauses (review 35)
+  if [ -z "$notuser" ] && [ -f "$ad/on" ] && [ ! -L "$ad/on" ] && [ ! -L "$ad" ] && [ ! -L "$root/.claude" ] && [ ! -L "$pu" ] && ownrun && : > "$pu" 2>/dev/null; then
     if [ -e "$pf" ] || [ -L "$pf" ]; then rm -f "$pf" 2>/dev/null; fi
     printf '%s\n' "[autopilot] The user wrote a bare stop word: this is a PAUSE, not a switch-off. Do not touch the autopilot flag. End this answer now with a one-line status (where you stopped); do not start anything new. Autopilot stays on; the user's next message resumes it (to switch it off the user says \"turn off autopilot\")."
     exit 0
@@ -224,27 +248,62 @@ e="${p%"${p##*[![:space:][:punct:]]}"}"
 w="${e%%[$'\xc2\xe2\xe3\xf0']*}"; w="${w%"${w##*[![:space:][:punct:]]}"}"
 shopt -s nocasematch
 # explicit: the WHOLE message is one short phrase naming the autopilot ("turn off autopilot", "disable the autopilot",
-# "turn autopilot off, thanks", "please stop the autopilot"); a longer text that merely contains it never switches off
-re='^((please|pls)[[:space:],]+)?((stop|disable|deactivate|end|kill|exit|quit)[[:space:]]+(the[[:space:]]+)?autopilot|(the[[:space:]]+)?autopilot[[:space:]]+(stop|off)|(turn|switch|shut)[[:space:]]+off[[:space:]]+(the[[:space:]]+)?autopilot|(turn|switch|shut)[[:space:]]+(the[[:space:]]+)?autopilot[[:space:]]+off)([[:space:],]+(please|pls|thanks|thank[[:space:]]+you|now))?$'
+# "turn autopilot off, thanks", "please stop the autopilot", "Autopilot, stop.", with up to three short polite or address
+# words before it: "okay, turn off autopilot", "Hey Claude, turn off autopilot"); a longer text that merely contains it
+# never switches off by itself ("autopilot: don't stop until tests pass" is at most a loose record below)
+xpre='^((please|pls|ok|okay|alright|so|now|hey|hi|hello|claude|thanks|thank[[:space:]]+you)[[:space:]]*[,!.:;-]*[[:space:]]+){0,3}'
+xsuf='([[:space:]]*[,!.]*[[:space:]]+(please|pls|thanks|thx|thank[[:space:]]+you|now|claude)){0,2}$'
+re="${xpre}((stop|disable|deactivate|end|kill|exit|quit)[[:space:]]+(the[[:space:]]+)?autopilot|(the[[:space:]]+)?autopilot([[:space:]]*[,:-])?[[:space:]]+(stop|off|(turn|switch)[[:space:]]+(it[[:space:]]+)?off|shut[[:space:]]+(it[[:space:]]+)?down)|(turn|switch|shut)[[:space:]]+off[[:space:]]+(the[[:space:]]+)?autopilot|(turn|switch|shut)[[:space:]]+(the[[:space:]]+)?autopilot[[:space:]]+off|shut[[:space:]]+(the[[:space:]]+)?autopilot[[:space:]]+down)${xsuf}"
 # a question ("turn off autopilot?") asks about switching off; it is not the command
 pq="${p%"${p##*[![:space:]]}"}"; isq=""; case "$pq" in *"?"|*$'\xef\xbc\x9f') isq=1 ;; esac   # "?" or the fullwidth "？"
-if [ -z "$isq" ] && [[ $w =~ $re ]]; then shopt -u nocasematch; stopreq exact; miss; fi
+if [ -z "$isq" ] && [[ $w =~ $re ]]; then shopt -u nocasematch; ustop exact; miss; fi
 shopt -u nocasematch
 # a polite word before or after the Russian phrase ("пожалуйста, выключи автопилот", "выключи автопилот, спасибо")
 for pw in "пожалуйста" "Пожалуйста" "ПОЖАЛУЙСТА" "спасибо" "Спасибо" "СПАСИБО"; do
   case "$w" in "$pw"[,[:space:]]*) w="${w#"$pw"}"; w="${w#"${w%%[![:space:],]*}"}" ;; esac
   case "$w" in *[,[:space:]]"$pw") w="${w%"$pw"}"; w="${w%"${w##*[![:space:],]}"}" ;; esac
 done
+for pw in "автопилот" "Автопилот" "АВТОПИЛОТ"; do   # «Автопилот, стоп», «автопилот: выкл», «автопилот - стоп» as «автопилот стоп»
+  case "$w" in "$pw, "*|"$pw: "*|"$pw - "*) w="$pw ${w#"$pw"*[,:-] }" ;; esac
+done
 case "$w" in   # explicit: the phrase names the autopilot (Cyrillic: lower case, capitalised, all caps)
   "стоп автопилот"|"Стоп автопилот"|"СТОП АВТОПИЛОТ"|"автопилот стоп"|"Автопилот стоп"|"АВТОПИЛОТ СТОП"|\
   "автопилот выкл"|"Автопилот выкл"|"АВТОПИЛОТ ВЫКЛ"|"выключи автопилот"|"Выключи автопилот"|"ВЫКЛЮЧИ АВТОПИЛОТ"|\
   "останови автопилот"|"Останови автопилот"|"ОСТАНОВИ АВТОПИЛОТ"|"отключи автопилот"|"Отключи автопилот"|"ОТКЛЮЧИ АВТОПИЛОТ"|\
-  /autopilot:stop|"/autopilot:stop "*) [ -n "$isq" ] || { stopreq exact; miss; } ;;
+  /autopilot:stop|"/autopilot:stop "*) [ -n "$isq" ] || { ustop exact; miss; } ;;
   # a bare stop word is only a pause
   [Ss]top|STOP|[Pp]ause|PAUSE|[Ww]ait|WAIT|[Ee]nough|ENOUGH|[Hh]alt|HALT|\
   стоп|Стоп|СТОП|стой|Стой|СТОЙ|хватит|Хватит|ХВАТИТ|пауза|Пауза|ПАУЗА|подожди|Подожди|ПОДОЖДИ) pause ;;
 esac
-case "$p" in "<command-"*"<command-name>/autopilot:stop</command-name>"*|"<command-"*"<command-name>autopilot:stop</command-name>"*) stopreq exact; miss ;; esac
+case "$p" in "<command-"*"<command-name>/autopilot:stop</command-name>"*|"<command-"*"<command-name>autopilot:stop</command-name>"*) ustop exact; miss ;; esac
+# Other README languages (de, es, fr, it, pl, pt-BR, tr, uk, ja, ko, zh-CN; English and Russian are above): a whole
+# short message that is a common way to say "turn off autopilot" there writes a LOOSE record (review 35: «вимкни
+# автопілот», "Schalte den Autopilot aus" recorded nothing, and the flag guard then denied the model's stop file). The
+# lists are not exhaustive and the model still reads the message, so it never switches off by itself. ASCII letters are
+# lowered first (a loop of builtins, only with a run on and a word for autopilot in the message); the regexes run with
+# nocasematch off (non-ASCII, see the header), so a non-ASCII capital is listed as such.
+if [ -z "$notuser" ] && [ -n "$pwhole" ] && [ -z "$isq" ] && [ "${#e}" -le 160 ] && [ -f "$root/.claude/autopilot/on" ]; then
+  lo="$e"
+  case "$lo" in *[Pp][Ii][Ll][Oo][Tt]*|*автопіл*|*Автопіл*|*АВТОПІЛ*|*オートパイロット*|*自動操縦*|*自动驾驶*|*오토파일럿*|*조종*) ;; *) lo="" ;; esac
+  while [ -n "$lo" ]; do case "$lo" in *"。"|*"！"|*"．") lo="${lo%???}"; lo="${lo%"${lo##*[![:space:][:punct:]]}"}" ;; *) break ;; esac; done
+  if [ -n "$lo" ]; then
+    up_=ABCDEFGHIJKLMNOPQRSTUVWXYZ; lw_=abcdefghijklmnopqrstuvwxyz
+    for ((i = 0; i < 26; i++)); do lo="${lo//${up_:i:1}/${lw_:i:1}}"; done
+    lp='^((bitte|please|por[[:space:]]+favor|s.{1,3}il[[:space:]]+(te|vous)[[:space:]]+pla(i|î)t|stp|svp|per[[:space:]]+favore|prosz(ę|e)|l(ü|u)tfen|ok|okay|hey|hallo|hola|ol(á|a)|ciao|salut|claude)[[:space:]]*[,!.:;-]*[[:space:]]+){0,2}'
+    ls_='([[:space:]]*[,!.]*[[:space:]]+(bitte|please|por[[:space:]]+favor|s.{1,3}il[[:space:]]+(te|vous)[[:space:]]+pla(i|î)t|stp|svp|per[[:space:]]+favore|prosz(ę|e)|l(ü|u)tfen|danke|gracias|merci|grazie|obrigad(o|a)|dzi(ę|e)kuj(ę|e)|te(ş|s)ekk(ü|u)rler|sofort|jetzt|ahora|maintenant|agora|adesso|teraz|(ş|s)imdi|claude)){0,2}$'
+    ln_="((den|das|le|la|el|o|il|lo|the)[[:space:]]+|l('|’))?(autopilot(en|a|e|o|u)?|pilote[[:space:]]+automatique|piloto[[:space:]]+autom(á|a)tico|pilota[[:space:]]+automatico|otopilot(u)?|otomatik[[:space:]]+pilot(u)?|tryb[[:space:]]+autopilota)"
+    lv1='(deaktiviere|deaktivier|stoppe|stopp|beende|d(é|e)sactive(z)?|arr(ê|e)te(z)?|(é|e|É)tein(s|dre|gnez)|coupe(z)?|stoppe(z)?|desactiva|apaga|det(é|e)n|detenga|para|desativ(e|a)|deslig(ue|a)|pare|disattiva|spegni|ferma|stoppa|interrompi|wy(ł|l)(ą|a)cz|zatrzymaj|zako(ń|n)cz)'
+    lv2='(aus|ausschalten|abschalten|deaktivieren|stoppen|beenden|stop|off|d(é|e)sactiv(é|er)|arr(ê|e)t(é|er)|(é|e)teindre|couper|apagado|desactivado|desactivar|apagar|detener|parar|desligado|desativado|desligar|desativar|spento|disattivato|disattivare|spegnere|fermare|wy(ł|l)(ą|a)cz(ony|y(ć|c))?|zatrzymaj|kapat((ı|i)n)?|kapa|durdur(un)?)'
+    lre="${lp}(${lv1}[[:space:]]+${ln_}|${ln_}([[:space:]]*[,:-])?[[:space:]]+${lv2}|(schalte|schalt|mach|mache)[[:space:]]+${ln_}[[:space:]]+(aus|ab))${ls_}"
+    lu='(вимкни|Вимкни|ВИМКНИ|вимкніть|Вимкніть|вимкнути|Вимкнути|зупини|Зупини|ЗУПИНИ|зупиніть|Зупиніть|зупинити|Зупинити|відключи|Відключи|ВІДКЛЮЧИ|стоп|Стоп|СТОП)'
+    lun='(автопілот|Автопілот|АВТОПІЛОТ)(а|А)?'
+    lure="^((будь[[:space:]]+ласка|Будь[[:space:]]+ласка|БУДЬ[[:space:]]+ЛАСКА)[[:space:]]*[,!.:;-]*[[:space:]]+)?(${lu}[[:space:]]+${lun}|${lun}([[:space:]]*[,:-])?[[:space:]]+(${lu}|вимкнись|Вимкнись|зупинись|Зупинись))([[:space:]]*[,!.]*[[:space:]]+(будь[[:space:]]+ласка|дякую))?\$"
+    lja='^(オートパイロット|自動操縦|autopilot)(を|は)?[[:space:]]*(止めて|とめて|停止して|停止|オフにして|オフ|切って|終了して|終了|やめて)(ください|下さい)?$'
+    lko='^(오토파일럿|자동[[:space:]]*조종|autopilot)(을|를|은|는)?[[:space:]]*(꺼[[:space:]]*(줘|주세요|라)?|끄기|끄자|중지([[:space:]]*(해[[:space:]]*(줘|주세요)?|하기))?|멈춰[[:space:]]*(줘|주세요)?|정지([[:space:]]*해[[:space:]]*(줘|주세요)?)?|종료([[:space:]]*해[[:space:]]*(줘|주세요)?)?)$'
+    lzh='^(请)?[[:space:]]*((关闭|关掉|停止|停掉|结束|退出)[[:space:]]*(自动驾驶(模式|仪)?|autopilot)|(自动驾驶(模式|仪)?|autopilot)[[:space:]]*(关闭|关掉|停止|停))(吧)?$'
+    if [[ $lo =~ $lre ]] || [[ $lo =~ $lure ]] || [[ $lo =~ $lja ]] || [[ $lo =~ $lko ]] || [[ $lo =~ $lzh ]]; then ustop loose; miss; fi
+  fi
+fi
 # Fail toward stopping: beyond the exact phrases above, a short message of the user's own that names autopilot together
 # with an off word is a stop request ("great work, stop autopilot, I'm going to sleep", «выключи уже этот автопилот»,
 # «пора выключать автопилот», "autopilot, enough"). This record is kind=loose: it only PERMITS the model to switch off
@@ -425,7 +484,7 @@ shopt -s nocasematch
 re='^/(autopilot:)?autopilot([[:space:]]|\.+([[:space:]]|$)|$)'   # "/autopilot.sh …" is not the command
 if [[ $p =~ $re ]]; then
   after="${p:${#BASH_REMATCH[0]}}"; after=" $after"
-  shopt -u nocasematch; isstop "$after" && { if exactoff "$after"; then stopreq exact; else stopreq; fi; }; shopt -s nocasematch
+  shopt -u nocasematch; isstop "$after" && { if exactoff "$after"; then ustop exact; else ustop loose; fi; }; shopt -s nocasematch
   if [[ $after =~ $offen ]]; then shopt -u nocasematch; miss; fi
   shopt -u nocasematch; offru "$after" && miss; asks "$after" && miss; shopt -s nocasematch
   hit=1
@@ -435,7 +494,7 @@ case "$p" in
     re='<command-name>/?(autopilot:)?autopilot</command-name>'
     if [[ $p =~ $re ]]; then
       after=""; are='<command-args>([^<]*)'; [[ $p =~ $are ]] && after=" ${BASH_REMATCH[1]}"
-      shopt -u nocasematch; isstop "$after" && { if exactoff "$after"; then stopreq exact; else stopreq; fi; }; shopt -s nocasematch
+      shopt -u nocasematch; isstop "$after" && { if exactoff "$after"; then ustop exact; else ustop loose; fi; }; shopt -s nocasematch
       if [[ $after =~ $offen ]]; then shopt -u nocasematch; miss; fi
       shopt -u nocasematch; offru "$after" && miss; asks "$after" && miss; shopt -s nocasematch
       hit=1
