@@ -389,7 +389,7 @@ fi
 pacew() {   # pacew <text> -> PW_W (five|week|"" = none named), PW_S (seconds of the time clause, "" = none); 1 = no phrase
   local x="$1" i=0 cut cen tcl tcb ww tru wru u sep='([[:space:]]*[,:;.-]+[[:space:]]*|[[:space:]]+)' t=""
   PW_W=""; PW_S=""
-  cen='(use[[:space:]]+it[[:space:]]+(all|up)|use[[:space:]]+(up[[:space:]]+)?the[[:space:]]+rest|spend[[:space:]]+it[[:space:]]+all|burn[[:space:]]+it([[:space:]]+all)?|go[[:space:]]+all[[:space:]]+out|full[[:space:]]+speed|no[[:space:]]+pacing|stop[[:space:]]+pacing|(don.?t|do[[:space:]]+not)[[:space:]]+pace|pace[[:space:]]+off)'
+  cen='(use[[:space:]]+it[[:space:]]+(all|up)|use[[:space:]]+(up[[:space:]]+)?the[[:space:]]+rest|spend[[:space:]]+it[[:space:]]+all|burn[[:space:]]+it([[:space:]]+all)?|go[[:space:]]+all[[:space:]]+out|full[[:space:]]+speed|use[[:space:]]+(the[[:space:]]+)?(full|whole|entire)[[:space:]]+limit|use[[:space:]]+the[[:space:]]+limit[[:space:]]+(to[[:space:]]+the[[:space:]]+max(imum)?|fully)|max[[:space:]]+out[[:space:]]+the[[:space:]]+limit|(don.?t|do[[:space:]]+not)[[:space:]]+save[[:space:]]+the[[:space:]]+limit|no[[:space:]]+pacing|stop[[:space:]]+pacing|(don.?t|do[[:space:]]+not)[[:space:]]+pace|pace[[:space:]]+off)'
   # a time clause with "left"/"to the reset" first: "5h left" is a time, a bare "5h" is the window word
   tcl='[0-9]{1,4}[[:space:]]*(minutes|minute|mins|min|m|hours|hour|hrs|hr|h)[[:space:]]+(left|remaining|(to|until|till|before)[[:space:]]+(the[[:space:]]+)?reset)'
   tcb='[0-9]{1,4}([[:space:]]*(minutes|minute|mins|min|m|hours|hour|hrs|hr)|[[:space:]]+h)'
@@ -430,15 +430,32 @@ pacew() {   # pacew <text> -> PW_W (five|week|"" = none named), PW_S (seconds of
     выжми|Выжми|ВЫЖМИ|выжимай|Выжимай|ВЫЖИМАЙ|"выжми всё"|"выжми все"|"Выжми всё"|"Выжми все"|"ВЫЖМИ ВСЁ"|"ВЫЖМИ ВСЕ"|\
     "используй всё"|"используй все"|"Используй всё"|"Используй все"|"ИСПОЛЬЗУЙ ВСЁ"|"ИСПОЛЬЗУЙ ВСЕ"|\
     "трать всё"|"трать все"|"Трать всё"|"Трать все"|"ТРАТЬ ВСЁ"|"ТРАТЬ ВСЕ"|жги|Жги|ЖГИ|\
-    "не экономь"|"Не экономь"|"НЕ ЭКОНОМЬ"|"без экономии"|"Без экономии"|"БЕЗ ЭКОНОМИИ") return 0 ;;
+    "не экономь"|"Не экономь"|"НЕ ЭКОНОМЬ"|"без экономии"|"Без экономии"|"БЕЗ ЭКОНОМИИ"|\
+    "используй лимит до максимума"|"Используй лимит до максимума"|"используй лимит по максимуму"|"Используй лимит по максимуму"|\
+    "используй лимит полностью"|"Используй лимит полностью"|"используй весь лимит"|"Используй весь лимит"|\
+    "используй лимит на максимум"|"Используй лимит на максимум"|"не экономь лимит"|"Не экономь лимит"|\
+    "лимит не экономь"|"Лимит не экономь"|"трать лимит полностью"|"Трать лимит полностью"|\
+    "трать весь лимит"|"Трать весь лимит") return 0 ;;
   esac
   return 1
 }
-if [ -z "$notuser" ] && [ -z "$notstart" ] && [ -n "$pwhole" ] && [ "${#p}" -le 120 ]; then
+if [ -z "$notuser" ] && [ -z "$notstart" ] && [ -n "$pwhole" ] && [ "${#p}" -le 240 ]; then   # bytes under LC_ALL=C: 240 = about 120 Cyrillic letters
   sq_="'"; x="${p//$'\xe2\x80\x99'/$sq_}"
   x="${x%"${x##*[![:space:].!\"]}"}"; x="${x#"${x%%[![:space:]\"]*}"}"   # the closing ". ! quotes" and opening quotes
   while [[ $x == *"  "* ]]; do x="${x//  / }"; done
   case "$x" in *'?'*|*$'\xef\xbc\x9f'*) x="" ;; esac   # a question ("use it all?") asks about it; it is not the word
+  # A short lead-in ("ok,", «хорошо, главное») and a trailing purpose clause (", so we don't waste it", «, чтобы не
+  # терять время») around the phrase keep it the word (14.12: «Хорошо, главное используй лимит до максимума, чтобы не
+  # терять время и лимит зря» was not heard). A negation or anything else around it still is not the word.
+  rl='^(хорошо|Хорошо|ок|Ок|окей|Окей|ладно|Ладно|давай|Давай|да|Да)[[:space:]]*[,.!]*[[:space:]]+'
+  [[ $x =~ $rl ]] && x="${x:${#BASH_REMATCH[0]}}"
+  rl='^(главное|Главное)[[:space:]]*[,:]?[[:space:]]+'; [[ $x =~ $rl ]] && x="${x:${#BASH_REMATCH[0]}}"
+  rl=',?[[:space:]]+(чтобы|чтоб)[[:space:]].*$'; [[ $x =~ $rl ]] && x="${x%"${BASH_REMATCH[0]}"}"
+  shopt -s nocasematch
+  rl='^(ok|okay|alright|fine|yes)[[:space:]]*[,.!]*[[:space:]]+((the[[:space:]]+main[[:space:]]+thing[[:space:]]+is|just)[[:space:],:]+)?'
+  [[ $x =~ $rl ]] && x="${x:${#BASH_REMATCH[0]}}"
+  rl=',?[[:space:]]+(so([[:space:]]+that)?|in[[:space:]]+order[[:space:]]+to|to[[:space:]]+not)[[:space:]].*$'; [[ $x =~ $rl ]] && x="${x%"${BASH_REMATCH[0]}"}"
+  shopt -u nocasematch
   if [ -n "$x" ] && pacew "$x" && ownrun; then
     now="${EPOCHSECONDS:-}"; [ -n "$now" ] || now="$(date +%s)"
     case "${AUTOPILOT_TEST_NOW:-}" in ''|*[!0-9]*) ;; *) [ "${AUTOPILOT_TEST:-}" = 1 ] && now="$AUTOPILOT_TEST_NOW" ;; esac

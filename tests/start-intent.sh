@@ -686,6 +686,13 @@ printf 'five_hour_action=pause\n' > "$H/.claude/autopilot.conf"
 povr "pacing word: under five_hour_action=pause" 'use it all' "window=five until=$F5 "
 case "$IOUT" in *"switches autopilot OFF"*) bad "pacing word pause context" "$IOUT" ;; *) ok "pacing word: ... no OFF line under five_hour_action=pause" ;; esac
 rm -f "$H/.claude/autopilot.conf"
+povr "pacing word: the user's own 14.12 phrasing (lead-in, purpose clause)" 'Хорошо, главное используй лимит до максимума, чтобы не терять время и лимит зря.' "window=five until=$F5 "
+povr "pacing word: «Используй весь лимит»" 'Используй весь лимит' "window=five until=$F5 "
+povr "pacing word: 'ok, use the full limit so we don't waste it'" "ok, use the full limit so we don't waste it" "window=five until=$F5 "
+povr "pacing word: 'max out the limit'" 'max out the limit' "window=five until=$F5 "
+for pq in 'не используй лимит до максимума' 'Хорошо, главное почини тесты, чтобы не терять время' 'используй лимит до максимума?' 'ok, use the full limit for the tests'; do
+  povr "pacing word: not the word: «$pq»" "$pq" ""
+done
 for pq in 'use it all?' 'use it all and fix the tests' 'please check why use it all fails' 'выжми максимум из тестов' 'burn it all?!' 'stop pacing please'; do
   povr "pacing word: not the whole message or a question: «$pq»" "$pq" ""
 done

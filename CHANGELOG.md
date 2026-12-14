@@ -102,6 +102,10 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions follo
 
 ### Fixed
 
+- The pacing word was heard only as an exact short phrase, and the length check counted bytes, so a Cyrillic
+  sentence of 82 letters was "too long". A short lead-in ("ok,", «хорошо, главное») and a purpose clause (", so we
+  don't waste it", «, чтобы не терять время») around it are now accepted, with phrasings like «используй лимит до
+  максимума», «используй весь лимит», "use the full limit", "max out the limit"; the limit is 240 bytes.
 - The Stop hook's reasons could pass Claude Code's 10,000-character hook-output cap (over it the model sees only a
   file path and the first 2,000 characters): phone messages were taken up to 12,000 characters per stop and 48,000 at a
   switch-off, a kept switch-off reason was repeated up to 128 KB. Now phone messages go in whole up to 4,500 (6,000 at a

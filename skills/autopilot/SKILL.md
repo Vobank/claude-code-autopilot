@@ -77,7 +77,7 @@ unlocks. Read `references/limits.md` on every limit or pause message and on ques
 Cost ≈ **calls × context**: every call re-reads the conversation.
 
 **Models.** Main session Opus. Fable or Mythos: do not start; ask for `/model opus` and "enable autopilot" again. Sonnet
-or Haiku: start, saying in one line that Opus does better. Never Fable or Mythos for subagents. Always set the subagent
+or Haiku: start, saying Opus does better. Never Fable or Mythos for subagents. Always set the subagent
 model: **haiku** — search, summaries, running tests and extracting failures, edits from an exact pattern; **sonnet** —
 building from a clear plan, tests, docs, regular reviews; **opus** — architecture, hard bugs, security-critical reviews,
 the review that would confirm Convergence of a medium or large project. Unsure: Sonnet. Plugin agents:
@@ -86,8 +86,8 @@ the review that would confirm Convergence of a medium or large project. Unsure: 
 
 **Fewer calls, small context.** Batch independent commands. Long runs (full suite, builds) are yours, in the background,
 never a subagent's; subagents run targeted tests only and return with nothing left running. Never poll a
-background agent (no sleep loops, `Monitor`, `ScheduleWakeup`): completion wakes you. Search, not whole files;
-never re-read what you just edited; trim output (`| tail -n 40`). The change's tests while working, the full suite
+background agent (sleep loops, `Monitor`): its completion wakes you. Search, not whole files;
+never re-read what you just edited; trim output. The change's tests while working, the full suite
 before each commit. Bulky research → a haiku subagent. Independent work in parallel lanes: `references/parallel.md`.
 
 ## 4. The log `.claude/autopilot/log.md`
@@ -131,7 +131,7 @@ Read `references/engineering.md` now. In short:
 3. **Verify for real** (Definition of Done): tests for new behaviour (a bug fix starts with a failing one); gates green,
    no new warnings; the program run; a UI looked at. **fresh-web** for current docs; **arms** clicks a UI in its parallel
    world only (the real desktop only if the user allowed it in this conversation; see `references/world-preview.md`).
-4. Log what, how verified (a check you skipped goes under "Not verified yet" with how to run it), estimate vs. actual; tick criteria and prove them:
+4. Log what, how verified (a skipped check: under "Not verified yet", with how to run it), estimate vs. actual; tick criteria and prove them:
    `bash "${CLAUDE_PLUGIN_ROOT}/scripts/autopilot-verify-bar.sh" "<project root>"`. **A `check:` is arbitrary code with
    the user's rights, not sandboxed: run only checks you wrote in this run.** Untick a failing box; never weaken a check.
    Gates run through `python -I "${CLAUDE_PLUGIN_ROOT}/scripts/autopilot-receipt.py" gate --project "<project root>" --
@@ -141,7 +141,7 @@ Read `references/engineering.md` now. In short:
    commit.gpgsign=false commit`, git config untouched.
 5. Update the estimate now and then.
 
-**Big, not bit by bit.** Nobody would notice it? Batch it for when nothing major or medium is left. **Every round must
+**Big, not bit by bit.** Unnoticeable work waits until nothing major or medium is left. **Every round must
 pay for itself**: past the bar, each round is a whole noticeable increment (edge-case category with tests, a capability,
 a measured speed-up), never one test per commit; none to name → the Convergence review.
 
