@@ -54,7 +54,8 @@ in one call, identically every time, and the skill keeps only a short "run the s
      file's tag=autopilot-start-<ts>. Else new run: (1) `git switch -c autopilot/<ts>`; (2) uncommitted TRACKED
      changes → `git add -u` + commit "State before autopilot"; never untracked (list them in `tell user:`);
      (3) `git -c tag.gpgsign=false tag autopilot-start-<ts>`; (4) rm -f + write .claude/autopilot/run
-     (tag=, mode=branch). <ts>=YYYYMMDD-HHMM; on a name clash in the same minute add -2, -3 … to both.
+     (tag=, mode=branch; at step 6 also flag=, tagsha=<the tag's commit> and started=<epoch>, which a continuing
+     start copies unchanged and never adds). The snapshot commits carry the trailer `Autopilot-Snapshot: yes`. <ts>=YYYYMMDD-HHMM; on a name clash in the same minute add -2, -3 … to both.
    - isolation=worktree: call scripts/autopilot-worktree.sh '<root>' and use its stdout path; on failure REFUSED
      with its reason (+ "set isolation=branch to work in your checkout").
    - Commits use `-c commit.gpgsign=false` ONLY if signing would need an interactive key? NO — never change the

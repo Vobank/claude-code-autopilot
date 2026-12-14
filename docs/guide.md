@@ -11,7 +11,8 @@ Everything in detail. The [README](../README.md) is the short version.
 - **Git safety.** Autopilot creates and switches to a new branch `autopilot/YYYYMMDD-HHMM`, commits your
   uncommitted changes to *tracked* files there as "State before autopilot", and tags the start
   `autopilot-start-YYYYMMDD-HHMM`; your own branch stays untouched. Everything after that is local
-  commits only — it never pushes. Say `roll everything back` to return to the tag. With no repository it
+  commits only — it never pushes, unless you opt in with `deliver=pr` (then, at the end, it pushes only its own
+  branch and opens a draft pull request: see "Deliver a run as a draft pull request"). Say `roll everything back` to return to the tag. With no repository it
   runs `git init` locally, creates a `.gitignore` if
   there is none and commits the project's files as the starting point (secrets stay untracked); without
   git there is no rollback point. It refuses to start when the project is your home directory, a filesystem root or
@@ -388,11 +389,104 @@ flight_recorder=1
 daily_budget=0
 # at the 5-hour threshold: off = switch autopilot off; pause = stay ON, pause until the window resets
 five_hour_action=off
+# at the end of a run: local = keep the commits on autopilot/<ts>; pr = push only that branch and open a DRAFT pull request
+deliver=local
 ```
 
 `#` starts a comment anywhere on a line, so inline comments after a value are fine too. If a key appears twice, the
 first line wins (`schedule=` lines are the exception: every one counts); a value that does not parse (empty, "six") keeps
 the default, and `/autopilot:doctor` warns about unknown keys.
+
+### Deliver a run as a draft pull request (`deliver=pr`)
+
+By default a run ends with local commits on its own branch `autopilot/<ts>` and a review packet
+(`.claude/autopilot/report.md`) with a ready-to-paste PR description. With `deliver=pr` in `autopilot.conf` the end of a
+run (`/autopilot:stop`, "turn off autopilot", and the hook's own switch-offs) goes one step further, after the review
+packet is written (`scripts/autopilot-deliver.sh`):
+
+1. It checks, and skips delivery (says why; the commits stay local as before) when any of these fails:
+   - the run has at least one commit;
+   - `origin` is on GitHub, written as `https://github.com/owner/repository` or `git@github.com:owner/repository`
+     (`ssh://`, `www.`, user info and any case are fine; a port such as `:22` or an extra path segment is not), and git
+     would really send to that same repository (no `insteadOf`, `pushInsteadOf` or `pushurl` sending it elsewhere);
+   - the repository's own git config (`.git/config`, and the worktree's `config.worktree` with
+     `extensions.worktreeConfig`) sets nothing that changes where or how the push travels or who sees your credentials:
+     a `credential.*helper`, `core.askPass`, `core.sshCommand`, `core.gitProxy`, an `http.*` proxy, `sslVerify`,
+     `sslCAInfo`, `sslCAPath`, `curloptResolve` or `extraHeader`, `url.*.insteadOf` / `pushInsteadOf`,
+     `remote.origin.pushurl` / `proxy` / `receivepack` / `uploadpack` / `vcs` / `mirror`, or an `include` /
+     `includeIf`. The run could have written that config; your global config is yours and is not checked. Remove the
+     key (`git config --unset`, also with `--worktree`) or deliver yourself;
+   - `gh` is installed and its active account is logged in to github.com (`gh auth login`, yourself; a stale inactive
+     account does not count: `gh auth status --active`, and on gh before 2.57 an API call with the active account). "Cannot reach GitHub" (offline, a proxy or firewall) is told apart from "not logged in",
+     from a login GitHub no longer accepts (HTTP 401) and from another error GitHub answers with (such as a rate limit);
+   - with `taint=on`, the session has not read web or screen content since your last message (see below);
+   - the review packet has a PR description;
+   - **every commit below the start tag is already on origin.** The run's branch carries them, so pushing it would
+     publish them. Two cases: the run started on uncommitted changes, which autopilot saved as the commit
+     "State before autopilot" (or "Staged before autopilot") — your own work, never published by delivery; the
+     message names the commit and, if that work may be public, how to deliver yourself
+     (`git push origin autopilot/<ts>`, then `gh pr create --draft --head autopilot/<ts>`: the PR then includes the
+     snapshot). Or the start branch has commits origin does not have: push that branch yourself, then deliver again.
+     "On origin" means only reachable from a branch or tag origin lists right now (`git ls-remote`), never this
+     clone's `refs/remotes/origin/*`: those are local, can be stale (a commit force-pushed away, a branch deleted on
+     origin, another repository after `git remote set-url`) or written by the run. If origin lists tips this clone
+     does not have (the clone is behind origin), that cannot be told: delivery pushes nothing and says "run
+     `git fetch origin --tags`, then deliver again" (`--tags`: a tag on a commit no branch reaches is not fetched
+     otherwise); for a single-branch, shallow or narrowed clone, where that is not enough, it says so and gives
+     `git fetch origin --tags '+refs/heads/*:refs/remotes/origin/*'` (with `--unshallow` for a shallow clone). It
+     never fetches itself. The check reads the repository's real objects: replace refs (`git replace`) are ignored,
+     a grafts file (`.git/info/grafts`) or `GIT_GRAFT_FILE` / `GIT_REPLACE_REF_BASE` refuses, and the start tag must
+     still mark the commit recorded when the run started (`tagsha=` in `.claude/autopilot/run`; a moved tag, or a
+     run file from an older version without it, refuses; a continuing start keeps the recorded value). Independently
+     of the tag, anything the push would publish that is a start snapshot (its subject, or the trailer
+     `Autopilot-Snapshot: yes` in its trailer block, also another run's merged in) refuses. Above the start tag, a
+     commit the push would publish that origin lacks refuses when it is also on one of your local branches (every
+     branch but `autopilot/*` and the run's lanes `lane/*`, `wt/*`, `worktree-agent-*`: a merge or reset brought
+     your work in, also work you committed during the run), when it makes the same change as one of your local-only
+     commits (a cherry-pick: equal `git patch-id --stable`), or when it is older than the run's start (the run
+     file's `started=`; a wrong committer date — a clock set back, a rebase with `--committer-date-is-author-date`
+     — refuses too, and the message says so). Merging origin's branches or the run's own lanes is fine. Refused too:
+     a branch that no longer contains its start tag. A copy the other way — you cherry-picked the run's commit into
+     your branch later — is not refused: when both commits were authored during the run, the later committer time
+     marks the copy; a commit of yours authored before the run is always yours, also after an amend or rebase gave
+     it a new committer time. Your stash counts as yours (the newest 200 entries). When your branch contains only
+     the run's own first-parent commits because you merged the run's branch into it, the message says that first
+     and gives the deliver-yourself and undo commands (`git switch`, then `git reset --hard`); a branch the run made under another name can be renamed to `lane/<name>`.
+     If git fails during these checks, nothing is pushed ("run git fsck"); broken refs are skipped. Bounds: your
+     newest 5000 local-only commits are compared, and at most 2000 commits a side by patch-id. The repair is to take such commits out of the run's history
+     (`git reset --hard` or `git rebase --onto` on the run's branch): a `git revert` leaves them in the history the
+     push would publish. **Limit:** the check is by commit identity, reachability, time and single-commit
+     patch-id (within those bounds); content copied by a squash or by hand is not caught: look at the diff before you
+     say publish. If this check itself cannot run (git fails in the clone),
+     that is said as such, and nothing is pushed.
+2. It pushes **only** the run's branch `autopilot/<ts>`: never `main`, another branch or a tag (also with
+   `push.followTags`), never `--force`, hooks not skipped. With `isolation=worktree` it pushes from the run's worktree; your checkout is not touched.
+3. It opens a **draft** pull request from that branch into the branch the run started from (the worktree record's
+   start branch; else the one local branch besides `autopilot/*` and the run's lanes (`lane/*`, `wt/*`,
+   `worktree-agent-*`) that contains the start tag; else — no such branch,
+   several of them, or the start branch is not on origin — origin's default branch, and the output says which base it
+   chose and why), titled with the first item of the PR description's summary. The body is the review packet's PR
+   description inside an autopilot section (`<!-- autopilot:start -->` … `<!-- autopilot:end -->`, invisible on
+   GitHub). A continued run updates the open PR of its branch instead of opening a second one: the push adds the new
+   commits, and only the autopilot section of the body is replaced — text you wrote above or below it stays. If you
+   removed the markers, the body is left as it is and the output says so (the new description is in the report). If
+   the push updated the PR but its description could not be read or updated, the output says exactly that.
+4. The link goes into the report (its line for the PR is replaced, so it states the current state even when the
+   report was written before delivery), the log (`PR: <url> (draft)`, or `(ready)` when you had marked it ready; a new
+   line whenever the state changed), the status line (`autopilot: off · PR #N (draft)`), the panel and the phone app —
+   the state as delivery last saw it.
+
+It never merges, marks the PR ready, requests reviewers or closes anything: you decide. With `taint=on`, a session that
+read web or screen content since your last message does not push (send any message, then run
+`/autopilot:stop`'s delivery again); a headless run in that state skips and says so. Each network step has a 60-second
+limit, and a failure never blocks switching autopilot off. Outcomes: `skipped` (nothing pushed), `pushed` (the branch is
+on GitHub but no PR was opened: open it yourself), `unknown` (the push or `gh pr create` hit the time limit and was
+stopped: it may or may not have happened — look before you retry), `created`, `updated`. `/autopilot:doctor` runs
+delivery's own checks (`autopilot-deliver.sh --check`: origin, the repository's config, `gh`, GitHub reachable; nothing
+pushed; it waits at most about 34 s when GitHub does not answer) when `deliver=pr` is set. It does not check what
+only a run can show (commits, the published-commits check above, the review packet) or whether your account may push
+to the repository, so an "ok" there is not a promise that every run ends with a pull request.
+What is sent where and with whose login: SECURITY.md.
 
 ### Limits as a schedule
 
@@ -501,7 +595,8 @@ See `scripts/autopilot-lessons.sh`.
 ## Safety
 
 - **Nothing irreversible.** No push, deploy, deletions outside the project, purchases or messages.
-  Such steps land in "Waiting for you" in the log.
+  Such steps land in "Waiting for you" in the log. The one exception is opt-in: with `deliver=pr` the stop pushes
+  the run's own branch and opens a draft pull request (never merged, never another branch).
 - **Commit signing never stalls a run.** If your key asks for a passphrase, a touch or an approval at every
   commit, `sign=auto` (the default) makes the run's commits unsigned with `-c` options per command (your git config is
   never changed) and says so: "The run's commits are not signed: your key asks for confirmation. Sign them when you

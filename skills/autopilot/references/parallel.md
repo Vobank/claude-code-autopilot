@@ -14,6 +14,8 @@ Window above 50% used: at most 2; above 70%: 1. Read the numbers as in `referenc
 Only independent work with **disjoint file sets**: different repos or worktrees, translations, docs, reviews of separate
 parts, research. Never two writers on the same files. Work that needs another lane's result waits for it.
 Lanes editing the same repo each get their own worktree (`git worktree add`, branch per lane); you merge them one by one.
+Name lane branches `lane/<name>` (or `wt/<name>`; Claude Code's isolated agents make `worktree-agent-*`): PR delivery
+counts only these and `autopilot/*` as the run's own, and refuses commits that are also on any other local branch.
 Review lanes per dimension (security, tests, docs, performance) may run in parallel; they only read.
 
 ## Scout once

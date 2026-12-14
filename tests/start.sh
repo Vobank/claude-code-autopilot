@@ -109,6 +109,7 @@ okif "output: lanes 3 by default" 'printf "%s\n" "$SOUT" | grep -qx "lanes: 3"'
 okif "output: mode, branch, work in, log lines" 'printf "%s\n" "$SOUT" | grep -qx "mode: branch" && printf "%s\n" "$SOUT" | grep -qx "branch: $BR" && printf "%s\n" "$SOUT" | grep -q "^work in: " && printf "%s\n" "$SOUT" | grep -qx "log: new"'
 okif "flag: session, nonce; no until; never printed" 'grep -qx "session=$SID" "$A/on" && grep -qx "nonce=$NONCE1" "$A/on" && ! grep -q "^until=" "$A/on" && ! printf "%s" "$SOUT" | grep -q "$NONCE1"'
 okif "run file: tag, mode and flag= the last 6 of the nonce" 'grep -qx "tag=$TG" "$A/run" && grep -qx "mode=branch" "$A/run" && grep -qx "flag=${NONCE1: -6}" "$A/run"'
+okif "run file: tagsha= the commit the start tag marks (delivery refuses when the tag was moved)" 'grep -qx "tagsha=$(g rev-parse "$TG^{commit}")" "$A/run"'
 okif "log: Run-start line appended" 'grep -qx "Run-start: $TG ${NONCE1: -6}" "$A/log.md"'
 
 # 1b. Claude Code opened above the project: a note for the user (the Stop hook watches the opened folder)
@@ -141,6 +142,17 @@ want "continuing run: CONTINUED" 0 CONTINUED
 okif "continuing run: same branch, same tag, restamped with the new nonce, log continues" '[ "$(g symbolic-ref --short HEAD)" = "$B1" ] && [ "$(head -n 2 "$A/run")" = "$R1" ] && grep -qx "flag=zz9999" "$A/run" && printf "%s\n" "$SOUT" | grep -qx "log: continue" && [ "$(g branch --list "autopilot/*" | wc -l | tr -d " ")" = 1 ]'
 okif "run file: from= names the branch the run started from, and a continued run keeps it" 'grep -qx "from=main" "$A/run"'
 NONCE1="abcdefgh1234"
+# review round 33f: a continuing start carries tagsha= over unchanged (a tag moved during the run is not recorded
+# again) and never adds one to a run file that lacks it; snapshots carry the trailer delivery looks for
+scase; grepo; printf 'MY PRIVATE WIP\n' >> "$P/f.txt"; st; TG="$(printf '%s\n' "$SOUT" | sed -n 's/^tag: //p')"; TS1="$(sed -n 's/^tagsha=//p' "$A/run")"; SD1="$(sed -n 's/^started=//p' "$A/run")"
+okif "new run: started= is the start time (epoch seconds, not in the future)" 'case "$SD1" in ""|*[!0-9]*) false ;; *) [ "$SD1" -le "$(date +%s)" ] && [ "$SD1" -gt $(( $(date +%s) - 600 )) ] ;; esac'
+okif "dirty start: the snapshot commit carries the trailer Autopilot-Snapshot: yes" 'g log -1 --format=%B "$TG" | grep -qx "Autopilot-Snapshot: yes" && [ "$(g log -1 --format=%s "$TG")" = "State before autopilot" ]'
+printf 'w\n' > "$P/w.txt"; g add w.txt; g commit -q -m work; g tag -f "$TG" main >/dev/null; NONCE1="yyyyyyyy8888"; st
+want "tag moved during the run, start again: CONTINUED" 0 CONTINUED
+okif "continuing start: tagsha= and started= are the recorded ones, not where the moved tag points now" '[ -n "$TS1" ] && grep -qx "tagsha=$TS1" "$A/run" && [ "$(grep -c "^tagsha=" "$A/run")" = 1 ] && grep -qx "started=$SD1" "$A/run" && grep -qx "flag=yy8888" "$A/run"'
+grep -v '^tagsha=\|^started=' "$A/run" > "$A/run.t"; mv -f "$A/run.t" "$A/run"; NONCE1="xxxxxxxx7777"; st
+okif "continuing start of a run file without tagsha= and started=: none is added" '[ "$SCODE" = 0 ] && ! grep -q "^tagsha=" "$A/run" && ! grep -q "^started=" "$A/run"'
+NONCE1="abcdefgh1234"
 
 # 5. a run file with mode=worktree while the checkout is on the user's branch: a new run
 scase; grepo; mkdir -p "$A"; printf 'tag=autopilot-start-20200101-0101\nmode=worktree\n' > "$A/run"; st
@@ -156,8 +168,10 @@ want "isolation=worktree: STARTED" 0 STARTED
 WT="$(printf '%s\n' "$SOUT" | sed -n 's/^work in: //p')"
 okif "isolation=worktree: delegates to the helper (worktree exists, mode=worktree, user's checkout untouched)" '[ -d "$WT" ] && [ "$WT" != "$P" ] && printf "%s\n" "$SOUT" | grep -qx "mode: worktree" && grep -qx "mode=worktree" "$A/run" && [ "$(g symbolic-ref --short HEAD)" = main ] && grep -q dirty "$P/f.txt" && [ -f "$A/worktree" ]'
 okif "isolation=worktree: run file stamped with the flag" 'grep -qx "flag=${NONCE1: -6}" "$A/run"'
+WTS1="$(sed -n 's/^tagsha=//p' "$A/run")"
 NONCE1="zzzzzzzz9999"; st
 want "isolation=worktree: second call continues" 0 CONTINUED
+okif "isolation=worktree, continuing: tagsha= carried over (the helper rewrites the run file)" '[ -n "$WTS1" ] && grep -qx "tagsha=$WTS1" "$A/run"'
 NONCE1="abcdefgh1234"
 scase; grepo; mkdir -p "$P/sub"; printf 'isolation=worktree\n' > "$CF/autopilot.conf"; SROOT="$P/sub"; st; SROOT=""
 want "isolation=worktree: a subfolder project is refused" 2 REFUSED

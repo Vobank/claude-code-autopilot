@@ -14,6 +14,61 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions follo
   command, the user's git config is never changed, and the start message, the Stop hook, the review packet and its PR
   description say the commits are unsigned and how to sign them when merging (#15).
 
+- Opt-in PR delivery (#8): with `deliver=pr` in autopilot.conf a run ends by pushing only its branch `autopilot/<ts>`
+  and opening a **draft** pull request with the review packet's PR description (or updating the open one of that
+  branch). It checks GitHub, `gh` and the commits first and skips with a reason otherwise; never merges, marks ready,
+  requests reviewers or closes; respects the taint guard; 60-second limit per network step. The link shows in the
+  report, log, status line, panel and phone app; `/autopilot:doctor` knows the key. Default `local`: unchanged.
+  Review round 33b: the published-commits check runs one `git cat-file --batch-check` and one `rev-list --stdin`
+  whatever the number of origin's refs (850 tags took 241 s on Windows and overflowed the command line into a false
+  refusal), and a failed check says so; the repository-config refusal also reads `config.worktree` and covers
+  credential helpers, `core.askPass`, `core.gitProxy`, TLS trust, `curloptResolve`, `extraHeader`, `insteadOf` and
+  `remote.origin.pushurl`/`mirror` (the taint guard treats a Write to `config.worktree` like `.git/config`); "cannot
+  reach GitHub" is told apart from "not logged in"; a run started on uncommitted changes names the
+  "State before autopilot" snapshot as the user's own work and says how to deliver it yourself; a continued run
+  replaces only the marked autopilot section of the PR body (no markers: the body stays) and says so when only the
+  description failed; the base branch choice is explained; report, status line, panel and phone show the PR as
+  draft or ready as delivery last saw it; `/autopilot:doctor` runs delivery's own checks (`--check`), with a time
+  limit, instead of its own copy. Review round 33c: an origin that moved on since the last fetch no longer reads as
+  unpublished commits (a tip the clone lacks asks to fetch); only `(HTTP 401)` is a bad login and other HTTP errors are GitHub's; only gh's active account
+  counts (`--active`, with a fallback); time limits are wall-clock (`$SECONDS`); the log and the report always state
+  the PR's current state; a ready PR's body no longer calls it a draft. Review round 33d: only origin's live listing
+  counts as "on origin" — the clone's `refs/remotes/origin/*` (stale, or written by the run) never do; a clone behind
+  origin is told `git fetch origin --tags` (or the full refspec for a single-branch or shallow clone) and nothing is
+  pushed; gh before 2.57 (no `--active`) with a stale inactive account is accepted when the API call works.
+  Review round 33e: the check and the push run without replace refs, a grafts file or graft/replace environment
+  refuses, and the start tag must still mark the commit the run file's new `tagsha=` line recorded at the start
+  (written by `autopilot-start.sh`); an origin tag on a blob or tree no longer reads as a missing tip; the snapshot
+  refusal on a behind single-branch or shallow clone gives the full fetch command. Review round 33f: a continuing
+  start carries `tagsha=` over unchanged (a tag moved during the run can no longer be recorded again); delivery
+  refuses whenever anything it would publish is a start snapshot (by its subject, or the new trailer
+  `Autopilot-Snapshot: yes`), whatever the tag says. **Upgrading mid-run:** a run started before this version has
+  no `tagsha=`, so it is not delivered automatically (`/autopilot:doctor` says so); check what it would publish
+  (`git fetch origin`, then `git log --oneline autopilot/<ts> --not --remotes=origin`) and deliver it yourself
+  (`git push origin autopilot/<ts>`, then `gh pr create --draft --head autopilot/<ts>`); the next run delivers
+  normally. Review round 33g: delivery refuses a run branch that no longer contains its start tag, and any commit it
+  would publish (not on origin, above the start tag) that is older than the run's start (the run file's new
+  `started=`, carried over like `tagsha=`). Review round 33h (D-41): a commit to publish that is also on one of the
+  user's local branches (any but `autopilot/*`, `lane/*`, `wt/*`, `worktree-agent-*`), or makes the same change as a
+  local-only commit (patch-id), is refused first; time is the second signal and its message names a wrong committer
+  date as a possible cause; a run file without `started=` is refused like one without `tagsha=`; the repair advice
+  removes commits from history (a revert cannot). Squash merges and hand copies are a documented limit.
+  Merges of origin's branches and of the run's own lanes still deliver. Review round 33i: every git step of these
+  checks fails closed ("run git fsck") and broken refs are skipped; a later cherry-pick by the user of the run's
+  commit is not a refusal (committer-time order); a user branch that contains the run's own commits (you merged the
+  run's branch into it) is said first, without reset advice; identity and patch-id refusals on a clone behind
+  origin lead with the fetch; a branch the run made under another name is told to be renamed to `lane/…`; the base
+  guess ignores lane branches; `started=` is bounded (length, and not more than a year before the start commit).
+  Review round 33j: copy direction by AUTHOR time first (a user commit authored before the run is always the user's,
+  also after an amend or rebase); the merged-run message only when every shared commit is the run's own first-parent
+  commit made during the run, with undo advice that works on a checked-out branch (`git switch`, `git reset
+  --hard`); stash entries count as the user's; no rename hint for main, master or the start branch; `started=` must
+  also be no more than an hour before the run branch's creation in its reflog, where git kept it. Snapshots are
+  found by the message's first line or a line `Autopilot-Snapshot: yes` in the raw message, with git log forced to
+  UTF-8 and no signatures, whatever the repository's config; no count cap. A snapshot of another run is named as
+  such, without advice to publish it. The doctor reads `deliver=` as delivery does and its ok line no longer
+  promises a pull request. The push sends the exact commit that was checked.
+
 ### Fixed
 
 - Stopping processes by name could kill the user's other programs: in the Arena an autopilot reviewer cleaned up with

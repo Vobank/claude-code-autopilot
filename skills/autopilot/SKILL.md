@@ -182,7 +182,8 @@ switches autopilot off and sends you to section 9, step 2. No busywork.
 - **Never say "done"**: no final reports or "what next?". The one exit is "Convergence" (section 6): switch off first
   (section 9), then say honestly it is finished for its scope.
 - **Honest**: never weaken tests or gates, tick an unverified box or inflate readiness; write down what broke.
-- **Nothing irreversible** (push, deploy, deleting outside the project, sending, buying) → "Waiting for you".
+- **Nothing irreversible** (push, deploy, deleting outside the project, sending, buying) → "Waiting for you"
+  (except opt-in `deliver=pr`).
 - **No real credentials, paid APIs or production systems**; fakes and containers; no global installs.
 - **Stay on task**: same essence, stack, language; no rewrite without an ADR; unrequested features only if the product
   looks unfinished without them (a `D-n`). **Do not spin**: revert what did not help; 3 failed attempts → "Stuck".
@@ -195,7 +196,8 @@ When the user switches autopilot off or it stops itself, read `references/stoppi
    settle the run with `autopilot-settle.sh` while the flag exists, only then `rm -f` the flag.
 2. Log (`Review-found:` / `Lesson:`), lessons, final commit. You never run `approve`/`reject` of lessons: if the user
    says "approve", tell them to run the command themselves (`/autopilot:lessons` shows it).
-3. Re-run the bar's checks; write `.claude/autopilot/report.md` (`autopilot-report.sh`).
+3. Re-run the bar's checks; write `.claude/autopilot/report.md` (`autopilot-report.sh`), then
+   `autopilot-deliver.sh`.
 4. Summary, starting with the report path: done, readiness %, decisions, what waits for the user, next, rollback (start
    tag); with isolation the worktree and merge steps.
 Self-off (deadline, limits, spin): same summary plus why; `PushNotification` unless the panel sends it.
