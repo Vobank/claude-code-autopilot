@@ -41,7 +41,10 @@
 # cd with computed/parent targets, archive extraction, PowerShell aliases (sc ac ni ...), commands over 8 KB (1.5 KB on
 # bash 3.2) or events over 200 KB, and a command that could not be split for want of temporary space (check asks;
 # mark: see above).
-# Fail-open: any error or missing session id means allow (except the oversize case of mark, which fails closed).
+# Fail-open: any error or missing session id means allow (except the oversize case of mark, which fails closed): the
+# check cannot tell whose call an unreadable input is, and it only asks. Around it, check fails closed: hooks.json sets
+# onFailure: block (a check that cannot start, times out or prints invalid JSON blocks the call), and the start probes
+# it (autopilot-guard-probe.sh: a tainted git push must ask) and refuses while it does not.
 # A heuristic tripwire against accidental or naive prompt injection, NOT a sandbox: an adversary who knows it gets around it.
 # Never blocks or denies by itself, never executes input, never touches the network. Always exits 0.
 # Speed: with taint off, or no record at all, it exits after reading autopilot.conf with builtins (no fork; with a family

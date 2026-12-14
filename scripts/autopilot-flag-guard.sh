@@ -15,7 +15,9 @@
 # one of its literal arguments (quotes removed, \ or /, any case, a {a,b} list expanded) names this project's flag,
 # .claude/autopilot or .claude: absolute under the root, or relative to the shell's directory (the input's "cwd", else
 # the root; a leading `cd <literal dir>` moves it, any other cd makes it unknown), or a glob under a literal .claude
-# component that matches them (.claude/autopilot/*, .claude/*); find also from the root with -name on.
+# component that matches them (.claude/autopilot/*, .claude/*); find also from the root with -name on. Quoted parts glued
+# into one word count as the shell joins them (.clau""de); words before the verb: then/do/if/..., sudo, env, nohup,
+# timeout, command, VAR=value, and in PowerShell an assignment target ($x = Remove-Item ..., $null=ri ...).
 # Allowed on purpose (indirect): variables of any kind ($F, ${F}, $env:X, loop variables), ~, $( ) and backticks,
 # extglob and @( ) words, xargs and anything fed through a pipe, eval/iex, .NET calls, ( ) arguments, heredoc and
 # here-string bodies, comments (# and <# #>), -Include/-Filter/-Exclude/-WhatIf, git rm --cached, git rm/clean with a
@@ -27,6 +29,11 @@
 # AFTER removing it (start step 6 and take-over: rm, then printf > on).
 # A denial in a session that does not own the run, when autopilot-watchdog.sh finds the owner's session dead or silent
 # (crashed, closed, the computer restarted), says how the user gets back instead: claude --resume <owner>, or /autopilot:stop.
+# Fails closed where the command cannot be read: one cut at the input cap, longer than the parsed part and naming .claude
+# past it, or a "command" key only past the first 8 KiB is denied (Claude Code puts it far earlier). A "command" that is
+# no JSON string runs nothing and is let through. hooks.json sets onFailure: block (Claude Code 2.1.295+): a guard that
+# cannot start, times out or prints no valid JSON blocks the call instead of letting it through; the start probes
+# this guard (autopilot-guard-probe.sh) and refuses while it does not deny.
 # Cost: runs before every Bash/PowerShell call. No flag: stdin is drained (Claude Code counts an unread stdin as a
 # failed hook) and the script exits. With a flag: at most 256 KiB of input is kept, the first 16 KiB of the command text
 # (cut back to its last whole line) is parsed; a text without ".claude" or find (with the shell outside .claude), or
@@ -72,7 +79,14 @@ fi
 # the shell's directory: the input's "cwd" (absent or empty: the project root; an escape left in it: unknown)
 cwd="$root"; re='"cwd"[[:space:]]*:[[:space:]]*"([^"]*)"'
 if [[ $h =~ $re ]] && [ -n "${BASH_REMATCH[1]}" ]; then cwd="${BASH_REMATCH[1]//"$bs$bs"/$sl}"; case "$cwd" in *"$bs"*) cwd="" ;; esac; fi
-key='"command"'; t="${h%%$key*}"; [ "$t" != "$h" ] || exit 0
+key='"command"'; t="${h%%$key*}"
+if [ "$t" = "$h" ]; then   # no command in the head: none at all (nothing runs), or one further on that is never read
+  case "${input:8192}" in *"$key"*)   # fail closed: it could remove the flag unseen (Claude Code puts it far earlier)
+    printf '{"hookSpecificOutput":{"hookEventName":"PreToolUse","permissionDecision":"deny","permissionDecisionReason":"%s"}}\n' "Autopilot flag guard: the command of this call could not be read (it is not in the first 8 KB of the hook input), and it could remove the autopilot flag unseen. Retry it; if this repeats, run /autopilot:doctor and tell the user."
+    exit 0 ;;
+  esac
+  exit 0
+fi
 i=$(( ${#t} + ${#key} )); t="${input:i:lim+64}"; big=0; [ "${#input}" -gt $(( i + lim )) ] && big=1
 # Fail closed past what is parsed: an input cut at the cap (nothing after it was seen), or a command longer than the
 # parsed part whose rest names .claude, is refused (a flag removal hidden behind a long pad would pass unseen)
@@ -112,7 +126,9 @@ if [ "$pkdeny" = 1 ]; then
 fi
 # Fast path: only a command text naming .claude or running find (or a shell inside .claude) can matter; not the whole
 # input: its transcript_path names the config folder, .claude, every time
-case "$cmd$cwd" in *.[Cc][Ll][Aa][Uu][Dd][Ee]*|*[Ff][Ii][Nn][Dd]*) ;; *) exit 0 ;; esac
+# (quotes removed: .clau""de and '.cla'ude are .claude to the shell)
+c="${cmd//$Q/}"; c="${c//$sq/}"
+case "$c$cwd" in *.[Cc][Ll][Aa][Uu][Dd][Ee]*|*[Ff][Ii][Nn][Dd]*) c="" ;; *) exit 0 ;; esac
 set -f   # no pathname expansion anywhere: words are split into arrays, never globbed
 split() { local IFS="$1"; SPL=($2); }   # split <separators> <text> -> SPL (no here-strings: slow, even stuck, in Git Bash)
 join() { local IFS=; J="${OUT[*]}"; }  # OUT -> J
@@ -275,6 +291,7 @@ words() {   # words <text> -> W: words; RT: redirection targets (> and >>)
   done
 }
 asg='^[A-Za-z_][A-Za-z0-9_]*='
+psv='^\$[A-Za-z_][A-Za-z0-9_:]*([-+*/]?=)?(.*)$'; pseq='^[-+*/]?=$'   # a PowerShell assignment: $x = / $x += / $x=
 cdre='(^|[[:space:]])(cd|chdir|pushd|popd|sl|set-location|push-location|pop-location)([[:space:]]|$)'
 resub="\\\$\\(\\([^()]*\\)\\)|\\\$\\([^()]*\\)|[!@+*?]\\([^()]*\\)"   # $(( )), $( ), extglob !( ) @( ) +( ) *( ) ?( )
 rebt="${bt}[^${bt}]*$bt"; renet='::([A-Za-z]+)\('; sep='[|&;()]'; brc='[{}]'; dl='$_'
@@ -321,12 +338,21 @@ check() {   # check <text> <mode: b bash, p PowerShell, c cmd> <depth>: every si
     case "$p" in *[![:space:]]*) ;; *) continue ;; esac
     lead=$first; first=0
     case "$p" in *.claude*|*"$M"c*|*find*) ;; *)   # only a command naming .claude, running find or cd can matter
-      case "$cwd/" in "$rp/.claude/"*) ;; *) [[ $p =~ $cdre ]] || continue ;; esac ;;
+      U=""; case "$p" in *"$M"*) unq "$p" ;; esac   # quoted parts glued into a word: .clau""de
+      case "$U" in *.claude*) ;; *) case "$cwd/" in "$rp/.claude/"*) ;; *) [[ $p =~ $cdre ]] || continue ;; esac ;; esac ;;
     esac
     budget=$((budget - 1)); [ "$budget" -ge 0 ] || return 0   # at most 200 such commands are examined
     words "$p"; n=${#W[@]}; j=0
     while [ "$j" -lt "$n" ]; do   # words before the verb
       w="${W[j]}"
+      if [ "$ps" = 1 ] && [[ $w =~ $psv ]]; then   # PowerShell: $x = <command>, $x=<command> (the target is no verb)
+        if [ -n "${BASH_REMATCH[1]}" ]; then
+          if [ -n "${BASH_REMATCH[2]}" ]; then W[j]="${BASH_REMATCH[2]}"; else j=$((j + 1)); fi
+          continue
+        fi
+        [ -z "${BASH_REMATCH[2]}" ] && [[ ${W[j+1]:-} =~ $pseq ]] && { j=$((j + 2)); continue; }
+        break
+      fi
       case "$w" in
         then|do|else|elif|if|while|until|'!'|'{'|'}'|time|exec|nohup|builtin|command|nice|doas|sudo|env|timeout)
           j=$((j + 1))

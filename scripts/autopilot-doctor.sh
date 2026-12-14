@@ -21,10 +21,12 @@
 #         branch merged or gone) whose record the next start archives; a run that is on in worktree mode whose record
 #         is missing or another run's is a FAIL; isolation switched off in the global autopilot.conf while such a run
 #         is on is only a warning (the run keeps its worktree). Any other record is a leftover, ignored; archiving it is
-#         advised only once its run is finished and never while a run is on.
-# Safety: read-only. Never writes, moves or deletes a file, never changes git state (git runs with
-#         --no-optional-locks and core.fsmonitor off, never over a home-directory repository), never prints the
-#         flag's nonce, never executes anything it reads. <config> = $CLAUDE_CONFIG_DIR or ~/.claude.
+#         advised only once its run is finished and never while a run is on. Plugin installs: every PreToolUse guard
+#         (flag guard, taint guard, task gate) stops a known-bad probe (autopilot-guard-probe.sh).
+# Safety: read-only. Never writes, moves or deletes a file (the guard probe writes only in a temporary folder),
+#         never changes git state (git runs with --no-optional-locks and core.fsmonitor off, never over a
+#         home-directory repository), never prints the flag's nonce, never executes anything it reads.
+#         <config> = $CLAUDE_CONFIG_DIR or ~/.claude.
 # Compat: bash 3.2+ (macOS), GNU and BSD userlands, Git Bash on Windows.
 
 version=2.3.2
@@ -43,6 +45,7 @@ ok()   { printf '  ok    %s\n' "$1"; }
 warn() { warns=$((warns + 1)); printf '  warn  %s\n' "$1"; [ -z "${2:-}" ] || printf '        %s\n' "$2"; }
 fail() { fails=$((fails + 1)); printf '  FAIL  %s\n' "$1"; printf '        fix: %s\n' "$2"; }
 
+# --- begin jflat (identical in autopilot-doctor.sh and autopilot-guard-probe.sh; tests/guard-probe.sh compares them) ---
 # jflat <file>: one "/path/to/key<TAB>value" line per scalar of a JSON file (string values without their quotes,
 # escapes kept as written; array items are numbered from 0). A tolerant scanner, not a validator: it only has to
 # find a few known keys in Claude Code's settings files. At most 1 MB is read.
@@ -73,6 +76,7 @@ jflat() {
       }
     }'
 }
+# --- end jflat ---
 jget() {   # jget <flattened> <path> -> R: the first value at exactly that path (status 1 if none)
   R=""; local p v
   while IFS="$tab" read -r p v; do [ "$p" = "$2" ] && { R="$v"; return 0; }; done <<< "$1"
@@ -164,6 +168,24 @@ if [ "$standalone" -gt 0 ]; then
     if [ -n "$R" ] && [ "$R" != "$version" ]; then
       warn "the standalone hook $sp is v$R, this doctor is v$version" "refresh it per references/standalone-setup.md step 1 (the next \"enable autopilot\" does it)"
     fi
+  fi
+fi
+
+# --- guards (issue #42): each PreToolUse guard of the plugin stops a known-bad probe ------------------------------------
+# autopilot-guard-probe.sh fires each guard once in a temporary folder (writes only there, executes nothing); the
+# start refuses on the same failures. A standalone install has no guards (no hooks/hooks.json beside the scripts).
+gpr=""; if [ -f "$here/../hooks/hooks.json" ]; then gpr="$here/.."
+elif [ -n "${CLAUDE_PLUGIN_ROOT:-}" ] && [ -f "$CLAUDE_PLUGIN_ROOT/hooks/hooks.json" ]; then gpr="$CLAUDE_PLUGIN_ROOT"; fi
+if [ -n "$gpr" ]; then
+  if [ -f "$gpr/scripts/autopilot-guard-probe.sh" ]; then
+    while IFS= read -r ln; do
+      case "$ln" in
+        "guard probe ok: "*) ok "guards: ${ln#guard probe ok: }" ;;
+        "guard probe FAIL: "*) ln="${ln#guard probe FAIL: }"; fail "${ln%% -- fix: *}; a run does not start until it is fixed" "${ln#* -- fix: }" ;;
+      esac
+    done <<< "$(bash "$gpr/scripts/autopilot-guard-probe.sh" "$gpr" 2>&1)"
+  else
+    fail "the guard probe $gpr/scripts/autopilot-guard-probe.sh is missing, so no run can start" "update or reinstall the plugin (claude plugin update autopilot@vobank) and restart Claude Code"
   fi
 fi
 

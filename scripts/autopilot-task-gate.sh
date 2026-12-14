@@ -3,7 +3,9 @@
 # claude-code-autopilot v2.3.2 — gate for task mode: PreToolUse (no argument) and PostToolUse (argument "post").
 # Input:  hook JSON on stdin (session_id, tool_name, tool_input, tool_response). Output: nothing (allow, silent) or
 #         {"hookSpecificOutput":{"hookEventName":"PreToolUse","permissionDecision":"deny","permissionDecisionReason":"..."}}.
-#         Always exits 0; unreadable input is allowed (it only gates; the taint guard stays as it is).
+#         Always exits 0. No task on: anything is allowed, unreadable input too. A task on: unreadable input (no tool
+#         name) is denied; hooks.json sets onFailure: block (a gate that cannot start, times out or prints invalid JSON
+#         blocks the call), and the start probes the gate (autopilot-guard-probe.sh: WebSearch in a task must deny).
 # Cost: registered for EVERY tool (matcher "*") in EVERY session, so it first checks <project>/.claude/autopilot/on for
 # mode=task with builtins only; when no task is on it reads its input through without keeping it (builtin read -N, no
 # fork; Claude Code treats a hook that leaves stdin unread as failed, EPIPE) and exits silently. Active (the owner of a

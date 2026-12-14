@@ -14,7 +14,8 @@
 #         --unlocked the user just answered "yes-yes-yes" to the weekly-limit question: creates .claude/autopilot/unlocked
 #         --takeover the user confirmed that the other session owning the flag is closed
 #         A weekly stop ("until 14% of the limit") is no argument: it is read from the prompt hook's record of the session.
-# Steps:  1 foreign state (links, git-tracked files in .claude/autopilot)  2 another live session  3 limits
+# Steps:  0 guards: each PreToolUse guard stops a known-bad probe (autopilot-guard-probe.sh; plugin installs only)
+#         1 foreign state (links, git-tracked files in .claude/autopilot)  2 another live session  3 limits
 #         (autopilot-schedule.sh --show + the usage file)  4 git: repository, .gitignore, snapshot commit, exclude entry,
 #         branch autopilot/<ts> + tag autopilot-start-<ts> + .claude/autopilot/run (isolation=branch), or
 #         autopilot-worktree.sh (isolation=worktree)  5 plugin-install chores: status-line script and settings, block cap
@@ -196,6 +197,23 @@ digits "$stale"; stale="${R:-30}"
 # write them would run without them and refuse the next start in this project, so it refuses now, before any change.
 if ! { mkdir -p "$cfg" 2>/dev/null && [ -d "$cfg" ] && [ -w "$cfg" ]; }; then   # a linked config folder (dotfiles) is fine
   refuse "the config folder '$cfg' cannot be written" "Autopilot keeps its run records in $cfg, and that folder cannot be written (not a folder, or no permission; CLAUDE_CONFIG_DIR sets it). Fix it, then say \"enable autopilot\" again."
+fi
+
+# ---- 0. guards (issue #42): every PreToolUse guard of the plugin must stop a known-bad probe ----
+# A plugin install only (hooks/hooks.json above this folder; a standalone install has no guards). A guard that cannot
+# run, crashes, prints no valid decision or lets its probe through would leave the run unguarded: Claude Code lets a
+# call through when its hook fails. So the start refuses, before it changes anything. The probe works in a temporary
+# folder (a fake flag there) and executes nothing; about 0.3 s on Windows.
+if [ -f "$here/../hooks/hooks.json" ]; then
+  if [ -f "$here/autopilot-guard-probe.sh" ]; then
+    gp="$("${BASH:-bash}" "$here/autopilot-guard-probe.sh" "$here/.." 2>&1)"; gprc=$?
+  else gp="guard probe FAIL: guard probe: $here/autopilot-guard-probe.sh is missing -- fix: update or reinstall the plugin (claude plugin update autopilot@vobank) and restart Claude Code"; gprc=1; fi
+  if [ "$gprc" != 0 ]; then
+    gl=""; while IFS= read -r ln; do case "$ln" in "guard probe FAIL: "*) gl="${ln#guard probe FAIL: }"; break ;; esac; done <<< "$gp"
+    [ -n "$gl" ] || gl="guard probe: it failed without a reason (exit $gprc) -- fix: run /autopilot:doctor"
+    gwhy="${gl%% -- fix: *}"; gfix="${gl#* -- fix: }"
+    refuse "a guard failed its probe: $gwhy" "Autopilot did not start: a safety guard does not work ($gwhy), and a run without it would go unguarded. Fix: $gfix. Then say \"enable autopilot\" again (/autopilot:doctor checks every guard)."
+  fi
 fi
 
 # ---- 1. foreign state: never read it, never continue from it ----
