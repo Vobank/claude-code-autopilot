@@ -9,7 +9,11 @@ others build.
    r/ClaudeAI, Bluesky, GitHub (READMEs and issues of similar tools: Claude Code plugins, long-running agent harnesses,
    review and verification tools), Anthropic's Claude Code docs and changelog (new hook events and settings).
    Beyond those, anything that fits: vendor engineering blogs, research papers, YouTube talks (descriptions and
-   transcripts), and developer communities in every language (Habr, Zhihu, Qiita, GeekNews, TabNews, …). Read widely;
+   transcripts), and developer communities in every language (Habr, Zhihu, Qiita, GeekNews, TabNews, …). The user's
+   list of programmer sites to include: github.com, stackoverflow.com, reddit.com, news.ycombinator.com, dev.to,
+   hashnode.com, medium.com, lobste.rs, bsky.app, x.com, mastodon.social, discord.com, youtube.com, twitch.tv,
+   linkedin.com, producthunt.com, indiehackers.com, daily.dev, gitlab.com, codeberg.org, huggingface.co, kaggle.com,
+   leetcode.com, codewars.com, habr.com (public pages only: never log in). Read widely;
    there is no cap on ideas, only on quality. **When to run it:** whenever the session would otherwise wait (an Arena
    run, a long test suite, agents still working), start the readers as background agents split by area, in parallel
    with the other work. Reading takes long; waiting time is the cheapest time for it.
