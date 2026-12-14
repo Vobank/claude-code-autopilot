@@ -156,7 +156,8 @@ case "$cmd" in *autopilot-stopreq*|*autopilot-pace-override*)
     rh="${HOME:-}"; rc="${CLAUDE_CONFIG_DIR:-}"; hh=""; cc=""
     if [ -n "$rh" ]; then recnorm "$rh"; hh="${R%/}/.claude/"; fi
     if [ -n "$rc" ]; then recnorm "$rc"; cc="${R%/}/"; fi
-    rs="$rd"; for rch in "$dq" "$sq" ';' '|' '&' '(' ')' '<' '>' '=' ',' '{' '}' "$bt"; do rs="${rs//"$rch"/ }"; done
+    case "$rd" in *'$('*|*'${'*|*"$bt"*) gdeny "$recmsg" ;; esac   # a substitution or expansion could build the path
+    rs="$rd"; for rch in "$dq" "$sq" ';' '|' '&' '(' ')' '<' '>' '=' ','; do rs="${rs//"$rch"/ }"; done
     set -f
     for rw in $rs; do
       case "$rw" in *autopilot-stopreq*|*autopilot-pace-override*) ;; *) continue ;; esac
