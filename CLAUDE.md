@@ -8,6 +8,11 @@ others build.
 1. **Where to look** (once a week, or when a task touches the area): dev.to, Hacker News, Reddit r/ClaudeCode and
    r/ClaudeAI, Bluesky, GitHub (READMEs and issues of similar tools: Claude Code plugins, long-running agent harnesses,
    review and verification tools), Anthropic's Claude Code docs and changelog (new hook events and settings).
+   Beyond those, anything that fits: vendor engineering blogs, research papers, YouTube talks (descriptions and
+   transcripts), and developer communities in every language (Habr, Zhihu, Qiita, GeekNews, TabNews, …). Read widely;
+   there is no cap on ideas, only on quality. **When to run it:** whenever the session would otherwise wait (an Arena
+   run, a long test suite, agents still working), start the readers as background agents split by area, in parallel
+   with the other work. Reading takes long; waiting time is the cheapest time for it.
 2. **What counts:** a concrete mechanism Autopilot lacks, a failure mode it does not handle, or numbers showing that
    something works or does not. Skip hype, opinions without a mechanism, and anything that does not serve "work for
    hours, verified, until the user says stop".
