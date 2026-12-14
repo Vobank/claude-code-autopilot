@@ -34,7 +34,7 @@ Autopilot is on. To pause: Esc, then "stop". To switch off: "turn off autopilot"
 - **İnşa etmeden önce planlar.** Önce mimari ve kontrol edilebilir ölçütlerden oluşan yazılı bir çıta, ardından doğrulanmış dikey dilimler.
 - **İşini kanıtlar.** Her değişiklikte kalite kapılarınız, bağımsız bir gözden geçirici ve gerçekte nelerin çalıştırıldığını gösteren bir makbuz.
 - **Kodunuzu güvende tutar.** Geri alma etiketli kendi dalı, yalnızca yerel commit'ler, asla push yok. Parola ya da dokunuş isteyen bir imza anahtarı onu durdurmaz: `sign=auto` (varsayılan) ile çalıştırmanın commit'leri imzasız yapılır, git yapılandırmanız değişmez ve birleştirirken nasıl imzalayacağınızı söyler.
-- **Sınırlarınıza saygı gösterir.** Belirlediğiniz 5 saatlik ve haftalık eşiklerde (varsayılan %70; haftalık eşik varsayılan olarak pazar günleri ve haftalık sıfırlamadan önceki son 24 saatte uygulanmaz) ya da bir çalıştırma için verdiğiniz değerde durur.
+- **Sınırlarınıza saygı gösterir.** Belirlediğiniz 5 saatlik ve haftalık eşiklerde (varsayılan %70; haftalık eşik varsayılan olarak pazar günleri ve haftalık sıfırlamadan önceki son 24 saatte uygulanmaz) ya da bir çalıştırma için verdiğiniz değerde durur; ayrıca bir pencere sıfırlanmasından çok önce tükenmesin diye kullanımı yayar ("use it all" mesajı bunu geçerli pencere için kaldırır).
 
 ## Kurulum
 

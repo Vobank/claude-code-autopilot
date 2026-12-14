@@ -347,6 +347,7 @@ checks never run from the Stop hook or the status line.
 | 5-hour limit ≥ 70% | Does not start. Crossed during work: finishes or reverts the current change, commits, tells you the reset time |
 | Weekly limit ≥ 70% | Asks first; only the reply `yes-yes-yes` (case, spaces and hyphens don't matter) unlocks it, for one run |
 | Sunday, or the weekly reset is < 24 h away | Weekly rule does not apply |
+| Pacing (`pace=on`, default) | Spreads the usage over the 5-hour window and the week so that no window reaches its cap long before its reset. Ahead of an even spend, the hook's reason carries a "Pacing" note: one helper agent at a time, the cheapest model, targeted tests. Far ahead, autopilot stays ON and pauses until it is back on pace (at most 5 h at a time, `.claude/autopilot/.pace`), then continues by itself. Saying **"use it all"** (or «выжми»; "use it all this week" for the week) as your whole message lifts pacing for the current window; `pace=off` switches it off. It never switches autopilot off, and every threshold still wins. Not with stale limit data or in task mode; the week is not paced on a free day, in its last 24 h, or with `daily_budget`, a weekly stop or the unlock |
 | `five_hour_action=pause` | At the 5-hour threshold autopilot stays ON: one block "PAUSED until HH:MM", then silence until the window resets, unless you raise the threshold (a reset more than 5 h 10 min ahead gets the usual OFF instead) (`.claude/autopilot/.paused`); the weekly limit and `daily_budget` are checked first and still switch it off |
 | `sign=auto` (default), `always`, `never` | Commit signing. `auto`: when your git config signs commits, the start tries one signature in a temporary repository (stdin closed, 10 s); a key that signs without you is used as usual, a key that asks for a passphrase, a touch or an approval (or fails) makes the run's commits and tags unsigned — each git command gets `-c commit.gpgsign=false -c tag.gpgsign=false`, your git config is never changed — and the start message, the Stop hook, the review packet and its PR description say so, with how to sign them when you merge. `always`: sign as your config says even if the key waits for you at every commit. `never`: the run's commits are never signed. `/autopilot:doctor` runs the same check |
 | No limit data (API-key login, first seconds of a session) | Limit rules inactive; autopilot says so at start |
@@ -388,6 +389,8 @@ flight_recorder=1
 daily_budget=0
 # at the 5-hour threshold: off = switch autopilot off; pause = stay ON, pause until the window resets
 five_hour_action=off
+# pacing: on = spread the usage over the 5-hour window and the week (economy when ahead, a pause when far ahead); off = none
+pace=on
 ```
 
 `#` starts a comment anywhere on a line, so inline comments after a value are fine too. If a key appears twice, the
@@ -406,7 +409,7 @@ schedule=date 2026-11-23 only          # that day: no limits at all
 ```
 
 Grammar, words separated by spaces; the window, if any, must be the FIRST word, the others follow in any order, each at most once:
-`[WINDOW] [CONDITION...] [five<=N] [week<=N] [burn] [only] [expires YYYY-MM-DD]` (conditions: see "Personal limit policy" below)
+`[WINDOW] [CONDITION...] [five<=N] [week<=N] [burn] [only] [nopace] [expires YYYY-MM-DD]` (conditions: see "Personal limit policy" below)
 
 | Word | Meaning |
 |---|---|
@@ -416,6 +419,7 @@ Grammar, words separated by spaces; the window, if any, must be the FIRST word, 
 | `five<=N`, `week<=N` | This rule's threshold: stop when usage reaches N% (0 = no limit); N is 0..100; an explicit `week<=N` is also enforced on free days and in the last 24 h before the weekly reset (an explicit rule beats those built-in exemptions); replaces `five_hour_limit` / `weekly_limit` |
 | `only` | Caps the rule does not name are off (otherwise they keep the conf values) |
 | `burn` | Weekly limit off (unless `week<=N`), and the reason tells Claude to split the work and run subagents in parallel, because the unused weekly quota is lost at the reset |
+| `nopace` | No pacing while the rule matches (both windows); `burn` and `only` imply it |
 | `expires YYYY-MM-DD` | The rule is ignored after that day (inclusive) |
 
 **A `schedule=` line that does not parse is an error, never a skipped line** (a typo, `five<=150`, `five <= 50` with spaces, `22:00-06.00`, the same cap twice, an unknown word, a window that is not the first word): the hook switches autopilot OFF at its next stop and says "schedule line N does not parse: ...; fix autopilot.conf", `/autopilot:doctor` reports it as FAIL and the status line shows `⏱ ✗`. Skipping it silently could leave a looser limit than you wrote. Without a working `date` on a very old bash no rule matches, so the thresholds above apply. To see what applies now: `bash scripts/autopilot-schedule.sh --show ~/.claude/autopilot.conf` (the skill uses it before it starts). The status line (`⏱ <rule>`) and the review packet show the rule that is active; they need `scripts/autopilot-schedule.sh` next to them (the plugin has it). The hook only reads these lines, it never runs them. Tests set a fake clock with `AUTOPILOT_TEST_NOW` (epoch seconds), honoured only together with `AUTOPILOT_TEST=1`; do not set either yourself.
@@ -450,6 +454,8 @@ schedule= five<=60
 ```
 
 The status line and `--show` use the same conditions (presence and the other-consumer mark are read from the files above). The hook's reason names only the threshold that was reached, not the rule.
+
+Precedence: your stop, the deadline, every threshold (the 5-hour and weekly limits, a weekly stop, the daily budget) and a `five_hour_action=pause` hold come first. Pacing comes only after them and only spreads the usage within them, using the effective caps of the matching rule as its budget. `daily_budget`, a weekly stop and the unlock take the week out of pacing, because you pace the week yourself then; a `nopace`, `burn` or `only` rule takes out both windows.
 
 ## Lessons across projects
 
@@ -636,6 +642,7 @@ Say `remove autopilot completely` (the steps live in
    - `autopilot/` (approved and pending lessons); `autopilot-canary/` (sealed reviewer-canary files; normally removed
      after each round)
    - `autopilot-pending/` (sure-start records), `autopilot-stopreq/` (your recorded switch-off requests),
+     `autopilot-pace-override/` (your recorded "use it all" for one window),
      `autopilot-projects/`, `autopilot-runs/` and `autopilot-task-tokens/` (records the start helpers and hooks write)
    - `autopilot-untrusted/` (state moved out of projects at their first 2.3.0 start: it may hold your only copy of an old
      log, so look before deleting it)

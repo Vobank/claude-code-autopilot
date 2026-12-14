@@ -165,7 +165,7 @@ confcat() {   # confcat [config folder, default $cfgdir] [autopilot.conf path, d
 d="$root/.claude/autopilot"; flag="$d/on"; log="$d/log.md"; runf="$d/run"
 
 # ---- settings: <config>/autopilot.conf, first occurrence of a key wins (same parsing as the Stop hook) ----
-stale=30; isolation=branch; free_days="7"; lanes=3; signset=auto; seen=" "
+stale=30; isolation=branch; free_days="7"; lanes=3; signset=auto; paceset=on; seen=" "
 conf="$cfg/autopilot.conf"; lim5=70; limw=70
 if [ -f "$conf" ] || [ -f "$cfg/vobank.conf" ]; then
   while IFS= read -r ln || [ -n "$ln" ]; do
@@ -185,6 +185,7 @@ if [ -f "$conf" ] || [ -f "$cfg/vobank.conf" ]; then
                         if [[ $lv =~ ^[0-9]{1,3}$ ]] && [ "$((10#$lv))" -ge 1 ] && [ "$((10#$lv))" -le 6 ]; then lanes="$((10#$lv))"; fi ;;
       sign)             sv="$(printf '%s' "${raw//[[:space:]]/}" | tr 'A-Z' 'a-z')"   # auto|always|never; else auto
                         case "$sv" in auto|always|never) signset="$sv" ;; esac ;;
+      pace)             case "${raw//[[:space:]]/}" in [Oo][Ff][Ff]|0) paceset=off ;; esac ;;   # else on (as the Stop hook)
       *) continue ;;
     esac
     seen="$seen$k "
@@ -497,6 +498,7 @@ if [ -f "$here/autopilot-schedule.sh" ]; then
         five_limit=*) digits "${ln#*=}"; [ -n "$R" ] && lim5="$R" ;;
         week_limit=*) digits "${ln#*=}"; [ -n "$R" ] && limw="$R" ;;
         week_explicit=1) wexplicit=1 ;;
+        pace=off) paceset=rule ;;   # a nopace, burn or only rule matches now
       esac
     done <<EOF
 $show
@@ -516,6 +518,11 @@ if [ "$limw" -gt 0 ] && [ -n "$wp" ] && [ "$now" -lt "$wr" ] && [ "$wp" -ge "$li
   case "$fd" in *" $(date +%u) "*) ;; *)
     refuse "weekly limit at the threshold (${wp}% of ${limw}%), needs the unlock" "The weekly limit is ${wp}% used and resets $(hm "$wr"). Autopilot may eat the rest of the week. To start anyway, reply \"yes-yes-yes\" (then I run the start again with --unlocked); any other reply: I do the task in normal mode."
   esac
+fi
+# Pacing (docs/adr/0006-pace-usage-over-windows.md): said once at the start, with the word that lifts it, so a later
+# "ahead of pace" economy or pacing pause surprises nobody. Only with limit data (without it pacing does not run).
+if [ "$paceset" = on ] && [ -f "$usage" ]; then
+  tell "pacing is on: autopilot spreads its usage over the 5-hour window and the week (it economises when ahead of pace and pauses when far ahead); say 'use it all' (or «выжми») to lift it for the current window, or put pace=off in $conf"
 fi
 # The user's weekly stop from the start command ("enable autopilot until 14% of the limit"): read from the prompt hook's
 # record of this session (<config>/autopilot-pending/<session>, written from the user's own prompt in the last 30

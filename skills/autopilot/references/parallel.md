@@ -8,6 +8,9 @@ brief. You, the main session, are the only integrator: you brief, verify and mer
 lanes = min(the `lanes:` line `autopilot-start.sh` printed (`lanes=` from `autopilot.conf`, else from the `[autopilot]`
 section of the family profile `vobank.conf`; default 3, 1–6; the hook does not enforce it), what the 5-hour window allows).
 Window above 50% used: at most 2; above 70%: 1. Read the numbers as in `references/limits.md`. `lanes=1` = sequential.
+Pacing (`references/limits.md`): while the hook's reason carries a "Pacing: … ahead of pace" note, lanes = 1, on the
+cheapest model that will cope; while paused for pacing, 0. When the user lifts pacing with their word, the configured
+lanes apply again, and the window rule above still applies.
 
 ## What may fan out
 

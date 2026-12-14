@@ -34,7 +34,7 @@ Autopilot is on. To pause: Esc, then "stop". To switch off: "turn off autopilot"
 - **Plant, bevor es baut.** Zuerst Architektur und eine schriftliche Bar aus prüfbaren Kriterien, dann geprüfte vertikale Slices.
 - **Belegt seine Arbeit.** Deine Qualitäts-Gates bei jeder Änderung, ein unabhängiger Reviewer und ein Beleg dafür, was tatsächlich ausgeführt wurde.
 - **Hält deinen Code sicher.** Eigener Branch mit Rollback-Tag, nur lokale Commits, nie ein Push. Ein Signaturschlüssel, der nach Passphrase oder Berührung fragt, hält ihn nicht auf: mit `sign=auto` (Standard) entstehen die Commits des Laufs dann unsigniert, deine git-Konfiguration bleibt unverändert, und er sagt dir, wie du sie beim Mergen signierst.
-- **Respektiert deine Limits.** Hält an den Schwellen für 5 Stunden und Woche an, die du festlegst (standardmäßig 70 %; die Wochenschwelle gilt standardmäßig sonntags nicht und nicht in den letzten 24 Stunden vor dem Wochen-Reset), oder bei einem Wert, den du für einen Lauf nennst.
+- **Respektiert deine Limits.** Hält an den Schwellen für 5 Stunden und Woche an, die du festlegst (standardmäßig 70 %; die Wochenschwelle gilt standardmäßig sonntags nicht und nicht in den letzten 24 Stunden vor dem Wochen-Reset), oder bei einem Wert, den du für einen Lauf nennst; außerdem teilt er den Verbrauch ein, damit ein Fenster nicht lange vor seinem Reset aufgebraucht ist (die Nachricht "use it all" hebt das für das aktuelle Fenster auf).
 
 ## Installation
 

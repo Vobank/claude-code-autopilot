@@ -34,7 +34,7 @@ Autopilot is on. To pause: Esc, then "stop". To switch off: "turn off autopilot"
 - **Pianifica prima di costruire.** Prima l'architettura e una soglia scritta di criteri verificabili, poi fette verticali verificate.
 - **Dimostra il proprio lavoro.** I tuoi controlli di qualità a ogni modifica, un revisore indipendente e una ricevuta di ciò che è stato davvero eseguito.
 - **Tiene al sicuro il tuo codice.** Un branch dedicato con tag di rollback, solo commit locali, mai un push. Una chiave di firma che chiede una passphrase o un tocco non lo blocca: con `sign=auto` (predefinito) i commit dell'esecuzione vengono creati senza firma, la tua configurazione git resta intatta, e ti dice come firmarli al merge.
-- **Rispetta i tuoi limiti.** Si ferma alle soglie delle 5 ore e settimanale che imposti (70% di default; quella settimanale non vale di domenica per default né nelle 24 ore prima del reset settimanale), o a una cifra che indichi per una singola esecuzione.
+- **Rispetta i tuoi limiti.** Si ferma alle soglie delle 5 ore e settimanale che imposti (70% di default; quella settimanale non vale di domenica per default né nelle 24 ore prima del reset settimanale), o a una cifra che indichi per una singola esecuzione; inoltre distribuisce il consumo perché una finestra non si esaurisca molto prima del reset (il messaggio "use it all" lo toglie per la finestra corrente).
 
 ## Installazione
 

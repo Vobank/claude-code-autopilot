@@ -263,6 +263,17 @@ As built (slice 4):
 - Optional: the start script prints `pace: ahead (5-hour)` so the first step already economises. It uses the same
   `pacewin` copy.
 
+As built (slice 5):
+- The doctor carries the only other `pacewin` copy, and a test keeps it identical to the Stop hook's. It reads the
+  effective caps through `autopilot-schedule.sh --show`, together with `pace`, `five_hour_action`, `daily_budget` and
+  `weekly_free_days` from the effective conf. For the week it names `daily_budget`, the unlock and a free day; it does
+  not model a weekly stop or the deadline, so its line is a close reading, not the hook's verdict. The lifted-window line
+  reads the record of the flag's owner session.
+- The start script does not run `pacewin`. Its one tell line says that pacing is on, with the word that lifts it and
+  `pace=off`. It is shown only with limit data and when no `nopace`, `burn` or `only` rule matches.
+- SKILL.md section 2 has no room under its size test (9 bytes left), so the pacing rules for the model live in
+  `references/limits.md`, which section 2 already says to read on every limit or pause message.
+
 ### Tests (tests/run.sh, fake clock `AUTOPILOT_TEST_NOW`)
 1. Default on, fresh data, on pace: the reason has no "Pacing".
 2. 5-hour window ahead: the note and its economy instructions are present, and the run is not paused.

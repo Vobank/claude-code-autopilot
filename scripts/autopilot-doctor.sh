@@ -573,6 +573,119 @@ if [ "$foreign" = 0 ] && [ -f "$flag" ] && [ ! -L "$flag" ]; then
   fi
 fi
 
+# --- pacing (docs/adr/0006-pace-usage-over-windows.md): how the Stop hook would judge the usage now ------------------
+# >>> pacewin
+# Pacing (docs/adr/0006-pace-usage-over-windows.md): how far one window's usage runs ahead of an even spend that reaches the
+# pacing budget at the reset. Integer arithmetic, builtins only (no fork); reads $now.
+# pacewin <five|week> <used, tenths of a point> <reset epoch> <cap %, 0 = none> <1 = crossing the cap ends the run>
+#         <relax span s before the reset, 0 = none> [<latest resume epoch, 0 = none: the deadline>]
+# -> PW_LV   0 = not judged (window unknown, in the floor at its start, or in the relax span), 1 = on pace, 2 = ahead,
+#            3 = far ahead (a pause of 10 min or more)
+#    PW_L / PW_EL  the window's length and elapsed seconds; PW_B10  the pacing budget in tenths of a point
+#    PW_LEAD seconds ahead of the clock; PW_RES  the resume epoch (levels 2-3 when far ahead by the lead, else 0);
+#    PW_CAP=1  the resume epoch was capped (by the reset, the deadline or now + 5 h): not yet back on pace then
+pacewin() {
+  local L=18000 tol=600 flo=900 U="$2" R="$3" C="$4" rx="$6" left el b a res
+  if [ "$1" = week ]; then L=604800; tol=3600; flo=28800; fi
+  PW_LV=0; PW_L=$L; PW_EL=0; PW_B10=1000; PW_LEAD=0; PW_RES=0; PW_CAP=0
+  left=$((R - now))
+  { [ "$left" -gt 0 ] && [ "$left" -le $((L + tol)) ]; } || return 0   # a reset in the past or too far ahead: no window
+  [ "$rx" -gt 0 ] && [ "$left" -le "$rx" ] && return 0                   # relaxation near the reset
+  el=$((L - left)); [ "$el" -lt 0 ] && el=0; PW_EL=$el
+  [ "$el" -ge "$flo" ] || return 0                                       # the floor: noise at the start of a window
+  if [ "$C" -le 0 ]; then b=1000; elif [ "$5" = 1 ]; then b=$((C * 50 / 6)); else b=$((C * 10)); fi   # 5/6: see the ADR
+  [ "$b" -gt 0 ] || b=1
+  PW_B10=$b; PW_LEAD=$((U * L / b - el)); a=$((L / 10))
+  if [ "$PW_LEAD" -le "$a" ]; then PW_LV=1; return 0; fi
+  PW_LV=2
+  [ "$PW_LEAD" -gt $((L / 5)) ] || return 0
+  res=$((now + PW_LEAD - a))                                             # back on pace if spending stops
+  [ "$res" -le $((R - rx)) ] || res=$((R - rx))
+  [ "${7:-0}" -gt 0 ] && [ "$res" -gt "$7" ] && res="$7"
+  [ "$res" -le $((now + 18000)) ] || res=$((now + 18000))                # a long pause is taken in chunks of 5 h at most
+  [ "$res" = $((now + PW_LEAD - a)) ] || PW_CAP=1
+  PW_RES=$res
+  [ $((res - now)) -lt 600 ] || PW_LV=3                                  # a pause under 10 min is not worth a turn
+  return 0
+}
+# <<< pacewin
+phm() { date -d "@$1" +%H:%M 2>/dev/null || date -r "$1" +%H:%M 2>/dev/null; }
+# the settings as the hook reads them (the first value of a key wins; the schedule's caps through --show)
+pacev=on; p5l=70; pwl=70; pfa=off; pdb=0; pfree=" 7 "; pseen=" "; pexp=0
+while IFS= read -r ln || [ -n "$ln" ]; do
+  ln="${ln#"$bom"}"; ln="${ln%"$cr"}"; ln="${ln%%#*}"; case "$ln" in *=*) ;; *) continue ;; esac
+  k="${ln%%=*}"; k="${k//[[:space:]]/}"; v="${ln#*=}"; [ "$k" = schedule ] && continue
+  case "$pseen" in *" $k "*) continue ;; esac
+  pseen="$pseen$k "; hooknum "$v"
+  case "$k" in
+    pace)             case "${v//[[:space:]]/}" in [Oo][Ff][Ff]|0) pacev=off ;; esac ;;
+    five_hour_limit)  [ -n "$HN" ] && p5l="${HN:0:9}" ;;
+    weekly_limit)     [ -n "$HN" ] && pwl="${HN:0:9}" ;;
+    five_hour_action) case "${v//[[:space:]]/}" in [Pp][Aa][Uu][Ss][Ee]) pfa=pause ;; esac ;;
+    daily_budget)     [ -n "$HN" ] && pdb="${HN:0:9}" ;;
+    weekly_free_days) v="${v//,/ }"; v="${v//[[:space:]]/ }"; case "$v" in *[!0-9\ ]*) ;; *) pfree=" $v " ;; esac ;;
+  esac
+done < <(confcat "$cfgdir" "$conf")
+pnop=""; slib="${BASH_SOURCE[0]%/*}/autopilot-schedule.sh"
+if [ "$pacev" = on ] && [ -f "$slib" ] && pshow="$(bash "$slib" --show "$conf" 2>/dev/null)"; then
+  while IFS= read -r ln; do
+    case "$ln" in five_limit=*) hooknum "${ln#*=}"; [ -n "$HN" ] && p5l="$HN" ;; week_limit=*) hooknum "${ln#*=}"; [ -n "$HN" ] && pwl="$HN" ;;
+      pace=off) pnop=1 ;; week_explicit=1) pexp=1 ;; esac
+  done <<< "$pshow"
+fi
+# pct <percent as written> -> R: tenths of a point ("" when it is no percentage)
+ptenths() { R=""; local re='^([0-9]{1,3})(\.([0-9]))?[0-9]*$'; [[ $1 =~ $re ]] && R=$((10#${BASH_REMATCH[1]} * 10 + 10#${BASH_REMATCH[3]:-0})); }
+if [ "$pacev" = off ]; then ok "pacing: off (pace=off)"
+elif [ -n "$pnop" ]; then ok "pacing: off for now (a schedule rule with nopace, burn or only matches)"
+else
+  pfp=""; pfr=0; pwp=""; pwr=0; pupd=""
+  if [ -f "$u" ] && [ ! -L "$u" ]; then
+    while IFS= read -r ln || [ -n "$ln" ]; do
+      ln="${ln%"$cr"}"; v="${ln#*=}"; v="${v//[[:space:]]/}"
+      case "$ln" in five_pct=*) pfp="$v" ;; week_pct=*) pwp="$v" ;; five_reset=*) hooknum "$v"; pfr="${HN:-0}" ;; week_reset=*) hooknum "$v"; pwr="${HN:-0}" ;; updated=*) hooknum "$v"; pupd="$HN" ;; esac
+    done < "$u"
+  fi
+  if [ -z "$pupd" ] || [ $((now - pupd)) -gt 900 ] || [ $((pupd - now)) -gt 300 ]; then ok "pacing waits for fresh limit data"
+  else
+    pline=""; pl=("not judged (start of the window, near its reset, or no window)" "on pace" "ahead" "far ahead")
+    ptenths "$pfp"
+    if [ -n "$R" ]; then
+      pe=0; prx=1800; if [ "$p5l" -gt 0 ] && [ "$pfa" = off ]; then pe=1; prx=0; fi
+      pacewin five "$R" "$pfr" "$p5l" "$pe" "$prx"
+      pline="5-hour $((R / 10))% at $((PW_EL * 100 / PW_L))% of the window (budget $((PW_B10 / 10))%): ${pl[$PW_LV]}"
+    fi
+    ptenths "$pwp"
+    if [ -n "$R" ]; then
+      pwhy=""
+      [ "$pdb" -gt 0 ] && pwhy="daily_budget=$pdb paces it"
+      [ -f "$d/unlocked" ] && [ ! -L "$d/unlocked" ] && pwhy="unlocked"
+      if [ -z "$pwhy" ] && [ "$pexp" = 0 ]; then case "$pfree" in *" $(date +%u) "*) pwhy="a free day" ;; esac; fi
+      if [ -n "$pwhy" ]; then pline="${pline:+$pline; }week: not paced ($pwhy)"
+      else
+        pe=0; prx=86400; [ "$pwl" -gt 0 ] && pe=1; [ "$pexp" = 1 ] && prx=0
+        pacewin week "$R" "$pwr" "$pwl" "$pe" "$prx"
+        pline="${pline:+$pline; }week $((R / 10))% at $((PW_EL * 100 / PW_L))% (budget $((PW_B10 / 10))%): ${pl[$PW_LV]}"
+      fi
+    fi
+    ok "pacing: on — ${pline:-no usable figures in $u}"
+  fi
+fi
+# a pace-paused run, and the user's word lifting pacing (the owner session's record, written by the prompt hook)
+pf="$d/.pace"
+if [ "$foreign" = 0 ] && [ -f "$pf" ] && [ ! -L "$pf" ]; then
+  pa=""; read -r pa _ < "$pf" 2>/dev/null || :; hooknum "$pa"
+  [ -n "$HN" ] && [ "$HN" -gt "$now" ] && [ "$HN" -le $((now + 18000)) ] && ok "paused for pacing until $(phm "$HN") (resumes by itself)"
+fi
+if [ -n "${owner:-}" ]; then
+  po="$cfgdir/autopilot-pace-override/$owner"
+  if [ -f "$po" ] && [ ! -L "$po" ] && [ ! -L "${po%/*}" ]; then
+    pw_=""; pu_=""; while IFS= read -r -n 64 ln || [ -n "$ln" ]; do ln="${ln%"$cr"}"; case "$ln" in window=*) pw_="${ln#window=}" ;; until=*) hooknum "${ln#until=}"; pu_="$HN" ;; esac; done < "$po"
+    if [ -n "$pu_" ] && [ "$pu_" -gt "$now" ]; then
+      case "$pw_" in five) ok "pacing lifted by your word for the 5-hour window until $(phm "$pu_")" ;; week) ok "pacing lifted by your word for the week (both windows) until $(phm "$pu_")" ;; esac
+    fi
+  fi
+fi
+
 # --- log size: the log is read again on every round, so each extra kilobyte is paid for over and over --------------
 if [ "$foreign" = 0 ] && [ -f "$log" ] && [ ! -L "$log" ]; then
   lb="$(wc -c < "$log" 2>/dev/null | tr -dc '0-9')"

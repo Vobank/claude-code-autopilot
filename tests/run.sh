@@ -5100,10 +5100,23 @@ pw week 300 $((1000000 + 80000)) 70 1 86400; pweq "pacewin: the week's last 24 h
 pw week 300 $((1000000 + 604800 + 3601)) 70 1 86400; pweq "pacewin: a weekly reset more than 7 d 1 h ahead is no window" "0 0 0 1000 0"
 if [ "$HASGIT" = 1 ]; then
   doc_case; printf 'pace=off\n' >> "$CFG/autopilot.conf"; doc
-  case "$OUT" in *"pace="*|*'"pace"'*) bad "doctor pace=off" "reported: $OUT" ;; *) ok "doctor: pace=off is a known key and a valid value" ;; esac
+  case "$OUT" in *"pace=off is"*|*'"pace"'*) bad "doctor pace=off" "reported: $OUT" ;; *"ok    pacing: off (pace=off)"*) ok "doctor: pace=off is a known key and a valid value, and pacing is reported off" ;; *) bad "doctor pace=off" "$OUT" ;; esac
   doc_case; printf 'pace=bogus\n' >> "$CFG/autopilot.conf"; doc
   case "$OUT" in *"pace=bogus is neither on nor off, so on is used"*) ok "doctor: a bad pace value warns (on is used)" ;; *) bad "doctor bad pace" "$OUT" ;; esac
+  # the pacing line: the level per window through the hook's own formula (a copy of pacewin, kept identical)
+  doc_case; doc   # (NOW may be minutes old: the elapsed share is not pinned)
+  case "$OUT" in *"ok    pacing: on — 5-hour 10% at "*"% of the window (budget 58%): on pace"*) ok "doctor: pacing on, the 5-hour window on pace" ;; *) bad "doctor pacing on pace" "$OUT" ;; esac
+  dn="$(date +%s)"; doc_case; printf 'five_pct=30\nfive_reset=%s\nweek_pct=5\nweek_reset=%s\nupdated=%s\n' $((dn + 14400)) $((dn + 432000)) "$dn" > "$CFG/autopilot-usage"; doc   # the real clock: NOW is the case's, maybe long ago
+  case "$OUT" in *"pacing: on — 5-hour 30% at "*"% of the window (budget 58%): far ahead; week"*) ok "doctor: pacing: far ahead named per window" ;; *) bad "doctor pacing far ahead" "$OUT" ;; esac
+  doc_case; printf 'five_pct=30\nfive_reset=%s\nupdated=%s\n' $((NOW + 14400)) $(( $(date +%s) - 2000 )) > "$CFG/autopilot-usage"; doc
+  dexpect "doctor: stale data: pacing waits for fresh limit data" 0 "ok    pacing waits for fresh limit data"
+  doc_case; mkdir -p "$CFG/autopilot-pace-override"; dn="$(date +%s)"; printf 'window=five\nuntil=%s\nat=%s\n' $((dn + 3600)) "$dn" > "$CFG/autopilot-pace-override/live-1"; doc
+  dexpect "doctor: the user's word lifting pacing is shown" 0 "ok    pacing lifted by your word for the 5-hour window until"
+  dn="$(date +%s)"; doc_case; printf '%s five %s %s 1\n' $((dn + 3600)) $((dn + 3600)) $((dn + 400000)) > "$A/.pace"; doc
+  dexpect "doctor: a pace-paused run is shown with its resume time" 0 "ok    paused for pacing until"
 fi
+pwblk() { sed -n '/^# >>> pacewin/,/^# <<< pacewin/p' "$1"; }
+[ -n "$(pwblk "$HOOK")" ] && [ "$(pwblk "$HOOK")" = "$(pwblk "$REPO/scripts/autopilot-doctor.sh")" ] && ok "the doctor's pacewin is identical to the Stop hook's" || bad "pacewin drift" "hook and doctor differ"
 
 # --- pacing (ADR 0006): the ahead note and the exclusions (a Wednesday noon; a 5-hour window 1 h old, a week 2 days old) ---
 pace_fresh() { pfresh; printf '%b' "${1:-}" > "$PC/autopilot.conf"; export AUTOPILOT_TEST_NOW="$N"; }   # defaults: pace on, OFF at 70%
