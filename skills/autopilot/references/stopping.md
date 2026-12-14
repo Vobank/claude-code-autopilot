@@ -33,7 +33,7 @@ When the user asks to stop:
 3. Run the bar's checks once more (plugin install: `autopilot-verify-bar.sh`, as in section 6 step 4), then
    write the review packet `.claude/autopilot/report.md` (goal, readiness and bar with verified vs. claimed, what was done, commits
    since the start tag with diff totals, tests and gates, decisions to review, what waits for the user,
-   limits, wall time, a ready-to-paste PR description). Plugin install:
+   processes still running, limits, wall time, a ready-to-paste PR description). Plugin install:
    `bash "${CLAUDE_PLUGIN_ROOT}/scripts/autopilot-report.sh" "<project root>"` — it prints the path and
    changes nothing in git. Standalone install (that line shows the literal placeholder): write the file
    yourself with those sections, from the log, `git log --oneline <tag>..HEAD` and
@@ -52,6 +52,8 @@ When the user asks to stop:
    - readiness in percent and roughly how much is left to a finished product;
    - decisions worth reviewing;
    - what waits for the user;
+   - processes the run left running (the packet's "Processes still running" section, list only): name
+     each with its stop-by-PID command; never stop them yourself unless the user asks, never by name;
    - what would come next;
    - how to roll everything back at once if needed: the run's `autopilot-start-…` tag (`tag=` in
      `.claude/autopilot/run`) — a reset only on the run's own `autopilot/…` branch and never to a tag a

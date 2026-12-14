@@ -80,6 +80,13 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions follo
   doctor's orphaned-flag fix, the phone server's new `watch` field, the flag guard's denial in another session, and the
   start (taking over a dead run is now said, and a refusal names the resume command). Reporting only: nothing a live
   run is told or allowed changes, so it is on by default.
+- Review packet: a "Processes still running" section (#57). `scripts/autopilot-procs.sh` records at every start the
+  run's start time and the Claude Code process it runs under (`.claude/autopilot/procs`), and at the end lists the
+  processes the run started through a tool's shell that are still alive (dev servers, watchers, test runners): PID,
+  start time, the command line masked and cut, and a command that stops only that PID while its start time matches.
+  List only: nothing is ever stopped, and never by name. "None" when nothing is left, "Not checked" when it cannot
+  tell. Linux, macOS (`ps`) and Windows Git Bash (PowerShell CIM, bounded by a timeout); detached processes are
+  found on Linux only. Reporting only, so on by default; not measured in Arena (it changes no run behaviour).
 
 ### Fixed
 

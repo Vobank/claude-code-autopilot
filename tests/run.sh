@@ -4460,6 +4460,8 @@ n_keep=$n; . "$REPO/tests/lessons.sh"; n=$n_keep   # lessons.sh reuses the varia
 . "$REPO/tests/sign.sh"
 # shellcheck source=tests/deliver.sh
 . "$REPO/tests/deliver.sh"   # PR delivery (deliver=pr): bare origin, fake gh
+# shellcheck source=tests/procs.sh
+. "$REPO/tests/procs.sh"
 
 echo
 echo "Limit schedule (schedule= lines, fake clock)"
