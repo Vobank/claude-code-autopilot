@@ -1357,6 +1357,8 @@ block "AUTOPILOT IS ON: the user has not switched it off, so do not end your tur
 # claude-code-autopilot v2.3.2 — status line: saves subscription-limit percentages for the autopilot hook
 # and shows the user's previous status line (if any) or the percentages, with "● autopilot: on" in front while it runs
 # (with "verified X/Y · claimed Z/Y" from .claude/autopilot/bar-status once the bar's checks have been run).
+# In any other session in that project it shows "⚠ autopilot: left on" while the run's own session is gone (dead, by
+# autopilot-watchdog.sh next to it; cached for a minute) and "silent (waiting)" while it waits on the 5-hour limit or its user.
 # https://github.com/Vobank/claude-code-autopilot
 # Pure bash parsing (no sed/grep forks) — status lines refresh often and forks are slow on Windows.
 input=""; { : 9<&0; } 2>/dev/null && input="$(cat)"   # a closed stdin is not read (its $(...) pipe would take fd 0)
@@ -1507,6 +1509,25 @@ if [ -n "$proj" ] && [ -f "$proj/.claude/autopilot/on" ] && [ ! -L "$proj/.claud
   if { [ -n "$owner" ] && [ "$owner" = "$me" ]; } || { [ -z "$owner" ] && [ -z "$me" ]; }; then
     own=1; ind="${esc}[2;32m●${esc}[0m autopilot: on"   # one marker only: the left indicator (a "▶ autopilot" on the right repeated it)
     [ -f "$proj/.claude/autopilot/paused-user" ] && [ ! -L "$proj/.claude/autopilot/paused-user" ] && ind="autopilot: paused"   # the user said a bare "stop"
+  fi
+  # Another session's run: is that session still there? autopilot-watchdog.sh (next to this script: the start copies it
+  # with it) answers alive, silent or dead; the answer is cached for a minute in <config>/autopilot-watch, so a status
+  # line that refreshes often forks it at most once a minute. Reporting only: a live run of another session shows nothing.
+  wdog="${BASH_SOURCE[0]%/*}/autopilot-watchdog.sh"
+  if [ "$own" = 0 ] && [ -n "$owner" ] && [ -f "$wdog" ]; then
+    wnow="${EPOCHSECONDS:-}"; [ -n "$wnow" ] || wnow="$(date +%s)"
+    wdc="$cfgdir/autopilot-watch"; wdt=""; wdo=""; wds=""; wdp=""
+    if [ -f "$wdc" ] && [ ! -L "$wdc" ]; then { IFS=' ' read -r wdt wdo wds wdp < "$wdc"; } 2>/dev/null; fi
+    case "$wdt" in ''|*[!0-9]*) wdt=0 ;; esac
+    if [ "$wdo" != "$owner" ] || [ "$wdp" != "$proj" ] || [ $((wnow - 10#$wdt)) -ge 60 ] || [ $((10#$wdt)) -gt "$wnow" ]; then
+      wds="$(bash "$wdog" "$proj" 2>/dev/null)"; wds="${wds%%"$nl"*}"; wds="${wds#state=}"; wds="${wds%% *}"
+      case "$wds" in off|alive|silent|dead) ;; *) wds=unknown ;; esac
+      [ -L "$wdc" ] || { printf '%s %s %s %s\n' "$wnow" "$owner" "$wds" "$proj" > "$wdc.$$" && mv -f "$wdc.$$" "$wdc" || rm -f "$wdc.$$"; } 2>/dev/null
+    fi
+    case "$wds" in
+      dead)   ind="${esc}[33m⚠ autopilot: left on, its session is gone (/autopilot:status)${esc}[0m" ;;
+      silent) ind="autopilot: on in another session, silent (waiting)" ;;
+    esac
   fi
   # Verified vs claimed bar criteria, from the last autopilot-verify-bar.sh run (header lines only, bounded).
   bs="$proj/.claude/autopilot/bar-status"

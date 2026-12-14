@@ -540,13 +540,16 @@ if [ "$foreign" = 0 ] && [ -f "$flag" ] && [ ! -L "$flag" ]; then
     fi
   fi
   if [ -n "$owner" ]; then
+    # the way back into the run's own session (the user runs it; the doctor never resumes or stops anything)
+    resume="claude --resume $owner (run in $root) continues it in its own session"
+    orphanfix="$resume; or $orphanfix"
     if [ "$stale" = 0 ]; then
       ok "autopilot is on, owned by session $owner (stale_minutes=0: a run never counts as abandoned)$past"
     elif [ -n "$(find "$cfgdir/projects" -name "$owner.jsonl" -mmin "-$stale" 2>/dev/null | head -n 1)" ]; then
       ok "autopilot is on, owned by live session $owner$past"
       [ -n "$past" ] && warn "the run's deadline has passed" "the hook switches it off at that session's next stop"
     elif [ -n "$idle" ]; then
-      ok "autopilot is on, owned by session $owner: $idle — not orphaned$past"
+      ok "autopilot is on, owned by session $owner: $idle — not orphaned$past (if that session was closed: $resume)"
     elif [ -z "$(find "$cfgdir/projects" -name "$owner.jsonl" 2>/dev/null | head -n 1)" ]; then
       # no transcript at all: the owner is not a session of this config folder (another CLAUDE_CONFIG_DIR, or gone)
       fail "orphaned $what: the owner session $owner has no transcript under $cfgdir/projects (another config folder, or the session is gone)$past" "$orphanfix"

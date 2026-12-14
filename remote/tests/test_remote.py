@@ -293,6 +293,90 @@ class Status(ServerCase):
         self.assertEqual(self.req("GET", "/api/log?id=nope")[0], 404)
 
 
+class Watch(ServerCase):
+    """The watchdog field: is the run's own session alive, silent in a recorded wait, or gone (dead)?"""
+
+    def transcript(self, session="abcdef123456", age=0):
+        d = self.cfg / "projects" / "p"
+        d.mkdir(parents=True, exist_ok=True)
+        t = d / (session + ".jsonl")
+        t.write_text("{}\n", encoding="utf-8")
+        old = time.time() - age
+        os.utime(str(t), (old, old))
+        return t
+
+    def watch(self):
+        return self.req("GET", "/api/status")[1]["projects"][0].get("watch")
+
+    def test_off_has_no_watch(self):
+        self.assertIsNone(self.watch())
+
+    def test_alive_dead_and_never_stale(self):
+        self.turn_on()
+        self.transcript(age=60)
+        w = self.watch()
+        self.assertEqual((w["state"], w["heartbeat"], w["wait"]), ("alive", "transcript", None))
+        self.assertGreaterEqual(w["heartbeat_age_s"], 59)
+        self.transcript(age=31 * 60)
+        self.assertEqual(self.watch()["state"], "dead")      # quiet for longer than the default 30 minutes
+        (self.cfg / "autopilot.conf").write_text("stale_minutes=45\nstale_minutes=5\n")
+        self.assertEqual(self.watch()["state"], "alive")     # the first stale_minutes counts
+        (self.cfg / "autopilot.conf").write_text("stale_minutes=0\n")
+        self.assertEqual(self.watch()["state"], "alive")     # 0: a run never goes stale
+        self.assertNotIn(str(self.proj), json.dumps(self.req("GET", "/api/status")[1]))
+
+    def test_no_transcript_is_dead_and_a_limit_pause_is_silent(self):
+        self.turn_on()
+        self.assertEqual(self.watch()["state"], "dead")
+        now = int(time.time())
+        (self.state / ".paused").write_text(f"{now + 3600} 70\n")
+        w = self.watch()
+        self.assertEqual((w["state"], w["wait"]), ("silent", "paused"))
+        (self.state / ".paused").write_text(f"{now - 60} 70\n")
+        self.assertEqual(self.watch()["state"], "dead")      # the reset has passed: the session should have woken up
+        (self.state / ".paused").write_text(f"{now + 3600}\n")
+        self.assertEqual(self.watch()["state"], "dead")      # a one-field (legacy) marker is not a pause
+
+    def test_a_task_waiting_for_its_user_is_silent_until_12_hours(self):
+        self.turn_on("session=abcdef123456\nmode=task\n")
+        (self.state / "task.md").write_text("goal=g\nstatus=waiting\n\n## Checklist\n- [ ] a\n", encoding="utf-8")
+        now = int(time.time())
+        (self.state / "task-state").write_text(f"started={now - 900}\nended=\nwait_at={now - 600}\n")
+        self.assertEqual((self.watch()["state"], self.watch()["wait"]), ("silent", "task"))
+        (self.state / "task-state").write_text(f"started={now - 50000}\nended=\nwait_at={now - 46000}\n")
+        self.assertEqual(self.watch()["state"], "dead")
+        (self.state / "task-state").write_text(f"started={now - 900}\nended=time\nwait_at={now - 600}\n")
+        self.assertEqual(self.watch()["state"], "dead")      # an ended task waits for nobody
+
+    def test_an_unclaimed_flag_is_judged_by_the_log(self):
+        self.turn_on("nonce=abcdefgh1234\n")
+        self.assertEqual((self.watch()["state"], self.watch()["heartbeat"]), ("alive", "log"))
+        old = time.time() - 3 * 3600
+        os.utime(str(self.state / "log.md"), (old, old))
+        self.assertEqual(self.watch()["state"], "dead")
+
+    @unittest.skipUnless(shutil.which("bash"), "bash not available")
+    def test_same_answer_as_the_watchdog_script(self):
+        bash = shutil.which("bash")
+        if os.name == "nt":   # prefer Git Bash over WSL's bash.exe
+            git_bash = Path(os.environ.get("ProgramFiles", r"C:\Program Files")) / "Git" / "bin" / "bash.exe"
+            bash = str(git_bash) if git_bash.exists() else bash
+        env = dict(os.environ, HOME=str(self.tmp), CLAUDE_CONFIG_DIR=str(self.cfg))
+        now = int(time.time())
+
+        def script():
+            out = subprocess.run([bash, str(REPO / "scripts" / "autopilot-watchdog.sh"), str(self.proj)],
+                                 capture_output=True, text=True, encoding="utf-8", env=env, timeout=30).stdout
+            return out.split("\n", 1)[0].split()[0].split("=", 1)[1]
+
+        self.turn_on()
+        cases = [("dead", lambda: None), ("silent", lambda: (self.state / ".paused").write_text(f"{now + 3600} 70\n")),
+                 ("alive", lambda: self.transcript(age=10))]
+        for want, setup in cases:
+            setup()
+            self.assertEqual((self.watch()["state"], script()), (want, want))
+
+
 class Control(ServerCase):
     def test_message_needs_a_running_owned_autopilot(self):
         self.assertEqual(self.req("POST", "/api/message", {"id": self.project.id, "text": "hi"})[0], 409)
