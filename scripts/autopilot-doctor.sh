@@ -374,6 +374,11 @@ confcheck() {
         case "$lc" in pr) deliverv=pr ;; local|'') ;;
           *) warn "$lbl $lw $i: deliver=$v is neither pr nor local, so local is used" "deliver=local (the default) leaves the run's commits on its branch; deliver=pr pushes only that branch at the end and opens a draft pull request (needs gh, logged in, and a GitHub origin)" ;;
         esac ;;
+      denial_breaker)
+        lc="$(printf '%s' "$v" | tr 'A-Z' 'a-z')"
+        case "$lc" in on|off|1|0|yes|no|true|false|'') ;;
+          *) warn "$lbl $lw $i: denial_breaker=$v is neither on nor off, so off is used" "denial_breaker=on adds one sentence to a guard's deny after 3 denials in a row for the same reason or 20 in a run (stop retrying, park the item); off (the default) only counts them" ;;
+        esac ;;
       lanes)
         if [[ $v =~ $redigits ]] && [ "$((10#$v))" -ge 1 ] && [ "$((10#$v))" -le 6 ]; then :
         else warn "$lbl $lw $i: lanes=$v is not a number from 1 to 6, so 3 is used" "lanes=3 (the default) is how many helper agents autopilot may run at once (1-6; 1 = one at a time); it is advice for the model, the hook does not enforce it" ; fi ;;
@@ -387,7 +392,7 @@ confcheck() {
         elif [[ $n =~ $redigits ]] && [[ ${v#"$n"} =~ ^[.,][0-9]*$ ]]; then warn "$lbl $lw $i: daily_budget=$v is read as $((10#$n))" "write a whole number"
         else fail "$lbl $lw $i: daily_budget=\"$v\" is not a number, so the budget is off" "write the points of the weekly limit per day, e.g. daily_budget=7 (0 = off)"; fi ;;
       block_cap_set_by_autopilot) ;;
-      *) warn "$lbl $lw $i: unknown key \"$k\" is ignored (a typo?)" "known keys: five_hour_limit weekly_limit weekly_free_days idle_limit stale_minutes lang isolation flight_recorder daily_budget five_hour_action schedule taint lanes sign deliver" ;;
+      *) warn "$lbl $lw $i: unknown key \"$k\" is ignored (a typo?)" "known keys: five_hour_limit weekly_limit weekly_free_days idle_limit stale_minutes lang isolation flight_recorder daily_budget five_hour_action schedule taint lanes sign deliver denial_breaker" ;;
     esac
   done
   if [ -n "$sched" ]; then

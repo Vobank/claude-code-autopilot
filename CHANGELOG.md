@@ -6,6 +6,14 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions follo
 
 ### Added
 
+- Denial counter and breaker (#55, after Anthropic's auto mode, which stops after 3 denials in a row or 20 in all):
+  every deny of autopilot's own guards (the flag guard, the task gate) is counted in `.claude/autopilot/.denials`
+  (`scripts/autopilot-denials.sh`, sourced on the deny path only, so allowed calls cost nothing more); the review
+  packet shows "Guard denials: N (by guard)" and flight lines carry `denials`. With `denial_breaker=on` in
+  `autopilot.conf`, from the 3rd denial in a row for the same reason (within 10 minutes) or the 20th of a run, the deny
+  reason adds one sentence: stop retrying variants, park the item under Stuck and move on; the Stop hook reminds once.
+  A deny never becomes an allow; a run or task start resets the count. Behaviour change not measured in Arena; off by
+  default (counting and reporting are always on). `/autopilot:doctor` knows the key.
 - A small hidden gift. Ask Claude Code for pull requests and see what happens.
 - `sign=auto|always|never` in autopilot.conf (default `auto`): a commit-signing key that asks for a passphrase, a
   touch or an approval no longer stalls a run at its first commit. The start (and `/autopilot:doctor`) tries one

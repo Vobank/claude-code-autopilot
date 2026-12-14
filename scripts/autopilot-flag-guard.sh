@@ -39,6 +39,8 @@
 # (cut back to its last whole line) is parsed; a text without ".claude" or find (with the shell outside .claude), or
 # without a removal verb, exits before any parsing. Bounded: 4000 quotes, escapes and #, 200 commands, 512 words per
 # command and 1000 paths are examined; what lies beyond is never denied.
+# Denials: each deny (keys too-long, user-records, stop-write, flag-off) is counted in .claude/autopilot/.denials by
+# autopilot-denials.sh, sourced on the deny path only; with denial_breaker=on its breaker adds one sentence to the reason.
 # Compat: bash 3.2+ (macOS: read -N only behind a version check; no ${x,,}, mapfile or associative arrays), Git Bash on
 # Windows. External commands: head (bash < 4) and date (bash < 5) only.
 LC_ALL=C
@@ -49,6 +51,11 @@ root="${CLAUDE_PROJECT_DIR:-$PWD}"; root="${root//\\//}"
 d="$root/.claude/autopilot"; flag="$d/on"
 { [ -f "$flag" ] && [ ! -L "$flag" ]; } || { drain; exit 0; }
 cap=262144; input=""
+# Every deny is counted (scripts/autopilot-denials.sh, sourced only here, on the deny path): R gets the denial
+# breaker's sentence when denial_breaker=on and it tripped, else nothing. The deny itself never changes.
+dnote() { R=""; local lib="${BASH_SOURCE[0]%/*}/autopilot-denials.sh"; [ -f "$lib" ] || return 0
+  # shellcheck source=autopilot-denials.sh
+  { . "$lib" && denial_note "$d" flag-guard "$1" run; } 2>/dev/null; return 0; }
 # a closed stdin must not be read inside $(...): its pipe would take fd 0 and the reader wait on itself (bash 3.2 hung)
 if [ ! -t 0 ] && { : 9<&0; } 2>/dev/null; then
   if [ "${BASH_VERSINFO[0]:-3}" -ge 4 ]; then
@@ -82,7 +89,8 @@ if [[ $h =~ $re ]] && [ -n "${BASH_REMATCH[1]}" ]; then cwd="${BASH_REMATCH[1]//
 key='"command"'; t="${h%%$key*}"
 if [ "$t" = "$h" ]; then   # no command in the head: none at all (nothing runs), or one further on that is never read
   case "${input:8192}" in *"$key"*)   # fail closed: it could remove the flag unseen (Claude Code puts it far earlier)
-    printf '{"hookSpecificOutput":{"hookEventName":"PreToolUse","permissionDecision":"deny","permissionDecisionReason":"%s"}}\n' "Autopilot flag guard: the command of this call could not be read (it is not in the first 8 KB of the hook input), and it could remove the autopilot flag unseen. Retry it; if this repeats, run /autopilot:doctor and tell the user."
+    dnote unread
+    printf '{"hookSpecificOutput":{"hookEventName":"PreToolUse","permissionDecision":"deny","permissionDecisionReason":"%s"}}\n' "Autopilot flag guard: the command of this call could not be read (it is not in the first 8 KB of the hook input), and it could remove the autopilot flag unseen. Retry it; if this repeats, run /autopilot:doctor and tell the user.$R"
     exit 0 ;;
   esac
   exit 0
@@ -94,7 +102,8 @@ toolong=""
 if [ "${#input}" -ge "$cap" ]; then toolong="over $((cap / 1024)) KB"
 elif [ "$big" = 1 ]; then case "${input:i+lim}" in *.[Cc][Ll][Aa][Uu][Dd][Ee]*) toolong="longer than $((lim / 1024)) KB and naming .claude past that" ;; esac; fi
 if [ -n "$toolong" ]; then
-  printf '{"hookSpecificOutput":{"hookEventName":"PreToolUse","permissionDecision":"deny","permissionDecisionReason":"%s"}}\n' "Autopilot flag guard: this command is too long to check ($toolong), and it could remove the autopilot flag unseen. Split it into shorter commands."
+  dnote too-long
+  printf '{"hookSpecificOutput":{"hookEventName":"PreToolUse","permissionDecision":"deny","permissionDecisionReason":"%s"}}\n' "Autopilot flag guard: this command is too long to check ($toolong), and it could remove the autopilot flag unseen. Split it into shorter commands.$R"
   exit 0
 fi
 input=""; h=""
@@ -121,7 +130,8 @@ pkdeny=0
 if [[ $lcmd =~ $kre ]] || [[ $lcmd =~ $tre ]] || [[ $lcmd =~ $wre ]] || [[ $lcmd =~ $nre ]]; then pkdeny=1
 elif [[ $lcmd =~ $gre ]] && [[ ${BASH_REMATCH[4]} != *"-id"* ]]; then pkdeny=1; fi
 if [ "$pkdeny" = 1 ]; then
-  printf '{"hookSpecificOutput":{"hookEventName":"PreToolUse","permissionDecision":"deny","permissionDecisionReason":"%s"}}\n' "Autopilot process guard: this stops processes by name or pattern, so it would also kill programs the user is running (seen: taskkill /IM python.exe killed every Python process on the machine). Stop only what you started, by its PID: kill <pid>, taskkill /T /F /PID <pid>, Stop-Process -Id <pid>."
+  dnote kill-by-name
+  printf '{"hookSpecificOutput":{"hookEventName":"PreToolUse","permissionDecision":"deny","permissionDecisionReason":"%s"}}\n' "Autopilot process guard: this stops processes by name or pattern, so it would also kill programs the user is running (seen: taskkill /IM python.exe killed every Python process on the machine). Stop only what you started, by its PID: kill <pid>, taskkill /T /F /PID <pid>, Stop-Process -Id <pid>.$R"
   exit 0
 fi
 # Fast path: only a command text naming .claude or running find (or a shell inside .claude) can matter; not the whole
@@ -138,17 +148,17 @@ cmd=${cmd//"$jn"/$N}; cmd=${cmd//"${bs}r"/ }; cmd=${cmd//"${bs}t"/ }; cmd=${cmd/
 # The user's own records (the prompt hook writes them: stop requests, task start tokens) are never the model's to
 # touch, and the panel's and phone app's stop=1 is never the model's to write unless the user asked to stop. A
 # tripwire against mistakes and naive instructions like the rest of this guard, not a barrier (SECURITY.md).
-gdeny() { printf '{"hookSpecificOutput":{"hookEventName":"PreToolUse","permissionDecision":"deny","permissionDecisionReason":"%s"}}\n' "$1"; exit 0; }
+gdeny() { shopt -u nocasematch; dnote "$2"; printf '{"hookSpecificOutput":{"hookEventName":"PreToolUse","permissionDecision":"deny","permissionDecisionReason":"%s"}}\n' "$1$R"; exit 0; }   # gdeny <reason> <key>
 shopt -s nocasematch
 case "$cmd" in *autopilot-stopreq*|*autopilot-task-tokens*)
-  gdeny "Autopilot flag guard: autopilot-stopreq and autopilot-task-tokens hold the user's own stop and task requests; only the prompt hook writes them. Leave them alone." ;;
+  gdeny "Autopilot flag guard: autopilot-stopreq and autopilot-task-tokens hold the user's own stop and task requests; only the prompt hook writes them. Leave them alone." user-records ;;
 esac
 ws_="weekstop="; cmd_s="${cmd//$ws_/}"   # weekstop=1x (the run's usage stop) is not the panel's stop=1
 if [ "$ureq" != 1 ]; then
   case "$cmd_s" in *stop=1*)
     case "$cmd" in *.claude*|*autopilot*)
       case "$cmd" in *">"*|*tee*|*set-content*|*add-content*|*out-file*|*new-item*|*cp\ *|*copy*|*mv\ *|*move*)
-        gdeny "Autopilot flag guard: stop=1 is the panel's and phone app's stop; you may not write it yourself. A run ends when the user switches it off. If you believe it should end, say so to the user and keep working." ;;
+        gdeny "Autopilot flag guard: stop=1 is the panel's and phone app's stop; you may not write it yourself. A run ends when the user switches it off. If you believe it should end, say so to the user and keep working." stop-write ;;
       esac ;;
     esac ;;
   esac
@@ -521,5 +531,6 @@ if [ -n "$fown" ] && [ "$fown" != "$gsid" ] && [ -f "$wdog" ]; then
     reason="Autopilot: the flag belongs to the run of another session ($fown), and that session looks $wds: it has written nothing for longer than stale_minutes. Do not delete the flag yourself. Tell the user in one line how to recover: to continue that run, run claude --resume $fown in $wroot; to end it cleanly, type /autopilot:stop." ;;
   esac
 fi
-printf '{"hookSpecificOutput":{"hookEventName":"PreToolUse","permissionDecision":"deny","permissionDecisionReason":"%s"}}\n' "$reason"
+dnote flag-off
+printf '{"hookSpecificOutput":{"hookEventName":"PreToolUse","permissionDecision":"deny","permissionDecisionReason":"%s"}}\n' "$reason$R"
 exit 0
