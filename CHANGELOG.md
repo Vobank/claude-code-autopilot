@@ -101,6 +101,10 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions follo
 
 ### Fixed
 
+- The Stop hook counted a run whose work happens in lanes as spinning: lanes commit on `lane/*` and `wt/*` branches in
+  worktrees of their own, and the hook looked only at the project's checkout, so "log entry + lane commit" read as "log
+  entry alone" and the run was told to stop idling. A change of those branches now counts as a change of the project
+  (one `git for-each-ref` per stop); a log entry alone still does not.
 - The weekly-limit unlock now needs the user's own "yes-yes-yes" / «да-да-да». Before, `autopilot-start.sh --unlocked`
   and the file `.claude/autopilot/unlocked` worked on the model's own reading of a reply, or on no reply at all (rules
   audit, #47). The prompt hook records the user's whole-message reply in `~/.claude/autopilot-unlockreq/<session>`;

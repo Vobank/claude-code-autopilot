@@ -1445,8 +1445,8 @@ if [ "$p5lv" -ge 2 ] || [ "$pwlv" -ge 2 ]; then
 fi
 
 # Spinning: stop attempts in a row without progress. Progress = the log changed AND, in a git repository,
-# the project's files changed since the previous stop: the status (HEAD, set of changed paths) differs, or a
-# changed/untracked file was modified after the previous stop. Log edits alone do not count.
+# the project's files changed since the previous stop: the status (HEAD, set of changed paths) or a lane branch
+# (lane/*, wt/*) differs, or a changed/untracked file was modified after the previous stop. Log edits alone do not count.
 # Cost stays bounded with huge untracked trees (an un-ignored node_modules): the status is fingerprinted with
 # one cksum; modification times (a stat per file, slow on Windows) are checked only when they can decide
 # anything — the log moved but the status is unchanged — tracked changes first (git lists them before
@@ -1484,6 +1484,12 @@ if [ -n "$top" ] && st="$(mktemp "$d/.status.XXXXXX" 2>/dev/null)"; then
   case "$fhead" in "# branch.oid "*) fhead="${fhead#"# branch.oid "}" ;; *) fhead="" ;; esac
   case "$fhead" in *[!0-9a-f]*) fhead="" ;; esac
   [ "${#fhead}" -le 64 ] || fhead=""
+  # Lanes (references/parallel.md) commit on lane/*, wt/* and worktree-agent-* branches in worktrees of their own, which
+  # share this repository's refs: a new lane commit is progress too, before the run merges it. Only the set of distinct
+  # branch tips other than HEAD counts, so creating or deleting an empty branch at HEAD changes nothing (one
+  # for-each-ref, no worktree read).
+  gitst="$gitst lanes $(git_ -C "$groot" for-each-ref --sort=objectname --format='%(objectname)' refs/heads/lane refs/heads/wt \
+    'refs/heads/worktree-agent-*' 2>/dev/null | uniq | grep -v -x -e "${fhead:-x}" | cksum)"
   prev=""; [ -f "$progf" ] && read -r prev < "$progf"
   if [ "$logmoved" = 0 ] || [ ! -f "$stamp" ] || [ "$prev" != "$gitst" ]; then n=$scanmax; fi   # nothing to decide
   while [ "$n" -lt "$scanmax" ] && IFS= read -r -d '' rec; do
