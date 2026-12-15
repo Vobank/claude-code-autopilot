@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# claude-code-autopilot v2.3.2 — PR delivery: at the end of a run, pushes the run's own branch and opens (or updates) a
+# claude-code-autopilot v2.4.0 — PR delivery: at the end of a run, pushes the run's own branch and opens (or updates) a
 # DRAFT pull request with the review packet's PR description. Opt-in: deliver=pr; the default deliver=local does nothing.
 # https://github.com/Vobank/claude-code-autopilot
 #

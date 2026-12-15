@@ -30,10 +30,10 @@ Autopilot is on. To pause: Esc, then "stop". To switch off: "turn off autopilot"
 
 ## Qué hace
 
-- **Trabaja hasta que lo detengas.** Un hook Stop devuelve a Claude al trabajo. La ejecución termina cuando tú lo dices, en una fecha límite, en un límite de uso o cuando dos revisiones independientes seguidas solo encuentran detalles menores.
+- **Trabaja hasta que lo detengas.** Un hook Stop devuelve a Claude al trabajo. La ejecución termina cuando tú lo dices, en una fecha límite, en un límite de uso o cuando dos revisiones independientes seguidas solo encuentran detalles menores. Si su sesión muere (un fallo, un reinicio), la línea de estado lo indica y dice cómo reanudarla.
 - **Planifica antes de construir.** Primero la arquitectura y un listón escrito de criterios comprobables, después porciones verticales verificadas.
 - **Demuestra su trabajo.** Tus controles de calidad en cada cambio, un revisor independiente y un recibo de lo que realmente se ejecutó.
-- **Mantiene tu código a salvo.** Su propia rama con una etiqueta de reversión, solo commits locales, nunca un push, salvo que actives `deliver=pr`: entonces sube solo esa rama y abre un pull request en borrador para que lo revises. Una clave de firma que pide frase de contraseña o un toque no lo detiene: con `sign=auto` (por defecto) los commits de la ejecución se hacen sin firmar, sin tocar tu configuración de git, y te indica cómo firmarlos al fusionar.
+- **Mantiene tu código a salvo.** Su propia rama con una etiqueta de reversión, solo commits locales, nunca un push, salvo que actives `deliver=pr`: entonces sube solo esa rama y abre un pull request en borrador para que lo revises. Una clave de firma que pide frase de contraseña o un toque no lo detiene: con `sign=auto` (por defecto) los commits de la ejecución se hacen sin firmar, sin tocar tu configuración de git, y te indica cómo firmarlos al fusionar. Cada inicio comprueba primero que sus protecciones funcionan.
 - **Respeta tus límites.** Se detiene en los umbrales de 5 horas y semanal que fijes (70 % por defecto; el semanal no se aplica los domingos por defecto ni en las 24 horas previas al reinicio semanal), o en una cifra que indiques para una ejecución.
 
 ## Instalación

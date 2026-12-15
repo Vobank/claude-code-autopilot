@@ -64,7 +64,7 @@ from urllib.error import HTTPError, URLError
 from urllib.parse import parse_qs, urlparse
 from urllib.request import Request, urlopen
 
-__version__ = "0.3.1"
+__version__ = "0.3.2"
 
 DEFAULT_PORT = 8787
 MAX_BODY = 16 * 1024         # bytes per request body (a 2000-character message escaped as \uXXXX is ~12 KB)
