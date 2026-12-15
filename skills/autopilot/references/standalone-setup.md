@@ -194,6 +194,16 @@ confcat() {   # confcat [config folder, default $cfgdir] [autopilot.conf path, d
 root="${CLAUDE_PROJECT_DIR:-${cwd:-$PWD}}"
 d="$root/.claude/autopilot"
 flag="$d/on"; log="$d/log.md"; stamp="$d/.stamp"; idlef="$d/.idle"; progf="$d/.progress"; unl="$d/unlocked"; pausef="$d/.paused"
+# The weekly unlock (#47): .claude/autopilot/unlocked (a link is not the skill's) and, under the plugin, whose prompt hook
+# records the user's own "yes-yes-yes", the start script's record of this run: <config>/autopilot-unlockreq/run.<nonce>.
+# The model can write the project file, not the record (the flag guard denies commands that touch the folder). A
+# standalone install has no prompt hook: the file alone counts there, as before.
+unlk() {
+  { [ -f "$unl" ] && [ ! -L "$unl" ]; } || return 1
+  [ -n "${CLAUDE_PLUGIN_ROOT:-}" ] || return 0
+  local u="$cfgdir/autopilot-unlockreq"
+  [ -n "${nonce:-}" ] && [ ! -L "$u" ] && [ -f "$u/run.$nonce" ] && [ ! -L "$u/run.$nonce" ]
+}
 pacef="$d/.pace"   # pacing pause (ADR 0006): "<resume> <five|week|both> <five_reset> <week_reset> <told 0|1>"
 pauseu="$d/paused-user"   # the user paused the answer with a bare "stop" (prompt hook): the turn may end, autopilot stays on
 stopf="$d/stop"   # a stop request: the panel's or phone app's Stop, /autopilot:stop, the skill's section 9
@@ -1276,7 +1286,7 @@ if [ -f "$u" ]; then
     fi
   fi
   if [ "$limw" -gt 0 ] && [ -n "$wp" ] && [ "$now" -lt "$wr" ] && [ "$wp" -ge "$limw" ] \
-     && { [ -n "$SCH_W" ] || [ $((wr - now)) -gt 86400 ]; } && { [ ! -f "$unl" ] || [ -L "$unl" ]; }; then   # a linked unlock is not the skill's
+     && { [ -n "$SCH_W" ] || [ $((wr - now)) -gt 86400 ]; } && ! unlk; then
     fd=" "; [ -n "$SCH_W" ] || fd="$free"   # an explicit week<=N beats the free days
     case "$fd" in *" $(date +%u) "*) ;; *)
       offblock "The weekly limit is ${wp}% used (threshold ${limw}%) with no unlock, and autopilot is now OFF. Bring the current change to a working state or revert it, commit and note in $logref where you stopped. Then ask the user per section 2 (Limits) of the autopilot skill whether to continue at the risk of using up the rest of the weekly limit; only the reply 'yes-yes-yes' unlocks it."
@@ -1362,7 +1372,7 @@ if [ "$pace" = on ] && [ "${SCH_NOPACE:-0}" = 0 ] && [ "$PO" != week ]; then   #
   pwok=1
   # The week is not paced while the user paces it themselves (daily_budget), a one-off weekly stop holds, it is unlocked,
   # or on a free day (the weekly threshold's own exemption; an explicit week<=N rule beats the free days as there).
-  if [ "$dbudc" -gt 0 ] || [ -n "$wson" ] || { [ -f "$unl" ] && [ ! -L "$unl" ]; }; then pwok=0
+  if [ "$dbudc" -gt 0 ] || [ -n "$wson" ] || unlk; then pwok=0
   elif [ -z "$SCH_W" ] && [ -n "${free// /}" ]; then
     pwday=""   # the weekday of $now (bash 3.2 has no %()T: GNU date -d @N, else BSD date -r N)
     if printf '%(%u)T' 0 >/dev/null 2>&1; then printf -v pwday '%(%u)T' "$now"; else pwday="$(date -d "@$now" +%u 2>/dev/null || date -r "$now" +%u 2>/dev/null)"; fi

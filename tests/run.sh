@@ -133,6 +133,24 @@ expect() {
     off)      if flag_on; then bad "$name" "flag must be removed"; else ok "$name"; fi ;;
   esac
 }
+summary() {
+  pass="$(grep -c . "$ROOT/.passed" 2>/dev/null)"; fails="$(grep -c . "$ROOT/.failed" 2>/dev/null)"
+  echo "Passed: ${pass:-0}, failed: ${fails:-0}"
+  [ "${fails:-0}" = 0 ]
+}
+
+# The suite in two parts, for CI on Windows (the whole suite took ~54 of the job's 60 minutes there): TEST_PART=b runs
+# only the slow files in HEAVY, in this order (sign.sh uses start.sh's helpers); TEST_PART=a runs everything else;
+# unset runs the whole suite, as before. The "suite parts" checks below keep the two parts equal to the whole.
+HEAVY="start sign deliver installer"
+heavy() { case " $HEAVY " in *" $1 "*) return 0 ;; esac; return 1; }
+part() { [ "${TEST_PART:-}" != a ] || ! heavy "$1"; }   # part <file>: does tests/<file>.sh run in this part?
+# shellcheck disable=SC1090   # part b sources the HEAVY files by name (each is checked below as a direct source too)
+case "${TEST_PART:-}" in
+  ''|a) ;;
+  b) for f in $HEAVY; do . "$REPO/tests/$f.sh"; done; summary; exit ;;
+  *) echo "TEST_PART is a, b or unset (got: $TEST_PART)" >&2; exit 2 ;;
+esac
 ON="AUTOPILOT IS ON"
 ONI=$'\033[2;32m●\033[0m autopilot: on'   # the status line's left indicator while a run is on
 
@@ -4852,7 +4870,7 @@ n_keep=$n; . "$REPO/tests/lessons.sh"; n=$n_keep   # lessons.sh reuses the varia
 # shellcheck source=tests/loop.sh
 . "$REPO/tests/loop.sh"
 # shellcheck source=tests/start.sh
-. "$REPO/tests/start.sh"   # (n keeps counting: its case folders must not be reused by later cases)
+part start && . "$REPO/tests/start.sh"   # (n keeps counting: its case folders must not be reused by later cases)
 # shellcheck source=tests/log-trim.sh
 . "$REPO/tests/log-trim.sh"
 # shellcheck source=tests/stop-failure.sh
@@ -4862,9 +4880,9 @@ n_keep=$n; . "$REPO/tests/lessons.sh"; n=$n_keep   # lessons.sh reuses the varia
 # shellcheck source=tests/hook-sizes.sh
 . "$REPO/tests/hook-sizes.sh"
 # shellcheck source=tests/sign.sh
-. "$REPO/tests/sign.sh"
+part sign && . "$REPO/tests/sign.sh"
 # shellcheck source=tests/deliver.sh
-. "$REPO/tests/deliver.sh"   # PR delivery (deliver=pr): bare origin, fake gh
+part deliver && . "$REPO/tests/deliver.sh"   # PR delivery (deliver=pr): bare origin, fake gh
 # shellcheck source=tests/procs.sh
 . "$REPO/tests/procs.sh"
 # shellcheck source=tests/ralph-audit.sh
@@ -5693,12 +5711,14 @@ fi
 unset AUTOPILOT_TEST_NOW AUTOPILOT_TEST TZ
 
 # shellcheck source=tests/installer.sh
-. "$REPO/tests/installer.sh"
+part installer && . "$REPO/tests/installer.sh"
 
 # shellcheck source=tests/try.sh
 . "$REPO/tests/try.sh"
 # shellcheck source=tests/denials.sh
 . "$REPO/tests/denials.sh"
+# shellcheck source=tests/unlock.sh
+. "$REPO/tests/unlock.sh"
 
 # shellcheck source=tests/guard-probe.sh
 . "$REPO/tests/guard-probe.sh"
@@ -5806,6 +5826,10 @@ o="$(gall deny Bash 'rm -rf ~/.claude/autopilot-stopreq' 'rm -rf $HOME/.claude/a
   'find ~/.claude/autopilot-stopreq -delete' 'cat ~/.claude/autopilot-stopreq/s1 > /tmp/out')"
 o="$o$(gall deny PowerShell 'Remove-Item -Recurse $HOME\\.claude\\autopilot-stopreq' 'Remove-Item $env:USERPROFILE\\.claude\\autopilot-stopreq\\s1' 'Remove-Item .claude\\autopilot-stopreq')"
 [ -z "$o" ] && ok "guard: rm/mv/write/delete at ~/.claude, \$HOME, the real HOME path or a relative path of the record folders is denied" || bad "guard records deny" "allowed:$o"
+o="$(gall deny Bash 'rm -rf ~/.claude/autopilot-unlockreq' 'echo at=9999999999 > ~/.claude/autopilot-unlockreq/s1' 'touch $HOME/.claude/autopilot-unlockreq/run.abcdefghijkl' \
+  'cp /tmp/x ~/.claude/autopilot-unlockreq/s1' 'mkdir -p ~/.claude/autopilot-unlockreq')$(gall deny PowerShell 'Set-Content $HOME\\.claude\\autopilot-unlockreq\\s1 at=1')"
+o="$o$(gall allow Bash 'cat ~/.claude/autopilot-unlockreq/s1' 'ls ~/.claude/autopilot-unlockreq')"
+[ -z "$o" ] && ok "guard: the weekly unlock records (#47) are the prompt hook's: writing, touching, copying or removing them is denied, reading is not" || bad "guard unlock records" "wrong:$o"
 o="$(gall deny Bash 'touch .claude/autopilot/stop && rm -f .claude/autopilot/on' 'echo stop=1 > .claude/autopilot/stop && rm -f .claude/autopilot/on')"
 o="$o$(gall deny PowerShell 'New-Item -ItemType File .claude\\autopilot\\stop; Remove-Item .claude\\autopilot\\on')"
 touch "$gp/.claude/autopilot/stop"; o="$o$(gall deny Bash 'rm -f .claude/autopilot/on')"; rm -f "$gp/.claude/autopilot/stop"
@@ -6043,6 +6067,21 @@ grep -q 'autopilot-flag-guard.sh.*tripwire' docs/architecture.md && grep -qi 'tr
   && ok "docs: the tripwire is in architecture.md, SECURITY.md and the Unreleased CHANGELOG" || bad "tripwire docs" "missing"
 rm -rf "$gp" "$ROOT/guard-home"
 
-pass="$(grep -c . "$ROOT/.passed" 2>/dev/null)"; fails="$(grep -c . "$ROOT/.failed" 2>/dev/null)"
-echo "Passed: ${pass:-0}, failed: ${fails:-0}"
-[ "${fails:-0}" = 0 ]
+echo "Suite parts (TEST_PART=a|b: CI runs the suite in two Windows jobs)"
+o=""
+for f in tests/*.sh; do
+  b="${f#tests/}"; b="${b%.sh}"; [ "$b" = run ] && continue
+  c="$(grep -ac "\. \"\$REPO/tests/$b.sh\"" tests/run.sh)"; [ "$c" = 1 ] || o="$o [$b sourced $c times]"
+  g="$(grep -ac "^part $b && \. \"\$REPO/tests/$b.sh\"" tests/run.sh)"
+  if heavy "$b"; then [ "$g" = 1 ] || o="$o [$b: no part guard]"; else [ "$g" = 0 ] || o="$o [$b: guarded, not in HEAVY]"; fi
+done
+for b in $HEAVY; do [ -f "tests/$b.sh" ] || o="$o [HEAVY names a missing tests/$b.sh]"; done
+[ -z "$o" ] && ok "suite parts: every test file is sourced once; exactly the HEAVY ones are left out of part a (part b runs them)" || bad "suite parts" "$o"
+W=.github/workflows/test.yml
+grep -q '{ os: windows-latest, part: a }' "$W" && grep -q '{ os: windows-latest, part: b }' "$W" && grep -q 'TEST_PART: ${{ matrix.part }}' "$W" \
+  && ! grep -q 'os: \[' "$W" && grep -q -- '- os: ubuntu-latest' "$W" && grep -q -- '- os: macos-latest' "$W" \
+  && ok "suite parts: CI runs both parts on Windows and the whole suite on Linux and macOS" || bad "suite parts CI" "$W matrix"
+o="$(TEST_PART=c bash tests/run.sh 2>&1)"; c=$?
+[ "$c" = 2 ] && case "$o" in *"TEST_PART is a, b or unset"*) true ;; *) false ;; esac && ok "suite parts: an unknown TEST_PART stops with exit 2 (never a silent empty run)" || bad "suite parts bad value" "exit $c: $o"
+
+summary

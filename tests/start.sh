@@ -196,7 +196,7 @@ if mklink "$C/other/.claude/autopilot" "$A"; then
   okif "...the linked state is neither read into the message nor changed" '[ "$(cat "$C/other/.claude/autopilot/log.md")" = theirs ] && [ ! -e "$C/other/.claude/autopilot/on" ] && ! printf "%s" "$SOUT" | grep -q theirs'
 else ok "v1 linked state folder (skipped: no symbolic links here)"; fi
 scase; grepo; mkdir -p "$C/elsewhere" "$P/.claude"
-if mklink "$C/elsewhere" "$A"; then st; okif "a link to a non-autopilot folder: generic advice, no v1 claim" 'case "$SOUT" in *"remove only the link"*) ! printf "%s" "$SOUT" | grep -q "v1" ;; *) false ;; esac'
+if mklink "$C/elsewhere" "$A"; then st; okif "a link to a non-autopilot folder: generic advice, no v1 claim" 'case "$SOUT" in *"remove only the link"*) ! printf "%s" "$SOUT" | grep -q "old v1 install" ;; *) false ;; esac'
 else ok "generic linked state folder (skipped: no symbolic links here)"; fi
 scase; grepo; mkdir -p "$A"; printf 'planted
 ' > "$A/log.md"; g add -f .claude/autopilot/log.md && g commit -q -m planted; st
@@ -220,9 +220,22 @@ okif "...the branch, the index and the working tree are as before, no lock and n
 scase; grepo; mkdir -p "$A" "$CF/projects/x"; printf 'session=other-sess\nnonce=ownerown1234\n' > "$A/on"; : > "$CF/projects/x/other-sess.jsonl"; st
 want "live other session: REFUSED" 2 REFUSED
 okif "...its flag is untouched and the branch not switched" 'grep -qx "nonce=ownerown1234" "$A/on" && [ "$(g symbolic-ref --short HEAD)" = main ]'
+okif "...it leaves the take-over question's record for this session (#47)" '[ -f "$CF/autopilot-unlockreq/takeover.$SID.ask" ]'
 st --takeover
-want "live other session + --takeover: STARTED" 0 STARTED
+want "live other session + --takeover with no message of the user's after the question: REFUSED (#47)" 2 REFUSED
+okif "...says the user must say so, and the flag is untouched" 'printf "%s" "$SOUT" | grep -q "I may not decide that myself" && grep -qx "nonce=ownerown1234" "$A/on"'
+# the user's reply: any message of their own in this session (the prompt hook records it)
+printf '{"session_id":"%s","cwd":"%s","hook_event_name":"UserPromptSubmit","prompt":"yes, that terminal is closed"}' "$SID" "$P" \
+  | HOME="$H" CLAUDE_PROJECT_DIR="$P" "$SH" "$REPO/scripts/autopilot-start-intent.sh" >/dev/null 2>&1
+st --takeover
+want "live other session + --takeover after the user's own reply: STARTED" 0 STARTED
 okif "...the flag is ours now" 'grep -qx "session=$SID" "$A/on" && ! grep -q ownerown "$A/on"'
+okif "...the question and the reply are used up" '[ ! -e "$CF/autopilot-unlockreq/takeover.$SID.ask" ] && [ ! -e "$CF/autopilot-unlockreq/takeover.$SID.ok" ]'
+scase; grepo; mkdir -p "$A" "$CF/projects/x"; printf 'session=other-sess\nnonce=ownerown1234\n' > "$A/on"; : > "$CF/projects/x/other-sess.jsonl"; st
+printf '{"session_id":"%s","cwd":"%s","hook_event_name":"UserPromptSubmit","source":"scheduled","prompt":"it is closed"}' "$SID" "$P" \
+  | HOME="$H" CLAUDE_PROJECT_DIR="$P" "$SH" "$REPO/scripts/autopilot-start-intent.sh" >/dev/null 2>&1
+st --takeover
+want "a scheduler fire after the question is no reply of the user's: --takeover REFUSED" 2 REFUSED
 scase; grepo; mkdir -p "$A"; printf 'session=gone-sess\nnonce=ownerown1234\n' > "$A/on"; st
 want "stale other session (no transcript): STARTED" 0 STARTED
 scase; grepo; mkdir -p "$A" "$CF/projects/x"; printf 'session=other-sess\nnonce=ownerown1234\n' > "$A/on"; : > "$CF/projects/x/other-sess.jsonl"; printf 'stale_minutes=0\n' > "$CF/autopilot.conf"; st --takeover
@@ -273,8 +286,17 @@ scase; grepo; printf 'five_pct=10\nfive_reset=%s\nweek_pct=90\nweek_reset=%s\nup
 want "weekly limit at the threshold, no unlock: REFUSED" 2 REFUSED
 okif "...asks for yes-yes-yes" 'printf "%s" "$SOUT" | grep -q "yes-yes-yes"'
 st --unlocked
-want "weekly limit with --unlocked: STARTED" 0 STARTED
+want "weekly limit, --unlocked without the user's own yes-yes-yes (no prompt hook record): REFUSED (#47)" 2 REFUSED
+okif "...says the unlock needs the user's own yes-yes-yes, no unlocked file" 'printf "%s" "$SOUT" | grep -q "your own reply" && [ ! -e "$A/unlocked" ]'
+UR="$CF/autopilot-unlockreq"; mkdir -p "$UR"
+printf 'session=%s\nat=%s\n' "$SID" $((NOW - 2000)) > "$UR/$SID"; st --unlocked
+want "weekly limit, --unlocked with a record older than 30 minutes: REFUSED" 2 REFUSED
+rm -f "$UR/$SID"; printf 'session=other\nat=%s\n' "$NOW" > "$UR/other-sess"; st --unlocked
+want "weekly limit, --unlocked with another session's record: REFUSED" 2 REFUSED
+printf 'session=%s\nat=%s\n' "$SID" "$NOW" > "$UR/$SID"; st --unlocked
+want "weekly limit with --unlocked and the user's fresh yes-yes-yes record: STARTED" 0 STARTED
 okif "...unlocked file created" '[ -f "$A/unlocked" ]'
+okif "...the session's record is used up and becomes the run's record (run.<nonce>)" '[ ! -e "$UR/$SID" ] && [ -f "$UR/run.$NONCE1" ]'
 # the user's weekly stop from the start command: read from the prompt hook's record of this session only
 wsrec() { mkdir -p "$CF/autopilot-pending"; printf 'weekstop=%s\nat=%s\n' "$1" "$2" > "$CF/autopilot-pending/${3:-$SID}.weekstop"; }
 wsuse() { printf 'five_pct=10\nfive_reset=%s\nweek_pct=%s\nweek_reset=%s\nupdated=%s\n' $((NOW + 3600)) "$1" $((NOW + 400000)) "$NOW" > "$CF/autopilot-usage"; }
@@ -763,6 +785,7 @@ scase; grepo; mkdir -p "$P/sub"; printf 'x\n' > "$P/sub/a.txt"; printf 'sub/\n' 
 okif "project folder ignored by its enclosing repository: REFUSED, no branch, nothing written" '[ "$SCODE" = 2 ] && printf "%s" "$SOUT" | grep -q "^REFUSED:.*enclosing repository ignores" && printf "%s" "$SOUT" | grep -q "git init" && [ "$(g symbolic-ref --short HEAD)" = main ] && [ -z "$(g branch --list "autopilot/*")" ] && [ ! -e "$P/sub/.claude/autopilot/on" ]'
 # index.lock with a stale branch-mode run file, user on main (--takeover): still refused
 scase; grepo; mkdir -p "$A" "$CF/projects/x"; printf 'session=other-sess\nnonce=ownerown1234\n' > "$A/on"; : > "$CF/projects/x/other-sess.jsonl"
+mkdir -p "$CF/autopilot-unlockreq"; printf 'at=%s\n' "$NOW" > "$CF/autopilot-unlockreq/takeover.$SID.ask"; printf 'at=%s\n' "$NOW" > "$CF/autopilot-unlockreq/takeover.$SID.ok"   # the user said the other session is closed
 printf 'tag=autopilot-start-20200101-0101\nmode=branch\n' > "$A/run"; printf 'two\n' >> "$P/f.txt"; : > "$P/.git/index.lock"; st --takeover
 okif "--takeover from main with an index.lock and an old branch-mode run file: REFUSED up front" '[ "$SCODE" = 2 ] && printf "%s" "$SOUT" | grep -q "^REFUSED: git.s index is locked" && [ "$(g symbolic-ref --short HEAD)" = main ] && ! grep -qF ".claude/autopilot/" "$P/.git/info/exclude"'
 # the user's hooks do not run on the snapshot's checkout and commits
