@@ -228,6 +228,12 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions follo
 
 ### Changed
 
+- CI runs the Windows test suite in two parallel jobs: whole, it took about 54 of the job's 60 minutes. `TEST_PART=b
+  bash tests/run.sh` runs only the slow files (start, signing, PR delivery, installer), `TEST_PART=a` everything else,
+  unset the whole suite as before. Checks in the suite keep the two parts equal to the whole: every test file is
+  sourced exactly once, exactly the slow ones are left out of part a, CI runs both parts on Windows and the whole suite
+  on Linux and macOS, and an unknown `TEST_PART` stops with exit 2.
+
 - `autopilot-start.sh` without a working Python 3 still starts but now says plainly that the subscription limits are not
   enforced and the block cap is not raised (the README lists Python 3 as a requirement).
 - `autopilot-doctor.sh` checks for Python 3 (a problem when there is also no limit data) and reads the numbers in
