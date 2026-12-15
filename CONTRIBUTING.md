@@ -12,7 +12,8 @@ Thanks for helping! Bug reports, ideas and pull requests are welcome.
 ## Workflow
 ```bash
 bash tools/build.sh        # after editing scripts/ — embeds them into references/standalone-setup.md
-bash tests/run.sh          # must end with "failed: 0"; ~4000 checks: about 10-15 min on Linux, 45+ min on Windows Git Bash
+bash tests/run.sh          # must end with "failed: 0"; ~5000 checks: about 10-15 min on Linux, 50+ min on Windows Git Bash
+TEST_PART=b bash tests/run.sh   # only the slow files (start, signing, PR delivery, installer); TEST_PART=a: all the rest
 shellcheck scripts/*.sh tools/*.sh $(ls tests/*.sh | grep -vx tests/run.sh)   # no shellcheck? python -m venv .venv && .venv/bin/pip install shellcheck-py
 shellcheck --extended-analysis=false tests/run.sh   # 0.10+; with the full analysis this file needs ~9.5 GB of memory
 TEST_BASH=/bin/bash bash tests/run.sh             # macOS: also run the hook under the system bash 3.2

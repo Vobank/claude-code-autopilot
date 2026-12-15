@@ -736,7 +736,10 @@ else
     if [ -n "$R" ]; then
       pwhy=""
       [ "$pdb" -gt 0 ] && pwhy="daily_budget=$pdb paces it"
-      [ -f "$d/unlocked" ] && [ ! -L "$d/unlocked" ] && pwhy="unlocked"
+      # the plugin's Stop hook counts the unlock only with the start script's run record of the user's yes-yes-yes (#47)
+      if [ -f "$d/unlocked" ] && [ ! -L "$d/unlocked" ]; then
+        if ls "$cfgdir/autopilot-unlockreq"/run.* >/dev/null 2>&1; then pwhy="unlocked"; else pline="${pline:+$pline; }an unlocked file without the user's yes-yes-yes record (the plugin's Stop hook ignores it)"; fi
+      fi
       if [ -z "$pwhy" ] && [ "$pexp" = 0 ]; then case "$pfree" in *" $(date +%u) "*) pwhy="a free day" ;; esac; fi
       if [ -n "$pwhy" ]; then pline="${pline:+$pline; }week: not paced ($pwhy)"
       else

@@ -108,6 +108,16 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions follo
 
 ### Fixed
 
+- The weekly-limit unlock now needs the user's own "yes-yes-yes" / «да-да-да». Before, `autopilot-start.sh --unlocked`
+  and the file `.claude/autopilot/unlocked` worked on the model's own reading of a reply, or on no reply at all (rules
+  audit, #47). The prompt hook records the user's whole-message reply in `~/.claude/autopilot-unlockreq/<session>`;
+  the start script refuses `--unlocked` without a record of its session from the last 30 minutes and turns it into the
+  run's record; under the plugin the Stop hook (and task mode) lift the weekly threshold only with that record. The
+  flag guard denies commands that touch the folder. A standalone install, which has no prompt hook, keeps the file rule.
+  The same goes for `--takeover` of a live session's run: the refusal leaves a take-over question
+  (`takeover.<session>.ask`), the prompt hook records the user's next own message as the reply, and `--takeover` passes
+  only after it (scheduler fires and notifications are no reply).
+
 - The pacing word was heard only as an exact short phrase, and the length check counted bytes, so a Cyrillic
   sentence of 82 letters was "too long". A short lead-in ("ok,", «хорошо, главное») and a purpose clause (", so we
   don't waste it", «, чтобы не терять время») around it are now accepted, with phrasings like «используй лимит до
@@ -235,10 +245,19 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions follo
 
 ### Changed
 
+- CI runs the Windows test suite in two parallel jobs: whole, it took about 54 of the job's 60 minutes. `TEST_PART=b
+  bash tests/run.sh` runs only the slow files (start, signing, PR delivery, installer), `TEST_PART=a` everything else,
+  unset the whole suite as before. Checks in the suite keep the two parts equal to the whole: every test file is
+  sourced exactly once, exactly the slow ones are left out of part a, CI runs both parts on Windows and the whole suite
+  on Linux and macOS, and an unknown `TEST_PART` stops with exit 2.
+
 - `autopilot-start.sh` without a working Python 3 still starts but now says plainly that the subscription limits are not
   enforced and the block cap is not raised (the README lists Python 3 as a requirement).
 - `autopilot-doctor.sh` checks for Python 3 (a problem when there is also no limit data) and reads the numbers in
   `autopilot.conf` exactly as the Stop hook does (`70%`, `070`, `7 0`, empty), reporting the value the hook will use.
+- docs: rules audit (`docs/rules-audit.md`, #47): every hard rule of the skill, references and agents, with the script
+  that enforces it, the test that proves it, and a verdict (gate, advisory, GAP); gate proposals for the gaps. No
+  behaviour change.
 
 ## [2.4.0] — 2026-12-15
 
