@@ -650,14 +650,14 @@ if git --version >/dev/null 2>&1; then
   # a lane commits in a worktree of its own (references/parallel.md): the project's status is unchanged, its refs are not
   sleep 1.1; echo "settle" >> "$A/log.md"; hook
   gitq worktree add -b lane/x "$C/lanewt"; sleep 1.1; echo "lane started" >> "$A/log.md"; hook
+  [ "$(cat "$A/.idle")" = 1 ] && ok "a new lane branch at HEAD (no commit yet) + a log entry is not progress" || bad "empty lane branch" "idle=$(cat "$A/.idle")"
   sleep 1.1; echo l > "$C/lanewt/l.txt"; git -C "$C/lanewt" add l.txt >/dev/null 2>&1; git -C "$C/lanewt" -c user.name=t -c user.email=t@t -c commit.gpgsign=false commit -qm lane >/dev/null 2>&1
   echo "lane step" >> "$A/log.md"; hook
   [ "$(cat "$A/.idle")" = 0 ] && ok "a lane's commit (lane/* branch in its own worktree) + a log entry is progress" || bad "lane progress" "idle=$(cat "$A/.idle")"
   sleep 1.1; echo "no lane step" >> "$A/log.md"; hook
   [ "$(cat "$A/.idle")" = 1 ] && ok "...and with no new lane commit, a log entry alone is still not progress" || bad "lane no progress" "idle=$(cat "$A/.idle")"
   gitq worktree remove --force "$C/lanewt"; gitq branch -D lane/x
-  sleep 1.1; echo "lane merged and deleted" >> "$A/log.md"; hook   # a lane branch gone is a change too (idle back to 0)
-  [ "$(cat "$A/.idle")" = 0 ] && ok "...and a lane branch deleted after its merge (+ a log entry) counts as a change" || bad "lane delete" "idle=$(cat "$A/.idle")"
+  sleep 1.1; echo "x" >> "$P/g"; echo "real step after the lane" >> "$A/log.md"; hook   # idle back to 0 for the cases below
   sleep 1.1; gitq commit -am two; hook
   [ "$(cat "$A/.idle")" = 1 ] && ok "commit without a log entry is not progress" || bad "commit-only" "idle=$(cat "$A/.idle")"
   # A huge untracked tree (un-ignored node_modules) must not make every stop slow.

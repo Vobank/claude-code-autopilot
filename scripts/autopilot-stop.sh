@@ -1470,13 +1470,16 @@ if [ -n "$top" ] && st="$(mktemp "$d/.status.XXXXXX" 2>/dev/null)"; then
   git_ --no-optional-locks -C "$groot" status --porcelain=v2 --branch -z --untracked-files=all --ignore-submodules=all \
     -- . ':(exclude).claude/autopilot' > "$st" 2>/dev/null
   gitst="git $(cksum < "$st")"; skip=0; n=0
-  # Lanes (references/parallel.md) commit on lane/* and wt/* branches in worktrees of their own, which share this
-  # repository's refs: a new lane commit is progress too, before the run merges it (one for-each-ref, no worktree read).
-  gitst="$gitst lanes $(git_ -C "$groot" for-each-ref --format='%(objectname)' refs/heads/lane refs/heads/wt 2>/dev/null | cksum)"
   { IFS= read -r -d '' fhead || :; } < "$st"   # the flight recorder's HEAD: "# branch.oid <sha>", builtins only
   case "$fhead" in "# branch.oid "*) fhead="${fhead#"# branch.oid "}" ;; *) fhead="" ;; esac
   case "$fhead" in *[!0-9a-f]*) fhead="" ;; esac
   [ "${#fhead}" -le 64 ] || fhead=""
+  # Lanes (references/parallel.md) commit on lane/*, wt/* and worktree-agent-* branches in worktrees of their own, which
+  # share this repository's refs: a new lane commit is progress too, before the run merges it. Only the set of distinct
+  # branch tips other than HEAD counts, so creating or deleting an empty branch at HEAD changes nothing (one
+  # for-each-ref, no worktree read).
+  gitst="$gitst lanes $(git_ -C "$groot" for-each-ref --sort=objectname --format='%(objectname)' refs/heads/lane refs/heads/wt \
+    'refs/heads/worktree-agent-*' 2>/dev/null | uniq | grep -v -x -e "${fhead:-x}" | cksum)"
   prev=""; [ -f "$progf" ] && read -r prev < "$progf"
   if [ "$logmoved" = 0 ] || [ ! -f "$stamp" ] || [ "$prev" != "$gitst" ]; then n=$scanmax; fi   # nothing to decide
   while [ "$n" -lt "$scanmax" ] && IFS= read -r -d '' rec; do
