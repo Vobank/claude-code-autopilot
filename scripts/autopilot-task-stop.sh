@@ -2,7 +2,7 @@
 # shellcheck shell=bash
 # flag says mode=task, after ownership is settled and before the generic stop/deadline/limit rules; it always ends in
 # block or exit, so nothing of the project-mode logic applies to a task.
-# Needs from the hook: d now flag stopf stopreq ureqf deadline root cfgdir conf cr bom lim5 limw free unl idlemax phone sched
+# Needs from the hook: d now flag stopf stopreq ureqf deadline root cfgdir conf cr bom lim5 limw free unl unlk idlemax phone sched
 # dbud five_hour_action active, and the functions digits off flight block hm sched_ctx sched_pick sched_eff alonetrack
 # daybase dbover fivecap (the personal limit policy of autopilot.conf applies to a task as to a project run).
 # Reads (bounded, never through a link): task.md (through autopilot-task-lib.sh),
@@ -145,7 +145,7 @@ if [ "$lim5" -gt 0 ] && [ -n "$t_fp" ] && [ "$now" -lt "$t_fr" ] && [ "$t_fp" -g
   t_end limit5 "The 5-hour limit is ${t_fp}% used (threshold ${lim5}%)"
 fi
 # the weekly rule: as for a project run, an explicit week<=N of the schedule beats the free days and the last day
-if [ "$limw" -gt 0 ] && [ -n "$t_wp" ] && [ "$now" -lt "$t_wr" ] && [ "$t_wp" -ge "$limw" ] && { [ -n "$SCH_W" ] || [ $((t_wr - now)) -gt 86400 ]; } && { [ ! -f "$unl" ] || [ -L "$unl" ]; }; then
+if [ "$limw" -gt 0 ] && [ -n "$t_wp" ] && [ "$now" -lt "$t_wr" ] && [ "$t_wp" -ge "$limw" ] && { [ -n "$SCH_W" ] || [ $((t_wr - now)) -gt 86400 ]; } && ! unlk; then   # unlk: the Stop hook's weekly unlock check (#47)
   t_fd=" "; [ -n "$SCH_W" ] || t_fd="$free"
   case "$t_fd" in *" $(date +%u) "*) ;; *) t_end limitw "The weekly limit is ${t_wp}% used (threshold ${limw}%)" ;; esac
 fi
