@@ -504,13 +504,13 @@ if [ -f "$ld" ] && [ ! -L "$ld" ]; then
     ln="${ln%"$cr"}"
     case "$ln" in
       tag=*) ltg="${ln#tag=}"; lhave=1 ;;
-      rev=*) lrev="${ln#rev=}"; case "$lrev" in ''|*[!0-9]*) lrev=0 ;; esac ;;
+      rev=*) lrev="${ln#rev=}"; case "$lrev" in ''|*[!0-9]*) lrev=0 ;; *) lrev=$((10#${lrev:0:9})) ;; esac ;;   # "08": decimal, never octal
       "C$tab"*)
         lcur=0
         if [ "$lcount" -lt 200 ]; then
           lcount=$((lcount + 1)); lcur="$lcount"; rest="${ln#C"$tab"}"
           lrv[lcur]="${rest%%"$tab"*}"; rest="${rest#*"$tab"}"; lps[lcur]="${rest%%"$tab"*}"; ltx[lcur]="${rest#*"$tab"}"; lck[lcur]=""
-          case "${lrv[lcur]}" in ''|*[!0-9]*) lrv[lcur]=0 ;; esac
+          case "${lrv[lcur]}" in ''|*[!0-9]*) lrv[lcur]=0 ;; *) lrv[lcur]=$((10#${lrv[lcur]:0:9})) ;; esac
         fi ;;
       "K$tab"*) [ "$lcur" -gt 0 ] && lck[lcur]="${lck[lcur]}${ln#K"$tab"}$US" ;;
     esac

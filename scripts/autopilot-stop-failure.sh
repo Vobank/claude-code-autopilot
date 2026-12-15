@@ -16,7 +16,7 @@
 #     still cheap, so it is written whenever the recorder file exists or can be created).
 # Never writes anything else, never prints, always exits 0. Bash 3.2+, no external programs except date on bash < 4.2.
 LC_ALL=C
-cr=$'\r'
+cr=$'\r'; bom=$'\xef\xbb\xbf'
 input=""; IFS= read -r -d '' -n 65536 input || :   # bounded; Claude Code counts an unread stdin as a failed hook
 cat >/dev/null 2>&1 || :
 flat="${input//$'\n'/ }"
@@ -39,7 +39,7 @@ d="$root/.claude/autopilot"; flag="$d/on"
 { [ -L "$root/.claude" ] || [ -L "$d" ] || [ -L "$flag" ] || [ ! -f "$flag" ]; } && exit 0
 owner=""; i=0
 while [ "$i" -lt 16 ] && { IFS= read -r -n 256 ln || [ -n "$ln" ]; }; do
-  i=$((i + 1)); ln="${ln%"$cr"}"
+  i=$((i + 1)); ln="${ln%"$cr"}"; ln="${ln#"$bom"}"   # read as the Stop hook reads the flag (a BOM from a Windows editor)
   case "$ln" in session=*) owner="${ln#session=}"; break ;; esac
 done < "$flag"
 [ "$owner" = "$sid" ] || exit 0   # only the owner session's run (an unowned flag has no session to blame)

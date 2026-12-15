@@ -264,8 +264,8 @@ if [ "${BASH_SOURCE[0]}" = "$0" ]; then
     while IFS= read -r ln || [ -n "$ln" ]; do
       ln="${ln%"$cr"}"; case "$ln" in week_reset=*) wr="${ln#*=}"; wr="${wr%%.*}" ;; five_reset=*) fr="${ln#*=}"; fr="${fr%%.*}" ;; esac
     done < "$cdir/autopilot-usage"
-    case "$wr" in ''|*[!0-9]*) wr=0 ;; esac
-    case "$fr" in ''|*[!0-9]*) fr=0 ;; esac
+    case "$wr" in ''|*[!0-9]*) wr=0 ;; *) wr=$((10#${wr:0:12})) ;; esac   # "0176..." by hand: decimal, never octal
+    case "$fr" in ''|*[!0-9]*) fr=0 ;; *) fr=$((10#${fr:0:12})) ;; esac
   fi
   now="${EPOCHSECONDS:-}"; [ -n "$now" ] || now="$(date +%s)"
   case "${AUTOPILOT_TEST_NOW:-}" in ''|*[!0-9]*) ;; *) if [ "${AUTOPILOT_TEST:-}" = 1 ]; then now="$AUTOPILOT_TEST_NOW"; fi ;; esac
