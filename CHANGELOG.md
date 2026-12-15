@@ -10,7 +10,10 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions follo
   create/upload/edit/delete, `gh repo delete`/`archive`, and package or image publishes (`npm`, `pnpm`, `yarn`,
   `poetry`, `flit`, `uv`, `vsce publish`, also through `npx`; `cargo publish`, `twine upload`, `gem push`, `docker` and
   `podman push` (also `--push` builds and `compose push`), `dotnet nuget push`, `python -m twine`; options before the
-  verb such as `npm -w web publish` and `pnpm -r publish` count), except `--dry-run`. The skill already said "nothing irreversible", but only
+  verb such as `npm -w web publish` and `pnpm -r publish` count), and deploys (`terraform apply`/`destroy`, `kubectl
+  apply`/`delete`/`rollout restart`…, `helm install`/`upgrade`/`uninstall`, `vercel --prod`, `netlify deploy --prod`,
+  `fly deploy`, `firebase deploy`), except `--dry-run`; plans, gets, templates and preview deploys pass. Deleting the
+  run's rollback point or work (`git tag -d autopilot-start-*`, `git branch -d`/`-D autopilot/*`) is denied too. The skill already said "nothing irreversible", but only
   `git push` was checked (rules audit, #47). Reads, builds, draft PRs and text that only names such a command pass.
   It also denies a sweeping stage, `git add -A`/`--all`/`.`/`:/` and `git commit -a`: "commit only your files" was
   prose only, and such a commit takes the user's untracked or unrelated work into the run's branch. Staging by name

@@ -13,8 +13,10 @@
 # rm / Remove-Item of the project root, a folder holding it, its .git, the home folder or a drive root (see twcheck).
 # Publishing past the local repository is the user's step too (rules audit, #47; twpub): gh pr merge, gh release
 # create/upload/edit/delete, gh repo delete/archive, and a package or image publish (npm/pnpm/yarn/poetry/flit/uv/vsce
-# publish, cargo publish, twine upload, gem push, docker/podman push, dotnet nuget push), except a --dry-run. And a
-# sweeping stage: git add -A / --all / . / :/ and git commit -a (commit only the run's files, by name).
+# publish, cargo publish, twine upload, gem push, docker/podman push, dotnet nuget push) and a deploy (terraform
+# apply/destroy, kubectl apply/delete/..., helm install/upgrade, vercel --prod, netlify deploy --prod, fly/firebase
+# deploy), except a --dry-run. And a sweeping stage: git add -A / --all / . / :/ at the root and git commit -a (commit
+# only the run's files, by name); and deleting the run's start tag or an autopilot/* branch (its rollback point, work).
 # Denied, while the flag exists: a simple command (the text split on ; & && || | ( ) and newlines, PowerShell also on
 # { }; the script of bash/sh -c, powershell -Command and cmd /c is split the same way) that is rm, unlink, rmdir, rd,
 # del, erase, ri, Remove-Item (any argument), mv (its sources), move, mi, Move-Item, Rename-Item, ren, rni (the source),
@@ -158,13 +160,13 @@ if [ "$pkdeny" = 1 ]; then
 fi
 # tw: the text may hold a tripwire command (git push/reset/checkout/restore/clean, or rm/Remove-Item with a recursive
 # option); recm: it names a record folder. Both on the heredoc-stripped text (heredoc bodies are data).
-tw=0; recm=0; re='(^|[^a-z0-9_.-])git([^a-z0-9_-]|$)'; t='(push|reset|checkout|restore|clean|add|commit)'
+tw=0; recm=0; re='(^|[^a-z0-9_.-])git([^a-z0-9_-]|$)'; t='(push|reset|checkout|restore|clean|add|commit|branch|tag|update-ref)'
 if [[ $lcmd =~ $re ]] && [[ $lcmd =~ $t ]]; then tw=1; else
   re='(^|[^a-z0-9_.-])(rm|ri|remove-item|del|erase|rd|rmdir)([^a-z0-9_-]|$)'; t='[[:space:]]-[a-z-]*r'
   [[ $lcmd =~ $re ]] && [[ $lcmd =~ $t ]] && tw=1
 fi
-re='(^|[^a-z0-9_.-])(gh|npx|pnpx|bunx|bun|python|python3|py|npm|pnpm|yarn|cargo|poetry|flit|uv|vsce|twine|gem|docker|podman|dotnet)([^a-z0-9_-]|$)'
-t='(merge|release|repo|publish|upload|push)'
+re='(^|[^a-z0-9_.-])(terraform|tofu|kubectl|helm|vercel|netlify|fly|flyctl|firebase|gh|npx|pnpx|bunx|bun|python|python3|py|npm|pnpm|yarn|cargo|poetry|flit|uv|vsce|twine|gem|docker|podman|dotnet)([^a-z0-9_-]|$)'
+t='(merge|release|repo|publish|upload|push|apply|destroy|delete|create|replace|patch|scale|rollout|install|upgrade|uninstall|rollback|deploy|prod)'
 [ "$tw" = 1 ] || { [[ $lcmd =~ $re ]] && [[ $lcmd =~ $t ]] && tw=1; }
 case "$lcmd" in *autopilot-stopreq*|*autopilot-pace-override*) recm=1 ;; esac
 t=""
@@ -372,7 +374,7 @@ psv='^\$[A-Za-z_][A-Za-z0-9_:]*([-+*/]?=)?(.*)$'; pseq='^[-+*/]?=$'   # a PowerS
 cdre='(^|[[:space:]])(cd|chdir|pushd|popd|sl|set-location|push-location|pop-location)([[:space:]]|$)'
 resub="\\\$\\(\\([^()]*\\)\\)|\\\$\\([^()]*\\)|[!@+*?]\\([^()]*\\)"   # $(( )), $( ), extglob !( ) @( ) +( ) *( ) ?( )
 rebt="${bt}[^${bt}]*$bt"; renet='::([A-Za-z]+)\('; sep='[|&;()]'; brc='[{}]'; dl='$_'
-twre='(^|[^A-Za-z0-9_.-])(git|rm|ri|remove-item|del|erase|rd|rmdir|gh|npx|pnpx|bunx|bun|python|python3|py|npm|pnpm|yarn|cargo|poetry|flit|uv|vsce|twine|gem|docker|podman|dotnet)([^A-Za-z0-9_-]|$)'
+twre='(^|[^A-Za-z0-9_.-])(git|rm|ri|remove-item|del|erase|rd|rmdir|terraform|tofu|kubectl|helm|vercel|netlify|fly|flyctl|firebase|gh|npx|pnpx|bunx|bun|python|python3|py|npm|pnpm|yarn|cargo|poetry|flit|uv|vsce|twine|gem|docker|podman|dotnet)([^A-Za-z0-9_-]|$)'
 recpart() {   # recpart <mode>: the record folders in this simple command (W, RT), see the note at recword
   local w x s vb="" mut=0 i
   local -a rw=()
@@ -419,6 +421,7 @@ twforce="Autopilot tripwire: a force or deleting push (--force, -f, --force-with
 twgitm="Autopilot tripwire: this throws away uncommitted work, yours and the user's (git reset --hard, checkout or restore of the whole tree, git clean -f). Use git stash (git stash pop brings it back), or revert one file: git restore <file> or git checkout -- <file>; for untracked files run git clean -n and remove the named paths."
 twpubm="Autopilot tripwire: this publishes or merges beyond the local repository (a PR merge, a release, a package or image upload), and nothing is published while a run is on. It is the user's step: list it in the log under 'Waiting for you' (what and where) and go on locally. A --dry-run is allowed."
 twaddm="Autopilot tripwire: this stages every change in the tree (git add -A / --all / . / :/, git commit -a), and that sweeps in files that are not this run's: the user's untracked or unrelated work. Stage what you changed by name (git add <paths>), then commit."
+twrefm="Autopilot tripwire: the run's start tag (autopilot-start-*) is its rollback point and its autopilot/* branch holds its work; neither is yours to delete. If one should go, list it under 'Waiting for you' for the user."
 twrmm="Autopilot tripwire: this recursive removal would delete the project root (or a folder holding it), its .git, the home folder or a drive root. Remove only what you mean by name (build output, node_modules, a scratch or temp folder); to undo changes use git stash or git restore <file>."
 twroot() {   # twroot <path>: it names the project root, a folder holding it, or (x/*, *, .*) the contents of one
   local t="$1" i
@@ -449,7 +452,7 @@ twdel() {   # twdel <word>: removing it recursively takes the root (or above), t
   return 0
 }
 twpub() {   # twpub: W[j] is gh, a package tool or a Python running one; which words decide depends on the tool
-  local k=$((j + 1)) a w1="" w2="" v="${v%.cmd}" pubw=0 pushw=0 pw=""
+  local k=$((j + 1)) a w1="" w2="" v="${v%.cmd}" pubw=0 pushw=0 prodw=0 pw=""
   v="${v%.ps1}"
   case "$v" in
     npx|pnpx|bunx)   # npx vsce publish: the tool is the first word that is not an option (@scope/tool@1 is tool)
@@ -464,9 +467,11 @@ twpub() {   # twpub: W[j] is gh, a package tool or a Python running one; which w
     case "$a" in
       --dry-run) return 0 ;;
       --push|--push=true) pushw=1 ;;
-      -n) [ "$v" = gh ] || return 0 ;;
+      --prod|--production|--prod=true) prodw=1 ;;
+      --dry-run=*|--dry-run) return 0 ;;
       -*) case "$v:$a" in   # options that take a value, where the value could be read as the verb
             gh:-R|gh:--repo|cargo:--manifest-path|cargo:--registry|twine:-r|twine:--repository|twine:--repository-url) k=$((k + 1)) ;;
+            kubectl:-n|kubectl:--namespace|kubectl:--context|kubectl:-f|kubectl:--filename|helm:-n|helm:--namespace|terraform:-chdir|fly:-a|flyctl:-a|fly:--app|flyctl:--app|firebase:--project) k=$((k + 1)) ;;
           esac ;;
       *) if [ -z "$w1" ]; then w1="$a"; elif [ -z "$w2" ]; then w2="$a"; fi
          if [ "$a" = publish ]; then   # npm -w web run publish runs a script; view/info read about the package
@@ -483,6 +488,13 @@ twpub() {   # twpub: W[j] is gh, a package tool or a Python running one; which w
       [ "$pubw" = 1 ] || return 0 ;;
     docker|podman)   # docker push, docker image push, docker compose push, docker buildx build --push
       [ "$pushw" = 1 ] || return 0 ;;
+    # deploys: they change a live system (P3 of the rules audit); plans, diffs, gets and --dry-run pass
+    terraform|tofu) case "$w1" in apply|destroy|import|taint|untaint) ;; state) case "$w2" in rm|mv|push|replace-provider) ;; *) return 0 ;; esac ;; *) return 0 ;; esac ;;
+    kubectl) case "$w1" in apply|delete|create|replace|patch|scale|edit|annotate|label|drain|cordon|set) ;; rollout) case "$w2" in restart|undo|resume) ;; *) return 0 ;; esac ;; *) return 0 ;; esac ;;
+    helm) case "$w1" in install|upgrade|uninstall|delete|rollback) ;; *) return 0 ;; esac ;;
+    vercel) [ "$prodw" = 1 ] || [ "$w1" = promote ] || return 0 ;;   # a preview deploy is not production
+    netlify) [ "$w1" = deploy ] && [ "$prodw" = 1 ] || return 0 ;;
+    fly|flyctl|firebase) [ "$w1" = deploy ] || return 0 ;;
     *) case "$v:$w1:$w2" in
          gh:pr:merge|gh:release:create|gh:release:upload|gh:release:edit|gh:release:delete|gh:repo:delete|gh:repo:archive) ;;
          cargo:publish:*|twine:upload:*|gem:push:*|dotnet:nuget:push) ;;
@@ -498,7 +510,26 @@ twgit() {   # twgit: W[j] is git
     unq "${W[k]}"; k=$((k + 1))
     case "$U" in -C|-c|--git-dir|--work-tree|--namespace|--super-prefix|--config-env|--exec-path) k=$((k + 1)) ;; -*) ;; *) sub="$U"; break ;; esac
   done
-  case "$sub" in push|reset|checkout|restore|clean|add|commit) ;; *) return 0 ;; esac
+  case "$sub" in
+    branch|tag|update-ref)   # deleting the run's rollback point or branches (rules audit #47, S16)
+      local del=0 w
+      while [ "$k" -lt "$n" ]; do
+        unq "${W[k]}"; w="$U"; k=$((k + 1))
+        case "$sub:$w" in
+          branch:-d|branch:-D|branch:--delete|tag:-d|tag:--delete|update-ref:-d) del=1 ;;
+          branch:-[a-zA-Z]*[dD]*) case "$w" in --*) ;; *) del=1 ;; esac ;;
+          *:-*) ;;
+          *) [ "$del" = 1 ] || continue
+             case "$sub:$w" in
+               branch:autopilot/*|branch:refs/heads/autopilot/*|tag:autopilot-start-*|tag:refs/tags/autopilot-start-*|update-ref:refs/tags/autopilot-start-*|update-ref:refs/heads/autopilot/*)
+                 gdeny "$twrefm" tripwire-git ;;
+             esac ;;
+        esac
+      done
+      return 0 ;;
+    push|reset|checkout|restore|clean|add|commit) ;;
+    *) return 0 ;;
+  esac
   while [ "$k" -lt "$n" ]; do
     unq "${W[k]}"; a="$U"; k=$((k + 1))
     if [ "$eo" = 0 ]; then
@@ -699,7 +730,7 @@ check() {   # check <text> <mode: b bash, p PowerShell, c cmd> <depth>: every si
     if [ "$tw" = 1 ]; then   # the tripwire (issue #32)
       case "$v" in
         git) twgit ;;
-        gh|npx|pnpx|bunx|npm|npm.cmd|pnpm|pnpm.cmd|yarn|yarn.cmd|bun|cargo|poetry|flit|uv|vsce|twine|gem|docker|podman|dotnet|python|python3|py) twpub ;;
+        terraform|tofu|kubectl|helm|vercel|netlify|fly|flyctl|firebase|gh|npx|pnpx|bunx|npm|npm.cmd|pnpm|pnpm.cmd|yarn|yarn.cmd|bun|cargo|poetry|flit|uv|vsce|twine|gem|docker|podman|dotnet|python|python3|py) twpub ;;
         rm) [ "$2" = c ] || twrm "$ps" ;;
         ri|remove-item|del|erase|rd|rmdir) [ "$2" = p ] && twrm 1 ;;
       esac

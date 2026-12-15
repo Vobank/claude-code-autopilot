@@ -6046,6 +6046,16 @@ o="$(gall allow Bash 'git add src/a.py tests/t.py' 'git add -u' 'git add -u .' '
 o="$(GCWD="$gpm/sub" gall allow Bash 'git add .' 'git add -A .')$(GCWD="$gpm/sub" gall deny Bash 'git add :/')"
 [ -z "$o" ] && ok "tripwire: git add . / -A . from a sub-folder stages that folder only (allowed); :/ is still the whole tree" || bad "tripwire add sub-folder" "wrong:$o"
 case "$(grun Bash 'git add -A')" in *"by name"*) ok "tripwire: the sweeping-add deny says to stage by name" ;; *) bad "tripwire add reason" "$(grun Bash 'git add -A')" ;; esac
+# deploys (rules audit #47, P3): a live system changes; plans, gets, templates, previews and dry runs pass
+o="$(gall deny Bash 'terraform apply -auto-approve' 'terraform -chdir=infra apply' 'terraform destroy' 'kubectl apply -f k8s/' 'kubectl -n prod delete pod x' \
+  'kubectl rollout restart deploy/x' 'helm upgrade --install x ./chart' 'helm -n prod uninstall x' 'vercel --prod' 'vercel deploy --prod' 'netlify deploy --prod' 'fly deploy' 'firebase deploy --only hosting')"
+o="$o$(gall allow Bash 'terraform plan' 'terraform init' 'kubectl get pods' 'kubectl -n prod get pods' 'kubectl apply --dry-run=client -f x' 'kubectl rollout status deploy/x' \
+  'helm template x ./chart' 'vercel' 'netlify deploy' 'firebase emulators:start' 'npm install -g vercel')"
+[ -z "$o" ] && ok "tripwire: deploys (terraform apply/destroy, kubectl apply/delete, helm upgrade, vercel/netlify --prod, fly/firebase deploy) are denied; plans, gets and previews pass" || bad "tripwire deploy" "wrong:$o"
+# the run's rollback point and branches (rules audit #47, S16)
+o="$(gall deny Bash 'git tag -d autopilot-start-20261215-0823' 'git branch -D autopilot/20261215-0823' 'git branch -d autopilot/x' 'git branch --delete --force autopilot/x' 'git update-ref -d refs/tags/autopilot-start-1')"
+o="$o$(gall allow Bash 'git branch -D lane/x' 'git branch -d feat/y' 'git tag -d v1.0' 'git branch -a' 'git branch autopilot/new' 'git tag autopilot-start-x' 'git branch -vv')"
+[ -z "$o" ] && ok "tripwire: deleting the run's start tag or an autopilot/* branch is denied; other branches and tags, listing and creating pass" || bad "tripwire run refs" "wrong:$o"
 case "$(grun Bash 'gh pr merge 1')" in *"Waiting for you"*) ok "tripwire: the publish deny says it is the user's step (Waiting for you)" ;; *) bad "tripwire publish reason" "$(grun Bash 'gh pr merge 1')" ;; esac
 rm -f "$gp/.claude/autopilot/on"
 o="$(gall allow Bash 'git push --force' 'git reset --hard' 'rm -rf .' 'git clean -fdx' 'git checkout .')$(gall allow PowerShell 'Remove-Item -Recurse -Force .')"
