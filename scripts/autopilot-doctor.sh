@@ -196,8 +196,14 @@ for f in "$loc" "$prj" "$usr"; do
   if jget "$F" /statusLine/command; then slsrc="$f"; slcmd="$R"; break; fi
 done
 slok=0
+# Without Python the start cannot edit settings, so "enable autopilot" cannot set the status line either.
+slfixhow="say \"enable autopilot\" (start step 5 sets it)"
+slpy=""; for c in python3 python py; do pa=""; [ "$c" = py ] && pa="-3"; command -v "$c" >/dev/null 2>&1 || continue
+  # shellcheck disable=SC2086
+  "$c" $pa -I -c 'import sys; sys.exit(0 if sys.version_info[0] == 3 else 1)' >/dev/null 2>&1 && { slpy=1; break; }; done
+[ -n "$slpy" ] || slfixhow="install Python 3 (the start cannot edit settings without it)"
 if [ -z "$slsrc" ]; then
-  fail "no status line is configured: nothing writes the subscription-limit data the hook enforces" "say \"enable autopilot\" (start step 5 sets it), or set statusLine to {\"type\": \"command\", \"command\": \"bash \\\"$cfgdir/hooks/autopilot-statusline.sh\\\"\"} in $usr"
+  fail "no status line is configured: nothing writes the subscription-limit data the hook enforces" "$slfixhow, or set statusLine to {\"type\": \"command\", \"command\": \"bash \\\"$cfgdir/hooks/autopilot-statusline.sh\\\"\"} in $usr"
 else
   case "$slcmd" in
     *autopilot-statusline*)
@@ -307,9 +313,42 @@ if [ -d "$cfgdir/autopilot-untrusted" ] && [ ! -L "$cfgdir/autopilot-untrusted" 
 fi
 [ -e "$root/.claude/autopilot.on" ] && warn "a v1 flag .claude/autopilot.on is left over" "the next \"enable autopilot\" migrates it; or delete it"
 
+# --- Python 3 (needed by the start for the settings edits: status line + block cap; without it no limit data) --------------
+# A Windows Store stub fails when run, so each candidate is probed like the start script does. With no Python and no limit
+# data at all the limits are unenforced: a problem. With limit data already there (set up by hand) it is a warning.
+pyok=""
+for c in python3 python py; do
+  pa=""; [ "$c" = py ] && pa="-3"   # the Windows launcher needs -3 to pick Python 3
+  command -v "$c" >/dev/null 2>&1 || continue
+  # shellcheck disable=SC2086
+  "$c" $pa -I -c 'import json, sys; sys.exit(0 if sys.version_info[0] == 3 else 1)' >/dev/null 2>&1 && { pyok="$c"; [ -z "$pa" ] || pyok="$c $pa"; break; }
+done
+if [ -n "$pyok" ]; then ok "python 3 found ($pyok): autopilot's start can register the status line and set the block cap"
+else
+  pyfix="install Python 3.9+ from python.org (Windows: also turn off the Microsoft Store python alias if it shadows it), or brew/apt install python3; then run /autopilot:doctor again (or edit settings by hand, see the start's tell lines)"
+  # Decide from what is registered, as the start does: status line ours (slok) or limit data under 30 min old = the limits
+  # still work; block cap set (capsrc) = no short run. Both = nothing to report beyond this ok line.
+  hf=0; [ -n "$(find "$cfgdir/autopilot-usage" -maxdepth 0 -mmin -30 2>/dev/null)" ] && hf=1
+  nopy="no working Python 3: autopilot's start cannot edit settings, and the run receipt is skipped"
+  if { [ "$slok" = 1 ] || [ "$hf" = 1 ]; } && [ -n "$capsrc" ]; then
+    ok "$nopy; the status line and block cap are already set, so nothing needs editing"
+  elif [ "$slok" = 1 ] || [ "$hf" = 1 ]; then
+    warn "$nopy; the status line is registered or limit data is arriving (the limits work), but the block cap is not set (a run may end after about 8 rounds)" "fix: $pyfix"
+  else
+    capsmsg=""; [ -n "$capsrc" ] || capsmsg=" and the block cap is not raised (a run may end after about 8 rounds)"
+    fail "no working Python 3 and the status line is not registered (no fresh limit data): the subscription limits (five_hour_limit, weekly_limit) are NOT enforced${capsmsg}" "$pyfix"
+  fi
+fi
+
 # --- autopilot.conf -------------------------------------------------------------------------------------------------
 stale=30; isov=branch; signv=auto; deliverv=local   # isov: the isolation the hook applies; signv: sign= as the start script reads it; deliverv: deliver= (pr or local)
 conf="$cfgdir/autopilot.conf"
+# hooknum <value> -> HN: the number the Stop hook reads from a value (autopilot-stop.sh: n="${raw%%[.,]*}"; n="${n//[!0-9]/}",
+# then digits(): at most 12 digits, leading zeros dropped); empty = no number, the default applies. "70%", "07 0", "-5", "7x" -> 70, 70, 5, 7.
+hooknum() {
+  HN="${1%%[.,]*}"; HN="${HN//[!0-9]/}"; HN="${HN:0:12}"
+  if [ -n "$HN" ]; then HN="${HN#"${HN%%[!0]*}"}"; HN="${HN:-0}"; fi
+}
 # confcheck <label>: checks settings lines on stdin (autopilot.conf, or the keys autopilot takes from the family
 # profile) and reports each problem with that label; sets stale and isov as the hook will read them.
 confcheck() {
@@ -326,18 +365,14 @@ confcheck() {
     seen="$seen$k "
     case "$k" in
       five_hour_limit|weekly_limit|idle_limit|stale_minutes)
-        case "$v" in
-          ''|*[!0-9]*)
-            n="${v%%[.,]*}"; rest="${v#"$n"}"; frac="${rest#?}"
-            if [[ $n =~ $redigits ]] && [ -n "$rest" ] && [[ $frac =~ $refrac ]]; then   # "85.5" / "85,5"
-              warn "$lbl $lw $i: $k=$v is read as $((10#$n))" "write a whole number"
-              [ "$k" = stale_minutes ] && stale=$((10#$n))
-            else
-              def=70; [ "$k" = idle_limit ] && def=3; [ "$k" = stale_minutes ] && def=30
-              fail "$lbl $lw $i: $k=\"$v\" is not a number, so the default ($def) is used" "write a whole number, e.g. $k=$def (0 disables the rule)"
-            fi ;;
-          *) [ "$k" = stale_minutes ] && stale=$((10#${v:0:9})) ;;
-        esac ;;
+        hooknum "$v"   # the hook's own rule: integer part before ./, , every non-digit dropped, leading zeros dropped
+        if [ -z "$HN" ]; then
+          def=70; [ "$k" = idle_limit ] && def=3; [ "$k" = stale_minutes ] && def=30
+          fail "$lbl $lw $i: $k=\"$v\" is not a number, so the default ($def) is used" "write a whole number, e.g. $k=$def (0 disables the rule)"
+        else
+          [ "$HN" = "$v" ] || warn "$lbl $lw $i: $k=$v is read as $HN$([ "$HN" = 0 ] && [ "$k" != stale_minutes ] && echo " (0 turns the rule off)")" "write a whole number"
+          [ "$k" = stale_minutes ] && stale=$((10#${HN:0:9}))
+        fi ;;
       weekly_free_days)
         w="${v//,/ }"
         case "$w" in
@@ -363,6 +398,11 @@ confcheck() {
         lc="$(printf '%s' "$v" | tr 'A-Z' 'a-z')"
         case "$lc" in pause|off) ;;
           *) warn "$lbl $lw $i: five_hour_action=$v is neither pause nor off, so off is used" "five_hour_action=off (the default) switches autopilot off at the 5-hour threshold; pause keeps it on and waits for the window reset" ;;
+        esac ;;
+      pace)   # the Stop hook's rule: off or 0 switches pacing off, any other value counts as on (ADR 0006)
+        lc="$(printf '%s' "${v//[[:space:]]/}" | tr 'A-Z' 'a-z')"
+        case "$lc" in on|off|0) ;;
+          *) warn "$lbl $lw $i: pace=$v is neither on nor off, so on is used" "pace=on (the default) spreads usage over the 5-hour window and the week (a note when ahead of pace, a pause when far ahead); pace=off switches pacing off" ;;
         esac ;;
       taint)   # read as the taint guard and autopilot-deliver.sh read it: every space dropped ("o n" is on)
         lc="$(printf '%s' "${v//[[:space:]]/}" | tr 'A-Z' 'a-z')"
@@ -392,12 +432,11 @@ confcheck() {
           *) warn "$lbl $lw $i: flight_recorder=$v is neither 0 nor 1" "flight_recorder=1 (the default) records one line per stop in .claude/autopilot/flight.jsonl for tools/replay.py; 0 switches it off" ;;
         esac ;;
       daily_budget)
-        n="${v%%[.,]*}"
-        if [[ $v =~ $redigits ]]; then :
-        elif [[ $n =~ $redigits ]] && [[ ${v#"$n"} =~ ^[.,][0-9]*$ ]]; then warn "$lbl $lw $i: daily_budget=$v is read as $((10#$n))" "write a whole number"
-        else fail "$lbl $lw $i: daily_budget=\"$v\" is not a number, so the budget is off" "write the points of the weekly limit per day, e.g. daily_budget=7 (0 = off)"; fi ;;
+        hooknum "$v"
+        if [ -z "$HN" ]; then fail "$lbl $lw $i: daily_budget=\"$v\" is not a number, so the budget is off" "write the points of the weekly limit per day, e.g. daily_budget=7 (0 = off)"
+        elif [ "$HN" != "$v" ]; then warn "$lbl $lw $i: daily_budget=$v is read as $HN" "write a whole number"; fi ;;
       block_cap_set_by_autopilot) ;;
-      *) warn "$lbl $lw $i: unknown key \"$k\" is ignored (a typo?)" "known keys: five_hour_limit weekly_limit weekly_free_days idle_limit stale_minutes lang isolation flight_recorder daily_budget five_hour_action schedule taint lanes sign deliver denial_breaker loop_nudge" ;;
+      *) warn "$lbl $lw $i: unknown key \"$k\" is ignored (a typo?)" "known keys: five_hour_limit weekly_limit weekly_free_days idle_limit stale_minutes lang isolation flight_recorder daily_budget five_hour_action schedule taint lanes sign pace deliver denial_breaker loop_nudge" ;;
     esac
   done
   if [ -n "$sched" ]; then
@@ -424,7 +463,7 @@ confcat() {   # confcat [config folder, default $cfgdir] [autopilot.conf path, d
   local cd="${1:-$cfgdir}" ln k val h t sec=0 last="" ki=-1 ind=0 have=" " size=0 out="" cr=$'\r' bom=$'\xef\xbb\xbf' nl=$'\n'
   local f="${2:-$cd/autopilot.conf}" v="$cd/vobank.conf" limits=0 LC_ALL=C
   local up=ABCDEFGHIJKLMNOPQRSTUVWXYZ lo=abcdefghijklmnopqrstuvwxyz
-  local known=" five_hour_limit weekly_limit weekly_free_days idle_limit stale_minutes lang isolation flight_recorder daily_budget five_hour_action schedule taint lanes sign deliver loop_nudge "
+  local known=" five_hour_limit weekly_limit weekly_free_days idle_limit stale_minutes lang isolation flight_recorder daily_budget five_hour_action schedule taint lanes sign pace deliver loop_nudge "
   if [ -f "$f" ]; then
     while IFS= read -r ln || [ -n "$ln" ]; do
       [ "${3:-}" = only ] || printf '%s\n' "$ln"
@@ -550,6 +589,14 @@ if [ "$foreign" = 0 ] && [ -f "$flag" ] && [ ! -L "$flag" ]; then
       idle="paused by the 5-hour limit until $(hhmm $((10#$pa))) (it resumes by itself after the window resets)"
     fi
   fi
+  # ... or paused for pacing (ADR 0006: .pace = "<resume> <cause> ...", the resume still ahead and at most 5 hours away)
+  pf="$d/.pace"
+  if [ -z "$idle" ] && [ "$fmode" != task ] && [ -f "$pf" ] && [ ! -L "$pf" ]; then
+    pa=""; read -r pa _ < "$pf" 2>/dev/null || :
+    if [[ $pa =~ $reep ]] && [ $((10#$pa)) -gt "$now" ] && [ $((10#$pa)) -le $((now + 18000)) ]; then
+      idle="paused for pacing until $(hhmm $((10#$pa))) (it resumes by itself)"
+    fi
+  fi
   tlib="${BASH_SOURCE[0]%/*}/autopilot-task-lib.sh"
   if [ "$fmode" = task ] && [ -f "$tlib" ]; then
     # shellcheck source=autopilot-task-lib.sh
@@ -599,6 +646,119 @@ if [ "$foreign" = 0 ] && [ -f "$flag" ] && [ ! -L "$flag" ]; then
   fi
 fi
 
+# --- pacing (docs/adr/0006-pace-usage-over-windows.md): how the Stop hook would judge the usage now ------------------
+# >>> pacewin
+# Pacing (docs/adr/0006-pace-usage-over-windows.md): how far one window's usage runs ahead of an even spend that reaches the
+# pacing budget at the reset. Integer arithmetic, builtins only (no fork); reads $now.
+# pacewin <five|week> <used, tenths of a point> <reset epoch> <cap %, 0 = none> <1 = crossing the cap ends the run>
+#         <relax span s before the reset, 0 = none> [<latest resume epoch, 0 = none: the deadline>]
+# -> PW_LV   0 = not judged (window unknown, in the floor at its start, or in the relax span), 1 = on pace, 2 = ahead,
+#            3 = far ahead (a pause of 10 min or more)
+#    PW_L / PW_EL  the window's length and elapsed seconds; PW_B10  the pacing budget in tenths of a point
+#    PW_LEAD seconds ahead of the clock; PW_RES  the resume epoch (levels 2-3 when far ahead by the lead, else 0);
+#    PW_CAP=1  the resume epoch was capped (by the reset, the deadline or now + 5 h): not yet back on pace then
+pacewin() {
+  local L=18000 tol=600 flo=900 U="$2" R="$3" C="$4" rx="$6" left el b a res
+  if [ "$1" = week ]; then L=604800; tol=3600; flo=28800; fi
+  PW_LV=0; PW_L=$L; PW_EL=0; PW_B10=1000; PW_LEAD=0; PW_RES=0; PW_CAP=0
+  left=$((R - now))
+  { [ "$left" -gt 0 ] && [ "$left" -le $((L + tol)) ]; } || return 0   # a reset in the past or too far ahead: no window
+  [ "$rx" -gt 0 ] && [ "$left" -le "$rx" ] && return 0                   # relaxation near the reset
+  el=$((L - left)); [ "$el" -lt 0 ] && el=0; PW_EL=$el
+  [ "$el" -ge "$flo" ] || return 0                                       # the floor: noise at the start of a window
+  if [ "$C" -le 0 ]; then b=1000; elif [ "$5" = 1 ]; then b=$((C * 50 / 6)); else b=$((C * 10)); fi   # 5/6: see the ADR
+  [ "$b" -gt 0 ] || b=1
+  PW_B10=$b; PW_LEAD=$((U * L / b - el)); a=$((L / 10))
+  if [ "$PW_LEAD" -le "$a" ]; then PW_LV=1; return 0; fi
+  PW_LV=2
+  [ "$PW_LEAD" -gt $((L / 5)) ] || return 0
+  res=$((now + PW_LEAD - a))                                             # back on pace if spending stops
+  [ "$res" -le $((R - rx)) ] || res=$((R - rx))
+  [ "${7:-0}" -gt 0 ] && [ "$res" -gt "$7" ] && res="$7"
+  [ "$res" -le $((now + 18000)) ] || res=$((now + 18000))                # a long pause is taken in chunks of 5 h at most
+  [ "$res" = $((now + PW_LEAD - a)) ] || PW_CAP=1
+  PW_RES=$res
+  [ $((res - now)) -lt 600 ] || PW_LV=3                                  # a pause under 10 min is not worth a turn
+  return 0
+}
+# <<< pacewin
+phm() { date -d "@$1" +%H:%M 2>/dev/null || date -r "$1" +%H:%M 2>/dev/null; }
+# the settings as the hook reads them (the first value of a key wins; the schedule's caps through --show)
+pacev=on; p5l=70; pwl=70; pfa=off; pdb=0; pfree=" 7 "; pseen=" "; pexp=0
+while IFS= read -r ln || [ -n "$ln" ]; do
+  ln="${ln#"$bom"}"; ln="${ln%"$cr"}"; ln="${ln%%#*}"; case "$ln" in *=*) ;; *) continue ;; esac
+  k="${ln%%=*}"; k="${k//[[:space:]]/}"; v="${ln#*=}"; [ "$k" = schedule ] && continue
+  case "$pseen" in *" $k "*) continue ;; esac
+  pseen="$pseen$k "; hooknum "$v"
+  case "$k" in
+    pace)             case "${v//[[:space:]]/}" in [Oo][Ff][Ff]|0) pacev=off ;; esac ;;
+    five_hour_limit)  [ -n "$HN" ] && p5l="${HN:0:9}" ;;
+    weekly_limit)     [ -n "$HN" ] && pwl="${HN:0:9}" ;;
+    five_hour_action) case "${v//[[:space:]]/}" in [Pp][Aa][Uu][Ss][Ee]) pfa=pause ;; esac ;;
+    daily_budget)     [ -n "$HN" ] && pdb="${HN:0:9}" ;;
+    weekly_free_days) v="${v//,/ }"; v="${v//[[:space:]]/ }"; case "$v" in *[!0-9\ ]*) ;; *) pfree=" $v " ;; esac ;;
+  esac
+done < <(confcat "$cfgdir" "$conf")
+pnop=""; slib="${BASH_SOURCE[0]%/*}/autopilot-schedule.sh"
+if [ "$pacev" = on ] && [ -f "$slib" ] && pshow="$(bash "$slib" --show "$conf" 2>/dev/null)"; then
+  while IFS= read -r ln; do
+    case "$ln" in five_limit=*) hooknum "${ln#*=}"; [ -n "$HN" ] && p5l="$HN" ;; week_limit=*) hooknum "${ln#*=}"; [ -n "$HN" ] && pwl="$HN" ;;
+      pace=off) pnop=1 ;; week_explicit=1) pexp=1 ;; esac
+  done <<< "$pshow"
+fi
+# pct <percent as written> -> R: tenths of a point ("" when it is no percentage)
+ptenths() { R=""; local re='^([0-9]{1,3})(\.([0-9]))?[0-9]*$'; [[ $1 =~ $re ]] && R=$((10#${BASH_REMATCH[1]} * 10 + 10#${BASH_REMATCH[3]:-0})); }
+if [ "$pacev" = off ]; then ok "pacing: off (pace=off)"
+elif [ -n "$pnop" ]; then ok "pacing: off for now (a schedule rule with nopace, burn or only matches)"
+else
+  pfp=""; pfr=0; pwp=""; pwr=0; pupd=""
+  if [ -f "$u" ] && [ ! -L "$u" ]; then
+    while IFS= read -r ln || [ -n "$ln" ]; do
+      ln="${ln%"$cr"}"; v="${ln#*=}"; v="${v//[[:space:]]/}"
+      case "$ln" in five_pct=*) pfp="$v" ;; week_pct=*) pwp="$v" ;; five_reset=*) hooknum "$v"; pfr="${HN:-0}" ;; week_reset=*) hooknum "$v"; pwr="${HN:-0}" ;; updated=*) hooknum "$v"; pupd="$HN" ;; esac
+    done < "$u"
+  fi
+  if [ -z "$pupd" ] || [ $((now - pupd)) -gt 900 ] || [ $((pupd - now)) -gt 300 ]; then ok "pacing waits for fresh limit data"
+  else
+    pline=""; pl=("not judged (start of the window, near its reset, or no window)" "on pace" "ahead" "far ahead")
+    ptenths "$pfp"
+    if [ -n "$R" ]; then
+      pe=0; prx=1800; if [ "$p5l" -gt 0 ] && [ "$pfa" = off ]; then pe=1; prx=0; fi
+      pacewin five "$R" "$pfr" "$p5l" "$pe" "$prx"
+      pline="5-hour $((R / 10))% at $((PW_EL * 100 / PW_L))% of the window (budget $((PW_B10 / 10))%): ${pl[$PW_LV]}"
+    fi
+    ptenths "$pwp"
+    if [ -n "$R" ]; then
+      pwhy=""
+      [ "$pdb" -gt 0 ] && pwhy="daily_budget=$pdb paces it"
+      [ -f "$d/unlocked" ] && [ ! -L "$d/unlocked" ] && pwhy="unlocked"
+      if [ -z "$pwhy" ] && [ "$pexp" = 0 ]; then case "$pfree" in *" $(date +%u) "*) pwhy="a free day" ;; esac; fi
+      if [ -n "$pwhy" ]; then pline="${pline:+$pline; }week: not paced ($pwhy)"
+      else
+        pe=0; prx=86400; [ "$pwl" -gt 0 ] && pe=1; [ "$pexp" = 1 ] && prx=0
+        pacewin week "$R" "$pwr" "$pwl" "$pe" "$prx"
+        pline="${pline:+$pline; }week $((R / 10))% at $((PW_EL * 100 / PW_L))% (budget $((PW_B10 / 10))%): ${pl[$PW_LV]}"
+      fi
+    fi
+    ok "pacing: on — ${pline:-no usable figures in $u}"
+  fi
+fi
+# a pace-paused run, and the user's word lifting pacing (the owner session's record, written by the prompt hook)
+pf="$d/.pace"
+if [ "$foreign" = 0 ] && [ -f "$pf" ] && [ ! -L "$pf" ]; then
+  pa=""; read -r pa _ < "$pf" 2>/dev/null || :; hooknum "$pa"
+  [ -n "$HN" ] && [ "$HN" -gt "$now" ] && [ "$HN" -le $((now + 18000)) ] && ok "paused for pacing until $(phm "$HN") (resumes by itself)"
+fi
+if [ -n "${owner:-}" ]; then
+  po="$cfgdir/autopilot-pace-override/$owner"
+  if [ -f "$po" ] && [ ! -L "$po" ] && [ ! -L "${po%/*}" ]; then
+    pw_=""; pu_=""; while IFS= read -r -n 64 ln || [ -n "$ln" ]; do ln="${ln%"$cr"}"; case "$ln" in window=*) pw_="${ln#window=}" ;; until=*) hooknum "${ln#until=}"; pu_="$HN" ;; esac; done < "$po"
+    if [ -n "$pu_" ] && [ "$pu_" -gt "$now" ]; then
+      case "$pw_" in five) ok "pacing lifted by your word for the 5-hour window until $(phm "$pu_")" ;; week) ok "pacing lifted by your word for the week (both windows) until $(phm "$pu_")" ;; esac
+    fi
+  fi
+fi
+
 # --- log size: the log is read again on every round, so each extra kilobyte is paid for over and over --------------
 if [ "$foreign" = 0 ] && [ -f "$log" ] && [ ! -L "$log" ]; then
   lb="$(wc -c < "$log" 2>/dev/null | tr -dc '0-9')"
@@ -614,7 +774,7 @@ q() {   # q <s> -> stdout: s single-quoted for a POSIX shell (' becomes '\''), f
     case "$s" in *"$a"*) r="$r${s%%"$a"*}$a\\$a$a"; s="${s#*"$a"}" ;; *) printf '%s' "$a$r$s$a"; return ;; esac
   done
 }
-# --- begin wtvalid (identical in autopilot-stop.sh, autopilot-report.sh, autopilot-doctor.sh, autopilot-worktree.sh; tests/run.sh compares them) ---
+# --- begin wtvalid (identical in autopilot-stop.sh, autopilot-report.sh, autopilot-doctor.sh, autopilot-worktree.sh, autopilot-session-start.sh; tests/run.sh compares them) ---
 gitdirof() {   # gitdirof <checkout> -> R: the git directory its .git names ("" when there is none we trust)
   R=""; local g="$1/.git" ln=""
   if [ -d "$g" ] && [ ! -L "$g" ]; then R="$g"; return 0; fi
@@ -679,7 +839,7 @@ wtrestore() {
   elif [ "$stale" = 1 ] && [ -n "$t" ] && [ "$(git_ rev-parse -q --verify "refs/heads/$b" 2>/dev/null)" = "$(git_ rev-parse -q --verify "refs/tags/$t^{commit}" 2>/dev/null)" ]; then restore=1; fi
 }
 # --- end wtrestore ---
-# --- begin runid (identical in autopilot-stop.sh, autopilot-report.sh, autopilot-doctor.sh; tests/run.sh compares them) ---
+# --- begin runid (identical in autopilot-stop.sh, autopilot-report.sh, autopilot-doctor.sh, autopilot-session-start.sh; tests/run.sh compares them) ---
 # runid <state folder>: which run the worktree record belongs to. The run's identity is <state folder>/run — tag=<its
 # autopilot-start-* tag> and mode=branch|worktree, frozen when the run started (written before the flag by the skill, in
 # worktree mode by autopilot-worktree.sh) and kept while it continues. autopilot.conf is global and can change mid-run,
@@ -923,14 +1083,21 @@ if [ "$family" = 1 ]; then
     ok "v1 hook registered in settings ($v1): the standalone install (no plugin to double it)"
   fi
 
-  # 3. Python >= 3.9 (remote, fresh-web, arms). A Windows Store stub fails when run, so each candidate is probed.
-  pyv=""
+  # 3. Python >= 3.9 (remote, fresh-web, arms; autopilot's start itself works with any Python 3, see the check above).
+  #    A Windows Store stub fails when run, so each candidate is probed.
+  pyv=""; pyany=""
   for c in python3 python py; do
     command -v "$c" >/dev/null 2>&1 || continue
-    v="$("$c" -I -c 'import sys; print("%d.%d" % sys.version_info[:2]) if sys.version_info >= (3, 9) else sys.exit(1)' 2>/dev/null)" && [ -n "$v" ] && { pyv="$v ($c)"; break; }
+    a=""; [ "$c" = py ] && a="-3"
+    # shellcheck disable=SC2086
+    v="$("$c" $a -I -c 'import sys; print("%d.%d" % sys.version_info[:2]); sys.exit(0 if sys.version_info >= (3, 9) else 1)' 2>/dev/null)"; rc=$?
+    case "$v" in 3.*) ;; *) continue ;; esac
+    [ -n "$pyany" ] || pyany="$v ($c${a:+ $a})"
+    [ "$rc" = 0 ] && { pyv="$v ($c${a:+ $a})"; break; }
   done
   if [ -n "$pyv" ]; then ok "python $pyv (3.9 or newer, for remote, fresh-web and arms)"
-  else warn "no Python 3.9 or newer found: remote, fresh-web and arms need it" "fix: install Python 3.9+ from python.org (Windows: also turn off the Microsoft Store python alias if it shadows it), or brew/apt install python3"; fi
+  elif [ -n "$pyany" ]; then warn "python $pyany is older than 3.9: remote, fresh-web and arms need 3.9 or newer (autopilot's start itself works with it)" "fix: install Python 3.9+ from python.org, or brew/apt install python3"
+  else warn "no Python 3 found: remote, fresh-web and arms need Python 3.9 or newer (the start's own Python check is reported above)" "fix: install Python 3.9+ from python.org (Windows: also turn off the Microsoft Store python alias if it shadows it), or brew/apt install python3"; fi
 
   # 4. a local Chrome or Edge for fresh-web's JavaScript rendering
   br=""
@@ -1004,7 +1171,7 @@ if [ "$family" = 1 ]; then
       case "$sec" in
         fresh-web) pfw="$pfw${pfw:+, }$k"; case " allow_private robots flag_injection browser searxng_url " in *" $k "*) fwweak="$fwweak${fwweak:+, }$k" ;; esac ;;
         arms) par="$par${par:+, }$k"; case "$armsafe" in *" $k "*) ;; *) armweak="$armweak${armweak:+, }$k" ;; esac ;;
-        autopilot) case " five_hour_limit weekly_limit weekly_free_days idle_limit stale_minutes lang isolation flight_recorder daily_budget five_hour_action schedule taint lanes sign deliver loop_nudge " in
+        autopilot) case " five_hour_limit weekly_limit weekly_free_days idle_limit stale_minutes lang isolation flight_recorder daily_budget five_hour_action schedule taint lanes sign pace deliver loop_nudge " in
             *" ${k//-/_} "*) ;; *) punk="$punk${punk:+, }$k" ;; esac ;;   # listed below from what autopilot actually takes
       esac
     done < "$vb"
@@ -1016,7 +1183,7 @@ if [ "$family" = 1 ]; then
     [ -z "$psecret" ] || warn "family profile has keys that look like secrets ($psecret): the products never take them" "fix: keep API keys and tokens in the environment, and delete them from $vb"
     [ -z "$fwweak" ] || warn "family profile sets fresh-web keys that can weaken safety: $fwweak" "check you want them: fresh-web takes them only from a file no other user can write (POSIX)"
     [ -z "$armweak" ] || warn "family profile sets arms keys that can weaken host safety: $armweak" "check you want them: arms takes them only from a file no other user can write (POSIX), and host control still needs Allow"
-    [ -z "$punk" ] || warn "family profile [autopilot] has unknown keys: $punk (a typo? autopilot ignores them)" "known keys: five_hour_limit weekly_limit weekly_free_days idle_limit stale_minutes lang isolation flight_recorder daily_budget five_hour_action schedule taint lanes sign deliver loop_nudge"
+    [ -z "$punk" ] || warn "family profile [autopilot] has unknown keys: $punk (a typo? autopilot ignores them)" "known keys: five_hour_limit weekly_limit weekly_free_days idle_limit stale_minutes lang isolation flight_recorder daily_budget five_hour_action schedule taint lanes sign pace deliver loop_nudge"
     pap=""; while IFS= read -r ln; do [ -n "$ln" ] && pap="$pap${pap:+, }${ln%%=*}"; done <<< "$pkeys"
     [ -z "$pap" ] || warn "family profile sets autopilot keys: $pap (autopilot.conf wins for every key it sets; on Linux/macOS only from a file no other user can write)" "check you want them: they can change limits and guards (see $cfgdir/autopilot.conf for what wins)"
     [ -z "$pother" ] || warn "family profile has sections no product reads: $pother" "fix: use [autopilot], [fresh-web], [arms]"

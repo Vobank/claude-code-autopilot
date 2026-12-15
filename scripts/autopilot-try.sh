@@ -59,10 +59,12 @@ parse_helper() {   # parse_helper <name> <helper output>
 }
 
 # --- python 3.9+ (fresh-web, arms, remote and the plugin detection need it; a Windows Store stub fails when run) -----
-py=""
+py=""; pya=""
 for c in python3 python py; do
   command -v "$c" >/dev/null 2>&1 || continue
-  "$c" -I -c 'import sys; sys.exit(0 if sys.version_info >= (3, 9) else 1)' >/dev/null 2>&1 && { py="$c"; break; }
+  a=""; [ "$c" = py ] && a="-3"   # the Windows launcher needs -3 to pick Python 3
+  # shellcheck disable=SC2086
+  "$c" $a -I -c 'import sys; sys.exit(0 if sys.version_info >= (3, 9) else 1)' >/dev/null 2>&1 && { py="$c"; pya="$a"; break; }
 done
 tmo="$(command -v timeout 2>/dev/null)"
 [ -z "$tmo" ] || "$tmo" --version >/dev/null 2>&1 || tmo=""   # coreutils only: Windows' timeout.exe is a pause command
@@ -103,7 +105,7 @@ if [ -z "$py" ]; then
   order="$order python"
 else
   secs 30; dl="$R"
-  found="$(${tmo:+"$tmo" -k 2 "$((dl + 5))"} "$py" -I "$helper" discover 2>/dev/null </dev/null)"
+  found="$(${tmo:+"$tmo" -k 2 "$((dl + 5))"} "$py" ${pya:-} -I "$helper" discover 2>/dev/null </dev/null)"
   while IFS="$tab" read -r n p dis; do
     p="${p%"$cr"}"; dis="${dis%"$cr"}"
     [ -n "$n" ] || continue
@@ -115,13 +117,13 @@ else
     case "${AUTOPILOT_TRY_MAX_STEP:-}" in ''|*[!0-9]*) ;; *) m="$AUTOPILOT_TRY_MAX_STEP" ;; esac   # test hook: shorter step limit
     secs "$m"
     if [ "$R" -le 0 ]; then setres "$1" fail "skipped: the 120 s limit of the whole check was used up" "rerun $(basename "$0") for this plugin alone later"; return; fi
-    out="$(${tmo:+"$tmo" -k 2 "$((R + 6))"} "$py" -I "$helper" mcp "$1" "$2" "$R" $4 2>/dev/null </dev/null)"
+    out="$(${tmo:+"$tmo" -k 2 "$((R + 6))"} "$py" ${pya:-} -I "$helper" mcp "$1" "$2" "$R" $4 2>/dev/null </dev/null)"
     parse_helper "$1" "$out"; nowms; eval "ms_${1//-/_}=\$((R - s))"
   }
   if [ -n "$fw" ]; then mcp_run fresh-web "$fw" 45; elif [ -z "${st_fresh_web:-}" ]; then setres fresh-web absent "not installed" "claude plugin install fresh-web@vobank (optional: current web search)"; fi
   if [ -n "$ar" ]; then mcp_run arms "$ar" 30 "$([ "$host" = 1 ] && echo --host-screenshot)"; elif [ -z "${st_arms:-}" ]; then setres arms absent "not installed" "claude plugin install arms@vobank (optional: screenshots, mouse, keyboard)"; fi
-  if [ -n "$pn" ]; then out="$("$py" -I "$helper" files panel "$pn" 2>/dev/null </dev/null)"; parse_helper panel "$out"; elif [ -z "${st_panel:-}" ]; then setres panel absent "not installed" "claude plugin install autopilot-panel@vobank (optional: live panel)"; fi
-  if [ -n "$rm_" ]; then out="$("$py" -I "$helper" files remote "$rm_" 2>/dev/null </dev/null)"; parse_helper remote "$out"; elif [ -z "${st_remote:-}" ]; then setres remote absent "not installed" "claude plugin install autopilot-remote@vobank (optional: phone app)"; fi
+  if [ -n "$pn" ]; then out="$("$py" ${pya:-} -I "$helper" files panel "$pn" 2>/dev/null </dev/null)"; parse_helper panel "$out"; elif [ -z "${st_panel:-}" ]; then setres panel absent "not installed" "claude plugin install autopilot-panel@vobank (optional: live panel)"; fi
+  if [ -n "$rm_" ]; then out="$("$py" ${pya:-} -I "$helper" files remote "$rm_" 2>/dev/null </dev/null)"; parse_helper remote "$out"; elif [ -z "${st_remote:-}" ]; then setres remote absent "not installed" "claude plugin install autopilot-remote@vobank (optional: phone app)"; fi
 fi
 nowms; total_ms=$((R - t0))
 

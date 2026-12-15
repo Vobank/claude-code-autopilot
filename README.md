@@ -38,7 +38,7 @@ Autopilot is on. To pause: Esc, then "stop". To switch off: "turn off autopilot"
 - **Plans before it builds.** Architecture and a written bar of checkable criteria first, then verified vertical slices.
 - **Proves its work.** Your quality gates on every change, an independent reviewer, and a receipt of what was actually run.
 - **Keeps your code safe.** Its own branch with a rollback tag, local commits only, never a push, unless you opt in with `deliver=pr`: then it pushes only that branch and opens a draft pull request for you to review. A signing key that asks for a passphrase or a touch does not stall it: with `sign=auto` (the default) the run's commits are then made unsigned, your git config untouched, and it tells you how to sign them when you merge. Every start first checks that its safety guards work.
-- **Respects your limits.** Stops at the 5-hour and weekly thresholds you set (70% by default; the weekly one is off on Sundays by default and in the last 24 hours before the weekly reset), or at a figure you name for one run.
+- **Respects your limits.** Stops at the 5-hour and weekly thresholds you set (70% by default; the weekly one is off on Sundays by default and in the last 24 hours before the weekly reset), or at a figure you name for one run; it also paces its usage so that a window is not used up long before it resets (saying "use it all" lifts that for the current window).
 
 ## Install
 
@@ -55,7 +55,7 @@ available ([install.sh / install.ps1](https://github.com/Vobank/claude-code-auto
 After your first `enable autopilot`, run `/autopilot:doctor`: it checks that the limit data and the Stop hook are set up and names a fix for each problem. A warning that there is no limit data yet is normal until the status line has run once.
 
 **Requirements:** Claude Code with plugin support, bash (on Windows: [Git for Windows](https://git-scm.com/download/win)),
-git for the rollback point, and a claude.ai Pro or Max login for the limit rules. Windows, Linux and macOS. The main
+git for the rollback point, Python 3 (the start uses it to register the status line that records your limits and to set the block cap; without it the limits are not enforced), and a claude.ai Pro or Max login for the limit rules. Windows, Linux and macOS. The main
 session runs on Opus (Sonnet and Haiku work, less well); it does not start on Fable or Mythos — switch with `/model opus`.
 
 **Upgrading from 2.2.x:** the first start in a project you ran before is refused once. Autopilot sets the old state aside
@@ -77,6 +77,11 @@ Follow a run from your phone with the [phone app](remote/README.md), or next to 
 
 Allow routine commands or switch the permission mode (Shift+Tab), or autopilot waits for your approvals. Long runs
 use a lot of tokens: the limit rules exist for that. To remove it: [Uninstall](docs/guide.md#uninstall).
+
+## FAQ
+
+**What does it do when a test keeps failing?**
+It tries a different approach and reverts whatever did not help. After 3 failed attempts it records the item under "Stuck" with the reason and moves on to other work. It never weakens or deletes a test or a quality gate to get green. Stuck items appear in the log and in the final report. If it makes no progress for several stops in a row (`idle_limit`, default 3), the Stop hook switches autopilot off.
 
 ## Documentation
 

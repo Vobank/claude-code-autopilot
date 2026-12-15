@@ -472,6 +472,115 @@ new_case; rm -f "$A/on"; SID=sq2; mkdir -p "$H/.claude/autopilot-stopreq"; print
 intent 'Enable autopilot'
 [ ! -e "$(SREQ)" ] && ok "a new start clears an old stop request" || bad "stopreq after start" "still there"
 rm -f "$(PEND)"
+# Exact and loose records (review: with any record switching off by itself, ordinary instructions to autopilot ended
+# the run): only an exact switch-off writes kind=exact and ends the run at the next stop without the model's stop file;
+# a loose match writes kind=loose and only permits the model's own stop file.
+want_kind() {   # want_kind <name> <exact|loose> <prompt>
+  rm -f "$(SREQ)"; intent "$3"
+  if grep -qx "kind=$2" "$(SREQ)" 2>/dev/null; then ok "$1"; else bad "$1" "record: $(cat "$(SREQ)" 2>/dev/null || printf none)"; fi
+  rm -f "$(SREQ)" "$(PEND)"
+}
+new_case; SID=sk1; printf 'session=sk1\n' > "$A/on"
+for pr in 'turn off autopilot' 'Turn off autopilot, thanks' 'выключи автопилот' 'Пожалуйста, выключи автопилот' '/autopilot:stop' \
+          '<command-message>autopilot:stop</command-message>\n<command-name>/autopilot:stop</command-name>' '/autopilot stop' \
+          '/autopilot off, please' '/autopilot стоп' '/autopilot выключи' '/autopilot:autopilot stop'; do
+  want_kind "exact stop «${pr}»: kind=exact" exact "$pr"
+done
+for pr in "autopilot: don't stop until all tests pass" 'autopilot, stop asking me questions and just work' 'make autopilot stop when tests pass' \
+          'autopilot: end each step with a commit' 'I want you to stop autopilot' '/autopilot stop asking me questions' '/autopilot pause'; do
+  want_kind "loose stop «${pr}»: kind=loose" loose "$pr"
+done
+# end to end, the owner session: the prompt hook, then the Stop hook
+for pr in "autopilot: don't stop until all tests pass" 'autopilot, stop asking me questions and just work' 'make autopilot stop when tests pass' \
+          'autopilot: end each step with a commit'; do
+  new_case; SID=sk2; printf 'session=sk2\n' > "$A/on"; intent "$pr"; hook
+  expect "«${pr}» alone does not switch autopilot off" continue "$ON"
+done
+for pr in 'turn off autopilot' 'выключи автопилот' '/autopilot:stop' '<command-message>autopilot:stop</command-message>\n<command-name>/autopilot:stop</command-name>'; do
+  new_case; SID=sk3; printf 'session=sk3\n' > "$A/on"; intent "$pr"; hook
+  expect "«${pr}» switches autopilot off with no stop file from the model" off "Stop was requested"
+done
+new_case; SID=sk4; printf 'session=sk4\n' > "$A/on"; intent 'make autopilot stop when tests pass'; : > "$A/stop"; hook
+expect "a loose stop request plus the model's own stop file still stops" off "Stop was requested"
+new_case; SID=sk5; printf 'session=sk5\n' > "$A/on"; intent 'make autopilot stop when tests pass'; hook; hook
+expect "a loose stop request stays usable at later stops (the model may still decide to stop)" continue "$ON"
+[ -f "$(SREQ)" ] && ok "...and the loose record is kept" || bad "loose record kept" "gone"
+rm -f "$(SREQ)" "$(PEND)"
+
+# Review 35, M1: a scheduler fire (a "source" field: CronCreate, /loop, a scheduled wake-up) is never the user's stop or
+# pause, whatever its text: no record of either kind, no pause marker, and the run stays on at the next stop.
+srcint() { IOUT="$(SRC_PROMPT "$1" | HOME="$H" CLAUDE_PROJECT_DIR="$P" "$SH" "$INTENT" 2>>"$ERR")"; ICODE=$?; }
+new_case; SID=sc1; printf 'session=sc1\n' > "$A/on"
+for pr in 'turn off autopilot' '/autopilot stop' '/autopilot:stop' '/autopilot:autopilot off' 'выключи автопилот' 'Autopilot, stop.' \
+          'I want you to stop autopilot' 'вимкни автопілот' '<command-message>autopilot:stop</command-message>\n<command-name>/autopilot:stop</command-name>'; do
+  rm -f "$(SREQ)"; srcint "$pr"
+  [ "$ICODE" = 0 ] && [ ! -e "$(SREQ)" ] && ok "scheduler fire «${pr}»: no stop record" || bad "scheduler stop «${pr}»" "record: $(cat "$(SREQ)" 2>/dev/null)"
+done
+for pr in 'stop' 'Стоп!' 'pause' 'pause autopilot' 'хватит'; do
+  rm -f "$A/paused-user"; srcint "$pr"
+  [ ! -e "$A/paused-user" ] && case "$IOUT" in *"bare stop word"*|*PAUSE*) false ;; *) true ;; esac \
+    && ok "scheduler fire «${pr}»: no pause and no pause message" || bad "scheduler pause «${pr}»" "marker or message: $IOUT"
+done
+new_case; SID=sc2; printf 'session=sc2\n' > "$A/on"; srcint 'turn off autopilot'; hook
+expect "a scheduled «turn off autopilot» does not switch the run off" continue "$ON"
+rm -f "$(SREQ)" "$(PEND)"
+# M2 (b): an exact stop is recorded only for a run of this session (or an unowned flag); another session's run gets a
+# loose record (its model may write the panel's stop=1); with no run on, nothing is recorded, so nothing outlives it
+new_case; rm -f "$A/on"; SID=sn1
+for pr in 'turn off autopilot' '/autopilot stop' '/autopilot:stop' 'выключи автопилот' 'Autopilot, stop.' \
+          '<command-message>autopilot:stop</command-message>\n<command-name>/autopilot:stop</command-name>' 'Schalte den Autopilot aus'; do
+  want_nostop "no run on: «${pr}» records nothing" "$pr"
+done
+new_case; printf 'session=someone-else\n' > "$A/on"; SID=sn2
+want_kind "another session's run: «turn off autopilot» is only loose here" loose 'turn off autopilot'
+want_kind "another session's run: «/autopilot:stop» is only loose here" loose '/autopilot:stop'
+# M2 (c): a message that OPENS with a negated stop clause takes the stop back, whatever follows; one that only starts
+# with "don't stop <something else>" does not
+new_case; SID=sn3; printf 'session=sn3\n' > "$A/on"
+for pr in "wait, don't stop, finish the parser first" "Don't turn off autopilot yet - finish the parser" 'no, do not stop. Fix the build first' \
+          "Hold on, don't switch it off, one more test" 'не выключай, сначала допиши парсер' 'Подожди, не выключай - сначала тесты' \
+          'Не останавливайся, допиши парсер' 'нет, не выключай автопилот, ещё рано'; do
+  rm -f "$(SREQ)"; intent 'turn off autopilot'; intent "$pr"
+  [ ! -e "$(SREQ)" ] && ok "«${pr}» after an exact stop takes it back" || bad "take-back «${pr}»" "record left"
+done
+for pr in "Don't stop the dev server, just switch off" 'не останавливай сервер, только выключись'; do
+  rm -f "$(SREQ)"; intent 'turn off autopilot'; intent "$pr"
+  [ -f "$(SREQ)" ] && ok "«${pr}» after a stop is no take-back" || bad "no take-back «${pr}»" "record gone"
+done
+rm -f "$(SREQ)" "$(PEND)"
+# m3: a hyphen continues a word: «стоп-кран» is a goal like "stop-motion", not a stop
+new_case; rm -f "$A/on"; SID=sh1
+want_hit    "/autopilot стоп-кран is a goal (start)" '/autopilot стоп-кран'
+want_hit    "/autopilot stop-motion is a goal (start)" '/autopilot stop-motion'
+new_case; SID=sh2; printf 'session=sh2\n' > "$A/on"
+want_nostop "/autopilot стоп-кран records no stop" '/autopilot стоп-кран'
+want_nostop "/autopilot СТОП-КРАН records no stop" '/autopilot СТОП-КРАН'
+want_nostop "/autopilot stop-motion records no stop" '/autopilot stop-motion'
+want_kind   "/autopilot стоп - still a stop" exact '/autopilot стоп'
+# m4: short polite or address words around the exact phrase keep it exact; the other README languages record a loose stop
+for pr in 'Autopilot, stop.' 'okay, turn off autopilot' 'Hey Claude, turn off autopilot' 'Ok. Turn off autopilot, please' 'autopilot: off' \
+          'Thanks, stop the autopilot now' 'Автопилот, стоп' 'автопилот: выкл'; do
+  want_kind "exact stop «${pr}»: kind=exact" exact "$pr"
+done
+for pr in "autopilot: don't stop until all tests pass" 'Hey Claude, stop autopilot asking me questions' 'okay, autopilot, stop asking me questions'; do
+  want_kind "never exact: «${pr}»" loose "$pr"
+done
+want_nostop "a question stays no stop: «Hey Claude, turn off autopilot?»" 'Hey Claude, turn off autopilot?'
+for pr in 'вимкни автопілот' 'Зупини автопілот!' 'Будь ласка, вимкни автопілот' 'Schalte den Autopilot aus' 'Autopilot ausschalten, bitte' \
+          'Stoppe den Autopilot' 'Désactive le pilote automatique' "Arrête l'autopilote" 'Apaga el piloto automático' 'Desactiva el autopilot, por favor' \
+          'Desligue o piloto automático' 'Spegni il pilota automatico' "Disattiva l'autopilota" 'Wyłącz autopilota' 'Otopilotu kapat' \
+          'オートパイロットを止めてください。' 'オートパイロットをオフにして' '오토파일럿 꺼줘' '오토파일럿 중지' '关闭自动驾驶' '停止 autopilot'; do
+  want_kind "localized stop «${pr}»: kind=loose" loose "$pr"
+done
+for pr in 'Schalte den Autopilot nicht aus' 'Spegni il pilota automatico quando i test passano' 'Wie schalte ich den Autopilot aus?' \
+          'Desactiva el piloto automático del dron' '自动驾驶怎么关闭'; do
+  want_nostop "localized, not a stop: «${pr}»" "$pr"
+done
+new_case; SID=sl9; printf 'session=sl9\n' > "$A/on"; intent 'вимкни автопілот'; hook
+expect "a localized (loose) stop alone does not switch off" continue "$ON"
+: > "$A/stop"; hook
+expect "...but it lets the model's own stop file through" off "Stop was requested"
+rm -f "$(SREQ)" "$(PEND)"
 
 # A bare stop word PAUSES (user's rule, 02.12): <project>/.claude/autopilot/paused-user, the answer ends, autopilot stays
 # on; it is not a stop request. Any other prompt lifts the pause. Only an explicit phrase naming autopilot switches off.
@@ -509,6 +618,8 @@ intent 'Another Claude session sent a message: <agent-message from="x">done</age
 [ -z "$IOUT" ] && [ -e "$(PU)" ] && ok "a subagent report is not the user: the pause stays" || bad "agent message lifted the pause" "$IOUT"
 intent '<task-notification><task-id>b1</task-id><status>completed</status></task-notification>'
 [ -z "$IOUT" ] && [ -e "$(PU)" ] && ok "a task notification is not the user: the pause stays" || bad "notification lifted the pause" "$IOUT"
+IOUT="$(SRC_PROMPT 'continue autopilot: back on pace' | HOME="$H" CLAUDE_PROJECT_DIR="$P" "$SH" "$INTENT" 2>/dev/null)"
+[ -z "$IOUT" ] && [ -e "$(PU)" ] && ok "a scheduler fire (pacing wake-up) is not the user: the pause stays" || bad "scheduler lifted the pause" "$IOUT"
 intent 'сделай ещё тест'
 case "$IOUT" in *"Pause lifted"*"continue the autopilot work"*) ok "next prompt while paused: pause lifted message" ;; *) bad "pause lifted message" "$IOUT" ;; esac
 [ ! -e "$(PU)" ] && ok "next prompt while paused: the marker is removed" || bad "pause marker" "left behind"
@@ -544,3 +655,57 @@ rm -f "$A/on" "$A/paused-user"; sl
 [ "$OUT" = "autopilot: off · 5h: 7%" ] && ok "status line: off (a log, no flag)" || bad "status line off" "$OUT"
 rm -f "$A/log.md"; sl
 [ "$OUT" = "5h: 7%" ] && ok "status line: no log, no flag: no indicator" || bad "status line none" "$OUT"
+# The user's word lifting pacing (ADR 0006): the whole message of the run's own session, never a question; the record
+# <config>/autopilot-pace-override/<session> carries that window's reset (the Stop hook side is tested with pacing)
+OVR() { printf '%s' "$H/.claude/autopilot-pace-override/$SID"; }
+povr() {   # povr <name> <prompt> <expected record without at=, "" = none> [context fragment]
+  rm -f "$(OVR)"; intent "$2"
+  if [ -z "$3" ]; then
+    if [ ! -e "$(OVR)" ]; then ok "$1"; else bad "$1" "record written: $(cat "$(OVR)")"; fi
+  elif [ "$(grep -v '^at=' "$(OVR)" 2>/dev/null | tr '\n' ' ')" = "$3" ] && grep -q '^at=[0-9]' "$(OVR)"; then
+    case "$IOUT" in *"${4:-lifted pacing}"*) ok "$1" ;; *) bad "$1" "context: $IOUT" ;; esac
+  else bad "$1" "record: '$(cat "$(OVR)" 2>/dev/null)' != '$3'"; fi
+}
+new_case; SID=po1; printf 'session=po1\n' > "$A/on"; usage 30 3600 20 400000; F5=$((NOW + 3600)); FW=$((NOW + 400000))
+povr "pacing word: 'use it all' records the 5-hour window with its reset" 'use it all' "window=five until=$F5 " "The user lifted pacing for the current 5-hour window until"
+case "$IOUT" in *"the limit thresholds still apply."*"Under five_hour_action=off the 5-hour threshold still switches autopilot OFF"*) ok "pacing word: ... the context names what still applies" ;; *) bad "pacing word context" "$IOUT" ;; esac
+[ ! -e "$(PEND)" ] && ok "pacing word: ... and it is no start command" || bad "pacing word pending" "written"
+povr "pacing word: «Выжми!»" 'Выжми!' "window=five until=$F5 "
+povr "pacing word: 'Use it all.' (any case, a full stop)" 'Use it all.' "window=five until=$F5 "
+povr "pacing word: 'no pacing'" 'no pacing' "window=five until=$F5 "
+povr "pacing word: 'use it all this week' records the week" 'use it all this week' "window=week until=$FW " "for the current week (both windows)"
+povr "pacing word: «выжми неделю» records the week" 'выжми неделю' "window=week until=$FW "
+povr "pacing word: 'weekly: burn it all'" 'weekly: burn it all' "window=week until=$FW "
+povr "pacing word: '5h: use it all' (the window word)" '5h: use it all' "window=five until=$F5 "
+povr "pacing word: 'use it all, 50 min to the reset' (the 5-hour reset is nearer)" 'use it all, 50 min to the reset' "window=five until=$F5 "
+usage 30 3600 20 1500; FW=$((NOW + 1500))
+povr "pacing word: «до сброса 20 минут — выжми» with the week resetting in 25 min selects the week" 'до сброса 20 минут — выжми' "window=week until=$FW "
+povr "pacing word: '20 min left, use it all' too" '20 min left, use it all' "window=week until=$FW "
+usage 30 3600 20 400000
+printf 'five_hour_action=pause\n' > "$H/.claude/autopilot.conf"
+povr "pacing word: under five_hour_action=pause" 'use it all' "window=five until=$F5 "
+case "$IOUT" in *"switches autopilot OFF"*) bad "pacing word pause context" "$IOUT" ;; *) ok "pacing word: ... no OFF line under five_hour_action=pause" ;; esac
+rm -f "$H/.claude/autopilot.conf"
+povr "pacing word: the user's own 14.12 phrasing (lead-in, purpose clause)" 'Хорошо, главное используй лимит до максимума, чтобы не терять время и лимит зря.' "window=five until=$F5 "
+povr "pacing word: «Используй весь лимит»" 'Используй весь лимит' "window=five until=$F5 "
+povr "pacing word: 'ok, use the full limit so we don't waste it'" "ok, use the full limit so we don't waste it" "window=five until=$F5 "
+povr "pacing word: 'max out the limit'" 'max out the limit' "window=five until=$F5 "
+for pq in 'не используй лимит до максимума' 'Хорошо, главное почини тесты, чтобы не терять время' 'используй лимит до максимума?' 'ok, use the full limit for the tests'; do
+  povr "pacing word: not the word: «${pq}»" "$pq" ""
+done
+for pq in 'use it all?' 'use it all and fix the tests' 'please check why use it all fails' 'выжми максимум из тестов' 'burn it all?!' 'stop pacing please'; do
+  povr "pacing word: not the whole message or a question: «${pq}»" "$pq" ""
+done
+rm -f "$(OVR)"; IOUT="$(SRC_PROMPT 'use it all' | HOME="$H" CLAUDE_PROJECT_DIR="$P" "$SH" "$INTENT" 2>/dev/null)"
+[ ! -e "$(OVR)" ] && [ -z "$IOUT" ] && ok "pacing word: a scheduler fire (source) records nothing" || bad "pacing word source" "$IOUT"
+povr "pacing word: a task notification records nothing" '<task-notification>use it all</task-notification>' ""
+printf 'session=other\n' > "$A/on"; povr "pacing word: another session's run: nothing" 'use it all' ""
+rm -f "$A/on"; povr "pacing word: no run on: nothing" 'use it all' ""
+printf 'session=po1\n' > "$A/on"; rm -f "$H/.claude/autopilot-usage"; povr "pacing word: no limit data: nothing recorded" 'use it all' ""
+case "$IOUT" in *"there is no limit data"*) ok "pacing word: ... and the model is told so in one line" ;; *) bad "pacing word no data" "$IOUT" ;; esac
+usage 30 -60 20 400000; povr "pacing word: a 5-hour reset in the past is unknown: nothing" 'use it all' ""
+usage 30 3600 20 400000; rm -rf "$H/.claude/autopilot-pace-override"; mkdir -p "$C/elsewhere"
+if mklink "$C/elsewhere" "$H/.claude/autopilot-pace-override"; then
+  intent 'use it all'
+  [ -z "$(ls -A "$C/elsewhere")" ] && ok "pacing word: never written into a linked folder" || bad "pacing word link" "$(ls -A "$C/elsewhere")"
+fi

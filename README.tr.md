@@ -34,7 +34,7 @@ Autopilot is on. To pause: Esc, then "stop". To switch off: "turn off autopilot"
 - **İnşa etmeden önce planlar.** Önce mimari ve kontrol edilebilir ölçütlerden oluşan yazılı bir çıta, ardından doğrulanmış dikey dilimler.
 - **İşini kanıtlar.** Her değişiklikte kalite kapılarınız, bağımsız bir gözden geçirici ve gerçekte nelerin çalıştırıldığını gösteren bir makbuz.
 - **Kodunuzu güvende tutar.** Geri alma etiketli kendi dalı, yalnızca yerel commit'ler, asla push yok; `deliver=pr` açarsanız yalnızca o dalı gönderir ve incelemeniz için taslak bir pull request açar. Parola ya da dokunuş isteyen bir imza anahtarı onu durdurmaz: `sign=auto` (varsayılan) ile çalıştırmanın commit'leri imzasız yapılır, git yapılandırmanız değişmez ve birleştirirken nasıl imzalayacağınızı söyler. Her başlangıç önce güvenlik korumalarının çalıştığını denetler.
-- **Sınırlarınıza saygı gösterir.** Belirlediğiniz 5 saatlik ve haftalık eşiklerde (varsayılan %70; haftalık eşik varsayılan olarak pazar günleri ve haftalık sıfırlamadan önceki son 24 saatte uygulanmaz) ya da bir çalıştırma için verdiğiniz değerde durur.
+- **Sınırlarınıza saygı gösterir.** Belirlediğiniz 5 saatlik ve haftalık eşiklerde (varsayılan %70; haftalık eşik varsayılan olarak pazar günleri ve haftalık sıfırlamadan önceki son 24 saatte uygulanmaz) ya da bir çalıştırma için verdiğiniz değerde durur; ayrıca bir pencere sıfırlanmasından çok önce tükenmesin diye kullanımı yayar ("use it all" mesajı bunu geçerli pencere için kaldırır).
 
 ## Kurulum
 
@@ -51,7 +51,7 @@ mevcut ([install.sh / install.ps1](https://github.com/Vobank/claude-code-autopil
 İlk `enable autopilot` komutundan sonra `/autopilot:doctor` komutunu çalıştırın: limit verilerinin ve Stop hook'unun kurulu olduğunu kontrol eder ve her sorun için bir çözüm söyler. Durum satırı bir kez çalışana kadar henüz limit verisi olmadığına dair bir uyarı normaldir.
 
 **Gereksinimler:** Eklenti desteği olan Claude Code, bash (Windows'ta: [Git for Windows](https://git-scm.com/download/win)),
-geri alma noktası için git ve sınır kuralları için claude.ai Pro veya Max girişi. Windows, Linux ve macOS. Ana oturum Opus üzerinde çalışır (Sonnet ve Haiku da çalışır, daha zayıf); Fable veya Mythos üzerinde başlamaz — `/model opus` ile geçin.
+geri alma noktası için git, Python 3 (başlatma, sınırlarınızı kaydeden durum satırını kaydetmek ve engelleme üst sınırını ayarlamak için onu kullanır; o olmadan sınırlar uygulanmaz) ve sınır kuralları için claude.ai Pro veya Max girişi. Windows, Linux ve macOS. Ana oturum Opus üzerinde çalışır (Sonnet ve Haiku da çalışır, daha zayıf); Fable veya Mythos üzerinde başlamaz — `/model opus` ile geçin.
 
 **2.2.x'ten yükseltme:** Daha önce çalıştırdığınız bir projedeki ilk başlatma bir kez reddedilir. Autopilot eski durumu kenara
 alır ve onu geri koyan tek bir komut yazdırır.
@@ -71,6 +71,11 @@ alır ve onu geri koyan tek bir komut yazdırır.
 Bir çalıştırmayı [telefon uygulaması](remote/README.md) ile telefonunuzdan ya da [panel](panel/README.md) ile sohbetin yanından izleyin.
 
 Rutin komutlara izin verin veya izin modunu değiştirin (Shift+Tab); aksi halde autopilot onaylarınızı bekler. Uzun çalışmalar çok token harcar: limit kuralları bunun için var. Kaldırmak için: [Uninstall](docs/guide.md#uninstall).
+
+## SSS
+
+**Bir test sürekli başarısız olursa ne yapar?**
+Farklı bir yaklaşım dener ve işe yaramayanı geri alır. 3 başarısız denemeden sonra maddeyi nedeniyle birlikte "Stuck" altına kaydeder ve başka işe geçer. Yeşil almak için hiçbir testi ya da kalite kapısını zayıflatmaz veya silmez. Takılan maddeler günlükte ve son raporda görünür. Art arda birkaç durmada ilerleme olmazsa (`idle_limit`, varsayılan 3), Stop kancası otomatik pilotu kapatır.
 
 ## Belgeler
 

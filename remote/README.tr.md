@@ -29,8 +29,7 @@ Android uygulamasını ([Releases](https://github.com/Vobank/claude-code-autopil
 
 ## Güvenlik
 
-Her istek, ağ üzerinden hiç geçmeyen bir belirteçle imzalanır; bu yüzden tekrar oynatılamaz veya değiştirilemez. Yerel
-ağda trafiğin kendisi şifrelenmez; evden uzaktayken Tailscale kullanın. Ayrıntılar: [docs/security.md](docs/security.md).
+Sunucu düz HTTP konuşur (TLS yok) ve varsayılan olarak tüm ağ arayüzlerinde (`0.0.0.0`) dinler; yani aynı ağdaki herkes ona ulaşabilir. Her istek, yalnızca bilgisayarınızda gösterilen (QR kodu) ve ağ üzerinden asla gönderilmeyen bir belirteçle imzalanır; bu yüzden ağdaki biri komut gönderemez, istekleri tekrar oynatamaz veya değiştiremez. Ancak **hiçbir şey şifrelenmez**: durum, günlük metni, canlı oturum ve talimatlarınız ağı dinleyen herkes tarafından okunabilir; telefon tarayıcısında (Android uygulamasında değil) sayfa kodunun kendisi doğrulanmaz, bu yüzden araya giren biri onu değiştirip belirteci çalabilir. Güvenli kurulumlar: güvenilir bir ev ağı veya [Tailscale](https://tailscale.com) (`tailscale serve`) ya da başka bir tünel/VPN arkasında `--local` (yalnızca 127.0.0.1). Sunucuyu asla internete açmayın. Ayrıntılar: [docs/security.md](docs/security.md).
 
 ## Belgeler
 

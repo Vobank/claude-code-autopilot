@@ -4,6 +4,235 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions follo
 
 ## [Unreleased]
 
+### Added
+
+- New, not yet measured in Arena (#44, #53): `autopilot-receipt.py failfirst` runs a new test on a temporary detached
+  checkout of the base (expects a failure), then on the current tree (expects a pass) and records a `failfirst` receipt
+  (timeout, 1 MB output cap, worktree removed on error; "does not fail first" is a note, not a block); the quality gates
+  and the engineering playbook say a bug fix records one. A "criterion or test is wrong" outcome: decision
+  `D-n: criterion <id> looks wrong: <evidence>; parked`, the Bar marker `[parked: D-n]` (counted as parked by
+  `autopilot-verify-bar.sh`, its checks not run, `parked=` in `bar-status`), a line under "Waiting for you", and a
+  review rule: it does not block convergence only with evidence (a failing command or a quoted contradiction).
+- Lessons record their evidence (date, project, run tag, log line, commit, mentioned files) and usage (times injected,
+  applied); an approved lesson idle for 90 days is shown stale and no longer selected, one whose files changed since its
+  commit is injected marked re-check; `select` caps the injection at 10 lessons and about 2,000 characters and says how
+  many it left out. Old lesson files keep working; nothing is deleted automatically. New, not yet measured in Arena (#46).
+- Canary rounds plant two more kinds of bug, **gate-gaming** (a test or gate passes without the behaviour) and
+  **Potemkin** features (no handler, mock data, dead link), named in the sealed canary line (6th field), the score and
+  `canary.tsv`; `autopilot-canary.sh create --clean` makes a clean-copy round whose blocker/major findings are reported
+  as "clean round: N false findings" in the review packet (a clean round never counts toward convergence and uses one
+  of the 2 canary rounds). `autopilot-canary.sh snapshot` / `check` fail a review round if the reviewer changed the
+  working tree (HEAD, tracked or untracked files; `.claude/autopilot/` and ignored files excepted; with `--canary ID`
+  also the review copy). New, not yet measured in Arena (#50, #52).
+- Evidence-gated review findings: a blocker or major counts only with a runnable repro (failing command or test, or
+  exact steps with the observed output); findings without one go to a non-blocking "claimed, unproven" list,
+  out-of-scope findings to a backlog; the reviewer states each axis's evidence or "not verified". The two
+  convergence reviews get different briefs (diff and spec first; newcomer from outside the repo) and, where allowed,
+  different model tiers; a nits-only review with passing machine checks no longer raises the bar; the final summary
+  names the convergence rounds that ran without canary. Skill and agent text only. New, to be measured in Arena
+  (#38; parts of #36, #54).
+- The re-anchor hook works the same under `claude -p` (tested with `CLAUDE_CODE_ENTRYPOINT=sdk-cli`: a compact or a
+  resume re-anchors the owner session, a non-owner or a missing run stays silent) and confirms delivery: on each
+  injection it leaves `.claude/autopilot/.anchored` (time and source) and one `{"ev":"anchor","source":...}` line in
+  `flight.jsonl`, so Arena can count anchors; `.anchored` is a known state file of the start script, `tools/replay.py`
+  skips the line (#40).
+- Hook output size audit (#49): `tests/hook-sizes.sh` measures the worst case of every hook that injects text (the
+  Stop hook's continue and switch-off reasons, SessionStart, the start-intent messages; StopFailure prints nothing and
+  no hook injects the review packet) against a 9,000-character budget, under the 10,000-character per-string cap of
+  Claude Code's hooks docs (over it the model sees only a file path and the first 2,000 characters).
+- New, to be measured in Arena (#37, #39): evidence notes for the review (`scripts/autopilot-evidence.sh`, read-only;
+  a note, never a block). The **tamper note** lists what changed since the run's start tag in test files (with the
+  assertion-line count old vs new, new skip markers such as `@pytest.mark.skip`, `it.skip`, `xit(`, `t.Skip(`, and
+  removed test files), test-runner and coverage config (conftest.py, pytest.ini, the test sections of pyproject.toml,
+  setup.cfg, package.json and a Makefile, jest/vitest config…), CI files and the project's hook settings in
+  `.claude/settings*.json`; a change the log names on a `Declared test changes:` line or in a decision D-n is marked
+  as declared. The **claim check** lists Done entries (and the final message) that say "tests pass", "verified",
+  «проверено» or «тесты зелёные» when no passing gate receipt of the run (`receipt-log.jsonl`) covers their commit,
+  and gate receipts with exit 0 and no output. The review packet prints both under "Evidence notes", the Stop hook
+  names them in its reason when the model writes `converged` (accepted or not), and the strict reviewer's brief asks
+  to judge them. Line heuristics, language-agnostic, biased toward false negatives (ideas from Sion Jang's dev.to
+  article on taskattest and uehara's dev.to article "The AI said it added one line…", among others in the research
+  log).
+- A "Not verified yet" section in the run log (`Не проверено` in a Russian log): a Done entry that skipped a check (a
+  platform not run, a live path only read, a test on a stale snapshot) adds one line there with what, why not
+  checked and how to check it, and the round that verifies it deletes the line. The review packet carries the open
+  lines under their own heading (nothing when there is none), the strict reviewer starts from them, the final summary
+  names what is still unverified, and the log trim keeps the section word for word (#30; idea from Harpreet Arneja's
+  comment on Samir Eldirini's dev.to article "Replacing compaction with a handover").
+- A tripwire in the flag guard (`scripts/autopilot-flag-guard.sh`), only while a run is on: any `git push` but
+  `--dry-run` (pushing is the user's step, listed under "Waiting for you"), `git reset --hard`, `git checkout` /
+  `git restore` of the whole tree, `git clean -f` with no pathspec, and a recursive `rm` / `Remove-Item` of the
+  project root (or a folder holding it), its `.git`, the home folder or a drive root are denied with the reason and
+  the safe way. Quoted text, commit messages and heredoc bodies are data; build and temp folders are never denied.
+  New; to be measured in Arena (#32).
+- A bar ledger (`.claude/autopilot/bar-ledger`, kept by `scripts/autopilot-verify-bar.sh`): each criterion's text and
+  check commands as the run first saw them. A criterion later removed, reworded or given other checks is reported (new
+  `removed=`, `changed=`, `reworded=` lines in `bar-status`, `bar changed: N` in `--status`, a "Bar changes during
+  the run" section in the review packet, and a line in the strict reviewer's brief); raising the bar is never flagged
+  and nothing is blocked. The ledger starts again with each run's start tag (#31).
+- The installers (`install.sh`, `install.ps1`) offer `wake`, the sixth plugin of the family, in the full list (not in the
+  Recommended preset), with its description and `/wake:setup` hint in all four languages.
+- A `StopFailure` hook (`scripts/autopilot-stop-failure.sh`): a turn that ends on an API error (rate limit, server
+  error, login…) fires no Stop hook, so the run used to go quiet with no trace. Now, in the session that owns the run,
+  it leaves an `api-error` marker (the status line shows "autopilot: stalled (API error)"), adds one line to the log
+  (the phone app and the panel show it) and a flight-recorder line; the next Stop round clears the marker and tells the
+  model the previous turn was cut (#33).
+- New, to be measured in Arena: a `SessionStart` hook (`scripts/autopilot-session-start.sh`, matcher
+  `compact|resume`). After a compaction or a resume, nothing pointed the model back at the run until the next Stop
+  round. Now, only in the session that owns a live run (the Stop hook's ownership rule, read-only), it adds a short
+  context (about 2 000 bytes at most, usually under 1 000): the goal, the open bar criteria, the first open plan item,
+  the run's worktree in worktree mode, and a reminder to re-open the skill, read the log and run the quality gates
+  before new work. Silent for other sources and sessions, without a flag or log, and for foreign state (a linked or
+  git-tracked `.claude/autopilot`). Plugin only (#29).
+- Pacing, on by default (`pace=on|off` in autopilot.conf; ADR 0006): the Stop hook spreads usage over the 5-hour
+  window and the week so a run no longer burns a window in two hours and then sits off. Ahead of an even spend that
+  reaches the pacing budget at the reset, the continue reason carries a "Pacing" note with economy rules (one helper
+  at a time, the cheapest model, targeted tests); far ahead, autopilot stays ON and pauses until it is back on pace
+  (`.claude/autopilot/.pace`, at most 5 h at a time, announced again once if Claude Code dropped the announcement,
+  phone messages still delivered). Never with stale limit data, in task mode, on a free day or the week's last 24 h,
+  near a reset that only pauses, with `daily_budget`, a weekly stop or an unlock (week), or under a schedule rule with
+  `nopace` (new word), `burn` or `only`; every threshold still wins (#16). The user's word lifts pacing for the
+  current window: a whole message "use it all" / «выжми» (or a close form, with an optional window word such as "this
+  week" / «неделю» and a time clause such as «до сброса 20 минут»), from the run's own session and not a question, is
+  recognised by the prompt hook, never by the model, and recorded per session in
+  `<config>/autopilot-pace-override/<session id>` with that window's reset (the flag guard denies commands that touch
+  it; a week override lifts both windows; it ends with its window). The pause names the word, the start says once that
+  pacing is on, and `/autopilot:doctor` shows the pacing level per window, a pacing pause and a lifted window.
+
+### Fixed
+
+- The pacing word was heard only as an exact short phrase, and the length check counted bytes, so a Cyrillic
+  sentence of 82 letters was "too long". A short lead-in ("ok,", «хорошо, главное») and a purpose clause (", so we
+  don't waste it", «, чтобы не терять время») around it are now accepted, with phrasings like «используй лимит до
+  максимума», «используй весь лимит», "use the full limit", "max out the limit"; the limit is 240 bytes.
+- The Stop hook's reasons could pass Claude Code's 10,000-character hook-output cap (over it the model sees only a
+  file path and the first 2,000 characters): phone messages were taken up to 12,000 characters per stop and 48,000 at a
+  switch-off, a kept switch-off reason was repeated up to 128 KB. Now phone messages go in whole up to 4,500 (6,000 at a
+  switch-off) characters, the rest waits or is reported as not delivered as before; the notes at the end of a continue
+  reason are added by rank (worktree, convergence, signing, limits, daily budget, burn, pacing, churn), whole, until the
+  next one would not fit under 9,000 characters, and the reason says how many were left out; a repeated switch-off reason
+  is cut at 9,216 characters. Typical reasons are unchanged (#49).
+- A scheduler fire (CronCreate, `/loop`, a wake-up) lifted the pause the user had asked for, autopilot's own pacing
+  wake-up included. Only the user's own prompt lifts it now.
+- The user's stop request (`<config>/autopilot-stopreq/<session>`), from review 35:
+  - A scheduler fire (CronCreate, `/loop`, a scheduled wake-up: a prompt with a `source` field) whose whole text was
+    "turn off autopilot", `/autopilot stop` or `/autopilot:stop` switched the run off. A scheduled "stop" paused it
+    and told the model the user had written a bare stop word. Such a prompt now never records a stop and never
+    pauses, as SECURITY.md promised.
+  - An exact stop record outlived its run and ended the next one at its first stop. A "turn off autopilot" said
+    after a run had ended, followed within 30 minutes by "enable autopilot again" or «включи автопилот снова», left
+    the record in place. Now a stop is recorded only while a run is on in the project: an exact one only for this
+    session's run, a loose one for another session's. The start script also deletes this session's record whenever it
+    writes a new flag, for STARTED and CONTINUED alike.
+  - A take-back that opens a longer message ("wait, don't stop, finish the parser first", «не выключай, сначала допиши
+    парсер») now withdraws the stop. Before, only a message that was entirely a take-back did.
+  - `/autopilot стоп-кран` switched off like `/autopilot стоп`. A hyphen now continues a word, as it already did for
+    "stop-motion", so the hyphenated word is read as the goal.
+  - "Autopilot, stop.", "okay, turn off autopilot" and "Hey Claude, turn off autopilot" were only loose. Up to three
+    short polite or address words around the exact phrase now keep it exact. "autopilot: don't stop until tests pass"
+    is still never exact.
+  - Common ways to say it in the other README languages («вимкни автопілот», "Schalte den Autopilot aus",
+    "Désactive le pilote automatique", "Apaga el piloto automático", "Wyłącz autopilota", "Otopilotu kapat",
+    「オートパイロットを止めて」, 「오토파일럿 꺼줘」, 「关闭自动驾驶」…) recorded nothing, so the flag guard refused the
+    model's stop file. As a whole message they now write a loose record, which lets the model stop the run.
+- The flag guard no longer denies a heredoc body or a commit message that names `autopilot-stopreq` or
+  `autopilot-pace-override`: the record folders are checked per command on the heredoc-stripped text, and only
+  commands that change something (or sit beside one) count; a real `rm -rf ~/.claude/autopilot-stopreq` is still
+  denied (review 35).
+- Stop hook, background-agent wait: Claude Code writes the transcript asynchronously, so its last lines can be
+  missing when the hook runs (#34). The hook now reads Claude Code's live task registry from the Stop input
+  (`background_tasks`: a `subagent` entry is an agent in flight) and reads the transcript only when the input has no such
+  field. On that fallback it reads the transcript once more after 0.2 s, but only in two cases. The first is a stop that
+  would switch autopilot off for spinning: an agent launched in the turn's last call may not be written yet. The second
+  is a stop it would let through for a wait: a final notice the turn already took may not be written yet, and the
+  session would then idle with nothing left to wake it. Other stops pay nothing. The unowned-flag claim also looks for
+  the flag-writing call once more when the run record names this folder.
+- Stop hook, background-agent wait (review 35, M3): a notification counts as interim only when its own `<summary>`
+  ends in "is waiting on its own background work". A phrase anywhere in the line no longer counts, so a final hand-back
+  that quoted the phrase no longer leaves its agent "running" for good. A hand-back is always final, and "was resumed
+  by the user" opens the wait again. A wait read from the transcript is now bounded (`.claude/autopilot/.bgwait`). It
+  expires after 6 stops in a row let through with no notice of any background task in between, or 2 hours after the
+  newest agent event. After that, stops count again and the reason says the wait expired. This covers an agent that
+  died with its process, such as a `--continue` session.
+- Arena on Windows: the ledger lock crashed with "Permission denied" when one run took the lock while another was
+  deleting it (Windows reports a "delete pending" file as access denied, not as existing). That is retried now like a
+  held lock; a real permission problem still stops at the lock timeout and says so.
+- Tests: every case helper takes a fresh `NOW`, not only `new_case`; a suite running over an hour aged the canary gate's
+  "resets in an hour" fixture past its reset and failed "gate five".
+- A stop right after progress (a log entry and a project change) while a background agent of the session was still
+  running was blocked: the session spent a turn, re-reading its whole context, only to say it was waiting. It is now let
+  through like a stop without progress (the agent's notice wakes the session), and the progress resets the count.
+  Headless sessions still get the foreground-wait block.
+- A pacing pause is visible: the status line shows "autopilot: pacing pause until HH:MM", and the phone server
+  reports `paused_state: "paused-pace"` with `pace_resume` (epoch) next to `paused`; the phone app shows a "pacing
+  until HH:MM" badge and a hint that a message sent meanwhile is answered at the wake-up. ADR 0006 no longer claims a
+  pause never delays a phone message: it is kept, but delivered only at the next stop (up to 5 hours).
+- The flag guard denies only writes, deletes and moves aimed at the real `autopilot-stopreq` and
+  `autopilot-pace-override` folders (`~`, `$HOME`, the real HOME or CLAUDE_CONFIG_DIR path, relative paths, variables,
+  globs, interpreters). Reading them (cat, ls, grep) and removing a folder under a clearly different absolute path,
+  such as a scratch HOME, are allowed. `autopilot-task-tokens` stays fully off limits.
+- The doctor and the start disagreed about Python: the doctor accepted `python3`, `python` and `py`, the start only
+  the first two, so on a Windows install with only the `py` launcher the start said "Python 3 is missing" while the
+  doctor said "ok". Both (and the report's receipt, `autopilot-try.sh` and the doctor's family check) now use the same
+  probe list and one test (the interpreter must be Python 3); `py` is run as `py -3` everywhere.
+- The start's no-Python message said the limits were "NOT enforced" even when the status line had been registered by
+  hand and limit data was arriving; it now says the limits still work and only names what is really missing (the
+  block cap). Without Python and without limit data it prints that one statement instead of also saying "the limit
+  rules start as soon as limit data appears".
+- The doctor's "weekly_limit=0.9 is read as 0" (and the same for the other limit keys) now says that 0 turns the rule off.
+- The process guard denied commands that only quoted a kill: a CHANGELOG line written through `cat <<EOF`, a commit
+  message naming the WMI form. Heredoc bodies are data for it now, as for the flag guard, and the WMI form counts
+  only at a command position, like the other forms.
+- `autopilot-receipt.py gate` joined a multi-argument command with spaces, losing its quoting: `-- bash -c 'bash
+  tests/run.sh'` ran an empty `bash` (exit 0, no output) and was recorded as a passing gate. Arguments are now quoted
+  one by one, and a gate that prints nothing is flagged on stderr and recorded with `bytes=0`.
+- The Stop hook's wait for a background agent ended too early: an interim notice ("waiting on its own background
+  work") counted as the agent's end, and an agent resumed through SendMessage was not waited for, so the stops of a
+  session whose agents were still working were counted as spinning. The transcript is now read in order and the last
+  event per agent decides.
+- "Turn off autopilot" / «выключи автопилот» now switches the run off at the next stop by itself; before, the Stop
+  hook waited for the model to write a stop file, so a model that kept working kept the run going. Only an exact
+  switch-off does this (the whole message is "turn off autopilot", «выключи автопилот» or a like phrase,
+  `/autopilot:stop`, `/autopilot stop|off`): its record says `kind=exact`. A loose match, an ordinary message that
+  names autopilot with an off word ("autopilot: don't stop until all tests pass", "make autopilot stop when tests
+  pass", "autopilot, stop asking me questions"), is recorded as `kind=loose` and, as before, only lets the model stop
+  the run; in an earlier build of this change each of those switched the run off. A record without `kind` (written
+  by an older prompt hook) counts as loose.
+- A pacing pause ended headless runs (`claude -p`, the Agent SDK): the hook blocked once with "PAUSES until HH:MM" and
+  let the next stop through, the process exited, and the CronCreate wake-up died with it. Headless, pacing now never
+  pauses: far ahead of pace the run gets the economy note only (no `.pace`), and an existing `.pace` does not hold.
+- Limit data stamped more than 5 minutes in the future (a clock change or a foreign file) counted as fresh forever in
+  the Stop hook; it is now reported as stale, as `/autopilot:doctor` already did.
+- The doctor without Python 3 now decides from what is registered, as the start does: a hand-set status line (or fresh
+  limit data) plus a block cap gives no FAIL; a missing block cap alone is a warning; only an unregistered status line
+  with no limit data is a FAIL. The fix text no longer reads "fix: fix:", and the status-line fix without Python no
+  longer says "enable autopilot" (which cannot edit settings without it). `doctor --family` with Python 3.0-3.8 warns
+  only for remote, fresh-web and arms (they need 3.9; the start works), and shows `py -3` instead of `py`.
+- `install.sh --uninstall` and `install.ps1 --uninstall` of `autopilot` now apply the guarded status-line rule of
+  `references/uninstall.md`: autopilot's `statusLine` is restored from `hooks/autopilot-statusline-orig.sh` or removed
+  (only when its command runs `autopilot-statusline.sh`; `CLAUDE_CONFIG_DIR` honoured; `--dry-run` only reports; without
+  Python 3 the exact steps are printed). Uninstalling `autopilot-remote` also stops the running phone server through its
+  own `--stop`. The dry run says "Would remove" for the login autostart, and that message is now translated (ru, de, uk).
+  `install/README.md` lists exactly what uninstall changes.
+- `remote/launcher/autopilot-remote` also probes `py -3`, like the start and the doctor.
+- The guides' manual uninstall step 3 restores or removes the status line only when the current command is autopilot's;
+  the `uninstall.md` one-liner says "no statusLine" when there is none.
+- Uninstall now also removes the phone server's login autostart (autopilot-remote: the Windows `HKCU\...\Run` value
+  `VobankAutopilotRemote`, the macOS LaunchAgent, the Linux systemd user unit and XDG entry), so it no longer points into the
+  deleted plugin cache. `install.sh --uninstall`, `install.ps1` and `uninstall.cmd` remove only entries that run
+  `autopilot_remote.py`; other entries are left alone and a missing entry is not an error.
+- The manual uninstall steps in the English and Russian guides now match `uninstall.md`: they turn off the autostart and
+  delete `statusLine` only when it is Autopilot's own, instead of whenever the `-orig` backup is missing.
+- Headless runs (`claude -p`, the Agent SDK) no longer end early while a background agent runs: the Stop hook blocks
+  such a stop (collect the agent in the foreground, counted toward the spin limit) instead of letting it through (#24).
+
+### Changed
+
+- `autopilot-start.sh` without a working Python 3 still starts but now says plainly that the subscription limits are not
+  enforced and the block cap is not raised (the README lists Python 3 as a requirement).
+- `autopilot-doctor.sh` checks for Python 3 (a problem when there is also no limit data) and reads the numbers in
+  `autopilot.conf` exactly as the Stop hook does (`70%`, `070`, `7 0`, empty), reporting the value the hook will use.
+
 ## [2.4.0] — 2026-12-15
 
 Safer and more transparent unattended runs: every guard is probed at the start, a dead run is detected and named with

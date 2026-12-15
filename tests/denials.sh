@@ -141,7 +141,7 @@ if git --version >/dev/null 2>&1; then
       && ok "a run start resets the counter and the marks" || bad "start reset" "$(ls -A "$DNA")" ;;
     *) bad "start with a denial counter" "$dnout" ;; esac
 else ok "start reset test skipped (no git)"; fi
-grep -q 'for f in .stamp .idle .progress .paused stop .denials .denials-trip .denials-told; do rm -f' "$REPO/scripts/autopilot-start.sh" \
+grep -q 'for f in .stamp .idle .progress .paused .pace .bgwait .anchored api-error stop .denials .denials-trip .denials-told; do rm -f' "$REPO/scripts/autopilot-start.sh" \
   && grep -q '.on.\*|.denials|.denials-trip|.denials-told) continue' "$REPO/scripts/autopilot-start.sh" \
   && grep -q '"$d/.denials" "$d/.denials-trip" "$d/.denials-told"' "$REPO/scripts/autopilot-task-start.sh" \
   && ok "a run start and a task start reset the counter and marks (and a run start does not take them for foreign state)" || bad "reset" "missing"

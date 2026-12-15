@@ -29,7 +29,12 @@ When the user asks to stop:
    run `... autopilot-lessons.sh pending` and show the user any pending lessons in the report; **never run
    `approve` or `reject` yourself**, and if the user says "approve" in chat, tell them to run the command
    themselves in their own terminal (`/autopilot:lessons` shows it) — only the user decides which lessons reach
-   other projects. If there is git — a final commit (with isolation: in the worktree).
+   other projects. Each stored lesson carries its evidence (date, project, run tag, the log line and commit it came
+   from, the files it mentions); `select` counts how often a lesson was injected, an `Applied-lesson: <id>` line
+   counts "applied", and `list` shows both. An approved lesson not selected or applied for 90 days shows as
+   STALE and is no longer selected; one whose files changed since its commit is injected marked RE-CHECK with
+   that commit. `select` prints at most 10 lessons and about 2000 characters (most applied first, then newest) and
+   says how many it left out. Nothing is deleted automatically: the user decides. If there is git — a final commit (with isolation: in the worktree).
 3. Run the bar's checks once more (plugin install: `autopilot-verify-bar.sh`, as in section 6 step 4), then
    write the review packet `.claude/autopilot/report.md` (goal, readiness and bar with verified vs. claimed, what was done, commits
    since the start tag with diff totals, tests and gates, decisions to review, what waits for the user,
@@ -51,6 +56,7 @@ When the user asks to stop:
    - what was done (the essentials, not everything);
    - readiness in percent and roughly how much is left to a finished product;
    - decisions worth reviewing;
+   - what is still unverified (the log's "Not verified yet" lines);
    - what waits for the user;
    - processes the run left running (the packet's "Processes still running" section, list only): name
      each with its stop-by-PID command; never stop them yourself unless the user asks, never by name;

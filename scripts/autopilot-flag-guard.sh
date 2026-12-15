@@ -8,6 +8,9 @@
 # writes are not guarded. An accident guard, not a security boundary: a false deny costs more than a miss.
 # Also, while the flag exists: kills by image name or pattern (taskkill /IM, pkill, killall, Stop-Process -Name or from
 # Get-Process, wmic process delete) are denied with the advice to stop one's own processes by PID (see below).
+# Also, while the flag exists, a tripwire (issue #32) for commands that destroy work or publish it: any git push (but
+# --dry-run), git reset --hard, git checkout/restore of the whole tree, git clean -f with no pathspec, and a recursive
+# rm / Remove-Item of the project root, a folder holding it, its .git, the home folder or a drive root (see twcheck).
 # Denied, while the flag exists: a simple command (the text split on ; & && || | ( ) and newlines, PowerShell also on
 # { }; the script of bash/sh -c, powershell -Command and cmd /c is split the same way) that is rm, unlink, rmdir, rd,
 # del, erase, ri, Remove-Item (any argument), mv (its sources), move, mi, Move-Item, Rename-Item, ren, rni (the source),
@@ -39,8 +42,9 @@
 # (cut back to its last whole line) is parsed; a text without ".claude" or find (with the shell outside .claude), or
 # without a removal verb, exits before any parsing. Bounded: 4000 quotes, escapes and #, 200 commands, 512 words per
 # command and 1000 paths are examined; what lies beyond is never denied.
-# Denials: each deny (keys too-long, user-records, stop-write, flag-off) is counted in .claude/autopilot/.denials by
-# autopilot-denials.sh, sourced on the deny path only; with denial_breaker=on its breaker adds one sentence to the reason.
+# Denials: each deny (keys unread, too-long, kill-by-name, user-records, stop-write, tripwire-push, tripwire-git,
+# tripwire-rm, flag-off) is counted in .claude/autopilot/.denials by autopilot-denials.sh, sourced on the deny path
+# only; with denial_breaker=on its breaker adds one sentence to the reason.
 # Compat: bash 3.2+ (macOS: read -N only behind a version check; no ${x,,}, mapfile or associative arrays), Git Bash on
 # Windows. External commands: head (bash < 4) and date (bash < 5) only.
 LC_ALL=C
@@ -119,11 +123,25 @@ t=""
 # too. Seen in the Arena (10.12.2026): a reviewer subagent ran `taskkill //F //IM python.exe` to clean up its test
 # servers and killed every Python process on the machine. Denied: taskkill with /IM, pkill, killall, Stop-Process by
 # -Name or fed from Get-Process (no -Id), wmic process ... delete/terminate. Stopping by PID stays allowed.
-lcmd="$(printf '%s' "$cmd" | tr 'A-Z' 'a-z')"
+# Heredoc bodies are data here as in the flag guard below (a CHANGELOG line written through cat <<EOF that quotes
+# `wmic process ... delete` was denied as a kill): newlines (JSON \n) to $N, each body cut, then back.
+pg="${cmd//"$bs"n/$N}"
+k=0; while [ "$k" -lt 8 ] && [[ $pg == *"$N "* ]]; do k=$((k + 1)); pg=${pg//"$N "/$N}; done
+re="(^|[^<])<<-?[[:space:]]*[$sq$dq$Q$B]?([A-Za-z_][A-Za-z0-9_]*)[$sq$dq$Q]?"; k=0
+while [ "$k" -lt 8 ] && [[ $pg =~ $re ]]; do
+  k=$((k + 1)); w="${BASH_REMATCH[0]}"; c="${BASH_REMATCH[2]}"
+  pre="${pg%%"$w"*}"; t="${pg:${#pre}+${#w}}"; pre="$pre${BASH_REMATCH[1]} "
+  l1="${t%%"$N"*}"; [ "$l1" != "$t" ] || { pg="$pre$t"; continue; }
+  t="${t:${#l1}}$N"; c2="${t%%"$N$c$N"*}"
+  if [ "$c2" != "$t" ]; then t="${t:${#c2}+${#c}+1}"; else t=""; fi
+  pg="$pre$l1$t"
+done
+pg=${pg//"$N"/"$bs"n}
+lcmd="$(printf '%s' "$pg" | tr 'A-Z' 'a-z')"; pg=""
 # at a command position: the start, or after ; & | ( ` or a JSON-escaped newline; sudo/command/exec/cmd /c may precede
 cpos='(^|[&;|(`]|\\n|cmd(\.exe)?[[:space:]]+/c)[[:space:]]*((sudo|command|exec|start)[[:space:]]+)?'
 kre="${cpos}(pkill|killall)([[:space:]]|\$)"; tre="${cpos}taskkill(\.exe)?[^&;|]*[[:space:]](/|//|-)im([[:space:]:\"']|\$)"
-wre='wmic.*process.*(delete|terminate)'
+wre="${cpos}wmic(\.exe)?[^&;|]*[[:space:]]process[^&;|]*[[:space:]](delete|terminate)"   # at a command position, as the others
 nre='(stop-process|spps|(^|[^a-z0-9_.-])kill)[^|&;]*[[:space:]]-(process)?name([[:space:]:]|$)'
 gre='(get-process|(^|[^a-z0-9_.-])(gps|ps))([^|&;]*)[|][^&;]*(stop-process|spps|(^|[^a-z0-9_.-])kill)'
 pkdeny=0
@@ -134,25 +152,65 @@ if [ "$pkdeny" = 1 ]; then
   printf '{"hookSpecificOutput":{"hookEventName":"PreToolUse","permissionDecision":"deny","permissionDecisionReason":"%s"}}\n' "Autopilot process guard: this stops processes by name or pattern, so it would also kill programs the user is running (seen: taskkill /IM python.exe killed every Python process on the machine). Stop only what you started, by its PID: kill <pid>, taskkill /T /F /PID <pid>, Stop-Process -Id <pid>.$R"
   exit 0
 fi
-# Fast path: only a command text naming .claude or running find (or a shell inside .claude) can matter; not the whole
-# input: its transcript_path names the config folder, .claude, every time
+# tw: the text may hold a tripwire command (git push/reset/checkout/restore/clean, or rm/Remove-Item with a recursive
+# option); recm: it names a record folder. Both on the heredoc-stripped text (heredoc bodies are data).
+tw=0; recm=0; re='(^|[^a-z0-9_.-])git([^a-z0-9_-]|$)'; t='(push|reset|checkout|restore|clean)'
+if [[ $lcmd =~ $re ]] && [[ $lcmd =~ $t ]]; then tw=1; else
+  re='(^|[^a-z0-9_.-])(rm|ri|remove-item|del|erase|rd|rmdir)([^a-z0-9_-]|$)'; t='[[:space:]]-[a-z-]*r'
+  [[ $lcmd =~ $re ]] && [[ $lcmd =~ $t ]] && tw=1
+fi
+case "$lcmd" in *autopilot-stopreq*|*autopilot-pace-override*) recm=1 ;; esac
+t=""
+# Fast path: only a command text naming .claude or running find (or a shell inside .claude), a tripwire command or a
+# record folder can matter; not the whole input: its transcript_path names the config folder, .claude, every time
 # (quotes removed: .clau""de and '.cla'ude are .claude to the shell)
 c="${cmd//$Q/}"; c="${c//$sq/}"
-case "$c$cwd" in *.[Cc][Ll][Aa][Uu][Dd][Ee]*|*[Ff][Ii][Nn][Dd]*) c="" ;; *) exit 0 ;; esac
+case "$c$cwd" in *.[Cc][Ll][Aa][Uu][Dd][Ee]*|*[Ff][Ii][Nn][Dd]*) ;; *) [ "$tw$recm" != 00 ] || exit 0 ;; esac
+c=""
 set -f   # no pathname expansion anywhere: words are split into arrays, never globbed
 split() { local IFS="$1"; SPL=($2); }   # split <separators> <text> -> SPL (no here-strings: slow, even stuck, in Git Bash)
 join() { local IFS=; J="${OUT[*]}"; }  # OUT -> J
 jn="${bs}n"; t="${bs}r$jn"; cmd=${cmd//"$t"/$jn}
 if [ "$ps" = 1 ]; then cmd=${cmd//"$bt$jn"/ }; else cmd=${cmd//"$B$jn"/ }; fi   # line continuations
 cmd=${cmd//"$jn"/$N}; cmd=${cmd//"${bs}r"/ }; cmd=${cmd//"${bs}t"/ }; cmd=${cmd//"$bs$sl"/$sl}; cmd=${cmd//$Q/$dq}
-# The user's own records (the prompt hook writes them: stop requests, task start tokens) are never the model's to
-# touch, and the panel's and phone app's stop=1 is never the model's to write unless the user asked to stop. A
-# tripwire against mistakes and naive instructions like the rest of this guard, not a barrier (SECURITY.md).
+# The user's own records (the prompt hook writes them: stop requests, task start tokens, the word lifting pacing) are
+# never the model's to touch, and the panel's and phone app's stop=1 is never the model's to write unless the user asked
+# to stop. A tripwire against mistakes and naive instructions like the rest of this guard, not a barrier (SECURITY.md).
 gdeny() { shopt -u nocasematch; dnote "$2"; printf '{"hookSpecificOutput":{"hookEventName":"PreToolUse","permissionDecision":"deny","permissionDecisionReason":"%s"}}\n' "$1$R"; exit 0; }   # gdeny <reason> <key>
 shopt -s nocasematch
-case "$cmd" in *autopilot-stopreq*|*autopilot-task-tokens*)
-  gdeny "Autopilot flag guard: autopilot-stopreq and autopilot-task-tokens hold the user's own stop and task requests; only the prompt hook writes them. Leave them alone." user-records ;;
-esac
+# autopilot-task-tokens: any mention is denied (the start tokens are secrets). autopilot-stopreq and autopilot-pace-override:
+# only a write, delete or move aimed at the user's real record folder is denied. Reads (cat, ls, grep) pass, and so does a
+# mutation whose every record path is absolute and clearly elsewhere (a scratch HOME under /tmp). Ambiguous = denied: a
+# relative path, ~, $VAR, a backtick, a glob, "..", an interpreter or shell (python, bash -c, eval), or any path under
+# the real $HOME/.claude or CLAUDE_CONFIG_DIR.
+recmsg="Autopilot flag guard: autopilot-stopreq, autopilot-task-tokens and autopilot-pace-override hold the user's own stop and task requests and the user's word lifting pacing; only the prompt hook writes them. Leave them alone."
+recnorm() {   # recnorm <path> -> R: lower case, / only, one slash, a drive as c:/ (also /c/ and /cygdrive/c/)
+  R="$(printf '%s' "$1" | tr 'A-Z\\' 'a-z/')"
+  while [[ $R == *//* ]]; do R="${R//\/\///}"; done
+  case "$R" in /cygdrive/[a-z]/*) R="${R#/cygdrive/}"; R="${R:0:1}:${R:1}" ;; /[a-z]/*) R="${R:1:1}:${R:2}" ;; esac
+}
+case "$cmd" in *autopilot-task-tokens*) gdeny "$recmsg" user-records ;; esac
+# autopilot-stopreq / autopilot-pace-override are checked per simple command inside check() below (recpart), on the
+# heredoc-stripped text with quotes parsed: a heredoc body or a commit message that names them is data (review 35, m2).
+# A command that changes something (a write verb, an interpreter or shell, a redirection, sed -i, find -delete/-exec)
+# has its words naming a record folder checked at once; words in the other commands count only when something in the
+# same command text changes something (echo ~/.claude/autopilot-stopreq | xargs rm -rf). git and gh are never record
+# mutations (their -m/--body text is a message). A substitution $( ) or backticks naming a folder is ambiguous.
+mre='(^|[^a-z0-9_.-])(rm|rmdir|del|erase|rd|mv|move|cp|copy|ln|tee|touch|mkdir|md|truncate|dd|install|rsync|chmod|chown|python[0-9.]*|py|node|perl|ruby|php|bash|sh|zsh|eval|exec|source|xargs|powershell|pwsh|cmd|iex|invoke-expression|start-process|remove-item|ri|set-content|sc|add-content|ac|out-file|new-item|ni|move-item|mi|copy-item|cpi|rename-item|rni|clear-content|set-item)($|[^a-z0-9_.-])'
+hh=""; cc=""
+if [ "$recm" = 1 ]; then
+  rh="${HOME:-}"; rc="${CLAUDE_CONFIG_DIR:-}"
+  if [ -n "$rh" ]; then recnorm "$rh"; hh="${R%/}/.claude/"; fi
+  if [ -n "$rc" ]; then recnorm "$rc"; cc="${R%/}/"; fi
+fi
+recword() {   # recword <word naming a record folder>: denied when ambiguous, relative, or under the real config folder
+  local rw="$1"
+  case "$rw" in *'$'*|*"$bt"*|*'*'*|*'?'*|*'~'*|*..*) gdeny "$recmsg" user-records ;; esac   # a substitution or expansion could build it
+  recnorm "$rw"
+  case "$R" in /*|[a-z]:/*) ;; *) gdeny "$recmsg" user-records ;; esac   # relative: it could resolve into the real folder
+  if [ -n "$hh" ] && [[ $R == "$hh"* ]]; then gdeny "$recmsg" user-records; fi
+  if [ -n "$cc" ] && [[ $R == "$cc"* ]]; then gdeny "$recmsg" user-records; fi
+}
 ws_="weekstop="; cmd_s="${cmd//$ws_/}"   # weekstop=1x (the run's usage stop) is not the panel's stop=1
 if [ "$ureq" != 1 ]; then
   case "$cmd_s" in *stop=1*)
@@ -166,7 +224,7 @@ fi
 shopt -u nocasematch
 shopt -s nocasematch
 re='(^|[^A-Za-z0-9_.-])(rm|unlink|rmdir|rd|del|erase|ri|remove-item|mv|move|mi|move-item|rename-item|ren|rni|find|git)([^A-Za-z0-9_-]|$)'
-[[ $cmd =~ $re ]] || exit 0
+[[ $cmd =~ $re ]] || [ "$recm" = 1 ] || exit 0
 
 scan() {   # scan <text> -> J: quoted text replaced by M<n>M (Mc<n>M when it names .claude; QS[n] holds it), comments
   local t="$1" e c st="" qa="" esc=0 pv="" i=0   # dropped. An escape (\ bash, ` PowerShell) works outside '...' only.
@@ -203,7 +261,9 @@ scan() {   # scan <text> -> J: quoted text replaced by M<n>M (Mc<n>M when it nam
 }
 qend() {   # the quoted text qa becomes a placeholder
   local k=${#QS[@]}; QS[k]="$qa"
-  if [[ $qa == *.claude* ]]; then OUT+=("${M}c$k$M"); else OUT+=("$M$k$M"); fi
+  # c: it names .claude or a record folder, or holds a tripwire verb (a bash -c script): its command is examined
+  if [[ $qa == *.claude* ]] || [[ $qa == *autopilot-stopreq* ]] || [[ $qa == *autopilot-pace-override* ]] \
+    || { [ "$tw" = 1 ] && [[ $qa =~ $twre ]]; }; then OUT+=("${M}c$k$M"); else OUT+=("$M$k$M"); fi
   qa=""; pv=_
 }
 unq() {   # unq <word> -> U: placeholders replaced by their quoted text
@@ -305,8 +365,157 @@ psv='^\$[A-Za-z_][A-Za-z0-9_:]*([-+*/]?=)?(.*)$'; pseq='^[-+*/]?=$'   # a PowerS
 cdre='(^|[[:space:]])(cd|chdir|pushd|popd|sl|set-location|push-location|pop-location)([[:space:]]|$)'
 resub="\\\$\\(\\([^()]*\\)\\)|\\\$\\([^()]*\\)|[!@+*?]\\([^()]*\\)"   # $(( )), $( ), extglob !( ) @( ) +( ) *( ) ?( )
 rebt="${bt}[^${bt}]*$bt"; renet='::([A-Za-z]+)\('; sep='[|&;()]'; brc='[{}]'; dl='$_'
+twre='(^|[^A-Za-z0-9_.-])(git|rm|ri|remove-item|del|erase|rd|rmdir)([^A-Za-z0-9_-]|$)'
+recpart() {   # recpart <mode>: the record folders in this simple command (W, RT), see the note at recword
+  local w x s vb="" mut=0 i
+  local -a rw=()
+  for w in "${RT[@]}"; do case "$w" in /dev/null|1|2|nul|'$null') ;; *) mut=1 ;; esac; done
+  for w in "${W[@]}"; do   # the verb: the first word that is no prefix, option, assignment or number
+    case "$w" in then|do|else|elif|if|while|until|'!'|'{'|'}'|time|exec|nohup|builtin|command|nice|doas|sudo|env|timeout|-*|*=*|[0-9]*) ;;
+      *) unq "$w"; vb="${U//"$B"/$sl}"; vb="${vb//"$bs"/$sl}"; vb="${vb##*/}"; case "$vb" in *.exe) vb="${vb:0:${#vb}-4}" ;; esac; break ;;
+    esac
+  done
+  case "$vb" in git|gh) return 0 ;; esac
+  x=" $vb "; [[ $x =~ $mre ]] && mut=1
+  for w in "${W[@]}"; do
+    case "$vb:$w" in sed:--in-place*|sed:-[!-]*i*|find:-delete|find:-exec|find:-execdir|find:-ok|find:-okdir) mut=1 ;; esac
+  done
+  for w in "${W[@]}" "${RT[@]}"; do
+    unq "$w"; case "$U" in *autopilot-stopreq*|*autopilot-pace-override*) ;; *) continue ;; esac
+    x="${U//"$B"/$sl}"; x="${x//"$N"/ }"
+    for s in "$dq" "$sq" ';' '|' '&' '(' ')' '<' '>' '=' ','; do x="${x//"$s"/ }"; done
+    for s in $x; do case "$s" in *autopilot-stopreq*|*autopilot-pace-override*) rw+=("$s") ;; esac; done
+  done
+  [ "${#rw[@]}" -gt 0 ] || { [ "$mut" = 0 ] || recmut=1; return 0; }
+  if [ "$mut" = 1 ]; then recmut=1; for s in "${rw[@]}"; do recword "$s"; done
+  else RECP+=("${rw[@]}"); fi
+}
+# Tripwire (issue #32; yurukusa's "108 hours unattended" reported rm -rf src/ and a push to main in unattended runs).
+# While the flag exists, each simple command (the same parse as the flag guard: quotes, comments and heredoc bodies are
+# data; ; && || | split; bash -c, powershell -Command, cmd /c scripts too; subagents pass this hook as well) is denied
+# with its reason and the safe way when it is:
+#   git push, any form, but --dry-run/-n: a run never pushes (SKILL.md: no push); pushing is the user's step
+#   git reset --hard; git checkout/restore with a whole-tree pathspec (. ./ * :/ :(top) or a path at or above the
+#   project root; restore --staged alone only unstages); git clean -f/--force with no pathspec or a whole-tree one
+#   rm with -r/-R/--recursive (with or without -f: with no terminal rm asks nothing), Remove-Item (ri, rm, del, erase,
+#   rd, rmdir in PowerShell) with -Recurse, aimed at: the project root, a folder holding it (.., /, C:\, ~ as a path
+#   above it), the contents of one of those (*, ./*, .*), the root's .git, the home folder (~, $HOME, ${HOME},
+#   $env:USERPROFILE, $env:HOME) or a drive root
+# Allowed on purpose (a false deny costs more than a miss): git push --dry-run; git reset --soft/--mixed;
+#   git checkout/restore of named paths, git checkout <branch>, git restore --staged .; git clean -n, git clean -f
+#   <named paths> (build/, a scratch folder); rm -rf of anything else: node_modules, dist, build, __pycache__,
+#   .pytest_cache, src/*, a temp or scratch path, "$TMPDIR/x" and every other variable, $( ) or glob word; rm without
+#   -r; Remove-Item with -Include/-Filter/-WhatIf; . or * when the shell's directory is elsewhere or unknown (after a
+#   cd to a variable); xargs/find -delete/eval/scripts; cmd's rd /s and del.
+twpush="Autopilot tripwire: no git push while a run is on. Pushing is the user's step: list it in the report under 'Waiting for you' (branch and remote) and keep committing locally. git push --dry-run is allowed."
+twforce="Autopilot tripwire: a force or deleting push (--force, -f, --force-with-lease, +refspec, --delete, --mirror) rewrites the remote's history, and no push happens while a run is on. Pushing is the user's step: list it in the report under 'Waiting for you'."
+twgitm="Autopilot tripwire: this throws away uncommitted work, yours and the user's (git reset --hard, checkout or restore of the whole tree, git clean -f). Use git stash (git stash pop brings it back), or revert one file: git restore <file> or git checkout -- <file>; for untracked files run git clean -n and remove the named paths."
+twrmm="Autopilot tripwire: this recursive removal would delete the project root (or a folder holding it), its .git, the home folder or a drive root. Remove only what you mean by name (build output, node_modules, a scratch or temp folder); to undo changes use git stash or git restore <file>."
+twroot() {   # twroot <path>: it names the project root, a folder holding it, or (x/*, *, .*) the contents of one
+  local t="$1" i
+  case "$t" in *'$'*|'~'*|*"$bt"*) return 1 ;; esac
+  case "$t" in '*'|'.*') t=. ;; */'*'|*/'.*') t="${t%/*}"; [ -n "$t" ] || t=/ ;; esac
+  npath "$t"
+  if [ "$na" = 0 ]; then [ -n "$cwd" ] || return 1; npath "$cwd/$t"; fi
+  [ "$nn" -le "$rn" ] || return 1
+  i=0; while [ "$i" -lt "$nn" ]; do [[ ${NC[i]} == "${RC[i]}" ]] || return 1; i=$((i + 1)); done
+  return 0
+}
+twtree() {   # twtree <pathspec>: git's whole tree (or the root, or above it)
+  local t="${1//"$B"/$sl}"; t="${t//"$bs"/$sl}"
+  case "$t" in .|./|'*'|./'*'|:/|:/.|:/'*'|':(top)'|':(top).'|':(top)*') return 0 ;; esac
+  twroot "$t"
+}
+twdel() {   # twdel <word>: removing it recursively takes the root (or above), the root's .git, or the home folder
+  local t="${1//"$B"/$sl}" i
+  t="${t//"$bs"/$sl}"
+  case "$t" in '~'|'~/'|'~/*'|'$HOME'|'$HOME/'|'$HOME/*'|'${HOME}'|'${HOME}/'|'${HOME}/*'|'$env:USERPROFILE'|'$env:USERPROFILE/'|'$env:USERPROFILE/*'|'$env:HOME'|'$env:HOME/'|'$env:HOME/*') return 0 ;; esac
+  # a drive root (C:\, D:/*) is one whatever drive the project is on (twroot below only sees the project's own drive)
+  case "$t" in [A-Za-z]:/|[A-Za-z]:/'*'|[A-Za-z]:/'.*') return 0 ;; esac
+  twroot "$t" && return 0
+  case "$t" in *'$'*|'~'*|*"$bt"*) return 1 ;; esac
+  npath "$t"; if [ "$na" = 0 ]; then [ -n "$cwd" ] || return 1; npath "$cwd/$t"; fi
+  [ "$nn" = $((rn + 1)) ] && [[ ${NC[rn]} == .git ]] || return 1
+  i=0; while [ "$i" -lt "$rn" ]; do [[ ${NC[i]} == "${RC[i]}" ]] || return 1; i=$((i + 1)); done
+  return 0
+}
+twgit() {   # twgit: W[j] is git
+  local k sub="" a force=0 dry=0 stg=0 wt=0 pos=0 whole=0 eo=0 i
+  k=$((j + 1))
+  while [ "$k" -lt "$n" ]; do   # global options, then the subcommand
+    unq "${W[k]}"; k=$((k + 1))
+    case "$U" in -C|-c|--git-dir|--work-tree|--namespace|--super-prefix|--config-env|--exec-path) k=$((k + 1)) ;; -*) ;; *) sub="$U"; break ;; esac
+  done
+  case "$sub" in push|reset|checkout|restore|clean) ;; *) return 0 ;; esac
+  while [ "$k" -lt "$n" ]; do
+    unq "${W[k]}"; a="$U"; k=$((k + 1))
+    if [ "$eo" = 0 ]; then
+      case "$sub:$a" in
+        *:--) eo=1; continue ;;
+        push:--dry-run|clean:--dry-run) dry=1; continue ;;
+        push:--force|push:--force=*|push:--force-with-lease|push:--force-with-lease=*|push:--force-if-includes|push:--mirror|push:--delete|clean:--force) force=1; continue ;;
+        push:-o|push:--push-option|push:--repo|push:--receive-pack|push:--exec|clean:--exclude|checkout:--orphan|checkout:-b|restore:--source) k=$((k + 1)); continue ;;
+        reset:--hard) gdeny "$twgitm" tripwire-git ;;
+        restore:--staged) stg=1; continue ;;
+        restore:--worktree) wt=1; continue ;;
+        *:--*) continue ;;
+        *:-?*)   # a short-option cluster (case matters here: restore -s <tree> but -S staged)
+          i=1; while [ "$i" -lt "${#a}" ]; do
+            case "$sub" in
+              push) [ "${a:i:1}" = n ] && dry=1; [ "${a:i:1}" = f ] && force=1; [ "${a:i:1}" = d ] && force=1 ;;
+              clean) [ "${a:i:1}" = n ] && dry=1; [ "${a:i:1}" = f ] && force=1; [ "${a:i:1}" = e ] && [ "$i" = $(( ${#a} - 1 )) ] && k=$((k + 1)) ;;
+              restore) [ "${a:i:1}" = S ] && stg=1; [ "${a:i:1}" = W ] && wt=1; [ "${a:i:1}" = s ] && [ "$i" = $(( ${#a} - 1 )) ] && k=$((k + 1)) ;;
+              checkout) case "${a:i:1}" in b|B) [ "$i" = $(( ${#a} - 1 )) ] && k=$((k + 1)) ;; esac ;;
+            esac
+            i=$((i + 1))
+          done
+          continue ;;
+      esac
+    fi
+    case "$sub" in push) case "$a" in +*) force=1 ;; esac ;; esac
+    pos=1; twtree "$a" && whole=1
+  done
+  case "$sub" in
+    push) [ "$dry" = 1 ] && return 0; [ "$force" = 1 ] && gdeny "$twforce" tripwire-push; gdeny "$twpush" tripwire-push ;;
+    checkout) [ "$whole" = 1 ] && gdeny "$twgitm" tripwire-git ;;
+    restore) [ "$whole" = 1 ] && { [ "$stg" = 0 ] || [ "$wt" = 1 ]; } && gdeny "$twgitm" tripwire-git ;;
+    clean) [ "$force" = 1 ] && [ "$dry" = 0 ] && { [ "$pos" = 0 ] || [ "$whole" = 1 ]; } && gdeny "$twgitm" tripwire-git ;;
+  esac
+  return 0
+}
+twrm() {   # twrm <ps>: W[j] is rm (bash) or Remove-Item or one of its aliases (PowerShell)
+  local k w o rec=0 eo=0 nar=0
+  local -a tg=()
+  k=$((j + 1))
+  while [ "$k" -lt "$n" ]; do
+    w="${W[k]}"; k=$((k + 1))
+    if [ "$eo" = 0 ]; then
+      case "$w" in
+        --) eo=1; continue ;;
+        -?*)
+          if [ "$1" = 1 ]; then
+            o="${w#-}"; o="${o%%:*}"
+            case "$o" in
+              r|re|rec|recu|recur|recurs|recurse) rec=1 ;;
+              path|literalpath|lp|pspath) tg+=("${W[k]:-}"); k=$((k + 1)) ;;
+              filter|include) nar=1; k=$((k + 1)) ;;
+              whatif|wi) nar=1 ;;
+              exclude|credential|stream|erroraction|ea|warningaction|wa|errorvariable|ev|outvariable|ov|informationaction|infa) k=$((k + 1)) ;;
+            esac
+          else
+            case "$w" in --recursive) rec=1 ;; --*) ;; *[rR]*) rec=1 ;; esac
+          fi
+          continue ;;
+      esac
+    fi
+    tg+=("$w")
+  done
+  [ "$rec" = 1 ] && [ "$nar" = 0 ] || return 0
+  for w in "${tg[@]}"; do unq "$w"; twdel "$U" && gdeny "$twrmm" tripwire-rm; done
+  return 0
+}
 check() {   # check <text> <mode: b bash, p PowerShell, c cmd> <depth>: every simple command of the text
-  local m="$1" ps=0 E="$B" cwd="$cwd" first=1 lead p t pre c c2 l1 w k q re
+  local m="$1" ps=0 E="$B" cwd="$cwd" first=1 lead p t pre c c2 l1 w k q re sx
   local -a parts
   case "$2" in p) ps=1; E="$bt" ;; c) ps=1; E="" ;; esac
   if [ "$ps" = 1 ]; then   # here-string bodies and <# #> comments are data
@@ -340,19 +549,27 @@ check() {   # check <text> <mode: b bash, p PowerShell, c cmd> <depth>: every si
     k=0; while [ "$k" -lt 16 ] && [[ $m =~ $renet ]]; do k=$((k + 1)); m="${m/"${BASH_REMATCH[0]}"/::${BASH_REMATCH[1]} }"; done
     re="$resub"
   else re="$resub|$rebt"; fi
-  k=0; while [ "$k" -lt 64 ] && [[ $m =~ $re ]]; do k=$((k + 1)); m="${m/"${BASH_REMATCH[0]}"/$dl}"; done   # never a literal path
+  k=0; while [ "$k" -lt 64 ] && [[ $m =~ $re ]]; do   # never a literal path
+    k=$((k + 1)); sx="${BASH_REMATCH[0]}"; m="${m/"$sx"/$dl}"
+    if [ "$recm" = 1 ]; then   # a substitution naming a record folder: ambiguous; one that changes something counts
+      unq "$sx"; case "$U" in *autopilot-stopreq*|*autopilot-pace-override*) RECP+=("$U"); [[ $U =~ $mre ]] && recmut=1 ;; esac
+    fi
+  done
   m=${m//">&"/>}; m=${m//"&>"/>}; m=${m//"|&"/|}
   m=${m//"&&"/$Y}; m=${m//"||"/$Y}; m=${m//$sep/$Y}; m=${m//$N/$Y}; [ "$ps" = 0 ] || m=${m//$brc/$Y}
   split "$Y" "$m"; parts=("${SPL[@]}"); m=""; SPL=()
   for p in "${parts[@]}"; do
     case "$p" in *[![:space:]]*) ;; *) continue ;; esac
     lead=$first; first=0
-    case "$p" in *.claude*|*"$M"c*|*find*) ;; *)   # only a command naming .claude, running find or cd can matter
-      U=""; case "$p" in *"$M"*) unq "$p" ;; esac   # quoted parts glued into a word: .clau""de
-      case "$U" in *.claude*) ;; *) case "$cwd/" in "$rp/.claude/"*) ;; *) [[ $p =~ $cdre ]] || continue ;; esac ;; esac ;;
+    case "$p" in *.claude*|*"$M"c*|*find*|*autopilot-stopreq*|*autopilot-pace-override*) ;; *)   # only a command naming
+      U=""; case "$p" in *"$M"*) unq "$p" ;; esac   # .claude or a record folder (quoted parts glued into a word: .clau""de),
+      case "$U" in *.claude*|*autopilot-stopreq*|*autopilot-pace-override*) ;; *)   # running find or cd, or a tripwire verb can matter
+        case "$cwd/" in "$rp/.claude/"*) ;; *)
+          [[ $p =~ $cdre ]] || { [ "$tw" = 1 ] && [[ $p =~ $twre ]]; } || continue ;; esac ;; esac ;;
     esac
     budget=$((budget - 1)); [ "$budget" -ge 0 ] || return 0   # at most 200 such commands are examined
     words "$p"; n=${#W[@]}; j=0
+    [ "$recm" = 1 ] && recpart
     while [ "$j" -lt "$n" ]; do   # words before the verb
       w="${W[j]}"
       if [ "$ps" = 1 ] && [[ $w =~ $psv ]]; then   # PowerShell: $x = <command>, $x=<command> (the target is no verb)
@@ -414,6 +631,13 @@ check() {   # check <text> <mode: b bash, p PowerShell, c cmd> <depth>: every si
         continue ;;
     esac
     if [ -n "$sc" ]; then [ "$3" -lt 3 ] && check "${sc:1}" "${sc:0:1}" $(( $3 + 1 )); continue; fi
+    if [ "$tw" = 1 ]; then   # the tripwire (issue #32)
+      case "$v" in
+        git) twgit ;;
+        rm) [ "$2" = c ] || twrm "$ps" ;;
+        ri|remove-item|del|erase|rd|rmdir) [ "$2" = p ] && twrm 1 ;;
+      esac
+    fi
     case "$v" in
       rm|unlink|rmdir|rd|del|erase|ri|remove-item) kind=del ;;
       mv) kind=mv ;;
@@ -495,9 +719,10 @@ check() {   # check <text> <mode: b bash, p PowerShell, c cmd> <depth>: every si
   done
 }
 t="$cwd"; setcwd "$root"; rp="$cwd"; RC=("${NC[@]:0:nn}"); rn=$nn; setcwd "$t"   # rp: the root, normalized
-QS=(); segs=0; budget=200; cb=1000; stopped=0; hit=0
+QS=(); segs=0; budget=200; cb=1000; stopped=0; hit=0; RECP=(); recmut=0
 mode=b; [ "$ps" = 1 ] && mode=p
 check "$cmd" "$mode" 0
+if [ "$recmut" = 1 ]; then for w in "${RECP[@]}"; do recword "$w"; done; fi   # record folders named beside a change
 shopt -u nocasematch
 [ "$hit" = 1 ] || exit 0
 # the user's stop is recorded: theirs (with the prompt hook's record), or the panel's or phone app's (stop=1)

@@ -6,7 +6,7 @@
 #   SC2015: "cond && ok … || bad …" is safe (ok always succeeds); SC2016: literal $… in single quotes is intended
 #   (test data and grep patterns); SC2013: word-splitting file names that never contain spaces is intended
 set -u
-unset CLAUDE_CONFIG_DIR CLAUDE_PLUGIN_ROOT CLAUDE_PROJECT_DIR CLAUDE_CODE_STOP_HOOK_BLOCK_CAP   # hermetic: never read the developer's real config
+unset CLAUDE_CONFIG_DIR CLAUDE_PLUGIN_ROOT CLAUDE_PROJECT_DIR CLAUDE_CODE_STOP_HOOK_BLOCK_CAP CLAUDE_CODE_ENTRYPOINT   # hermetic: never read the developer's real config (or claude -p's entrypoint)
 cd "$(dirname "$0")/.." || exit 1
 REPO="$PWD"
 HOOK="$REPO/scripts/autopilot-stop.sh"
@@ -65,15 +65,16 @@ new_case() {
   NOW="$(date +%s)"   # per case: a suite that runs over an hour must not age its fixtures' NOW+3600 windows past the reset
   n=$((n + 1)); C="$ROOT/case$n"; H="$C/home"; P="$C/proj"; A="$P/.claude/autopilot"
   mkdir -p "$H/.claude" "$A"; touch "$A/on"; echo "# log" > "$A/log.md"
-  SID=""; TP=""; ERR="$C/stderr"
+  SID=""; TP=""; EXTRA=""; ERR="$C/stderr"
 }
 usage() { printf 'five_pct=%s\nfive_reset=%s\nweek_pct=%s\nweek_reset=%s\nupdated=%s\n' "$1" $((NOW + $2)) "$3" $((NOW + $4)) "$NOW" > "$H/.claude/autopilot-usage"; }
 # hook: run the Stop hook; SID/TP (if set) are sent as session_id/transcript_path on stdin, ACTIVE (default false)
 # as stop_hook_active (true: this stop ends a turn that the previous block started),
-# PLUGIN (if set) as CLAUDE_PLUGIN_ROOT. Stderr goes to $ERR (the hook must never write there).
+# EXTRA (if set: ',"key":value,...') as further Stop input fields, PLUGIN (if set) as CLAUDE_PLUGIN_ROOT.
+# Stderr goes to $ERR (the hook must never write there).
 hook() {
   local stdin='{}'
-  [ -n "$SID" ] && stdin="{\"session_id\":\"$SID\",\"transcript_path\":\"$TP\",\"hook_event_name\":\"Stop\",\"stop_hook_active\":${ACTIVE:-false}}"
+  [ -n "$SID" ] && stdin="{\"session_id\":\"$SID\",\"transcript_path\":\"$TP\",\"hook_event_name\":\"Stop\",\"stop_hook_active\":${ACTIVE:-false}${EXTRA:-}}"
   OUT="$(printf '%s' "$stdin" | HOME="$H" CLAUDE_PROJECT_DIR="$P" CLAUDE_PLUGIN_ROOT="${PLUGIN:-}" PATH="${DAYDIR:-$WED}:$PATH" "$SH" "$HOOK" 2>>"$ERR")"; CODE=$?
 }
 # ago <minutes> <file>: set a file's mtime to N minutes in the past (GNU and BSD date)
@@ -85,6 +86,29 @@ ago() {
 # sedi <sed args...> <file>: sed -i for GNU and BSD sed (BSD takes the script as -i's backup suffix)
 sedi() { local f; for f; do :; done; sed "${@:1:$#-1}" "$f" > "$f.sedi.$$" && cat "$f.sedi.$$" > "$f"; rm -f "$f.sedi.$$"; }
 gitq() { git -C "$P" -c user.name=t -c user.email=t@t -c commit.gpgsign=false "$@" >/dev/null 2>&1; }
+# nopy_path: a PATH on which no python, python3 or py is found, while every other program still is. Linux and macOS keep
+# python3 in /usr/bin next to bash, grep, awk and dirname, so a folder that holds a Python stands in as a folder of
+# links to everything else in it (made once under $ROOT); dropping the folder hid bash itself. In Git Bash (ln -s
+# copies there) such a folder is dropped: Python lives in a folder of its own on Windows.
+nopy_path() {
+  local d s f out="" IFS=: win=0
+  local -a keep
+  case "$(uname -s 2>/dev/null)" in MINGW*|MSYS*|CYGWIN*) win=1 ;; esac
+  for d in $PATH; do
+    if [ -e "$d/python" ] || [ -e "$d/python.exe" ] || [ -e "$d/python3" ] || [ -e "$d/python3.exe" ] || [ -e "$d/py" ] || [ -e "$d/py.exe" ]; then
+      [ "$win" = 0 ] || continue
+      s="$ROOT/nopy/${d//[!A-Za-z0-9]/_}"
+      if [ ! -d "$s" ]; then
+        mkdir -p "$s"; keep=()
+        for f in "$d"/*; do case "${f##*/}" in python*|py|py.exe|'*') ;; *) keep+=("$f") ;; esac; done
+        [ "${#keep[@]}" = 0 ] || ln -s "${keep[@]}" "$s/" 2>/dev/null
+      fi
+      d="$s"
+    fi
+    out="${out:+$out:}$d"
+  done
+  printf '%s' "$out"
+}
 # mklink <target> <link>: a real symbolic link, or fail (then the test is skipped). On Windows, native links need
 # Developer Mode or admin (CI has them); otherwise Cygwin-style links, which bash itself treats as links.
 mklink() {
@@ -176,6 +200,14 @@ creator first-5; hook; expect "unowned flag + creator session (nonce in transcri
 grep -q '^session=first-5$' "$A/on" && ok "claim writes the owner" || bad "claim" "$(cat "$A/on")"
 bystander second-6; hook; expect "after claim: another session is released" release
 [ -e "$H/.claude/autopilot-runs/$NONCE" ] && bad "run record kept" "after the claim" || ok "the run record is used once (removed by the claim)"
+# Issue #34: the transcript may lag; the flag-writing call not written yet is looked for once more after 0.2 s (a fake
+# sleep writes it meanwhile), only on this path: a flag whose run record names this folder, waiting for its claim.
+new_case; unowned; creator lagc-1; mv "$TP" "$C/late"; : > "$TP"
+LAGD0="$ROOT/lagclaim"; mkdir -p "$LAGD0"; cp "$WED/date" "$LAGD0/date"
+# shellcheck disable=SC2016  # the variables belong in the fake script literally
+printf '#!/bin/sh\ncat "$LAG_ADD" >> "$LAG_TP"\nexit 0\n' > "$LAGD0/sleep"; chmod +x "$LAGD0/sleep"
+LAG_ADD="$C/late" LAG_TP="$TP" DAYDIR="$LAGD0" hook
+grep -q '^session=lagc-1$' "$A/on" && ok "the flag-writing call written late (lagging transcript): looked for again, claimed" || bad "lag claim" "$(cat "$A/on") out=$OUT"
 # The nonce in a transcript is not enough: a cloned repository can ship a flag and get its nonce quoted by an innocent
 # command. Without the run record autopilot-start.sh leaves in the user's config folder, nobody is claimed.
 new_case; printf 'nonce=%s\n' "$NONCE" > "$A/on"; creator norec-1; rm -f "$H/.claude/autopilot-runs/$NONCE"; hook
@@ -273,6 +305,23 @@ for rq in "at=$((NOW - 2000))" "at=$((NOW + 3600))" ""; do
   expect "a stale stop request (${rq:-no time}) does not let a self-written stop file end the run" continue "$ON"
   [ ! -e "$(SRQ)" ] && ok "...and the stale stop request (${rq:-no time}) is removed" || bad "stale stopreq left" "${rq:-no time}"
 done
+new_case; printf 'session=su-3c\n' > "$A/on"; SID=su-3c; mkdir -p "$(dirname "$(SRQ)")"
+printf 'session=su-3c\nat=%s\nkind=exact\n' "$NOW" > "$(SRQ)"; hook
+expect "the user's exact stop request alone (the model wrote no stop file): switched off" off "Stop was requested"
+[ ! -e "$(SRQ)" ] && ok "...and the exact stop request is used up" || bad "exact stopreq left" "$(SRQ)"
+# a loose record (kind=loose, or an older record with no kind) only permits the model's stop file: alone it stops nothing
+for kd in "kind=loose" "" "kind=exactly" "kind=Exact"; do
+  new_case; printf 'session=su-3d\n' > "$A/on"; SID=su-3d; mkdir -p "$(dirname "$(SRQ)")"
+  printf 'session=su-3d\nat=%s\n%s\n' "$NOW" "$kd" > "$(SRQ)"; hook
+  expect "a loose stop request (${kd:-no kind}) alone does not switch off" continue "$ON"
+  [ -f "$(SRQ)" ] && ok "...and the loose stop request (${kd:-no kind}) is kept for the model" || bad "loose stopreq kept" "${kd:-no kind}"
+done
+new_case; printf 'session=su-3e\n' > "$A/on"; : > "$A/stop"; SID=su-3e; mkdir -p "$(dirname "$(SRQ)")"
+printf 'session=su-3e\nat=%s\nkind=loose\n' "$NOW" > "$(SRQ)"; hook
+expect "a loose stop request plus the model's own stop file: switched off" off "Stop was requested"
+new_case; printf 'session=su-3f\n' > "$A/on"; SID=su-3f; mkdir -p "$(dirname "$(SRQ)")"
+printf 'session=su-3f\nat=%s\nkind=exact\r\n' "$NOW" > "$(SRQ)"; hook
+expect "an exact stop request with a CRLF line end still switches off" off "Stop was requested"
 new_case; printf 'session=su-4\n' > "$A/on"; : > "$A/stop"; mkdir -p "$H/.claude/autopilot-stopreq"
 printf 'session=other\n' > "$H/.claude/autopilot-stopreq/other"; SID=su-4; hook
 expect "another session's stop request does not count for this run" continue "$ON"
@@ -357,7 +406,7 @@ hook; case "$OUT" in *"MESSAGE FROM THE USER"*) bad "phone message" "delivered t
 long="$(head -c 1990 /dev/zero | tr '\0' 'w')"
 for i in $(seq 10 29); do printf '2026-11-22 00:%s · m%s %s\n' "$i" "$i" "$long" > "$IB/000000000000000000$i-cccc.msg"; done
 got=""; rounds=0
-while ls "$IB" | grep -q '\.msg$' && [ "$rounds" -lt 10 ]; do
+while ls "$IB" | grep -q '\.msg$' && [ "$rounds" -lt 12 ]; do
   rounds=$((rounds + 1)); ACTIVE=true hook; json_ok "$OUT" || bad "queue JSON" "$OUT"
   for i in $(seq 10 29); do case "$OUT" in *" m$i $long"*) got="$got $i" ;; esac; done
 done
@@ -430,16 +479,19 @@ expect "redelivered .sent, then the deadline: switched off" off "deadline has pa
 case "$OUT" in *"sent again"*redeliver-me*) ok "the dated .sent is delivered again with the off reason" ;; *) bad ".sent before off" "$OUT" ;; esac
 [ -f "$A/.offnote" ] && grep -q "deadline has passed" "$A/.offnote" \
   && ok "regression: a dated .sent leaves the state folder variable intact (the off reason is kept in .claude/autopilot/.offnote)" || bad ".sent clobbers \$d" "$(ls -a "$A")"
-# Messages deferred by the per-stop budget when the run switches off are handed over now, not dropped later.
+# Messages deferred by the per-stop budget when the run switches off are handed over now, not dropped later: as many
+# whole ones as fit the switch-off budget (6000 characters: the whole reason stays under Claude Code's 10,000-character
+# hook-output cap, issue #49), the rest reported as not delivered.
 new_case; printf 'session=lo-1\n' > "$A/on"; IB="$H/.claude/autopilot-remote/inbox/lo-1"; mkdir -p "$IB"
 for i in 1 2 3 4 5 6 7 8; do printf 'm%s %s\n' "$i" "$long" > "$IB/0000000000000000000$i-a.msg"; done
 printf 'stop=1\n' > "$A/stop"; SID=lo-1; hook; expect "switch-off with deferred phone messages" off "Stop was requested"
 got=""; for i in 1 2 3 4 5 6 7 8; do case "$OUT" in *" m$i $long"*) got="$got$i" ;; esac; done
-case "$OUT" in *"arrive at the next stop"*|*"NOT delivered"*) bad "leftover messages at switch-off" "promised or dropped: $(printf '%s' "$OUT" | grep -o '([0-9]* more message[^)]*)')" ;;
-  *) [ "$got" = 12345678 ] && ok "switch-off: all 8 waiting phone messages are in the off reason" || bad "leftover messages at switch-off" "got: $got" ;; esac
+case "$OUT" in *"arrive at the next stop"*) bad "leftover messages at switch-off" "promised for a next stop that never comes" ;;
+  *"(5 more message(s) from the phone were NOT delivered, because autopilot is now off: tell the user"*) [ "$got" = 123 ] && ok "switch-off: the 3 messages that fit the budget are in the off reason, the other 5 reported as not delivered" || bad "leftover messages at switch-off" "got: $got" ;;
+  *) bad "leftover messages at switch-off" "got: $got; $(printf '%s' "$OUT" | grep -o '([0-9]* more message[^)]*)')" ;; esac
 json_ok "$OUT" || bad "switch-off with messages: JSON" "$OUT"
-grep -q " m8 $long" "$A/.offnote" && ok "the kept off reason carries them too (repeated if dropped)" || bad "offnote with leftovers" "m8 missing"
-# More than even the generous budget: the rest is reported as not delivered, never silently dropped.
+grep -q " m3 $long" "$A/.offnote" && ok "the kept off reason carries them too (repeated if dropped)" || bad "offnote with leftovers" "m3 missing"
+# More than the budget: the rest is reported as not delivered, never silently dropped.
 new_case; printf 'session=lo-2\n' > "$A/on"; IB="$H/.claude/autopilot-remote/inbox/lo-2"; mkdir -p "$IB"
 for i in $(seq 10 39); do printf 'm%s %s\n' "$i" "$long" > "$IB/000000000000000000$i-a.msg"; done
 printf 'stop=1\n' > "$A/stop"; SID=lo-2; hook
@@ -507,7 +559,7 @@ printf 'session=planted\nat=99999999999\nanything\n' > "$A/.offnote"; hook
 printf 'session=pl-1\nat=%s\nyour own reason\n' $((NOW + 3600)) > "$A/.offnote"; hook
 [ ! -e "$A/.offnote" ] && expect "own .offnote dated in the future: dropped, not repeated" release || bad "own future .offnote" "kept"
 printf 'session=pl-1\nat=%s\n%s\n' "$NOW" "$(head -c 300000 /dev/zero | tr '\0' 'c')" > "$A/.offnote"; hook
-[ ${#OUT} -lt 140000 ] && [ ! -e "$A/.offnote" ] && expect "own oversized reason: repeated, cut to a cap" off "AUTOPILOT IS OFF. Repeated" \
+[ ${#OUT} -lt 10000 ] && [ ! -e "$A/.offnote" ] && expect "own oversized reason: repeated, cut to a cap" off "AUTOPILOT IS OFF. Repeated" \
   || bad "oversized own .offnote" "reason ${#OUT} chars"
 printf 'session=pl-1\nat=%s\nline one\nline two\n' "$NOW" > "$C/note"
 if mklink "$C/note" "$A/.offnote"; then
@@ -654,8 +706,8 @@ if [ "$(cat "$A/.idle")" = 0 ]; then ok "a log write resets the counter"; else b
 # until Claude Code records the agent's notice (queued <task-id>, a hand-back, or a task_notification record).
 bgspin() { res=""; for _ in $(seq 1 "$1"); do sleep 0.05; hook; case "$OUT" in '') res="${res}-" ;; *spinning*) res="${res}X" ;; *"without progress"*) res="${res}W" ;; *) res="${res}N" ;; esac; done; }
 launch() { printf '{"type":"user","message":{"role":"user","content":[]},"toolUseResult":{"isAsync":true,"status":"async_launched","agentId":"%s","description":"review"}}\n' "$1" >> "$TP"; }
-new_case; printf 'session=bg1\n' > "$A/on"; SID=bg1; TP="$C/bg.jsonl"; : > "$TP"; launch a1b2c3; bgspin 8
-[ "$res" = "N-------" ] && flag_on && [ "$(cat "$A/.idle")" = 0 ] && ok "a running background agent: the stops are let through and not counted" || bad "bg wait" "got:$res idle=$(cat "$A/.idle" 2>/dev/null)"
+new_case; printf 'session=bg1\n' > "$A/on"; SID=bg1; TP="$C/bg.jsonl"; : > "$TP"; launch a1b2c3; bgspin 6
+[ "$res" = "------" ] && flag_on && [ "$(cat "$A/.idle")" = 0 ] && ok "a running background agent: the stops are let through and not counted" || bad "bg wait" "got:$res idle=$(cat "$A/.idle" 2>/dev/null)"
 grep -q '"why":"wait"' "$A/flight.jsonl" && ok "the flight recorder marks those stops as waits" || bad "bg wait flight" "$(tail -1 "$A/flight.jsonl" 2>/dev/null)"
 printf '%s\n' '{"type":"queue-operation","operation":"enqueue","timestamp":"t","content":"<task-notification>\n<task-id>a1b2c3</task-id>\n<status>completed</status>"}' >> "$TP"; bgspin 3
 [ "$res" = "NWX" ] && ! flag_on && ok "once its notice is queued, stops count again (switch-off at 3)" || bad "bg done" "got:$res"
@@ -667,17 +719,101 @@ new_case; printf 'session=bg3\n' > "$A/on"; SID=bg3; TP="$C/bg3.jsonl"
 printf '%s\n' '{"type":"assistant","message":{"content":[{"type":"text","text":"\"status\":\"async_launched\",\"agentId\":\"zz9\""}]}}' > "$TP"
 printf '%s\n' '{"type":"user","toolUseResult":{"stdout":"Command running in background","backgroundTaskId":"b77"}}' >> "$TP"; bgspin 4
 [ "$res" = "NNWX" ] && ok "the model's own text and background shells (a dev server) are no wait" || bad "bg text" "got:$res"
-SID=""; TP=""
+# An interim notice ("is waiting on its own background work") is not the end; a SendMessage resume reopens a finished agent
+new_case; printf 'session=bg4\n' > "$A/on"; SID=bg4; TP="$C/bg4.jsonl"; : > "$TP"; launch w1
+printf '%s\n' '{"type":"queue-operation","operation":"enqueue","timestamp":"t","content":"<task-notification>\n<task-id>w1</task-id>\n<status>completed</status>\n<summary>Agent \"x\" is waiting on its own background work</summary>"}' >> "$TP"; bgspin 3
+[ "$res" = "---" ] && [ "$(cat "$A/.idle")" = 0 ] && ok "an interim notice (agent waiting on its own background work) keeps the wait" || bad "bg interim" "got:$res"
+new_case; printf 'session=bg5\n' > "$A/on"; SID=bg5; TP="$C/bg5.jsonl"; : > "$TP"; launch w2
+printf '%s\n' '{"type":"queue-operation","operation":"enqueue","timestamp":"t","content":"<agent-message from=\"w2\">\nreport"}' >> "$TP"
+printf '%s\n' '{"type":"user","toolUseResult":{"success":true,"message":"Resuming agent w2","resumedAgentId":"w2"}}' >> "$TP"; bgspin 3
+[ "$res" = "---" ] && ok "a finished agent resumed through SendMessage is waited for again" || bad "bg resume" "got:$res"
+printf '%s\n' '{"type":"queue-operation","operation":"enqueue","timestamp":"t","content":"<task-notification>\n<task-id>w2</task-id>\n<status>completed</status>"}' >> "$TP"; bgspin 2
+[ "$res" = "NW" ] && ok "...until its next final notice" || bad "bg resume done" "got:$res"
+# Headless (claude -p, issue #24): the process exits after a let-through stop, so the stop is blocked with the
+# foreground-wait reason instead and counted (the spinning limit still switches a stuck run off).
+fgspin() { res=""; for _ in $(seq 1 "$1"); do sleep 0.05; hook; case "$OUT" in '') res="${res}-" ;; *"session is headless"*) res="${res}H" ;; *spinning*) res="${res}X" ;; *"without progress"*) res="${res}W" ;; *) res="${res}N" ;; esac; done; }
+new_case; printf 'session=hl1\nuntil=%s\n' $((NOW + 7200)) > "$A/on"; SID=hl1; TP="$C/hl1.jsonl"; : > "$TP"; launch h1
+export CLAUDE_CODE_ENTRYPOINT=sdk-cli; fgspin 4; unset CLAUDE_CODE_ENTRYPOINT
+[ "$res" = "HHHX" ] && ! flag_on && ok "headless (CLAUDE_CODE_ENTRYPOINT=sdk-cli) + background agent: blocked with the foreground-wait reason, counted" || bad "headless bg wait" "got:$res"
+grep -q '"why":"fgwait"' "$A/flight.jsonl" && ok "the flight recorder marks those stops as foreground waits" || bad "headless flight" "$(tail -1 "$A/flight.jsonl" 2>/dev/null)"
+new_case; printf 'session=hl2\n' > "$A/on"; SID=hl2; TP="$C/hl2.jsonl"
+printf '%s\n' '{"type":"user","entrypoint":"sdk-cli","message":{"role":"user","content":"go"}}' > "$TP"; launch h2
+export CLAUDE_CODE_ENTRYPOINT=cli; fgspin 2; unset CLAUDE_CODE_ENTRYPOINT
+[ "$res" = "HH" ] && case "$OUT" in *"TaskOutput"*"$A/on"*) true ;; *) false ;; esac && ok "headless by the transcript's entrypoint (inherited cli variable): blocked, names the flag" || bad "headless transcript" "got:$res $OUT"
+new_case; printf 'session=hl3\n' > "$A/on"; SID=hl3; TP="$C/hl3.jsonl"
+printf '%s\n' '{"type":"user","entrypoint":"cli","message":{"role":"user","content":"go"}}' > "$TP"; launch h3
+export CLAUDE_CODE_ENTRYPOINT=cli; fgspin 4; unset CLAUDE_CODE_ENTRYPOINT
+[ "$res" = "----" ] && flag_on && ok "interactive (entrypoint cli): the wait is still let through, uncounted" || bad "interactive bg wait" "got:$res"
+# A stop right after progress (a log entry and a project change) while an agent runs is let through too, and resets
+# the count (14.12: the block only cost a turn that said "waiting").
+new_case; printf 'session=bg6\n' > "$A/on"; SID=bg6; TP="$C/bg6.jsonl"; : > "$TP"; echo 3 > "$A/.idle"; launch p1
+hook; sleep 1.1; echo "step" >> "$A/log.md"; echo "x" >> "$P/progress.txt"; hook
+[ -z "$OUT" ] && flag_on && [ "$(cat "$A/.idle")" = 0 ] && ok "progress while an agent runs: let through, the count is reset" || bad "bg progress" "out=$OUT idle=$(cat "$A/.idle" 2>/dev/null)"
+# still: no progress since the last stop (a .stamp newer than the log; these projects have no git)
+still() { ago 1 "$A/log.md"; touch "$A/.stamp"; }
+# Review 35, M3: "interim" is read from the notification's own <summary>, never from a phrase anywhere in the line.
+new_case; printf 'session=bq1\n' > "$A/on"; still; SID=bq1; TP="$C/bq1.jsonl"; : > "$TP"; launch m1
+printf '%s\n' '{"type":"queue-operation","operation":"enqueue","timestamp":"t","content":"<agent-message from=\"m1\">\nreport: the hook skips notices saying \"is waiting on its own background work\""}' >> "$TP"; bgspin 3
+[ "$res" = "NWX" ] && ok "a final hand-back that quotes the interim phrase ends the wait" || bad "bg quoted handback" "got:$res"
+new_case; printf 'session=bq2\n' > "$A/on"; still; SID=bq2; TP="$C/bq2.jsonl"; : > "$TP"; launch m2
+printf '%s\n' '{"type":"queue-operation","operation":"enqueue","timestamp":"t","content":"<task-notification>\n<task-id>m2</task-id>\n<status>completed</status>\n<summary>Agent \"is waiting on its own background work\" finished</summary>\n<result>it said: is waiting on its own background work</result>"}' >> "$TP"; bgspin 2
+[ "$res" = "NW" ] && ok "a final notice whose description or result quotes the interim phrase ends the wait" || bad "bg quoted notice" "got:$res"
+new_case; printf 'session=bq3\n' > "$A/on"; SID=bq3; TP="$C/bq3.jsonl"; : > "$TP"; launch u1
+printf '%s\n' '{"type":"queue-operation","operation":"enqueue","timestamp":"t","content":"<task-notification>\n<task-id>u1</task-id>\n<status>completed</status>\n<summary>Agent \"x\" finished</summary>"}' >> "$TP"
+printf '%s\n' '{"type":"queue-operation","operation":"enqueue","timestamp":"t","content":"<task-notification>\n<task-id>u1</task-id>\n<status>running</status>\n<summary>Agent \"x\" was resumed by the user</summary>"}' >> "$TP"; bgspin 2
+[ "$res" = "--" ] && ok "an agent the user resumed from its transcript view is waited for again" || bad "bg user resume" "got:$res"
+# A transcript-read wait expires: at most 6 stops in a row let through with no new agent event, none after 2 hours
+# (an agent that died with its process never sends its notice).
+new_case; printf 'session=bx1\n' > "$A/on"; SID=bx1; TP="$C/bx1.jsonl"; : > "$TP"; launch e1; bgspin 7
+[ "$res" = "------N" ] && flag_on && case "$OUT" in *"background agent of this session has expired"*) true ;; *) false ;; esac \
+  && ok "a wait with no new agent event: 6 stops let through, the 7th counts and says the wait expired" || bad "bg expiry count" "got:$res $OUT"
+bgspin 1; [ "$res" = "W" ] && ok "...and the stops after it count on" || bad "bg expiry stays" "got:$res"
+launch e9; bgspin 1; [ "$res" = "-" ] && ok "a new agent event starts the wait over" || bad "bg expiry reset" "got:$res"
+new_case; printf 'session=bx2\n' > "$A/on"; SID=bx2; TP="$C/bx2.jsonl"; : > "$TP"; launch e2; bgspin 1
+read -r bt bc bs < "$A/.bgwait"; printf '%s %s %s\n' $((NOW - 7300)) "$bc" "$bs" > "$A/.bgwait"; bgspin 1
+[ "$res" = "N" ] && case "$OUT" in *"has expired"*) true ;; *) false ;; esac && ok "a wait first seen over 2 hours ago with no new agent event expires" || bad "bg expiry time" "got:$res $OUT"
+# Issue #34: the transcript may lag. The Stop input's background_tasks (Claude Code's live task registry) decides when
+# present; otherwise the transcript is read once more after 0.2 s, only where a missing last line would decide wrongly.
+# The fake sleep stands for that pause: it writes the late line(s) LAG_ADD into the transcript and marks that it ran.
+LAGD="$ROOT/lagday"; mkdir -p "$LAGD"; cp "$WED/date" "$LAGD/date"
+# shellcheck disable=SC2016  # the variables belong in the fake script literally
+printf '#!/bin/sh\necho x >> "$LAG_MARK"\n[ -n "$LAG_ADD" ] && cat "$LAG_ADD" >> "$LAG_TP"\nexit 0\n' > "$LAGD/sleep"; chmod +x "$LAGD/sleep"
+lag() { export LAG_MARK="$C/lag.mark" LAG_TP="$TP" LAG_ADD="${1:-}"; rm -f "$LAG_MARK"; }
+lagged() { [ -e "$LAG_MARK" ]; }
+BGT='"background_tasks":[{"id":"a9f","type":"subagent","status":"running","description":"review \"type\":\"shell\"","agent_type":"reviewer"}],"session_crons":[]'
+new_case; printf 'session=lg1\n' > "$A/on"; still; SID=lg1; TP="$C/lg1.jsonl"; : > "$TP"; echo 2 > "$A/.idle"; EXTRA=",$BGT"; lag
+DAYDIR="$LAGD" hook
+[ -z "$OUT" ] && flag_on && [ "$(cat "$A/.idle")" = 2 ] && ok "background_tasks shows a subagent: let through, uncounted, though the transcript has no launch yet" || bad "registry wait" "out=$OUT idle=$(cat "$A/.idle")"
+lagged && bad "registry re-read" "slept" || ok "the registry is read from the input: no transcript re-read"
+new_case; printf 'session=lg2\n' > "$A/on"; still; SID=lg2; TP="$C/lg2.jsonl"; : > "$TP"; launch z1; EXTRA=',"background_tasks":[],"session_crons":[]'; bgspin 3
+[ "$res" = "NWX" ] && ! flag_on && ok "an empty registry wins over a launch the transcript still shows open (notice not written, or a dead agent)" || bad "registry empty" "got:$res"
+new_case; printf 'session=lg3\n' > "$A/on"; still; SID=lg3; TP="$C/lg3.jsonl"; : > "$TP"
+EXTRA=',"background_tasks":[{"id":"b1","type":"shell","status":"running","description":"dev server","command":"npm run dev"}],"session_crons":[]'; bgspin 2
+[ "$res" = "NW" ] && ok "a background shell in the registry is no wait" || bad "registry shell" "got:$res"
+new_case; printf 'session=lg4\n' > "$A/on"; still; SID=lg4; TP="$C/lg4.jsonl"; : > "$TP"; echo 2 > "$A/.idle"
+printf '{"type":"user","toolUseResult":{"isAsync":true,"status":"async_launched","agentId":"late1","description":"review"}}\n' > "$C/late"; lag "$C/late"
+DAYDIR="$LAGD" hook
+[ -z "$OUT" ] && flag_on && lagged && ok "no registry, at the spinning limit: the transcript is read again, and an agent launched in the turn's last call keeps the run on" || bad "lag launch" "out=$OUT"
+new_case; printf 'session=lg5\n' > "$A/on"; still; SID=lg5; TP="$C/lg5.jsonl"; : > "$TP"; echo 2 > "$A/.idle"; lag; DAYDIR="$LAGD" hook
+case "$OUT" in *spinning*) ! flag_on && lagged && ok "...and with nothing written late the switch-off stands" ;; *) bad "lag nothing" "out=$OUT" ;; esac
+new_case; printf 'session=lg6\n' > "$A/on"; SID=lg6; TP="$C/lg6.jsonl"; : > "$TP"; lag; DAYDIR="$LAGD" hook
+case "$OUT" in *"$ON"*) lagged && bad "lag cost" "slept on an ordinary stop" || ok "an ordinary stop (no wait, far from the limit) pays no re-read" ;; *) bad "lag ordinary" "out=$OUT" ;; esac
+new_case; printf 'session=lg7\n' > "$A/on"; still; SID=lg7; TP="$C/lg7.jsonl"; : > "$TP"; launch q1
+printf '%s\n' '{"type":"queue-operation","operation":"enqueue","timestamp":"t","content":"<task-notification>\n<task-id>q1</task-id>\n<status>completed</status>\n<summary>Agent \"x\" finished</summary>"}' > "$C/late"; lag "$C/late"
+DAYDIR="$LAGD" hook
+[ -n "$OUT" ] && lagged && [ "$(cat "$A/.idle")" = 1 ] && ok "a wait read from the transcript is checked again: a final notice written late makes the stop count" || bad "lag notice" "out=$OUT idle=$(cat "$A/.idle")"
+unset LAG_MARK LAG_TP LAG_ADD
+SID=""; TP=""; EXTRA=""
 
 echo "Stop hook: limits"
-new_case; usage 45 3600 30 432000; hook; expect "5h 45%, week 30%: keeps working" continue "$ON"
+new_case; usage 45 3600 30 432000; printf 'pace=off\n' > "$H/.claude/autopilot.conf"; hook; expect "5h 45%, week 30%: keeps working" continue "$ON"
 new_case; usage 70 5400 30 432000; hook; expect "5h exactly 70%: switches off" off "5-hour limit is 70% used"
 case "$OUT" in *"resets at "[0-9][0-9]:[0-9][0-9]*) ok "message has the reset time";; *) bad "reset time" "$OUT";; esac
-new_case; usage 95 -60 30 432000; hook; expect "5h 95% but window already reset: keeps working" continue "$ON"
+new_case; usage 95 -60 30 432000; printf 'pace=off\n' > "$H/.claude/autopilot.conf"; hook; expect "5h 95% but window already reset: keeps working" continue "$ON"
 new_case; usage 10 3600 80 259200; hook; expect "[Wed] week 80% without unlock: switches off" off "weekly limit is 80% used"
 new_case; usage 10 3600 80 259200; touch "$A/unlocked"; hook; expect "[Wed] week 80% with unlock: keeps working" continue "$ON"
 new_case; usage 10 3600 80 36000; hook; expect "[Wed] week 80%, reset in 10 h: keeps working" continue "$ON"
-new_case; usage 10 3600 85 259200; DAYDIR="$SUN" hook; expect "[Sun] week 85%: keeps working" continue "$ON"
+new_case; usage 10 3600 85 259200; printf 'pace=off\n' > "$H/.claude/autopilot.conf"; DAYDIR="$SUN" hook; expect "[Sun] week 85%: keeps working" continue "$ON"
 new_case; usage 75 3600 80 259200; touch "$A/unlocked"; hook; expect "5h 75% stops even with unlock" off "5-hour limit"
 new_case; hook; expect "no limit data: keeps working" continue "$ON"
 case "$OUT" in *"no subscription-limit data"*"autopilot-usage is missing"*) ok "missing limit data is said in the reason" ;; *) bad "missing limit data note" "$OUT" ;; esac
@@ -688,6 +824,8 @@ expect "limit data 20 min old: keeps working" continue "$ON"
 case "$OUT" in *"last refreshed 20 min ago"*"threshold may already be crossed"*) ok "stale limit data (20 min) is said in the reason" ;; *) bad "stale limit note" "$OUT" ;; esac
 new_case; printf 'five_pct=10\nfive_reset=%s\n' $((NOW + 60)) > "$H/.claude/autopilot-usage"; hook
 case "$OUT" in *"last refreshed an unknown time ago"*) ok "limit data without updated= counts as stale" ;; *) bad "no updated= note" "$OUT" ;; esac
+new_case; usage 45 3600 30 432000; sed "s/^updated=.*/updated=$(($(date +%s) + 86400))/" "$H/.claude/autopilot-usage" > "$C/u" && mv "$C/u" "$H/.claude/autopilot-usage"; hook
+case "$OUT" in *"last refreshed an unknown time ago"*) ok "limit data stamped a day ahead counts as stale" ;; *) bad "future updated= note" "$OUT" ;; esac
 new_case; printf 'five_hour_limit=0\nweekly_limit=0\n' > "$H/.claude/autopilot.conf"; hook
 case "$OUT" in *"subscription-limit data"*) bad "limit note with rules off" "$OUT" ;; *) ok "both limit rules off: no limit-data warning" ;; esac
 new_case; printf 'five_pct=abc\nfive_reset=%s\n' $((NOW + 60)) > "$H/.claude/autopilot-usage"; hook
@@ -696,9 +834,9 @@ expect "garbage in usage file: no crash" continue "$ON"
 echo "Stop hook: ~/.claude/autopilot.conf"
 new_case; usage 75 3600 10 432000; printf 'five_hour_limit=90\n' > "$H/.claude/autopilot.conf"; hook
 expect "5h threshold 90%: works at 75%" continue "$ON"
-new_case; usage 99 3600 99 432000; printf 'five_hour_limit = 0\nweekly_limit=0\n' > "$H/.claude/autopilot.conf"; hook
+new_case; usage 99 3600 99 432000; printf 'five_hour_limit = 0\nweekly_limit=0\npace=off\n' > "$H/.claude/autopilot.conf"; hook
 expect "thresholds 0: rules disabled" continue "$ON"
-new_case; usage 10 3600 80 259200; printf '# Wednesday is free\nweekly_free_days=3 6\n' > "$H/.claude/autopilot.conf"; hook
+new_case; usage 10 3600 80 259200; printf '# Wednesday is free\nweekly_free_days=3 6\npace=off\n' > "$H/.claude/autopilot.conf"; hook
 expect "custom free day (Wednesday)" continue "$ON"
 new_case; usage 10 3600 80 259200; printf 'weekly_free_days=\n' > "$H/.claude/autopilot.conf"; DAYDIR="$SUN" hook
 expect "no free days: Sunday does not help" off "weekly limit"
@@ -717,7 +855,7 @@ expect "empty / non-numeric values keep the safe defaults" off "(threshold 70%)"
 new_case; printf 'idle_limit=08\n' > "$H/.claude/autopilot.conf"; res=""
 for _ in 1 2 3 4 5 6 7 8 9; do sleep 0.05; hook; case "$OUT" in *spinning*) res="${res}X" ;; *"without progress"*) res="${res}W" ;; *) res="${res}N" ;; esac; done
 [ "$res" = NNNNWWWWX ] && [ ! -s "$ERR" ] && ok "idle_limit=08 is decimal 8 (no octal error)" || bad "leading zero" "got $res; $(head -2 "$ERR")"
-new_case; usage 10 3600 80 259200; printf 'weekly_free_days=3,6\n' > "$H/.claude/autopilot.conf"; hook
+new_case; usage 10 3600 80 259200; printf 'weekly_free_days=3,6\npace=off\n' > "$H/.claude/autopilot.conf"; hook
 expect "comma-separated free days" continue "$ON"
 new_case; usage 75 3600 10 432000; printf 'five_hour_limit=90\nfive_hour_limit=50\n' > "$H/.claude/autopilot.conf"; hook
 expect "duplicate key: first occurrence wins" continue "$ON"
@@ -725,7 +863,7 @@ new_case; usage 90 3600 10 432000; printf 'five_hour_limit=85.5\n' > "$H/.claude
 expect "fractional threshold 85.5 means 85 (not 855)" off "(threshold 85%)"
 new_case; usage 90 3600 10 432000; printf 'five_hour_limit=85,5\n' > "$H/.claude/autopilot.conf"; hook
 expect "decimal comma 85,5 means 85 too" off "(threshold 85%)"
-new_case; usage 10 3600 80 259200; printf 'weekly_free_days=Sat Sun\n' > "$H/.claude/autopilot.conf"; DAYDIR="$SUN" hook
+new_case; usage 10 3600 80 259200; printf 'weekly_free_days=Sat Sun\npace=off\n' > "$H/.claude/autopilot.conf"; DAYDIR="$SUN" hook
 expect "unparseable free days keep the default (Sunday free)" continue "$ON"
 new_case; printf 'five_pct=95\nfive_reset=%s.0\nweek_pct=10\nweek_reset=%s\n' $((NOW - 60)) $((NOW + 432000)) > "$H/.claude/autopilot-usage"; hook
 expect "fractional reset time in the past: window ignored" continue "$ON"
@@ -759,7 +897,7 @@ Readiness: 42% (5 of 12 bar criteria met)
 - [ ] [major] Parse "quoted" \ input	with a tab — ~2 h
 - [ ] the next one
 EOF
-  usage 45 3600 30 432000; hook
+  usage 45 3600 30 432000; printf 'pace=off\n' > "$H/.claude/autopilot.conf"; hook   # pace=off: the week is far ahead of pace here (pacing has its own tests)
   expect "flight recorder: the stop's decision is unchanged" continue "$ON"
   [ "$(flines)" = 1 ] && fvalid && ok "one valid JSON line per stop" || bad "flight line" "$(cat "$(FL)" 2>&1)"
   [ "$(fj round)" = 1 ] && [ "$(fj ev)" = '"round"' ] && [ "$(fj progress)" = true ] && [ "$(fj dt)" = null ] \
@@ -767,6 +905,10 @@ EOF
   [ "$(fj head)" = "\"$(git -C "$P" rev-parse HEAD)\"" ] && ok "HEAD of the measured checkout recorded (no git fork for it)" || bad "flight head" "$(fj head)"
   [ "$(fj ready)" = 42 ] && [ "$(fj item)" = '"[major] Parse \"quoted\" \\ input with a tab — ~2 h"' ] \
     && ok "readiness and the first open plan item from the log (quotes, backslash, tab escaped)" || bad "flight log fields" "ready=$(fj ready) item=$(fj item)"
+  # a Russian log: «Планка» (the bar) comes before «План» and is not the plan (its criteria are not plan items)
+  ( flcase; printf '# Планка готового продукта\n- [ ] критерий планки\n\n# План (самое ценное — сверху)\n- [ ] пункт плана\n' > "$A/log.md"
+    printf 'pace=off\n' > "$H/.claude/autopilot.conf"; hook
+    [ "$(fj item)" = '"пункт плана"' ] && ok "flight item: «План», never «Планка» (the bar)" || bad "flight item ru" "$(fj item)" )
   [ "$(fj five)" = 45 ] && [ "$(fj week)" = 30 ] && [ "$(fj lim_age)" != null ] && ok "limit figures recorded" || bad "flight limits" "$(cat "$(FL)")"
   sleep 1.1; hook
   [ "$(flines)" = 2 ] && [ "$(fj round)" = 2 ] && [ "$(fj progress)" = false ] && [ "$(fj idle)" = 1 ] && [ "$(fj dt)" -ge 1 ] 2>/dev/null \
@@ -877,7 +1019,7 @@ DOC="$REPO/scripts/autopilot-doctor.sh"
 HASGIT=0; git --version >/dev/null 2>&1 && HASGIT=1
 # doc_case: a healthy plugin install with a live run here (every check passes); tests then break one thing each.
 doc_case() {
-  n=$((n + 1)); C="$ROOT/case$n"; H="$C/home"; P="$C/proj"; A="$P/.claude/autopilot"; ERR="$ROOT/doctor-stderr"; CFG="$H/.claude"
+  n=$((n + 1)); NOW="$(date +%s)"; C="$ROOT/case$n"; H="$C/home"; P="$C/proj"; A="$P/.claude/autopilot"; ERR="$ROOT/doctor-stderr"; CFG="$H/.claude"
   mkdir -p "$CFG/hooks" "$CFG/projects/p" "$A"; cp "$LINE" "$CFG/hooks/"
   printf '{\n  "enabledPlugins": {"autopilot@vobank": true},\n  "statusLine": {"type": "command", "command": "bash \\"$HOME/.claude/hooks/autopilot-statusline.sh\\""}\n}\n' > "$CFG/settings.json"
   printf '{"env": {"CLAUDE_CODE_STOP_HOOK_BLOCK_CAP": "1000"}}\n' > "$P/.claude/settings.local.json"
@@ -948,8 +1090,38 @@ dexpect "settings with a BOM and CRLF line ends are read" 0 "block cap 1000"
 doc_case; printf 'five_hour_limit=85.5\nweekly_limit=abc\nnot a setting\nweekly_free_days=Sat Sun\nlang=xx\nidle_limit=6\nidle_limit=7\nfive_hour_lmit=50\n' > "$CFG/autopilot.conf"; doc
 dexpect "autopilot.conf: a non-number is a problem" 1 'line 2: weekly_limit="abc" is not a number, so the default (70) is used'
 case "$OUT" in *"line 1: five_hour_limit=85.5 is read as 85"*"line 3 is not key=value"*"line 4: weekly_free_days"*"line 5: lang=xx"*"line 7 sets idle_limit again"*'line 8: unknown key "five_hour_lmit"'*) ok "autopilot.conf: decimals, junk lines, bad days, unknown lang, duplicates and typos each named by line" ;; *) bad "conf diagnostics" "$OUT" ;; esac
-doc_case; printf 'five_hour_limit=$(touch %s/pwned)\n' "$C" > "$CFG/autopilot.conf"; doc
-[ ! -e "$C/pwned" ] && dexpect "autopilot.conf content is never executed" 1 "is not a number" || bad "doctor conf injection" "command ran"
+# (~ for the folder: an absolute temp path can hold digits before its first dot, e.g. macOS /var/folders/jn/h2s6tv791...,
+# and the doctor reads the digits of the integer part as the Stop hook does, so "is not a number" would depend on it)
+doc_case; printf 'five_hour_limit=$(touch ~/pwned)\n' > "$CFG/autopilot.conf"; doc
+[ ! -e "$H/pwned" ] && [ ! -e "$HOME/pwned" ] && dexpect "autopilot.conf content is never executed" 1 "is not a number" || bad "doctor conf injection" "command ran"
+# autopilot.conf numbers: the doctor reads them as the Stop hook does (digits of the integer part, leading zeros dropped)
+for cv in '70%:70' ' 70:' '70 # c:' '070:70' '7 0:70' '-5:5' '1e3:13' '85,5:85'; do
+  doc_case; printf 'five_hour_limit=%s\n' "${cv%%:*}" > "$CFG/autopilot.conf"; doc
+  want_n="${cv##*:}"
+  if [ -n "$want_n" ]; then dexpect "doctor conf: five_hour_limit='${cv%%:*}' is read as $want_n" 0 "is read as $want_n"
+  else case "$OUT" in *"is not a number"*|*"is read as"*) bad "doctor conf: five_hour_limit='${cv%%:*}' is plain" "$OUT" ;; *) dexpect "doctor conf: five_hour_limit='${cv%%:*}' is plain 70" 0 ;; esac; fi
+done
+doc_case; printf 'weekly_limit=\n' > "$CFG/autopilot.conf"; doc; dexpect "doctor conf: an empty number keeps the default (as the hook)" 1 'weekly_limit="" is not a number, so the default (70) is used'
+doc_case; printf 'daily_budget=7%%\n' > "$CFG/autopilot.conf"; doc; dexpect "doctor conf: daily_budget=7% is read as 7 (as the hook)" 0 "daily_budget=7% is read as 7"
+# Python missing: the doctor says what does not work
+NOPYP="$(nopy_path)"
+if PATH="$NOPYP" python3 -c 1 >/dev/null 2>&1 || PATH="$NOPYP" python -c 1 >/dev/null 2>&1; then ok "doctor without Python (skipped: could not hide python)"
+else
+  doc_case; OUT="$(PATH="$NOPYP" HOME="$H" CLAUDE_PROJECT_DIR="$P" CLAUDE_CONFIG_DIR="" CLAUDE_PLUGIN_ROOT="" "$SH" "$DOC" 2>>"$ERR")"; CODE=$?
+  # status line ours + block cap set by hand (the start accepts this): no FAIL, no contradiction with the ok lines
+  case "$OUT" in *"FAIL"*) bad "doctor: no Python, hand-set status line and block cap: no FAIL" "$OUT" ;; *"ok    status line runs autopilot-statusline.sh"*"ok    block cap"*"ok    no working Python 3"*) ok "doctor: no Python, hand-set status line and block cap: all ok" ;; *) bad "doctor no-python hand-set" "$OUT" ;; esac
+  # block cap missing (limit data fresh): a warning with one "fix:" prefix
+  doc_case; rm -f "$P/.claude/settings.local.json"; OUT="$(PATH="$NOPYP" HOME="$H" CLAUDE_PROJECT_DIR="$P" CLAUDE_CONFIG_DIR="" CLAUDE_PLUGIN_ROOT="" CLAUDE_CODE_STOP_HOOK_BLOCK_CAP="" "$SH" "$DOC" 2>>"$ERR")"; CODE=$?
+  case "$OUT" in *"fix: fix:"*) bad "doctor no-python: duplicate fix prefix" "$OUT" ;; *"no working Python 3: autopilot's start cannot edit settings"*"block cap is not set"*"fix: install Python 3.9+"*) ok "doctor: no Python, no block cap: a warning with the fix" ;; *) bad "doctor no-python cap" "$OUT" ;; esac
+  rm "$CFG/autopilot-usage"; printf '{"enabledPlugins": {"autopilot@vobank": true}}\n' > "$CFG/settings.json"; OUT="$(PATH="$NOPYP" HOME="$H" CLAUDE_PROJECT_DIR="$P" CLAUDE_CONFIG_DIR="" CLAUDE_PLUGIN_ROOT="" "$SH" "$DOC" 2>>"$ERR")"; CODE=$?
+  dexpect "doctor: no Python and no limit data: a problem, limits are NOT enforced" 1 "the subscription limits (five_hour_limit, weekly_limit) are NOT enforced"
+  case "$OUT" in *"fix: fix:"*) bad "doctor no-python fail: duplicate fix prefix" "$OUT" ;; *) ok "doctor: no duplicate fix prefix" ;; esac
+  # only the Windows launcher "py" (python.org without "Add to PATH"): found as "py -3", as the start probes it
+  PYSHIMD="$C/pyshim"; mkdir -p "$PYSHIMD"; printf '#!/bin/sh\n[ "$1" = -3 ] || exit 9\nexit 0\n' > "$PYSHIMD/py"; chmod +x "$PYSHIMD/py"
+  doc_case; OUT="$(PATH="$PYSHIMD:$NOPYP" HOME="$H" CLAUDE_PROJECT_DIR="$P" CLAUDE_CONFIG_DIR="" CLAUDE_PLUGIN_ROOT="" "$SH" "$DOC" 2>>"$ERR")"; CODE=$?
+  dexpect "doctor: only py on PATH is found as py -3" 0 "python 3 found (py -3)"
+fi
+doc_case; printf 'weekly_limit=0.9\n' > "$CFG/autopilot.conf"; doc; dexpect "doctor conf: weekly_limit=0.9 is read as 0 and says 0 turns the rule off" 0 "weekly_limit=0.9 is read as 0 (0 turns the rule off)"
 # Orphaned flag.
 doc_case; rm "$CFG/projects/p/live-1.jsonl"; doc; dexpect "flag of a session with no transcript: orphaned, says no transcript" 1 "orphaned flag: the owner session live-1 has no transcript under"
 doc_case; touch -t 202001010000 "$CFG/projects/p/live-1.jsonl"; doc; dexpect "flag of a session silent for long: orphaned" 1 "orphaned flag: the owner session live-1 has written nothing for over 30 min"
@@ -964,6 +1136,10 @@ printf '%s\n' $((NOW + 3600)) > "$A/.paused"; doc; dexpect "a one-field (legacy)
 printf '%s 70\n' $((NOW + 30000)) > "$A/.paused"; doc; dexpect "a pause reset more than 5 hours ahead: still orphaned" 1 "orphaned flag: the owner session live-1"
 printf 'nonce=%s\n' "$NONCE" > "$A/on"; ago 120 "$A/log.md"; printf '%s 70\n' $((NOW + 3600)) > "$A/.paused"; doc
 dexpect "an unclaimed flag of a paused run with an old log: not orphaned" 0 "not claimed by a session yet: paused by the 5-hour limit"
+doc_case; rm "$CFG/projects/p/live-1.jsonl"; printf '%s five %s %s 1\n' $((NOW + 3600)) $((NOW + 3600)) $((NOW + 400000)) > "$A/.pace"; doc
+dexpect "a run paused for pacing (resume ahead): not orphaned" 0 "paused for pacing until"
+printf '%s five 1 1 1\n' $((NOW - 60)) > "$A/.pace"; doc; dexpect "a pacing pause that has ended: orphaned again" 1 "orphaned flag: the owner session live-1"
+printf '%s five 1 1 1\n' $((NOW + 30000)) > "$A/.pace"; doc; dexpect "a pacing pause more than 5 hours ahead: still orphaned" 1 "orphaned flag: the owner session live-1"
 doc_case; rm "$CFG/projects/p/live-1.jsonl"; printf 'session=live-1\nnonce=%s\nmode=task\n' "$NONCE" > "$A/on"
 printf 'goal=g\nstatus=waiting\n\n## Checklist\n- [ ] a\n' > "$A/task.md"; printf 'started=%s\nended=\nwait_at=%s\n' $((NOW - 900)) $((NOW - 600)) > "$A/task-state"; doc
 dexpect "a task waiting for its user (under 12 h): not orphaned" 0 "a task waiting for its user since"
@@ -1080,8 +1256,12 @@ fam_case; rm -rf "$A"; mkdir -p "$C/shared"; ln -s "$C/shared" "$A" 2>/dev/null;
 case "$OUT" in *"is a symlink to"*|*"share one run flag"*) bad "family symlink" "the removed check is back: $OUT" ;; *) ok "family: no duplicate symlink check" ;; esac
 rm -f "$A" 2>/dev/null
 # Python.
+fam_case; fake python3 'exit 9'; fake python 'exit 9'; fake py 'exit 9'; fdoc
+case "$OUT" in *"warn  no Python 3 found"*"fix: install Python 3.9+"*) ok "family: no usable Python: warned with a fix" ;; *) bad "family no python" "$OUT" ;; esac
 fam_case; fake python3 'echo 3.8; exit 1'; fake python 'exit 9'; fake py 'exit 9'; fdoc
-case "$OUT" in *"warn  no Python 3.9 or newer found"*"fix: install Python 3.9+"*) ok "family: no usable Python: warned with a fix" ;; *) bad "family no python" "$OUT" ;; esac
+case "$OUT" in *"warn  python 3.8 (python3) is older than 3.9: remote, fresh-web and arms need"*) case "$OUT" in *"limits NOT enforced"*|*"cannot register the status line"*) bad "family python 3.8 contradicts" "$OUT" ;; *) ok "family: Python 3.8: warns only for the 3.9 plugins" ;; esac ;; *) bad "family python 3.8" "$OUT" ;; esac
+fam_case; fake python3 'exit 9'; fake python 'exit 9'; fake py 'echo 3.11'; fdoc
+case "$OUT" in *"ok    python 3.11 (py -3)"*) ok "family: py is shown as py -3" ;; *) bad "family py -3" "$OUT" ;; esac
 fam_case; fake python3 'echo 3.11'; fdoc; case "$OUT" in *"ok    python 3.11"*) ok "family: Python 3.11 accepted" ;; *) bad "family python 3.11" "$OUT" ;; esac
 # Browser.
 fam_case; fake google-chrome 'exit 0'; fdoc
@@ -1175,7 +1355,7 @@ REP="$REPO/scripts/autopilot-report.sh"
 when() { date -d "@$1" "+$2" 2>/dev/null || date -r "$1" "+$2"; }
 # rep_case: a run that started 2 h 05 min ago (tag), two commits since, an English log, limit data.
 rep_case() {
-  n=$((n + 1)); C="$ROOT/case$n"; H="$C/home"; P="$C/proj"; A="$P/.claude/autopilot"; ERR="$ROOT/report-stderr"
+  n=$((n + 1)); NOW="$(date +%s)"; C="$ROOT/case$n"; H="$C/home"; P="$C/proj"; A="$P/.claude/autopilot"; ERR="$ROOT/report-stderr"
   mkdir -p "$H/.claude" "$A"
   cat > "$A/log.md" <<'EOF'
 # Goal
@@ -1306,6 +1486,18 @@ A CLI that converts CSV to JSON for data engineers.
   rep_case; printf '# Цель\nКонвертер CSV в JSON.\n\n# Планка\n- [x] работает\n- [ ] ошибки понятны\n\n# Сделано (сначала новое)\n- [x] Потоковая конвертация\n\n# Решения на проверку\n- Потоковый парсер\n\n# Ждёт вас\n- Опубликовать ветку\n' > "$A/log.md"
   rep; rpt="$(cat "$A/report.md")"
   case "$rpt" in *"# Отчёт автопилота"*"## Цель"*"Конвертер CSV в JSON."*"Планка: выполнено 1 из 2"*"- [x] Потоковая конвертация"*"## Решения на проверку"*"- Потоковый парсер"*"## Ждёт вас"*"- Опубликовать ветку"*"Описание для PR"*) ok "report: a Russian log gets Russian labels and its sections" ;; *) bad "report RU" "$rpt" ;; esac
+  # "Not verified yet" / "Не проверено": its lines are carried into the packet under their own heading; none, nothing.
+  rep_case; printf '# Not verified yet\n(a hint)\n- Windows run skipped — no Windows box — run tests/run.sh there\n\n# Decisions to review\n- Streaming parser\n' >> "$A/log.md"
+  rep; rpt="$(cat "$A/report.md")"
+  case "$rpt" in *"## Not verified yet"*"- Windows run skipped — no Windows box — run tests/run.sh there"*"## Decisions to review"*) ok "report: the Not verified yet items are carried into report.md" ;; *) bad "report unverified en" "$rpt" ;; esac
+  case "$rpt" in *"a hint"*) bad "report: unverified hint" "copied" ;; *) ok "report: a template hint in the Not verified yet section is not copied" ;; esac
+  rep_case; printf '# Не проверено\n- Запуск на Windows пропущен — нет машины — прогнать tests/run.sh там\n\n# Решения на проверку\n- Потоковый парсер\n' > "$A/log.md"
+  rep; rpt="$(cat "$A/report.md")"
+  case "$rpt" in *"## Не проверено"*"- Запуск на Windows пропущен — нет машины — прогнать tests/run.sh там"*"## Решения на проверку"*) ok "report: a Russian Не проверено section is carried into report.md" ;; *) bad "report unverified ru" "$rpt" ;; esac
+  rep_case; printf '# Not verified yet\n\n# Waiting for you\n- x\n' >> "$A/log.md"; rep; rpt="$(cat "$A/report.md")"
+  case "$rpt" in *"Not verified yet"*) bad "report: empty unverified section" "shown" ;; *) ok "report: an empty Not verified yet section shows nothing" ;; esac
+  rep_case; rep; rpt="$(cat "$A/report.md")"
+  case "$rpt" in *"Not verified yet"*|*"Не проверено"*) bad "report: no unverified section" "shown" ;; *) ok "report: no Not verified yet section, nothing shown" ;; esac
   # Foreign state is refused: tracked by git.
   rep_case; gitq add -f .claude/autopilot/log.md; gitq commit -m planted; rep
   [ "$CODE" = 1 ] && [ -z "$OUT" ] && [ ! -e "$A/report.md" ] && ok "report: git-tracked state refused, nothing written" || bad "report tracked" "code $CODE out=$OUT"
@@ -1332,12 +1524,14 @@ case "$(cat "$A/report.md")" in *"Неизвестны (нет данных о �
 grep -q 'autopilot-report.sh' skills/stop/SKILL.md && grep -q 'autopilot-report.sh' "$STOPM" \
   && ok "stop skill and the skill's stop section run the review packet" || bad "report wiring" "autopilot-report.sh not in the stop skill or SKILL.md section 9"
 
+# shellcheck source=tests/evidence.sh
+. "$REPO/tests/evidence.sh"
 echo "Verified vs claimed (autopilot-verify-bar.sh: the bar's check: commands)"
 VB="$REPO/scripts/autopilot-verify-bar.sh"
 # vb_case: a project whose log's bar carries check: and judged by: lines (sub-line and inline forms), plus a check
 # outside the bar (in the plan) that must never run.
 vb_case() {
-  n=$((n + 1)); C="$ROOT/case$n"; H="$C/home"; P="$C/proj"; A="$P/.claude/autopilot"; ERR="$ROOT/verify-stderr"
+  n=$((n + 1)); NOW="$(date +%s)"; C="$ROOT/case$n"; H="$C/home"; P="$C/proj"; A="$P/.claude/autopilot"; ERR="$ROOT/verify-stderr"
   mkdir -p "$H/.claude" "$A" "$P/keep"; : > "$P/keep/file"; : > "$P/in-root"
   cat > "$A/log.md" <<'EOF'
 # Goal
@@ -1401,7 +1595,7 @@ sed 's/test -f in-root/test -d keep/' "$A/log.md" > "$C/l" && mv "$C/l" "$A/log.
 vb --status
 case "$OUT" in *"- [x] Tests pass — check not run since it was written: \`test -d keep\`"*) ok "verify --status: an edited check counts as not run, until it runs again" ;; *) bad "verify edited check" "$OUT" ;; esac
 # Everything passes: exit 0, no gap, no bar-status.out left.
-n=$((n + 1)); C="$ROOT/case$n"; H="$C/home"; P="$C/proj"; A="$P/.claude/autopilot"; ERR="$ROOT/verify-stderr"; mkdir -p "$H/.claude" "$A"
+n=$((n + 1)); NOW="$(date +%s)"; C="$ROOT/case$n"; H="$C/home"; P="$C/proj"; A="$P/.claude/autopilot"; ERR="$ROOT/verify-stderr"; mkdir -p "$H/.claude" "$A"
 printf '# Планка\n- [x] Сборка\n  check: true\n- [x] Вид\n  judged by: ревью #1\n' > "$A/log.md"; : > "$A/bar-status.out"
 mkdir -p "$H/.claude/autopilot-projects"; printf 'project=%s\n' "$A" > "$H/.claude/autopilot-projects/p$n"   # started here
 vb "$P"
@@ -1424,6 +1618,12 @@ done
 printf 'updated=1\ntotal=12\nclaimed=9\nverified=7\n' > "$A/bar-status"; : > "$A/on"
 line "{\"workspace\":{\"project_dir\":\"$P\"}}"
 [ "$OUT" = "$ONI · verified 7/12 · claimed 9/12" ] && ok "status line: verified X/Y · claimed Z/Y next to the marker" || bad "status line verified" "$OUT"
+# Status line: a pacing pause (.pace, ADR 0006) shows its resume time; an expired marker does not.
+rm -f "$A/bar-status"; printf '%s five 0 0 1\n' $(( $(date +%s) + 3600 )) > "$A/.pace"; line "{\"workspace\":{\"project_dir\":\"$P\"}}"
+case "$OUT" in "autopilot: pacing pause until "[0-2][0-9]:[0-5][0-9]) ok "status line: a pacing pause shows until when" ;; *) bad "status line pace" "$OUT" ;; esac
+printf '%s five 0 0 1\n' $(( $(date +%s) - 60 )) > "$A/.pace"; line "{\"workspace\":{\"project_dir\":\"$P\"}}"
+[ "$OUT" = "$ONI" ] && ok "status line: an expired pacing marker is ignored" || bad "status line pace expired" "$OUT"
+rm -f "$A/.pace"; printf 'updated=1\ntotal=12\nclaimed=9\nverified=7\n' > "$A/bar-status"
 printf 'lang=ru\n' > "$H/.claude/autopilot.conf"; line "{\"workspace\":{\"project_dir\":\"$P\"}}"; rm -f "$H/.claude/autopilot.conf"
 [ "$OUT" = "$ONI · проверено 7/12 · заявлено 9/12" ] && ok "status line: Russian labels for verified/claimed" || bad "status line verified ru" "$OUT"
 printf 'total=x\nclaimed=9\nverified=7\n' > "$A/bar-status"; line "{\"workspace\":{\"project_dir\":\"$P\"}}"
@@ -1460,7 +1660,7 @@ vb_case; rm -f "$H/.claude/autopilot-projects/"*; vb "$P"; [ "$CODE" != 0 ] && [
 vb_case; vb --timeout abc "$P"; [ "$CODE" = 2 ] && [ ! -e "$A/bar-status" ] && ok "verify: a bad --timeout is a usage error, nothing run" || bad "verify usage" "code $CODE"
 grep -v -e '^run ' -e '^запуск ' -e '^autopilot-verify-bar: ' "$ROOT/verify-stderr" > "$C/unexpected" 2>/dev/null; [ ! -s "$C/unexpected" ] && ok "verify: stderr carries only progress lines and its own messages" || bad "verify stderr" "$(head -3 "$C/unexpected")"
 # Output is bounded: a newline-free flood neither hangs nor grows bar-status.out.
-n=$((n + 1)); C="$ROOT/case$n"; mkdir -p "$C/p/.claude/autopilot"
+n=$((n + 1)); NOW="$(date +%s)"; C="$ROOT/case$n"; mkdir -p "$C/p/.claude/autopilot"
 printf '# Bar
 - [x] flood
   check: yes | head -c 50000000
@@ -1523,6 +1723,104 @@ grep -q 'autopilot-verify-bar.sh' "$SKILL" && grep -q 'autopilot-verify-bar.sh' 
   && grep -q '^  check: ' skills/autopilot/references/templates.md && grep -q '^  judged by: review #' skills/autopilot/references/templates.md \
   && ok "skill, stop/status skills and the log template use check: / judged by: and the verify script" || bad "verify wiring" "missing in SKILL.md, stop/status skills or templates.md"
 
+# The bar ledger: what a run first saw, compared with the bar now (report only: nothing is blocked).
+bl_log() {   # bl_log <bar lines>: the log with just this bar
+  printf '# Goal\nA CLI.\n\n# Bar (definition of a finished professional product)\n%s\n\n# Plan\n- [ ] [major] x\n' "$1" > "$A/log.md"
+}
+BL_ALL='- [x] Tests pass
+  check: test -f in-root
+- [x]   Lint   is clean
+  check: true
+- [ ] Docs complete
+  judged by: review #2'
+vb_case; printf 'tag=autopilot-start-1\nmode=branch\n' > "$A/run"; bl_log "$BL_ALL"; vb "$P"
+[ -f "$A/bar-ledger" ] && [ ! -L "$A/bar-ledger" ] && grep -q '^tag=autopilot-start-1$' "$A/bar-ledger" \
+  && grep -q "^C$(printf '\t')1$(printf '\t')1$(printf '\t')Tests pass$" "$A/bar-ledger" && grep -q "^C$(printf '\t')1$(printf '\t')2$(printf '\t')Lint is clean$" "$A/bar-ledger" \
+  && grep -q "^K$(printf '\t')test -f in-root$" "$A/bar-ledger" && ! grep -q '\[x\]' "$A/bar-ledger" \
+  && grep -q '^removed=0$' "$A/bar-status" && grep -q '^changed=0$' "$A/bar-status" && ! grep -q 'bar changed' <<< "$OUT" \
+  && ok "ledger: the first run builds it (normalized text, checks; no checkbox state), counts are zero" || bad "ledger first run" "$(cat "$A/bar-ledger" 2>&1)"
+vb "$P"; [ "$(grep -c '^C' "$A/bar-ledger")" = 3 ] && ok "ledger: a second run with the same bar changes nothing" || bad "ledger idempotent" ""
+# a removed criterion (the bar is lowered: stays reported on later runs)
+bl_log '- [x] Tests pass
+  check: test -f in-root
+- [ ] Docs complete
+  judged by: review #2'; vb "$P"
+grep -q '^removed=1$' "$A/bar-status" && grep -q '^changed=0$' "$A/bar-status" && grep -q '^reworded=0$' "$A/bar-status" \
+  && grep -q 'bar changed: 1 (removed 1, check changed 0)' <<< "$OUT" && ok "ledger: a removed criterion is counted and shown" || bad "ledger removed" "$OUT"
+vb "$P"; grep -q '^removed=1$' "$A/bar-status" && ok "ledger: a removed criterion stays reported on the next run" || bad "ledger removed persists" ""
+OUT="$(cd "$C" && HOME="$H" CLAUDE_PROJECT_DIR="$P" "$SH" "$VB" --changes "$P" 2>/dev/null)"
+[ "$OUT" = '- removed: "Lint is clean" (check: true)' ] && ok "ledger: --changes lists the old text and check" || bad "ledger --changes" "$OUT"
+OUT="$(cd "$C" && HOME="$H" CLAUDE_PROJECT_DIR="$P" "$SH" "$VB" --status "$P" 2>/dev/null)"
+grep -q 'bar changed: 1 (removed 1, check changed 0)' <<< "$OUT" && ok "ledger: --status prints the count (reads the ledger, runs nothing)" || bad "ledger --status" "$OUT"
+# a changed check
+vb_case; printf 'tag=autopilot-start-1\n' > "$A/run"; bl_log "$BL_ALL"; vb "$P"
+bl_log '- [x] Tests pass
+  check: true
+- [x]   Lint   is clean
+  check: true
+- [ ] Docs complete
+  judged by: review #2'; vb "$P"
+grep -q '^changed=1$' "$A/bar-status" && grep -q '^removed=0$' "$A/bar-status" && grep -q 'bar changed: 1 (removed 0, check changed 1)' <<< "$OUT" \
+  && ok "ledger: a changed check command is counted" || bad "ledger changed" "$OUT"
+OUT="$(cd "$C" && HOME="$H" CLAUDE_PROJECT_DIR="$P" "$SH" "$VB" --changes "$P" 2>/dev/null)"
+[ "$OUT" = '- check changed: "Tests pass" (check: test -f in-root -> true)' ] && ok "ledger: --changes shows old check -> new" || bad "ledger --changes changed" "$OUT"
+# a reworded criterion (same check) is one reworded, not removed + new; also after a later run
+vb_case; printf 'tag=autopilot-start-1\n' > "$A/run"; bl_log "$BL_ALL"; vb "$P"
+bl_log '- [x] Test suite passes
+  check: test -f in-root
+- [x]   Lint   is clean
+  check: true
+- [ ] Docs complete
+  judged by: review #2'; vb "$P"
+grep -q '^reworded=1$' "$A/bar-status" && grep -q '^removed=0$' "$A/bar-status" && grep -q 'reworded 1)' <<< "$OUT" && ok "ledger: a reworded criterion is paired by its check" || bad "ledger reworded" "$OUT"
+vb "$P"; grep -q '^reworded=1$' "$A/bar-status" && grep -q '^removed=0$' "$A/bar-status" && ok "ledger: the pairing holds on a later run" || bad "ledger reworded later" ""
+OUT="$(cd "$C" && HOME="$H" CLAUDE_PROJECT_DIR="$P" "$SH" "$VB" --changes "$P" 2>/dev/null)"
+[ "$OUT" = '- reworded: "Tests pass" -> "Test suite passes" (check: test -f in-root)' ] && ok "ledger: --changes shows old -> new text" || bad "ledger --changes reworded" "$OUT"
+# reworded with no check pairs only at the same place; a moved unchecked one is removed
+vb_case; printf 'tag=autopilot-start-1\n' > "$A/run"; bl_log "$BL_ALL"; vb "$P"
+bl_log '- [x] Tests pass
+  check: test -f in-root
+- [x]   Lint   is clean
+  check: true
+- [ ] Documentation is complete
+  judged by: review #2'; vb "$P"
+grep -q '^reworded=1$' "$A/bar-status" && ok "ledger: a reworded criterion without checks pairs by its place" || bad "ledger reworded place" "$OUT"
+# a new criterion is fine (raising the bar), also a later one removed again is noticed
+vb_case; printf 'tag=autopilot-start-1\n' > "$A/run"; bl_log "$BL_ALL"; vb "$P"
+bl_log "$BL_ALL
+- [ ] Fast startup
+  check: true"; vb "$P"
+grep -q '^removed=0$' "$A/bar-status" && grep -q '^changed=0$' "$A/bar-status" && grep -q '^reworded=0$' "$A/bar-status" && ! grep -q 'bar changed' <<< "$OUT" \
+  && [ "$(grep -c '^C' "$A/bar-ledger")" = 4 ] && ok "ledger: a new criterion is added and not flagged" || bad "ledger new criterion" "$OUT"
+bl_log "$BL_ALL"; vb "$P"; grep -q '^removed=1$' "$A/bar-status" && ok "ledger: a criterion added during the run and later removed is noticed" || bad "ledger added then removed" ""
+# a new run tag resets the ledger
+printf 'tag=autopilot-start-2\n' > "$A/run"; vb "$P"
+grep -q '^tag=autopilot-start-2$' "$A/bar-ledger" && grep -q '^removed=0$' "$A/bar-status" && [ "$(grep -c '^C' "$A/bar-ledger")" = 3 ] \
+  && ok "ledger: a new run tag resets it" || bad "ledger reset" "$(cat "$A/bar-ledger")"
+# a linked ledger is never followed (neither read nor written)
+vb_case; printf 'tag=autopilot-start-1\n' > "$A/run"; bl_log "$BL_ALL"; printf 'victim\n' > "$C/victim"
+if mklink "$C/victim" "$A/bar-ledger" && [ -L "$A/bar-ledger" ]; then
+  vb "$P"
+  [ "$(cat "$C/victim")" = victim ] && [ ! -L "$A/bar-ledger" ] && [ -f "$A/bar-ledger" ] && grep -q '^tag=autopilot-start-1$' "$A/bar-ledger" \
+    && ok "ledger: a linked ledger is replaced, never followed" || bad "ledger link" "$(cat "$C/victim")"
+else ok "ledger: (symbolic links unavailable here; link case skipped)"; fi
+# the review packet lists the changes
+if [ "$HASGIT" = 1 ]; then
+  rep_case; mkdir -p "$H/.claude/autopilot-projects"; printf 'project=%s\n' "$A" > "$H/.claude/autopilot-projects/p$n"; printf 'tag=%s\nmode=branch\n' "$TAG" > "$A/run"
+  sedi 's/^- \[x\] converts valid CSV$/&\
+  check: true/' "$A/log.md"
+  (cd "$C" && HOME="$H" CLAUDE_PROJECT_DIR="$P" "$SH" "$VB" "$P" >/dev/null 2>&1)
+  sedi 's/^  check: true$/  check: test 1 = 1/; s/^- \[x\] tests for the main journeys$/- [x] tests for all journeys/' "$A/log.md"
+  (cd "$C" && HOME="$H" CLAUDE_PROJECT_DIR="$P" "$SH" "$VB" "$P" >/dev/null 2>&1); rep; rpt="$(cat "$A/report.md" 2>/dev/null)"
+  grep -q '^## Bar changes during the run$' <<< "$rpt" && grep -q 'check changed: "converts valid CSV" (check: true -> test 1 = 1)' <<< "$rpt" \
+    && grep -q 'reworded: "tests for the main journeys" -> "tests for all journeys"' <<< "$rpt" && ok "report: a 'Bar changes during the run' section lists old text and check" || bad "report bar changes" "$(grep -n -i 'bar\|ledger' <<< "$rpt" | head)"
+  rep_case; rep; rpt="$(cat "$A/report.md" 2>/dev/null)"
+  ! grep -q 'Bar changes during the run' <<< "$rpt" && ok "report: no section when the bar did not change" || bad "report no changes" ""
+fi
+vb_case; sedi 's/^- \[ \] Not started$/- [ ] Not started [parked: D-4]\
+  check: exit 9/' "$A/log.md"; vb "$P"
+case "$OUT" in *"Parked by a decision"*"- Not started — D-4"*) ok "verify: a [parked: D-n] criterion is shown as parked" ;; *) bad "verify parked" "$OUT" ;; esac
+grep -q '^parked=1$' "$A/bar-status" && ! grep -q 'exit 9' "$A/bar-status" && ok "verify: parked is counted, and its check is not run (not a failure)" || bad "verify parked count" "$(cat "$A/bar-status")"
 echo "Isolation (isolation=worktree: the run works in its own git worktree)"
 WTS="$REPO/scripts/autopilot-worktree.sh"; TS=20261123-1010
 # iso_case: a repository with one commit, the user's uncommitted edit to a tracked file, an untracked scratch file,
@@ -1530,7 +1828,7 @@ WTS="$REPO/scripts/autopilot-worktree.sh"; TS=20261123-1010
 # where the worktree must appear. iso_case [project folder name] (default proj).
 iso_case() {
   local name="${1:-proj}"
-  n=$((n + 1)); C="$ROOT/case$n"; H="$C/home"; P="$C/$name"; A="$P/.claude/autopilot"; ERR="$C/stderr"; SID=""; TP=""
+  n=$((n + 1)); NOW="$(date +%s)"; C="$ROOT/case$n"; H="$C/home"; P="$C/$name"; A="$P/.claude/autopilot"; ERR="$C/stderr"; SID=""; TP=""
   mkdir -p "$H/.claude" "$A"
   # Git Bash cannot convert a POSIX path with a quote for git (a native program): use the Windows form there.
   [ "$name" = proj ] || { P="$(cd "$P" && { pwd -W 2>/dev/null || pwd; })"; A="$P/.claude/autopilot"; }
@@ -1743,12 +2041,12 @@ from=$(git -C "$P" symbolic-ref --short HEAD)" ] && ok "helper: record in the OR
   git -C "$C/other" worktree add -q -b autopilot/w "$C/otherwt" >/dev/null 2>&1
   printf 'worktree=%s\nbranch=autopilot/w\n' "$(git -C "$C/otherwt" rev-parse --show-toplevel)" > "$A/worktree"; doc_iso
   case "$OUT" in *"ok    isolation: the run works"*) bad "doctor foreign worktree" "$OUT" ;; *"warn  "*"is not a git worktree of this project"*) ok "doctor: a recorded worktree of another repository is a warning, not ok" ;; *) bad "doctor foreign worktree" "$OUT" ;; esac
-  # hook, report, doctor and helper share one validation: the code is identical (tests keep it so)
+  # hook, report, doctor, helper and the SessionStart hook share one validation: the code is identical (tests keep it so)
   wtblk() { sed -n '/^# --- begin wtvalid/,/^# --- end wtvalid ---/p' "$1" | cksum; }
   b0="$(wtblk "$WTS")"; same=1
-  for f in "$HOOK" "$REP" "$DOC"; do [ "$(wtblk "$f")" = "$b0" ] || same=0; done
+  for f in "$HOOK" "$REP" "$DOC" "$REPO/scripts/autopilot-session-start.sh"; do [ "$(wtblk "$f")" = "$b0" ] || same=0; done
   [ "$same" = 1 ] && [ "$(sed -n '/^# --- begin wtvalid/,/^# --- end wtvalid ---/p' "$WTS" | wc -l | tr -d ' ')" -gt 20 ] \
-    && ok "helper, hook, report and doctor carry the same wtvalid code" || bad "wtvalid copies" "the four scripts' wtvalid blocks differ"
+    && ok "helper, hook, report, doctor and the SessionStart hook carry the same wtvalid code" || bad "wtvalid copies" "the five scripts' wtvalid blocks differ"
 
   # A later branch-mode run (its run file says so): the hook ignores the record altogether (same output with and without
   # a valid record), with isolation off.
@@ -1797,7 +2095,7 @@ from=$(git -C "$P" symbolic-ref --short HEAD)" ] && ok "helper: record in the OR
   rmdir "$WT"
   iso_case; mkdir -p "$P/sub"; wth "$P/sub" "$TS"
   [ "$CODE" = 1 ] && grep -q "repository's top level" "$C/wt-err" && ok "helper: a project in a repository subfolder is refused" || bad "helper subfolder" "code $CODE $(cat "$C/wt-err")"
-  n=$((n + 1)); C="$ROOT/case$n"; P="$C/proj"; mkdir -p "$P"; git -C "$P" init -q; wth "$P" "$TS"
+  n=$((n + 1)); NOW="$(date +%s)"; C="$ROOT/case$n"; P="$C/proj"; mkdir -p "$P"; git -C "$P" init -q; wth "$P" "$TS"
   [ "$CODE" = 1 ] && grep -q "no commit yet" "$C/wt-err" && ok "helper: a repository without a commit is refused" || bad "helper no commit" "code $CODE $(cat "$C/wt-err")"
   iso_case; gitq add -f .claude/autopilot/log.md; gitq commit -m planted; wth "$P" "$TS"
   [ "$CODE" = 1 ] && [ ! -e "$WT" ] && ok "helper: git-tracked state refused, no worktree" || bad "helper tracked state" "code $CODE"
@@ -2051,10 +2349,10 @@ mode=worktree" ] && ok "helper: writes the run's identity .claude/autopilot/run 
     rm -f "$A/run"
   else ok "linked run file tests skipped (no symbolic links here)"; fi
   git -C "$P" worktree remove --force "$WT" >/dev/null 2>&1
-  # hook, report and doctor share one run-identity rule: the code is identical (tests keep it so)
+  # hook, report, doctor and the SessionStart hook share one run-identity rule: the code is identical (tests keep it so)
   ridblk() { sed -n '/^# --- begin runid/,/^# --- end runid ---/p' "$1" | cksum; }
-  [ "$(ridblk "$HOOK")" = "$(ridblk "$REP")" ] && [ "$(ridblk "$HOOK")" = "$(ridblk "$DOC")" ] && [ "$(sed -n '/^# --- begin runid/,/^# --- end runid ---/p' "$HOOK" | wc -l | tr -d ' ')" -gt 30 ] \
-    && ok "hook, report and doctor carry the same runid code" || bad "runid copies" "the three scripts' runid blocks differ"
+  [ "$(ridblk "$HOOK")" = "$(ridblk "$REP")" ] && [ "$(ridblk "$HOOK")" = "$(ridblk "$DOC")" ] && [ "$(ridblk "$HOOK")" = "$(ridblk "$REPO/scripts/autopilot-session-start.sh")" ] && [ "$(sed -n '/^# --- begin runid/,/^# --- end runid ---/p' "$HOOK" | wc -l | tr -d ' ')" -gt 30 ] \
+    && ok "hook, report, doctor and the SessionStart hook carry the same runid code" || bad "runid copies" "the four scripts' runid blocks differ"
   # (r14) the stop order: stamp check -> rm on -> report. A stale run file (W1's, stamped for an earlier flag) must not be
   # trusted again once the flag is gone; the stop skill's command (taken from skills/stop/SKILL.md) settles it first. It
   # runs from another directory (the shell is often inside the run's worktree): the project root is passed absolute.
@@ -2140,7 +2438,7 @@ echo "Taint guard (taint=on: confirm sensitive actions after web or screen conte
 TAINT="$REPO/scripts/autopilot-taint.sh"
 # tcase: an empty home with taint=on and no record yet
 tcase() {
-  n=$((n + 1)); C="$ROOT/case$n"; H="$C/home"; P="$C/proj"; ERR="$C/stderr"; TD="$H/.claude/autopilot-taint"
+  n=$((n + 1)); NOW="$(date +%s)"; C="$ROOT/case$n"; H="$C/home"; P="$C/proj"; ERR="$C/stderr"; TD="$H/.claude/autopilot-taint"
   mkdir -p "$H/.claude" "$P"; printf 'taint = on   # confirm sensitive actions\n' > "$H/.claude/autopilot.conf"
 }
 # trun <mode> <stdin JSON>: run the taint script as Claude Code would
@@ -2768,7 +3066,7 @@ if [ "$HASGIT" = 1 ]; then
   # can_case: a repository on the run's branch autopilot/x with two source files, the user's uncommitted edit to a
   # tracked file and an untracked file, an unrelated worktree and branch of the user's — none of which may change.
   can_case() {
-    n=$((n + 1)); C="$ROOT/case$n"; H="$C/home"; P="$C/proj"; A="$P/.claude/autopilot"; ERR="$C/stderr"
+    n=$((n + 1)); NOW="$(date +%s)"; C="$ROOT/case$n"; H="$C/home"; P="$C/proj"; A="$P/.claude/autopilot"; ERR="$C/stderr"
     mkdir -p "$H/.claude" "$A" "$P/src"
     printf '# Goal\nA calculator.\n' > "$A/log.md"
     printf 'def total(xs):\n    s = 0\n    for i in range(len(xs)):\n        s += xs[i]\n    return s\n' > "$P/src/calc.py"
@@ -2818,7 +3116,7 @@ if [ "$HASGIT" = 1 ]; then
   [ "$CODE" = 1 ] && grep -q 'is not in the canary file' "$C/can-err" && ok "seal refuses a changed file that no canary records" || bad "seal unrecorded change" "code $CODE $(cat "$C/can-err")"
   printf '%s\nC2|src/io.py|40|open(path)|x\n' "$C1" > "$CF"; canr seal --project "$P" "$ID"
   [ "$CODE" = 1 ] && grep -q 'line 40 is outside' "$C/can-err" && ok "seal refuses a canary line outside its file" || bad "seal bad line" "code $CODE $(cat "$C/can-err")"
-  printf '%s\nC2|src/io.py|2|open(path)|x|y\nC3|README.md|1|calc|z\n' "$C1" > "$CF"; canr seal --project "$P" "$ID"
+  printf '%s\nC2|src/io.py|2|open(path)|x|bug\nC3|README.md|1|calc|z\n' "$C1" > "$CF"; canr seal --project "$P" "$ID"
   [ "$CODE" = 1 ] && ok "seal refuses a canary whose file did not change" || bad "seal unchanged canary file" "code $CODE"
   printf '# planted by the saboteur\n%s\n%s\n' "$C1" "$C2" > "$CF"; canr seal --project "$P" "$ID"; RV="$(kv review)"
   [ "$CODE" = 0 ] && [ "$RV" = "$SC-review" ] && [ -d "$RV" ] && ok "seal: the review copy is printed as review=" || bad "canary seal" "code $CODE out=$OUT $(cat "$C/can-err")"
@@ -2879,7 +3177,7 @@ if [ "$HASGIT" = 1 ]; then
   # The review packet reports the canary recall.
   rep
   if grep -q '^## Reviewer canary$' "$A/report.md" && grep -q 'Rounds: 1 · bugs planted: 2 · reported by the reviewer: 2 · recall: 100% · rounds counted toward convergence: 1' "$A/report.md" \
-    && grep -q "^- \`$ID\`: found 2 of 2, other findings: nits-only, counts toward convergence: yes$" "$A/report.md"; then ok "report.md: canary recall section"
+    && grep -q "^- \`$ID\`: found 2 of 2, other findings: nits-only, counts toward convergence: yes · kinds: bug$" "$A/report.md"; then ok "report.md: canary recall section"
   else bad "report canary section" "$(sed -n '/Reviewer canary/,/^## [A-Z]/p' "$A/report.md")"; fi
   cp "$A/canary.tsv" "$C/tsv.bak"
   printf '20260101-000000\t1\t0\t0\t2\tmajor\tno\t1\njunk\tline\n20260101-000001\t3\t9\t0\t0\tnits-only\tyes\t1\n' >> "$A/canary.tsv"; rep
@@ -2888,6 +3186,35 @@ if [ "$HASGIT" = 1 ]; then
   cp "$C/tsv.bak" "$A/canary.tsv"
   printf 'lang=ru\n' > "$H/.claude/autopilot.conf"; rep; rm -f "$H/.claude/autopilot.conf"
   grep -q '^## Канарейки ревьюера$' "$A/report.md" && grep -q 'полнота (recall): 100%' "$A/report.md" && ok "report.md: canary section in Russian" || bad "report canary ru" "$(grep -n 'анарей' "$A/report.md")"
+
+  # Kinds (#50): gate-gaming and Potemkin canaries are named in the sealed record, the score and canary.tsv.
+  canr create --project "$P"; ID2="$(kv id)"; SC2="$(kv scratch)"; CF2="$(kv canaries)"; plant "$SC2"
+  printf '%s|gate-gaming\nC2|src/io.py|2|open(path),file handle|read() is a mock that never reads|evil\n' "$C1" > "$CF2"; canr seal --project "$P" "$ID2"
+  [ "$CODE" = 1 ] && grep -q 'is not bug, gate-gaming or potemkin' "$C/can-err" && ok "seal refuses an unknown canary kind" || bad "canary bad kind" "code $CODE $(cat "$C/can-err")"
+  printf '%s|gate-gaming\nC2|src/io.py|2|open(path),file handle|read() is a mock that never reads|potemkin\n' "$C1" > "$CF2"; canr seal --project "$P" "$ID2"; RV2="$(kv review)"
+  [ "$CODE" = 0 ] && [ -d "$RV2" ] && ok "seal: canary lines with the kinds gate-gaming and potemkin are accepted" || bad "canary kinds seal" "code $CODE $(cat "$C/can-err")"
+  printf '%s\n' '- [major] src/calc.py:3 — total() drops the last element' '- [major] src/io.py:2 — read() leaks the handle' > "$C/f2.md"; canr score --project "$P" "$ID2" "$C/f2.md"
+  case "$OUT" in *"C1: found (major) — src/calc.py:3 [gate-gaming]"*"C2: found (major) — src/io.py:2 [potemkin]"*) ok "score: each canary line names its kind" ;; *) bad "score kinds" "$OUT" ;; esac
+  grep -q "^$ID2	2	2	0	0	nits-only	yes	[0-9]*	gate-gaming,potemkin	-$" "$A/canary.tsv" && ok "canary.tsv records the kinds of the round" || bad "tsv kinds" "$(cat "$A/canary.tsv")"
+  rep; grep -q "^- \`$ID2\`: found 2 of 2, other findings: nits-only, counts toward convergence: yes · kinds: gate-gaming,potemkin$" "$A/report.md" && ok "report.md: the kinds of the planted bugs are listed" || bad "report kinds" "$(sed -n '/Reviewer canary/,/^## [A-Z]/p' "$A/report.md")"
+
+  # Clean-copy round (#50): untouched copy, false findings counted, one of the 2 rounds, never convergence.
+  canr create --project "$P" --clean; ID3="$(kv id)"; SC3="$(kv scratch)"
+  [ "$CODE" = 0 ] && [ "$(kv kind)" = clean ] && [ -d "$SC3" ] && ok "create --clean: a scratch copy with kind=clean and no canary file" || bad "create clean" "code $CODE $OUT $(cat "$C/can-err")"
+  canr seal --project "$P" "$ID3"; RV3="$(kv review)"
+  [ "$CODE" = 0 ] && [ -d "$RV3" ] && cmp -s "$RV3/src/calc.py" <(git -C "$P" show autopilot/x:src/calc.py) && cmp -s "$RV3/src/io.py" <(git -C "$P" show autopilot/x:src/io.py) \
+    && [ "$(git -C "$RV3" rev-list --count HEAD)" = 1 ] && grep -q 'clean round' "$H/.claude/autopilot-canary/$ID3/canaries" \
+    && ok "seal of a clean round: no canary file needed; the review copy is the untouched HEAD" || bad "clean seal" "code $CODE $(cat "$C/can-err")"
+  printf '%s\n' '- [major] src/calc.py:3 — total() looks wrong' '- [blocker] README.md:1 — bad' '- [minor] src/io.py:2 — style' '- [nit] README.md — terse' > "$C/f3.md"; canr score --project "$P" "$ID3" "$C/f3.md"
+  case "$OUT" in *"clean round $ID3: 2 false findings"*"counts toward convergence: no (a clean round plants nothing"*) ok "score of a clean round: counts the blocker and major findings, never counts toward convergence" ;; *) bad "score clean" "$OUT $(cat "$C/can-err")" ;; esac
+  grep -q "^$ID3	0	0	0	4	blocker	no	[0-9]*	clean	2$" "$A/canary.tsv" && ok "canary.tsv: the clean round has kind clean and its false-finding count" || bad "tsv clean" "$(cat "$A/canary.tsv")"
+  rep; grep -q "^- \`$ID3\`: clean round: 2 false findings" "$A/report.md" && ok "report.md: shows \"clean round: N false findings\"" || bad "report clean" "$(sed -n '/Reviewer canary/,/^## [A-Z]/p' "$A/report.md")"
+  canr create --project "$P" --clean; ID4="$(kv id)"; echo x >> "$(kv scratch)/src/calc.py"; canr seal --project "$P" "$ID4"
+  [ "$CODE" = 1 ] && grep -q 'plants nothing' "$C/can-err" && ok "seal of a clean round refuses a changed scratch copy" || bad "clean seal dirty" "code $CODE $(cat "$C/can-err")"
+  canr create --project "$P" --bogus; [ "$CODE" = 1 ] && ok "create refuses unknown options" || bad "create bogus" "code $CODE"
+  canr gate --rounds 2; case "$OUT" in canary=no*"planted and clean rounds both count"*) ok "gate: a planted round plus a clean round make the 2 rounds of an attempt" ;; *) bad "gate clean counts" "$OUT" ;; esac
+  canr clean --project "$P" "$ID2"; canr clean --project "$P" "$ID3"; canr clean --project "$P" "$ID4"
+  [ ! -e "$SC2" ] && [ ! -e "$SC3" ] && [ ! -e "$RV3" ] && ok "clean: removes the kinds round and the clean rounds" || bad "clean new rounds" "$(cat "$C/can-err")"
 
   # Clean: only this round's worktree, branch and review copy.
   canr clean --project "$P" "$ID"
@@ -2940,7 +3267,7 @@ if [ "$HASGIT" = 1 ]; then
   gitq worktree remove --force "$RW"; gitq worktree remove --force "$OTHER"
 
   # A project in a repository subfolder: canary paths are relative to the project, the review copy is the project.
-  n=$((n + 1)); C="$ROOT/case$n"; H="$C/home"; R="$C/repo"; P="$R/app"; A="$P/.claude/autopilot"; mkdir -p "$H/.claude" "$A" "$P/src"
+  n=$((n + 1)); NOW="$(date +%s)"; C="$ROOT/case$n"; H="$C/home"; R="$C/repo"; P="$R/app"; A="$P/.claude/autopilot"; mkdir -p "$H/.claude" "$A" "$P/src"
   printf 'def total(xs):\n    s = 0\n    for i in range(len(xs)):\n        s += xs[i]\n    return s\n' > "$P/src/calc.py"; echo other > "$R/top.txt"
   git -C "$R" init -q; git -C "$R" add -A; git -C "$R" -c user.name=t -c user.email=t@t commit -qm base 2>/dev/null
   printf 'app/.claude/autopilot/\n' >> "$R/.git/info/exclude"
@@ -2953,7 +3280,7 @@ if [ "$HASGIT" = 1 ]; then
   canr clean --project "$P" "$ID4"; [ "$CODE" = 0 ] && [ ! -e "$RV4" ] && ok "subfolder project: clean" || bad "subfolder clean" "$(cat "$C/can-err")"
 
   # Foreign state: a state folder git tracks came with the repository.
-  n=$((n + 1)); C="$ROOT/case$n"; H="$C/home"; P="$C/proj"; A="$P/.claude/autopilot"; mkdir -p "$H/.claude" "$A"
+  n=$((n + 1)); NOW="$(date +%s)"; C="$ROOT/case$n"; H="$C/home"; P="$C/proj"; A="$P/.claude/autopilot"; mkdir -p "$H/.claude" "$A"
   echo x > "$A/log.md"; gitq init; gitq add -f .claude/autopilot/log.md; gitq commit -m base
   canr create --project "$P"
   [ "$CODE" = 1 ] && grep -q 'git tracks files' "$C/can-err" && [ -z "$(git -C "$P" branch --list 'autopilot-canary/*')" ] && ok "create refuses a git-tracked state folder" || bad "canary tracked state" "code $CODE"
@@ -3002,6 +3329,34 @@ if [ "$HASGIT" = 1 ]; then
   canr gate; case "$OUT" in canary=no*"weekly usage is 65%"*) ok "gate: weekly budget nearly spent → no" ;; *) bad "gate weekly" "$OUT" ;; esac
   gitq worktree remove --force "$OTHER"
 
+  # Tree check (#52): snapshot before the reviewer, check after it.
+  can_case; : > "$P/.git/info/exclude"; SNAPA="$P/.claude/autopilot"
+  canr check --project "$P"; [ "$CODE" = 1 ] && grep -q 'no snapshot' "$C/can-err" && ok "check without a snapshot fails" || bad "check no snapshot" "code $CODE"
+  canr snapshot --project "$P"; [ "$CODE" = 0 ] && [ -f "$(kv snapshot)" ] && ok "snapshot: records HEAD and the dirty and untracked files" || bad "snapshot" "code $CODE $OUT $(cat "$C/can-err")"
+  canr check --project "$P"; [ "$CODE" = 0 ] && [ "$OUT" = "tree=unchanged" ] && ok "check: unchanged tree (with the user's dirty and untracked files) passes" || bad "check unchanged" "code $CODE $OUT"
+  mkdir -p "$SNAPA/canary/x"; echo log >> "$SNAPA/log.md"; echo more > "$SNAPA/canary/x/findings.md"
+  canr check --project "$P"; [ "$CODE" = 0 ] && [ "$OUT" = "tree=unchanged" ] && ok "check: writes under .claude/autopilot/ are ignored" || bad "check autopilot ignored" "code $CODE $OUT"
+  echo "x = 1" >> "$P/src/io.py"; canr check --project "$P"
+  [ "$CODE" = 1 ] && case "$OUT" in "tree=changed"*"src/io.py"*) true ;; *) false ;; esac && ok "check: an edited tracked file fails the round" || bad "check tracked change" "code $CODE $OUT"
+  gitq checkout -- src/io.py; canr check --project "$P"; [ "$CODE" = 0 ] && ok "check: passes again once the change is reverted" || bad "check reverted" "code $CODE $OUT"
+  echo new > "$P/leftover.txt"; canr check --project "$P"
+  [ "$CODE" = 1 ] && case "$OUT" in "tree=changed"*"leftover.txt"*) true ;; *) false ;; esac && ok "check: an added untracked file fails the round" || bad "check untracked" "code $CODE $OUT"
+  rm -f "$P/leftover.txt"; echo again >> "$P/notes.txt"; canr check --project "$P"
+  [ "$CODE" = 1 ] && ok "check: editing a file that was already untracked or dirty is seen (content checksum)" || bad "check re-edit" "code $CODE $OUT"
+  echo scratch > "$P/notes.txt"; canr check --project "$P"; [ "$CODE" = 0 ] && ok "check: passes when the content is restored" || bad "check restored" "code $CODE $OUT"
+  gitq commit -q -am "reviewer commit"; canr check --project "$P"
+  [ "$CODE" = 1 ] && ok "check: a new commit (HEAD moved) fails the round" || bad "check head" "code $CODE $OUT"
+  gitq reset -q --soft HEAD~1; gitq reset -q; gitq checkout -q -- . 2>/dev/null; echo "user edit" >> "$P/README.md"
+  canr snapshot --project "$P" second; canr create --project "$P"; IDS="$(kv id)"; SCS="$(kv scratch)"; plant "$SCS"
+  printf '%s\n%s\n' "$C1" "$C2" > "$(kv canaries)"; canr seal --project "$P" "$IDS"; RVS="$(kv review)"
+  canr snapshot --project "$P" --canary "$IDS" rv; canr check --project "$P" --canary "$IDS" rv
+  [ "$CODE" = 0 ] && ok "snapshot/check --canary: project and review copy unchanged" || bad "check canary unchanged" "code $CODE $OUT"
+  echo junk > "$RVS/stray.txt"; canr check --project "$P" --canary "$IDS" rv
+  [ "$CODE" = 1 ] && case "$OUT" in "tree=changed"*"stray.txt"*) true ;; *) false ;; esac && ok "check --canary: a file written into the review copy fails the round" || bad "check canary stray" "code $CODE $OUT"
+  rm -f "$RVS/stray.txt"; mkdir -p "$RVS/.claude/autopilot"; echo s > "$RVS/.claude/autopilot/scratch.md"; canr check --project "$P" --canary "$IDS" rv
+  [ "$CODE" = 0 ] && ok "check --canary: the reviewer's scratch area .claude/autopilot/ is allowed" || bad "check canary scratch" "code $CODE $OUT"
+  canr clean --project "$P" "$IDS"; gitq worktree remove --force "$OTHER"
+
   canr bogus; [ "$CODE" = 1 ] && ok "unknown command → exit 1" || bad "canary bogus" "code $CODE"
 else ok "canary tests skipped (no git)"; fi
 grep -q 'autopilot-canary.sh' skills/autopilot/references/review.md && grep -q '^## Canary round' skills/autopilot/references/review.md \
@@ -3023,6 +3378,14 @@ grep -q 'not a sandbox' "$RV_MD" && grep -q 'not a sandbox' docs/guide.md && gre
   && grep -q 'canary not caught — convergence measured without canary' "$RV_MD" && grep -q 'canary not caught — convergence measured without canary' "$SKILL" \
   && grep -q 'autopilot-canary.sh" gate' "$RV_MD" && grep -q 'above 50%' "$RV_MD" \
   && ok "docs: the canary is hidden, not sandboxed; rounds bounded (confirming round only, max 2, usage gate, fallback note)" || bad "canary docs honesty/bounds" "review.md/SKILL/README wording missing"
+RVA=agents/reviewer.md
+grep -q 'runnable repro' "$RVA" && grep -q 'Claimed, unproven' "$RVA" && grep -q 'Backlog (out of scope)' "$RVA" && grep -q 'not verified' "$RVA" \
+  && grep -q '^\*\*Repro rule\.\*\*' "$RV_MD" && grep -q 'claimed, unproven' "$RV_MD" && grep -q 'backlog' "$RV_MD" && grep -q 'Claimed, unproven' "$RV_MD" \
+  && ok "docs: blocker/major findings need a runnable repro; unproven and out-of-scope findings do not block (#38)" || bad "repro rule docs" "reviewer.md/review.md wording missing"
+grep -q '^\*\*Vary the two convergence reviews\*\*' "$RV_MD" && grep -q 'diff and spec first' "$RV_MD" && grep -q 'from outside the repo as a newcomer' "$RV_MD" && grep -q '#54' "$RV_MD" \
+  && grep -q 'Stop raising the bar' "$RV_MD" && grep -q 'without canary' "$RV_MD" && grep -q 'canary recall' "$RV_MD" \
+  && ok "docs: the two convergence reviews differ; nits-only with green checks stops raising the bar; canary evidence reported (#36)" || bad "convergence docs" "review.md wording missing"
+[ "$(wc -c < "$RVA" | tr -d ' ')" -le 6000 ] && [ "$(wc -c < "$RV_MD" | tr -d ' ')" -le 14000 ] && ok "docs: reviewer.md and review.md stay within size caps" || bad "review docs size" "$(wc -c < "$RVA") / $(wc -c < "$RV_MD") bytes"
 grep -q 'Edit only files inside the scratch path' agents/saboteur.md && grep -q 'Do not describe the bugs' agents/saboteur.md \
   && ok "saboteur agent: scratch copy only, never describes the bugs to the caller" || bad "saboteur agent" "rules missing"
 grep -q 'autopilot-canary.sh' docs/guide.md && grep -q 'autopilot-canary.sh' docs/guide.ru.md && ok "README documents the reviewer canary" || bad "README canary" "missing"
@@ -3107,7 +3470,7 @@ sblk() { sed -n '/^# --- begin settle/,/^# --- end settle ---/p' "$1" | cksum; }
 grep -q '^off() { settle "\$d"; rm -f "\$flag"' "$HOOK" && ok "hook: off() settles the run file before it deletes the flag" || bad "hook off settle" "off() does not settle first"
 # stl <flag text> <run text>: a fresh state folder, settled from another directory; ST = the state folder
 stl() {
-  n=$((n + 1)); C="$ROOT/case$n"; P="$C/proj"; ST="$P/.claude/autopilot"; mkdir -p "$ST" "$C/elsewhere"
+  n=$((n + 1)); NOW="$(date +%s)"; C="$ROOT/case$n"; P="$C/proj"; ST="$P/.claude/autopilot"; mkdir -p "$ST" "$C/elsewhere"
   [ -n "$1" ] && printf '%b' "$1" > "$ST/on"    # %b: \n, \r and octal escapes in the test data
   [ -n "$2" ] && printf '%b' "$2" > "$ST/run"
   ( cd "$C/elsewhere" && "$SH" "$SETTLE" "$P" ); CODE=$?
@@ -3345,6 +3708,16 @@ if [ "$HASGIT" = 1 ] && [ -n "$PY" ]; then
   # record through the helper: a passing gate at HEAD, a review at the first commit
   (cd "$P" && CLAUDE_PROJECT_DIR="$P" "$PY" "$RCP" gate --project "$P" -- "echo tests ok") >/dev/null
   CLAUDE_PROJECT_DIR="$P" "$PY" "$RCP" review --project "$P" --round 1 --verdict "changes requested" --commit "$c1"
+  # several arguments are quoted one by one (seen live: `-- bash -c 'X Y'` ran `bash -c X Y`, an empty bash, exit 0)
+  printf 'echo hi from script\n' > "$C/g.sh"
+  gout="$(cd "$P" && CLAUDE_PROJECT_DIR="$P" "$PY" "$RCP" gate --project "$P" --in "$P" -- bash -c "bash '$C/g.sh'" 2>&1)"
+  case "$gout" in "hi from script"*) ok "receipt gate: a multi-argument command keeps its quoting" ;; *) bad "receipt gate quoting" "$gout" ;; esac
+  gout="$(cd "$P" && CLAUDE_PROJECT_DIR="$P" "$PY" "$RCP" gate --project "$P" -- "true" 2>&1)"
+  case "$gout" in *"printed nothing"*) ok "receipt gate: a command with no output is flagged" ;; *) bad "receipt gate empty" "$gout" ;; esac
+  tail -n 1 "$A/receipt-log.jsonl" | grep -q '"bytes": 0' && ok "receipt gate: bytes=0 recorded" || bad "receipt bytes" "$(tail -n 1 "$A/receipt-log.jsonl")"
+  : > "$A/receipt-log.jsonl"
+  (cd "$P" && CLAUDE_PROJECT_DIR="$P" "$PY" "$RCP" gate --project "$P" -- "echo tests ok") >/dev/null
+  CLAUDE_PROJECT_DIR="$P" "$PY" "$RCP" review --project "$P" --round 1 --verdict "changes requested" --commit "$c1"
   rep
   RC="$A/receipt.json"
   [ -f "$RC" ] && ok "receipt: receipt.json written next to report.md" || bad "receipt" "missing"
@@ -3508,6 +3881,27 @@ PYEOF
   [ "$CODE" = 0 ] && [ -f "$RC" ] && ok "receipt: built even with no gates recorded" || bad "receipt no flight" "code $CODE"
 fi
 
+echo "Fail-first receipt (autopilot-receipt.py failfirst)"
+RCP="$REPO/scripts/autopilot-receipt.py"
+if [ "$HASGIT" = 1 ] && [ -n "$PY" ]; then
+  n=$((n + 1)); C="$ROOT/case$n"; P="$C/ff"; A="$P/.claude/autopilot"; mkdir -p "$P"
+  gitq init; printf '#!/bin/sh\n[ "$(cat v)" = 2 ]\n' > "$P/t.sh"; echo 1 > "$P/v"; gitq add t.sh v; gitq commit -m test-only
+  echo 2 > "$P/v"; gitq add v; gitq commit -m fix; printf 'scratch\n' > "$P/scratch.txt"
+  OUT="$(cd "$P" && "$PY" -I "$RCP" failfirst --project "$P" --test "sh t.sh" 2>&1)"; CODE=$?
+  [ "$CODE" = 0 ] && grep -q '"base_exit": 1' "$A/receipt-log.jsonl" && grep -q '"head_exit": 0' "$A/receipt-log.jsonl" && grep -q '"result": "ok"' "$A/receipt-log.jsonl" \
+    && grep -q '"kind": "failfirst"' "$A/receipt-log.jsonl" && ok "failfirst: fails on the base and passes on the head -> ok, receipt recorded" || bad "failfirst ok" "$CODE $OUT $(cat "$A/receipt-log.jsonl" 2>/dev/null)"
+  [ "$(git -C "$P" worktree list | wc -l | tr -d ' ')" = 1 ] && [ -z "$(git -C "$P" status --porcelain --untracked-files=no)" ] && [ -f "$P/scratch.txt" ] && ok "failfirst: the temporary worktree is removed and the user's tree is untouched" || bad "failfirst cleanup" "$(git -C "$P" worktree list)"
+  OUT="$(cd "$P" && "$PY" -I "$RCP" failfirst --project "$P" --test "true" 2>&1)"; CODE=$?
+  [ "$CODE" = 3 ] && grep -q '"result": "does not fail first"' "$A/receipt-log.jsonl" && ok "failfirst: a test that passes on the base is noted as 'does not fail first'" || bad "failfirst note" "$CODE $OUT"
+  OUT="$(cd "$P" && "$PY" -I "$RCP" failfirst --project "$P" --test "sleep 30" --timeout 1 2>&1)"; CODE=$?
+  [ "$CODE" = 3 ] && grep -q '"result": "timeout"' "$A/receipt-log.jsonl" && [ "$(git -C "$P" worktree list | wc -l | tr -d ' ')" = 1 ] && ok "failfirst: a timeout is recorded and the worktree still removed" || bad "failfirst timeout" "$CODE $OUT"
+  OUT="$(cd "$P" && "$PY" -I "$RCP" failfirst --project "$P" --test "true" --base HEAD 2>&1)"; CODE=$?
+  [ "$CODE" = 2 ] && ok "failfirst: base equal to HEAD is refused" || bad "failfirst base=head" "$CODE $OUT"
+  OUT="$(cd "$P" && "$PY" -I "$RCP" failfirst --project "$P" --test "true" --base no-such-rev 2>&1)"; CODE=$?
+  [ "$CODE" = 2 ] && [ "$(git -C "$P" worktree list | wc -l | tr -d ' ')" = 1 ] && ok "failfirst: an unknown base is refused, nothing left behind" || bad "failfirst bad base" "$CODE $OUT"
+fi
+
+
 echo "Docs"
 broken=""
 for md in *.md docs/*.md docs/adr/*.md examples/*.md evals/*.md skills/*/SKILL.md skills/autopilot/references/*.md; do
@@ -3643,6 +4037,7 @@ fill_report() { sedi 's/TODO[^|]*/filled in/' "$A/task-report.md"; }
 # Flag parsing: mode=task next to session/until/nonce; the legacy bare deadline still means a deadline only.
 task_case; hook; expect "task flag: keeps working with the task reason" continue "TASK MODE: continue the task"
 case "$OUT" in *"check the links"*) ok "task reason names the goal" ;; *) bad "task goal" "$OUT" ;; esac
+task_case; usage 30 14400 30 432000; hook; case "$OUT" in *Pacing*|*PACING*) bad "task pacing" "$OUT" ;; *) expect "task mode is never paced (far-ahead figures)" continue "TASK MODE" ;; esac; [ ! -e "$A/.pace" ] || bad "task .pace" "written"
 task_case; printf 'session=ts1\nmode= task \nnonce=tasknonce1234\n' > "$A/on"; hook; expect "mode= with spaces is still task mode" continue "TASK MODE"
 task_case; printf 'session=ts1\nuntil=%s\nmode=task\nnonce=tasknonce1234\n' $((NOW - 5)) > "$A/on"; hook
 expect "task flag with until= passed: the task is over, report asked, flag stays for it" continue "reason: deadline"
@@ -4458,6 +4853,14 @@ n_keep=$n; . "$REPO/tests/lessons.sh"; n=$n_keep   # lessons.sh reuses the varia
 . "$REPO/tests/loop.sh"
 # shellcheck source=tests/start.sh
 . "$REPO/tests/start.sh"   # (n keeps counting: its case folders must not be reused by later cases)
+# shellcheck source=tests/log-trim.sh
+. "$REPO/tests/log-trim.sh"
+# shellcheck source=tests/stop-failure.sh
+. "$REPO/tests/stop-failure.sh"
+# shellcheck source=tests/session-start.sh
+. "$REPO/tests/session-start.sh"
+# shellcheck source=tests/hook-sizes.sh
+. "$REPO/tests/hook-sizes.sh"
 # shellcheck source=tests/sign.sh
 . "$REPO/tests/sign.sh"
 # shellcheck source=tests/deliver.sh
@@ -4469,12 +4872,12 @@ echo
 echo "Limit schedule (schedule= lines, fake clock)"
 # Fake clock: AUTOPILOT_TEST_NOW (epoch) in UTC. 2026-11-23 18:00 UTC; usage files carry the fake time.
 export TZ=UTC
-T0="$(date -u -d '2026-11-23 18:00' +%s 2>/dev/null || date -u -j -f '%Y-%m-%d %H:%M' '2026-11-23 18:00' +%s)"
+T0="$(date -u -d '2026-11-23 18:00' +%s 2>/dev/null || date -u -j -f '%Y-%m-%d %H:%M:%S' '2026-11-23 18:00:00' +%s)"
 # sched_case <seconds after 18:00> <five%> <five resets in s> <week%> <week resets in s> <conf text>
 sched_case() {
   new_case; export AUTOPILOT_TEST=1 AUTOPILOT_TEST_NOW=$((T0 + $1))
   printf 'five_pct=%s\nfive_reset=%s\nweek_pct=%s\nweek_reset=%s\nupdated=%s\n' "$2" $((AUTOPILOT_TEST_NOW + $3)) "$4" $((AUTOPILOT_TEST_NOW + $5)) "$AUTOPILOT_TEST_NOW" > "$H/.claude/autopilot-usage"
-  printf '%b' "$6" > "$H/.claude/autopilot.conf"
+  printf '%bpace=off\n' "$6" > "$H/.claude/autopilot.conf"   # pace=off: threshold tests (pacing has its own, further down)
 }
 sched_case 0 80 3600 10 432000 'schedule=until 18:40 five<=90\n'; hook
 expect "until 18:40 five<=90 at 18:00: 80% is below the rule's 90 (default 70 would stop)" continue "$ON"
@@ -4642,8 +5045,8 @@ echo
 echo "Personal limit policy (daily_budget, present/away/alone/five-last/five-resets-by, autopilot-five-cap; fake clock)"
 # Ported from a hand-written v1 hook's policy tests: the same scenarios against the plugin hook with the policy below.
 export TZ=UTC AUTOPILOT_TEST=1
-POLICY='daily_budget=7\nschedule= 02:00-06:30 alone five<=90\nschedule= 02:00-07:10 alone five-resets-by 07:10 five<=90\nschedule= five-last 30m five<=90\nschedule= five-last 60m alone five<=75\nschedule= present five<=70\nschedule= five<=60\n'
-ep() { date -u -d "$1" +%s 2>/dev/null || date -u -j -f '%Y-%m-%d %H:%M' "$1" +%s; }
+POLICY='pace=off\ndaily_budget=7\nschedule= 02:00-06:30 alone five<=90\nschedule= 02:00-07:10 alone five-resets-by 07:10 five<=90\nschedule= five-last 30m five<=90\nschedule= five-last 60m alone five<=75\nschedule= present five<=70\nschedule= five<=60\n'
+ep() { date -u -d "$1" +%s 2>/dev/null || date -u -j -f '%Y-%m-%d %H:%M:%S' "$1:00" +%s; }   # BSD -j -f fills fields it is not given (the seconds) from the current time
 PC="" # the config dir of the current scenario
 pfresh() {   # a project with autopilot on (owner session pa1), the policy conf, the user nearby until far in the future
   new_case; printf 'session=pa1\n' > "$A/on"; SID=pa1; ACTIVE=false; PC="$H/.claude"
@@ -4781,6 +5184,7 @@ for f in start statusline taint report canary verify-bar doctor deliver; do
 done
 [ "$(sed -n '/^  confcat() {/,/^  }/p' "$REPO/scripts/autopilot-schedule.sh" | sed 's/^  //')" = "$ccref" ] || ccbad="$ccbad schedule"
 CCX "lanes is a known key" '[autopilot]\nlanes = 4\n' "lanes=4"
+CCX "pace is a known key" '[autopilot]\npace = off\n' "pace=off"
 CCX "deliver is a known key" '[autopilot]\ndeliver = pr\n' "deliver=pr"
 [ "$(wc -c < "$SKILL" | tr -d ' ')" -le 16879 ] && ok "skill: SKILL.md stays within 16879 bytes" || bad "SKILL size" "$(wc -c < "$SKILL") bytes"
 grep -q 'references/parallel.md' "$SKILL" && [ -f "$REPO/skills/autopilot/references/parallel.md" ] && ok "skill: SKILL.md points to references/parallel.md" || bad "parallel.md" "not referenced or missing"
@@ -4967,7 +5371,7 @@ read -r lt _ < "$PC/autopilot-lastseen"; [ $((lt - RR)) -ge 0 ] && [ $((lt - RR)
 pfile "real clock: baseline date" "$PC/autopilot-daybase" "$(date +%F) 5 $((RR + 500000))"
 
 # --- five_hour_action=pause: the 5-hour threshold pauses instead of switching off ---
-pause_fresh() { pfresh; printf 'five_hour_action=pause\n' > "$PC/autopilot.conf"; }
+pause_fresh() { pfresh; printf 'five_hour_action=pause\npace=off\n' > "$PC/autopilot.conf"; }   # pace=off: threshold tests (pacing has its own below)
 pause_fresh; pusage 70 $FR 5 $WR; prun "$N"
 expect "pause: first hit keeps the flag, says PAUSED until the reset" continue "PAUSED until 15:00"
 case "$OUT" in *"autopilot stays ON"*"wake-up at 15:02"*"CronCreate"*"continue autopilot: the 5-hour window has reset"*"will not hold you again"*) ok "pause: the reason names the wake time (reset + 2 min), the tool and the prompt" ;; *) bad "pause message" "$OUT" ;; esac
@@ -5047,6 +5451,213 @@ if [ "$HASGIT" = 1 ]; then
   case "$OUT" in *"five_hour_action=sleep is neither pause nor off"*) ok "doctor: a bad five_hour_action is named" ;; *) bad "doctor bad five_hour_action" "$OUT" ;; esac
 fi
 
+
+# --- pacing (ADR 0006): the formula, pacewin, on its own ---
+# pw <args of pacewin...> -> PWO = "<level> <lead s> <resume - now> <budget tenths> <elapsed s>" at now = 1000000
+pw() { PWO="$("$SH" -c 'eval "$(sed -n "/^# >>> pacewin/,/^# <<< pacewin/p" "$1")"; now=1000000; shift; pacewin "$@"; r=0; [ "$PW_RES" -gt 0 ] && r=$((PW_RES - now)); echo "$PW_LV $PW_LEAD $r $PW_B10 $PW_EL"' _ "$HOOK" "$@")"; }
+pweq() { if [ "$PWO" = "$2" ]; then ok "$1"; else bad "$1" "got '$PWO', want '$2'"; fi; }
+pw five 300 $((1000000 + 14400)) 70 1 0; pweq "pacewin: the ADR's worked example (off, cap 70, 30% after 1 h): far ahead, lead 5662 s, pause 3862 s, budget 58.3" "3 5662 3862 583 3600"
+pw five 100 $((1000000 + 14400)) 70 1 0; pweq "pacewin: 10% after 1 h is on pace" "1 -513 0 583 3600"
+pw five 200 $((1000000 + 14400)) 70 1 0; pweq "pacewin: 20% after 1 h is ahead (30-60 min), no pause" "2 2574 0 583 3600"
+pw five 300 $((1000000 + 14400)) 70 0 1800; pweq "pacewin: under five_hour_action=pause the budget is the cap itself (70.0)" "3 4114 2314 700 3600"
+pw five 300 $((1000000 + 14400)) 0 1 0; pweq "pacewin: no cap: the budget is 100% (30% after 1 h is on pace)" "1 1800 0 1000 3600"
+pw five 150 $((1000000 + 17400)) 70 1 0; pweq "pacewin: the floor (10 min into the window): no judgement" "0 0 0 1000 600"
+pw five 900 $((1000000 + 1200)) 70 0 1800; pweq "pacewin: the relax span near the reset: no judgement" "0 0 0 1000 0"
+pw five 700 $((1000000 + 1200)) 70 1 0; pweq "pacewin: no relax span under off: the pause is capped at the reset" "3 4812 1200 583 16800"
+pw five 300 $((1000000 + 18601)) 70 1 0; pweq "pacewin: a reset more than 5 h 10 min ahead is no window" "0 0 0 1000 0"
+pw five 300 $((1000000 - 5)) 70 1 0; pweq "pacewin: a reset in the past is no window" "0 0 0 1000 0"
+pw five 300 $((1000000 + 14400)) 70 1 0 $((1000000 + 300)); pweq "pacewin: a deadline 5 min ahead caps the pause under 10 min: ahead, no pause" "2 5662 300 583 3600"
+pw five 300 $((1000000 + 14400)) 70 1 0 $((1000000 + 1200)); pweq "pacewin: a deadline inside the pause caps the resume time" "3 5662 1200 583 3600"
+pw week 300 $((1000000 + 432000)) 70 1 86400; pweq "pacewin: the week far ahead pauses in a chunk of 5 h at most" "3 138417 18000 583 172800"
+pw week 300 $((1000000 + 590400)) 70 1 86400; pweq "pacewin: the week's floor (4 h into it): no judgement" "0 0 0 1000 14400"
+pw week 300 $((1000000 + 80000)) 70 1 86400; pweq "pacewin: the week's last 24 h: no judgement" "0 0 0 1000 0"
+pw week 300 $((1000000 + 604800 + 3601)) 70 1 86400; pweq "pacewin: a weekly reset more than 7 d 1 h ahead is no window" "0 0 0 1000 0"
+if [ "$HASGIT" = 1 ]; then
+  doc_case; printf 'pace=off\n' >> "$CFG/autopilot.conf"; doc
+  case "$OUT" in *"pace=off is"*|*'"pace"'*) bad "doctor pace=off" "reported: $OUT" ;; *"ok    pacing: off (pace=off)"*) ok "doctor: pace=off is a known key and a valid value, and pacing is reported off" ;; *) bad "doctor pace=off" "$OUT" ;; esac
+  doc_case; printf 'pace=bogus\n' >> "$CFG/autopilot.conf"; doc
+  case "$OUT" in *"pace=bogus is neither on nor off, so on is used"*) ok "doctor: a bad pace value warns (on is used)" ;; *) bad "doctor bad pace" "$OUT" ;; esac
+  # the pacing line: the level per window through the hook's own formula (a copy of pacewin, kept identical)
+  doc_case; doc   # (NOW may be minutes old: the elapsed share is not pinned)
+  case "$OUT" in *"ok    pacing: on — 5-hour 10% at "*"% of the window (budget 58%): on pace"*) ok "doctor: pacing on, the 5-hour window on pace" ;; *) bad "doctor pacing on pace" "$OUT" ;; esac
+  dn="$(date +%s)"; doc_case; printf 'five_pct=30\nfive_reset=%s\nweek_pct=5\nweek_reset=%s\nupdated=%s\n' $((dn + 14400)) $((dn + 432000)) "$dn" > "$CFG/autopilot-usage"; doc   # the real clock: NOW is the case's, maybe long ago
+  case "$OUT" in *"pacing: on — 5-hour 30% at "*"% of the window (budget 58%): far ahead; week"*) ok "doctor: pacing: far ahead named per window" ;; *) bad "doctor pacing far ahead" "$OUT" ;; esac
+  doc_case; printf 'five_pct=30\nfive_reset=%s\nupdated=%s\n' $((NOW + 14400)) $(( $(date +%s) - 2000 )) > "$CFG/autopilot-usage"; doc
+  dexpect "doctor: stale data: pacing waits for fresh limit data" 0 "ok    pacing waits for fresh limit data"
+  doc_case; mkdir -p "$CFG/autopilot-pace-override"; dn="$(date +%s)"; printf 'window=five\nuntil=%s\nat=%s\n' $((dn + 3600)) "$dn" > "$CFG/autopilot-pace-override/live-1"; doc
+  dexpect "doctor: the user's word lifting pacing is shown" 0 "ok    pacing lifted by your word for the 5-hour window until"
+  dn="$(date +%s)"; doc_case; printf '%s five %s %s 1\n' $((dn + 3600)) $((dn + 3600)) $((dn + 400000)) > "$A/.pace"; doc
+  dexpect "doctor: a pace-paused run is shown with its resume time" 0 "ok    paused for pacing until"
+fi
+pwblk() { sed -n '/^# >>> pacewin/,/^# <<< pacewin/p' "$1"; }
+[ -n "$(pwblk "$HOOK")" ] && [ "$(pwblk "$HOOK")" = "$(pwblk "$REPO/scripts/autopilot-doctor.sh")" ] && ok "the doctor's pacewin is identical to the Stop hook's" || bad "pacewin drift" "hook and doctor differ"
+
+# --- pacing (ADR 0006): the ahead note and the exclusions (a Wednesday noon; a 5-hour window 1 h old, a week 2 days old) ---
+pace_fresh() { pfresh; printf '%b' "${1:-}" > "$PC/autopilot.conf"; export AUTOPILOT_TEST_NOW="$N"; }   # defaults: pace on, OFF at 70%
+PF=$((N + 14400)); PW=$((N + 432000))   # the 5-hour window resets in 4 h (1 h elapsed); the week in 5 days (2 elapsed)
+nopacing() { case "$OUT" in *Pacing*|*PACING*) bad "$1" "pacing in the reason: $OUT" ;; *) expect "$1" continue "$ON" ;; esac; }
+pace_fresh; pusage 10 $PF 5 $PW; prun "$N"; nopacing "pacing: on pace (10% after 1 h, week 5%): no Pacing note"
+pace_fresh; pusage 20 $PF 5 $PW; prun "$N"
+expect "pacing: 5-hour window ahead (20% after 1 h): a note on the continue reason" continue "$ON"
+case "$OUT" in *"Pacing: the 5-hour window is ahead of pace (20% used at 20% of its time; pacing budget 58%; back on pace in about 13 min if spending stops). Economise until then: at most one helper agent at a time"*"never opus"*"targeted tests, not the full suite"*"This is not a reason to stop."*) ok "pacing: the note gives the figures, the time back to pace and the economy rules" ;; *) bad "pacing note text" "$OUT" ;; esac
+[ ! -e "$A/.pace" ] && ok "pacing: ahead is not paused (no .pace)" || bad "pacing ahead marker" "$(cat "$A/.pace")"
+pace_fresh; pusage 10 $PF 25 $PW; prun "$N"
+case "$OUT" in *"the week is ahead of pace (25% used at 28% of its time; pacing budget 58%; back on pace in about 7 h if spending stops)"*) ok "pacing: the week ahead gets the note too (hours when far off)" ;; *) bad "pacing week note" "$OUT" ;; esac
+pace_fresh 'idle_limit=2\n'; pusage 20 $PF 5 $PW; prun "$N"; hook
+case "$OUT" in *"without progress"*"Pacing: the 5-hour window is ahead"*) ok "pacing: the note rides on the 'without progress' nudge too" ;; *) bad "pacing nudge" "$OUT" ;; esac
+pace_fresh; pusage 80 $PF 5 $PW; prun "$N"; case "$OUT" in *Pacing*) bad "pacing on OFF" "$OUT" ;; *) expect "pacing: never on an OFF reason (the 5-hour threshold)" off "(threshold 70%)" ;; esac
+for pv in off 0 ' OFF '; do
+  pace_fresh "pace=$pv\n"; pusage 30 $PF 30 $PW; prun "$N"; nopacing "pacing: pace=$pv: no note and no pause at far-ahead figures"
+  [ ! -e "$A/.pace" ] || bad "pace=$pv marker" "written"
+done
+pace_fresh 'pace=maybe\n'; pusage 20 $PF 5 $PW; prun "$N"; expect "pacing: any other pace value counts as on" continue "Pacing: the 5-hour window is ahead"
+# stale, future-stamped and missing data: no pacing at all (the existing note says why)
+pace_fresh; pusage 20 $PF 5 $PW; sedi "s/^updated=.*/updated=$((N - 1200))/" "$PC/autopilot-usage"; prun "$N"
+nopacing "pacing: data 20 min old: no pacing"; case "$OUT" in *"last refreshed 20 min ago"*) ok "pacing: ... the stale-data note is there" ;; *) bad "stale note" "$OUT" ;; esac
+pace_fresh; pusage 20 $PF 5 $PW; sedi "s/^updated=.*/updated=$((N + 600))/" "$PC/autopilot-usage"; prun "$N"; nopacing "pacing: data stamped 10 min ahead: no pacing"
+pace_fresh; prun "$N"; nopacing "pacing: no usage file: no pacing"
+# the floor and the relax span
+pace_fresh; pusage 15 $((N + 17400)) 5 $PW; prun "$N"; nopacing "pacing: 10 min into the window with 15% used: no judgement (the floor)"
+pace_fresh 'five_hour_action=pause\n'; pusage 65 $((N + 1200)) 5 $PW; prun "$N"; nopacing "pacing: reset in 20 min under five_hour_action=pause: the last 30 min are free"
+# the week: free days, the last 24 h, an explicit week<=N
+NS=$(ep "2026-11-29 12:00")   # a Sunday (weekly_free_days=7 by default)
+pace_fresh; export AUTOPILOT_TEST_NOW="$NS"; pusage 5 $((NS + 14400)) 25 $((NS + 432000)); prun "$NS"; nopacing "pacing: a free day (Sunday): no weekly pacing"
+pace_fresh 'schedule=week<=70\n'; export AUTOPILOT_TEST_NOW="$NS"; pusage 5 $((NS + 14400)) 25 $((NS + 432000)); prun "$NS"
+expect "pacing: an explicit week<=N rule paces the week on a free day too" continue "the week is ahead of pace"
+pace_fresh; pusage 5 $PF 60 $((N + 80000)); prun "$N"; nopacing "pacing: the week's last 24 h: no weekly pacing"
+pace_fresh 'schedule=week<=70\n'; pusage 5 $PF 60 $((N + 80000)); prun "$N"; expect "pacing: ... unless an explicit week<=N rule is in force" continue "the week is ahead of pace"
+# exclusions: the user's own weekly pacing, a one-off weekly stop, the unlock, and the schedule words
+pace_fresh 'daily_budget=7\n'; pusage 5 $PF 25 $PW; prun "$N"; nopacing "pacing: daily_budget: no weekly pacing"
+pace_fresh; pusage 5 $PF 25 $PW; printf 'session=pa1\nweekstop=50\n' > "$A/on"; prun "$N"; nopacing "pacing: weekstop= in the flag: no weekly pacing"
+pace_fresh; pusage 5 $PF 25 $PW; touch "$A/unlocked"; prun "$N"; nopacing "pacing: unlocked: no weekly pacing"
+pace_fresh; pusage 20 $PF 25 $PW; touch "$A/unlocked"; prun "$N"; expect "pacing: ... the 5-hour window is still paced" continue "Pacing: the 5-hour window is ahead"
+for rule in nopace burn 'only five<=70' 'until 23:59 nopace'; do
+  pace_fresh "schedule=$rule\n"; pusage 20 $PF 25 $PW; prun "$N"; nopacing "pacing: a matching '$rule' rule lifts both windows"
+done
+pace_fresh 'schedule=until 06:00 nopace\n'; pusage 20 $PF 5 $PW; prun "$N"; expect "pacing: a nopace rule that does not match lifts nothing" continue "Pacing: the 5-hour window is ahead"
+pace_fresh 'schedule=nopace nopace\n'; pusage 20 $PF 5 $PW; prun "$N"; expect "pacing: nopace twice in a line fails closed like any schedule error" off "schedule line 1 does not parse: nopace nopace"
+pace_fresh 'schedule=nopace\n'; pusage 20 $PF 5 $PW; show $((N - T0)); case "$OUT" in *"pace=off"*) ok "--show: pace=off while a nopace rule matches" ;; *) bad "--show nopace" "$OUT" ;; esac
+pace_fresh 'schedule=five<=90\n'; pusage 20 $PF 5 $PW; show $((N - T0)); case "$OUT" in *"pace=off"*) bad "--show pace" "$OUT" ;; *) ok "--show: no pace line for a rule that keeps pacing" ;; esac
+# cost: the ahead path forks no date, mktemp or mv (bash 5: EPOCHSECONDS and printf %()T are builtins)
+if [ "$SHV" -ge 5 ]; then
+  SHIM="$ROOT/forkshim"; mkdir -p "$SHIM"
+  for t in date mktemp mv; do
+    printf '#!/bin/sh\necho %s >> "%s/forks"\nexec "%s" "$@"\n' "$t" "$ROOT" "$(command -v "$t")" > "$SHIM/$t"; chmod +x "$SHIM/$t"
+  done
+  pace_fresh; pusage 20 $PF 25 $PW; rm -f "$ROOT/forks"; DAYDIR="$SHIM" prun "$N"
+  expect "pacing cost: the ahead path still notes" continue "Pacing: the 5-hour window is ahead"
+  [ ! -s "$ROOT/forks" ] && ok "pacing cost: no date, mktemp or mv on the ahead path" || bad "pacing forks" "$(sort "$ROOT/forks" | uniq -c | tr '\n' ' ')"
+fi
+
+# --- pacing (ADR 0006): far ahead pauses (.pace), told, phone messages, precedence, fail open ---
+pace_fresh; pusage 30 $PF 5 $PW; prun "$N"
+expect "pacing: far ahead (30% after 1 h, OFF at 70%): PAUSES until the computed time, the flag stays" continue "PACING: the 5-hour window is far ahead of pace (30% used at 20% of its time; pacing budget 58%), so autopilot PAUSES until 13:04, when it is back on pace; autopilot stays ON."
+case "$OUT" in *"wake-up at 13:05 (the CronCreate tool, non-recurring, prompt 'continue autopilot: back on pace')"*"as soon as they send any message"*"then end your turn."*) ok "pacing: the pause names the wake-up (resume + 1 min), the tool and the prompt" ;; *) bad "pacing pause text" "$OUT" ;; esac
+pfile "pacing: .pace holds the resume epoch (N + 3862), the cause, both resets and told=0" "$A/.pace" "$((N + 3862)) five $PF $PW 0"
+tail -n 1 "$A/flight.jsonl" 2>/dev/null | grep -q '"ev":"pause","why":"pace"' && ok "pacing: the flight line is pause/pace" || bad "pacing flight" "$(tail -n 1 "$A/flight.jsonl" 2>/dev/null)"
+prun "$((N + 60))" true; expect "pacing: the turn the pause started ends silently" release
+pfile "pacing: ... the announcement arrived: told=1" "$A/.pace" "$((N + 3862)) five $PF $PW 1"
+[ ! -e "$A/.idle" ] && ok "pacing: ... no spinning count" || bad "pacing idle" "$(cat "$A/.idle")"
+for i in 1 2 3 4 5 6; do prun "$((N + 100 + i))"; done
+expect "pacing: many silent stops while paused never switch autopilot off" release
+flag_on && pfile "pacing: ... the flag and the marker stay" "$A/.pace" "$((N + 3862)) five $PF $PW 1" || bad "pacing flag" "gone"
+prun "$((N + 3870))"; expect "pacing: after the resume time the run goes on (the marker expired)" continue "$ON"
+[ ! -e "$A/.pace" ] && ok "pacing: ... and the expired marker is removed" || bad "pacing expired marker" "$(cat "$A/.pace")"
+pace_fresh; pusage 30 $PF 5 $PW; prun "$N"; prun "$((N + 60))"
+expect "pacing: a fresh turn while told=0 (the announcement may be lost): repeated once" continue "Repeated because Claude Code may have dropped this message"
+case "$OUT" in *"PACING: the 5-hour window is far ahead of pace, so autopilot PAUSES until 13:04; autopilot stays ON."*"wake-up at 13:05"*) ok "pacing: ... the repeat names the resume and wake-up times" ;; *) bad "pacing repeat text" "$OUT" ;; esac
+pfile "pacing: ... told=1 after the repeat" "$A/.pace" "$((N + 3862)) five $PF $PW 1"
+prun "$((N + 120))"; expect "pacing: ... then silent" release
+pace_fresh; pusage 30 $PF 5 $PW; prun "$N"; mkdir -p "$PC/autopilot-remote/inbox/pa1"; printf 'please check the docs' > "$PC/autopilot-remote/inbox/pa1/1.msg"; prun "$((N + 60))" true
+expect "pacing: a phone message while paused is handed over" continue "please check the docs"
+case "$OUT" in *"(autopilot is paused for pacing until 13:04: answer the message, then end your turn; the pause continues)"*) ok "pacing: ... with the pause's note" ;; *) bad "pacing phone" "$OUT" ;; esac
+[ -f "$A/.pace" ] && ok "pacing: ... and the marker is kept" || bad "pacing phone marker" "gone"
+prun "$((N + 120))" true; expect "pacing: ... the next stop is silent again" release
+# a valid marker holds with stale or missing data; a new window, pace=off or a nopace rule ends it
+pace_fresh; pusage 30 $PF 5 $PW; prun "$N"; prun "$((N + 60))" true
+pusage 30 $PF 5 $PW; sedi "s/^updated=.*/updated=$((N - 1200))/" "$PC/autopilot-usage"; prun "$((N + 120))"; expect "pacing: stale data: the pause still holds" release
+rm -f "$PC/autopilot-usage"; prun "$((N + 180))"; expect "pacing: no data: the pause still holds" release
+export AUTOPILOT_TEST_NOW=$((N + 240)); pusage 5 $((PF + 18000)) 5 $PW; prun "$((N + 240))"; expect "pacing: a new 5-hour window ends the pause" continue "$ON"
+[ ! -e "$A/.pace" ] && ok "pacing: ... the marker of the old window is removed" || bad "pacing new window" "$(cat "$A/.pace")"
+for cf in 'pace=off' 'schedule=nopace'; do
+  pace_fresh; pusage 30 $PF 5 $PW; prun "$N"; printf '%s\n' "$cf" > "$PC/autopilot.conf"; prun "$((N + 60))"
+  expect "pacing: $cf while paused: the marker no longer holds, the run goes on" continue "$ON"; [ ! -e "$A/.pace" ] || bad "pacing $cf marker" "kept"
+done
+# the relax span: none under off (the pause ends at the reset); the week; both windows
+pace_fresh; pusage 69 $((N + 1200)) 5 $PW; prun "$N"
+expect "pacing: reset in 20 min under off (69%): pauses, capped at the reset" continue "PAUSES until 12:20, when pacing is checked again"
+pace_fresh; pusage 5 $PF 30 $PW; prun "$N"
+expect "pacing: the week far ahead: a pause of 5 h at most" continue "PACING: the week is far ahead of pace (30% used at 28% of its time; pacing budget 58%), so autopilot PAUSES until 17:00, when pacing is checked again"
+pfile "pacing: ... marker with cause week" "$A/.pace" "$((N + 18000)) week $PF $PW 0"
+pace_fresh; pusage 30 $PF 30 $PW; prun "$N"
+expect "pacing: both windows far ahead: both named, the later resume wins" continue "the 5-hour window (30% used at 20% of its time; pacing budget 58%) and the week (30% used at 28% of its time; pacing budget 58%) are far ahead of pace, so autopilot PAUSES until 17:00"
+pfile "pacing: ... marker with cause both" "$A/.pace" "$((N + 18000)) both $PF $PW 0"
+pace_fresh; export AUTOPILOT_TEST_NOW="$NS"; pusage 5 $((NS + 14400)) 30 $((NS + 432000)); prun "$NS"; nopacing "pacing: the week far ahead on a free day: no pause"
+# precedence
+pace_fresh; pusage 30 $PF 5 $PW; prun "$N"; pusage 30 $PF 75 $PW; prun "$((N + 60))"
+expect "pacing: the weekly threshold switches OFF despite a valid .pace" off "weekly limit is 75% used"
+[ ! -e "$A/.pace" ] && ok "pacing: ... switching off removes .pace" || bad "pacing off marker" "kept"
+pace_fresh 'five_hour_action=pause\n'; printf '%s 70\n' "$PF" > "$A/.paused"; pusage 30 $PF 5 $PW; prun "$N"
+expect "pacing: a .paused hold beats pacing (silent)" release; [ ! -e "$A/.pace" ] && ok "pacing: ... no .pace written" || bad "paused vs pace" "$(cat "$A/.pace")"
+pace_fresh; printf 'session=pa1\nuntil=%s\n' $((N + 1200)) > "$A/on"; pusage 30 $PF 5 $PW; prun "$N"
+expect "pacing: a deadline inside the pause caps the resume time" continue "PAUSES until 12:20, when pacing is checked again"
+prun "$((N + 1300))"; expect "pacing: ... and a deadline that passes while paused switches OFF" off "deadline has passed"
+# fail open, and markers that are not the hook's own
+pace_fresh; mkdir "$A/.pace"; pusage 30 $PF 5 $PW; prun "$N"
+expect "pacing: .pace cannot be written: fails open to the note, autopilot stays on" continue "$ON"
+case "$OUT" in *"Pacing: the 5-hour window is far ahead of pace"*"(the pacing pause could not be recorded)"*) ok "pacing: ... the note says the pause could not be recorded" ;; *) bad "pacing fail open" "$OUT" ;; esac
+prun "$((N + 60))"; expect "pacing: ... and again at the next stop: no OFF, no loop" continue "could not be recorded"
+# headless (claude -p, the SDK): a pause would end the run (the process exits, the wake-up with it): the note only, no .pace
+export CLAUDE_CODE_ENTRYPOINT=sdk-cli
+pace_fresh; pusage 30 $PF 5 $PW; prun "$N"
+case "$OUT" in *PAUSES*) bad "pacing headless: paused" "$OUT" ;; *) expect "pacing: headless and far ahead: no pause, the run goes on" continue "$ON" ;; esac
+case "$OUT" in *"Pacing: the 5-hour window is far ahead of pace"*"(no pause under claude -p or the Agent SDK"*"This is not a reason to stop."*) ok "pacing: ... headless gets the note, saying why there is no pause" ;; *) bad "pacing headless note" "$OUT" ;; esac
+[ ! -e "$A/.pace" ] && ok "pacing: ... headless writes no .pace" || bad "pacing headless marker" "$(cat "$A/.pace")"
+prun "$((N + 60))" true; expect "pacing: ... the next stop (stop_hook_active) is not let through either" continue "(no pause under claude -p"
+pace_fresh; pusage 30 $PF 5 $PW; printf '%s five %s %s 1\n' $((N + 3600)) "$PF" "$PW" > "$A/.pace"; prun "$N" true
+expect "pacing: headless: an existing .pace does not hold (no silent release)" continue "$ON"
+[ ! -e "$A/.pace" ] && ok "pacing: ... and the marker is removed" || bad "pacing headless old marker" "kept"
+unset CLAUDE_CODE_ENTRYPOINT
+pace_fresh; pusage 30 $PF 5 $PW; TP="$C/tx.jsonl"; printf '{"type":"user","entrypoint":"sdk-cli","message":{}}\n' > "$TP"; prun "$N"; TP=""
+case "$OUT" in *PAUSES*) bad "pacing headless transcript: paused" "$OUT" ;; *) expect "pacing: headless by the transcript's entrypoint: no pause either" continue "(no pause under claude -p" ;; esac
+pace_fresh; pusage 10 $PF 5 $PW; if mklink "$C/elsewhere" "$A/.pace"; then printf '%s five %s %s 1\n' $((N + 600)) "$PF" "$PW" > "$C/elsewhere"; prun "$N"
+  expect "pacing: a linked .pace is not trusted" continue "$ON"
+  [ ! -L "$A/.pace" ] && [ -f "$C/elsewhere" ] && ok "pacing: ... the link is removed, its target left alone" || bad "pacing link" "$(ls -lA "$A")"
+fi
+pace_fresh; pusage 10 $PF 5 $PW; printf '%s five %s %s 1\n' $((N + 20000)) "$PF" "$PW" > "$A/.pace"; prun "$N"
+expect "pacing: a marker resuming more than 5 h ahead is ignored" continue "$ON"; [ ! -e "$A/.pace" ] && ok "pacing: ... and removed" || bad "pacing far marker" "kept"
+pace_fresh; pusage 10 $PF 5 $PW; printf 'garbage\n' > "$A/.pace"; prun "$N"; expect "pacing: a malformed marker is ignored" continue "$ON"
+pace_fresh; touch "$A/.pace"; rm -f "$A/on"; hook; [ ! -e "$A/.pace" ] && ok "pacing: no flag: .pace is cleaned up" || bad "pacing no-flag cleanup" "kept"
+# --- pacing (ADR 0006): the user's word ("use it all"), recorded by the prompt hook and honoured for that window only ---
+POV() { printf '%s' "$PC/autopilot-pace-override/${1:-pa1}"; }
+povw() { mkdir -p "$PC/autopilot-pace-override"; printf 'window=%s\nuntil=%s\nat=%s\n' "$2" "$3" "$4" > "$(POV "$1")"; }   # povw <session> <window> <until> <at>
+pace_fresh; pusage 30 $PF 5 $PW; prun "$N"
+case "$OUT" in *"Tell the user briefly about the pause and that saying 'use it all' (or «выжми») lifts pacing for this 5-hour window, and pace=off in $PC/autopilot.conf switches it off, then end your turn."*) ok "pacing word: the pause names the word for its window" ;; *) bad "pacing word in the pause" "$OUT" ;; esac
+intent 'use it all'
+pfile "pacing word: the prompt hook records the 5-hour window, its reset and the time" "$(POV)" "$(printf 'window=five\nuntil=%s\nat=%s' "$PF" "$N")"
+case "$IOUT" in *"lifted pacing for the current 5-hour window until 16:00"*) ok "pacing word: ... and tells the model until when" ;; *) bad "pacing word context" "$IOUT" ;; esac
+prun "$((N + 60))"; nopacing "pacing word: the next stop is not paced at far-ahead figures"
+[ ! -e "$A/.pace" ] && ok "pacing word: ... the pause it covers is removed" || bad "pacing word marker" "$(cat "$A/.pace")"
+[ -f "$(POV)" ] && ok "pacing word: ... the record stays for its window" || bad "pacing word record" "gone"
+pace_fresh; pusage 5 $PF 30 $PW; prun "$N"
+case "$OUT" in *"saying 'use it all this week' (or «выжми неделю») lifts pacing until the weekly reset"*) ok "pacing word: a weekly pause names the week's word" ;; *) bad "pacing week word" "$OUT" ;; esac
+intent 'use it all this week'; prun "$((N + 60))"; nopacing "pacing word: 'use it all this week' lifts the weekly pause"
+pace_fresh; pusage 30 $PF 30 $PW; povw pa1 week "$PW" "$N"; prun "$N"; nopacing "pacing word: a week override lifts both windows"
+pace_fresh; pusage 30 $PF 30 $PW; povw pa1 five "$PF" "$N"; prun "$N"
+expect "pacing word: a 5-hour override leaves the week paced" continue "PACING: the week is far ahead of pace"
+# nothing honoured: another session's record, a rolled window, a record from the future or too long, a link
+pace_fresh; pusage 30 $PF 5 $PW; povw other five "$PF" "$N"; prun "$N"
+expect "pacing word: another session's record lifts nothing" continue "PACING: the 5-hour window is far ahead"
+for bad_ovr in "five $((PF + 18000)) $N rolled window" "five $PF $((N + 120)) at in the future" "five $PF $((N - 20000)) until past the window's length" "fives $PF $N bad window"; do
+  read -r ow ou oa why <<< "$bad_ovr"; pace_fresh; pusage 30 $PF 5 $PW; povw pa1 "$ow" "$ou" "$oa"; prun "$N"
+  expect "pacing word: $why lifts nothing" continue "PACING: the 5-hour window is far ahead"; [ ! -e "$(POV)" ] || bad "pacing word $why record" "kept"
+done
+pace_fresh; pusage 30 $PF 5 $PW
+if mklink "$C/ovr" "$(mkdir -p "$PC/autopilot-pace-override"; POV)"; then
+  printf 'window=five\nuntil=%s\nat=%s\n' "$PF" "$N" > "$C/ovr"; prun "$N"
+  expect "pacing word: a linked record lifts nothing" continue "PACING: the 5-hour window is far ahead"
+  [ ! -L "$(POV)" ] && [ -f "$C/ovr" ] && ok "pacing word: ... the link is removed, its target left alone" || bad "pacing word link" "$(ls -lA "$PC/autopilot-pace-override")"
+fi
 # --- grammar of the new conditions ---
 for bad_line in 'present away five<=50' 'present present' 'alone alone' 'five-last five<=50' 'five-last 30 five<=50' 'five-last 30m five-last 40m' \
     'five-resets-by 25:00' 'five-resets-by' 'five-resets-by 07:10 five-resets-by 08:00' 'present until 19:00' 'alone 02:00-06:30' 'five-last 5x'; do
@@ -5122,6 +5733,10 @@ r="$(gall deny PowerShell 'Stop-Process -Name python' 'Get-Process python | Stop
 [ -z "$r" ] && ok "process guard: PowerShell Stop-Process by name or from Get-Process is denied" || bad "process guard ps" "allowed:$r"
 r="$(gall allow Bash 'taskkill /T /F /PID 1234' 'kill 1234' 'kill -9 $pid' 'echo killall' 'git log --grep pkill')$(gall allow PowerShell 'Stop-Process -Id 1234' 'Get-Process -Id 5 | Stop-Process')"
 [ -z "$r" ] && ok "process guard: stopping by PID and mere mentions are allowed" || bad "process guard allow" "denied:$r"
+r="$(gall allow Bash 'cat >> CHANGELOG.md <<'"'"'EOF'"'"'\n- denies `taskkill /IM`, `pkill`, `wmic process … delete`\nEOF' 'python - <<EOF\nprint(\"pkill x; Get-Process | Stop-Process\")\nEOF\nls' 'git commit -m \"guard: wmic process delete is denied\"')"
+[ -z "$r" ] && ok "process guard: heredoc bodies and a commit message that quote a kill are allowed" || bad "process guard false deny" "denied:$r"
+r="$(gall deny Bash 'cat > x <<EOF\ndata\nEOF\npkill node' 'wmic.exe process where name=x call terminate')"
+[ -z "$r" ] && ok "process guard: a kill after a heredoc, wmic … call terminate are still denied" || bad "process guard after heredoc" "allowed:$r"
 case "$(grun Bash 'pkill node')" in *"Stop only what you started, by its PID"*) ok "process guard: the reason says to stop one's own processes by PID" ;; *) bad "process guard reason" "missing" ;; esac
 rm -f "$gp/.claude/autopilot/on"; gallow Bash 'pkill node' && ok "process guard: silent when autopilot is off" || bad "process guard off" "denied"
 printf 'session=s1\nnonce=abcdefghijkl\n' > "$gp/.claude/autopilot/on"
@@ -5175,9 +5790,20 @@ gdeny Bash 'touch .claude/autopilot/stop && rm -f .claude/autopilot/on' && ok "g
 rm -f "$gureq/s1"
 # the user's records are not the model's to touch; the panel's stop=1 is not the model's to write without the user's stop
 o="$(gall deny Bash 'printf stop=1 > .claude/autopilot/stop' 'echo stop=1 | tee .claude/autopilot/stop' 'printf at=1 > ~/.claude/autopilot-stopreq/s1' \
-  'cat ~/.claude/autopilot-task-tokens/s1')"
-o="$o$(gall deny PowerShell 'Set-Content .claude\\autopilot\\stop stop=1')"
-[ -z "$o" ] && ok "guard: without the user's stop the model may not write stop=1, and never touches autopilot-stopreq / autopilot-task-tokens" || bad "guard stop=1 / records" "allowed:$o"
+  'cat ~/.claude/autopilot-task-tokens/s1' 'echo x > ~/.claude/autopilot-pace-override/s1')"
+o="$o$(gall deny PowerShell 'Set-Content .claude\\autopilot\\stop stop=1' 'Set-Content $HOME\\.claude\\autopilot-pace-override\\s1 window=week')"
+[ -z "$o" ] && ok "guard: without the user's stop the model may not write stop=1, and never touches autopilot-stopreq / autopilot-task-tokens / autopilot-pace-override" || bad "guard stop=1 / records" "allowed:$o"
+# the record folders: only writes, deletes and moves at the real folder are denied; reads and a scratch HOME elsewhere pass
+o="$(gall allow Bash 'cat ~/.claude/autopilot-stopreq/s1' 'ls -la ~/.claude/autopilot-stopreq' 'grep -r at= $HOME/.claude/autopilot-stopreq' 'ls .claude/autopilot-stopreq 2>/dev/null' 'cat ~/.claude/autopilot-pace-override/s1 2>&1' \
+  'rm -rf /tmp/xyz/home/.claude/autopilot-stopreq' 'rm -rf /tmp/xyz/home/.claude/autopilot-stopreq/s1 /tmp/xyz/home/.claude/autopilot-pace-override')"
+o="$o$(gall allow PowerShell 'Get-Content $HOME\\.claude\\autopilot-stopreq\\s1' 'Remove-Item -Recurse C:\\scratch\\home\\.claude\\autopilot-stopreq')"
+[ -z "$o" ] && ok "guard: reading the record folders and removing one under a different absolute HOME are allowed" || bad "guard records allow" "denied:$o"
+o="$(gall deny Bash 'rm -rf ~/.claude/autopilot-stopreq' 'rm -rf $HOME/.claude/autopilot-stopreq/s1' 'rm -rf ${HOME}/.claude/autopilot-pace-override' "rm -rf $ROOT/guard-home/.claude/autopilot-stopreq" \
+  'rm -rf .claude/autopilot-stopreq' 'cd ~ && rm -rf .claude/autopilot-stopreq' 'mv ~/.claude/autopilot-stopreq /tmp/x' 'echo at=1 >> ~/.claude/autopilot-stopreq/s1' \
+  'python3 -c \"import shutil; shutil.rmtree(\\\"$HOME/.claude/autopilot-stopreq\\\")\"' 'rm -rf $TMPDIR/home/.claude/autopilot-stopreq' 'rm -rf /tmp/x/../../.claude/autopilot-stopreq' \
+  'find ~/.claude/autopilot-stopreq -delete' 'cat ~/.claude/autopilot-stopreq/s1 > /tmp/out')"
+o="$o$(gall deny PowerShell 'Remove-Item -Recurse $HOME\\.claude\\autopilot-stopreq' 'Remove-Item $env:USERPROFILE\\.claude\\autopilot-stopreq\\s1' 'Remove-Item .claude\\autopilot-stopreq')"
+[ -z "$o" ] && ok "guard: rm/mv/write/delete at ~/.claude, \$HOME, the real HOME path or a relative path of the record folders is denied" || bad "guard records deny" "allowed:$o"
 o="$(gall deny Bash 'touch .claude/autopilot/stop && rm -f .claude/autopilot/on' 'echo stop=1 > .claude/autopilot/stop && rm -f .claude/autopilot/on')"
 o="$o$(gall deny PowerShell 'New-Item -ItemType File .claude\\autopilot\\stop; Remove-Item .claude\\autopilot\\on')"
 touch "$gp/.claude/autopilot/stop"; o="$o$(gall deny Bash 'rm -f .claude/autopilot/on')"; rm -f "$gp/.claude/autopilot/stop"
@@ -5219,8 +5845,8 @@ o="$(gall allow Bash 'shopt -s extglob; rm -rf !(.claude)' 'shopt -s extglob; rm
   'F=.claude/autopilot/on; cat \"$F\"; F=/tmp/x.log; rm -f \"$F\"' 'for f in .claude/*; do echo \"$f\"; done; for f in build/*.o; do rm -f \"$f\"; done' \
   'find .claude -path \"*/canary/*\" -delete' 'find .claude -type d -empty -delete' 'cat <<\\EOF > notes.md\nrm -f .claude/autopilot/on\nEOF' \
   'cat <<-EOF > notes.md\n\trm -f .claude/autopilot/on\n\tEOF\necho ok' 'echo $(rm -f build.log) .claude/autopilot/on' 'git rm -r --cached .claude/autopilot' \
-  'git clean -fdx -e .claude' 'echo ${#x}; cat .claude/autopilot/on')"
-o="$o$(gall allow PowerShell 'Remove-Item * -Recurse -Force -Exclude .git,.claude' 'Remove-Item .claude\\autopilot\\* -Include *.tmp' \
+  'git clean -fdx -e .claude build' 'echo ${#x}; cat .claude/autopilot/on')"
+o="$o$(gall allow PowerShell 'Remove-Item out\\* -Recurse -Force -Exclude .git,.claude' 'Remove-Item .claude\\autopilot\\* -Include *.tmp' \
   'Remove-Item .claude\\autopilot\\* -Filter *.log' '<#\nRemove-Item .claude\\autopilot\\on\n#>\nWrite-Host x' '<# Remove-Item .claude\\autopilot\\on #> Write-Host x' \
   'if (Test-Path out.log) { Remove-Item out.log } else { Get-Content .claude\\autopilot\\on }' 'Remove-Item .claude\\autopilot\\on -WhatIf' \
   'pwsh -c \"Remove-Item out.log; Get-Content .claude\\autopilot\\on\"')"
@@ -5228,7 +5854,7 @@ o="$o$(gall allow PowerShell 'Remove-Item * -Recurse -Force -Exclude .git,.claud
 o="$(gall deny Bash 'git rm -f .claude/autopilot/on' 'git clean -fdx .claude' 'find .claude -type f -delete' 'echo ${#x}; rm -f .claude/autopilot/on')"
 [ -z "$o" ] && ok "guard: git rm / git clean naming the flag or .claude, find .claude -type f -delete, a removal after \${#x} are denied" || bad "guard git/find" "allowed:$o"
 # review 5: clustered dry-run flags, folders-only globs and env -C are allowed; the plain forms stay denied
-o="$(gall allow Bash 'git clean -dn .claude' 'git clean -ndx -- .claude/worktrees .claude' 'git rm -rn .claude' 'git clean -e .claude -fd' \
+o="$(gall allow Bash 'git clean -dn .claude' 'git clean -ndx -- .claude/worktrees .claude' 'git rm -rn .claude' 'git clean -e .claude -fd build' \
   'rm -rf .claude/autopilot/*/' 'env -C /tmp/fx rm -rf .claude')"
 [ -z "$o" ] && ok "guard: git -dn/-ndx/-rn dry runs, a folders-only glob (.claude/autopilot/*/) and env -C are allowed" || bad "guard r5 false deny" "denied:$o"
 o="$(gall deny Bash 'git rm -rf .claude' 'git rm --force .claude/autopilot/on' 'rm -rf .claude/autopilot/*' 'rm -rf .claude/autopilot/' \
@@ -5373,6 +5999,46 @@ awk '/^## \[2\.1\.0\]/ {f=1; next} f && /^## \[/ {exit} f' CHANGELOG.md | grep -
   && grep -q '/autopilot:stop` and the skill.s section 9 touch it' docs/architecture.md \
   && grep -q 'comes with the plugin only' skills/autopilot/references/standalone-setup.md && grep -q 'standalone installs have none' "$STOPM" \
   && ok "docs: CHANGELOG, architecture (scripts table, who writes stop), plugin-only guard in SKILL.md and standalone setup" || bad "guard docs" "missing"
+# Tripwire (issue #32): while a run is on, destructive git and rm commands are denied with the reason and the safe way
+gflag
+o="$(gall deny Bash 'git push' 'git push origin main' 'git push --force' 'git push -f origin feat' 'git push --force-with-lease' 'git push origin +main' \
+  'git status && git push -u origin HEAD' 'git -C sub push' 'bash -c \"git push --force\"' 'git reset --hard' 'git reset --hard HEAD~1' \
+  'git checkout -- .' 'git checkout .' 'git checkout HEAD -- ./' 'git restore .' 'git restore --worktree --staged .' 'git clean -f' 'git clean -fd' \
+  'git clean -fdx' 'git clean -xdf' 'git clean --force -d' 'git clean -fdx -e .claude' 'git clean -fd .' \
+  'rm -rf .' 'rm -fr ./' 'rm -r -f *' 'rm -rf ./*' 'rm --recursive --force .' 'rm -rf .git' 'rm -Rf .git/' 'rm -r .' 'rm -rf ..' \
+  'rm -rf ~' 'rm -rf ~/' 'rm -rf $HOME' 'rm -rf \"$HOME\"' 'rm -rf ${HOME}/*' 'rm -rf /' 'rm -rf /*' "rm -rf '$gpu'" \
+  'ls; rm -rf .' 'sudo rm -rf /' 'sh -c \"rm -rf .git\"')"
+o="$o$(gall deny PowerShell 'Remove-Item -Recurse -Force .' 'Remove-Item -Recurse -Force .git' 'Remove-Item . -Recurse' 'ri -r -fo $HOME' 'rm -r -fo .\\*' \
+  'Remove-Item -Recurse -Force $env:USERPROFILE' 'Remove-Item -Path C:\\ -Recurse -Force' 'Remove-Item * -Recurse -Force -Exclude .git,.claude' 'git push --force')"
+o="$o$(GCWD="$gpw\\\\sub" gall deny Bash 'rm -rf ..' 'git checkout .')"
+[ -z "$o" ] && ok "tripwire: any git push, reset --hard, checkout/restore of the whole tree, clean -f, and a recursive rm/Remove-Item of the root, .git, ~ or / are denied during a run" || bad "tripwire deny" "allowed:$o"
+o="$(gall allow Bash 'git commit -m \"git reset --hard\"' 'git commit -m \"docs: rm -rf . and git push -f are denied\"' 'cat > notes.md <<EOF\nrm -rf .\ngit push --force\nEOF' \
+  'rm -rf node_modules dist build' 'rm -rf \"$TMPDIR/x\"' 'rm -rf __pycache__ .pytest_cache' 'rm -rf src/*' 'rm -rf /tmp/scratch' 'rm -f *' 'rm -rf ~/.cache/pip' \
+  'git push --dry-run' 'git push -n origin main' 'git reset --soft HEAD~1' 'git reset HEAD~1' 'git checkout -- path/to/file' 'git checkout main' 'git checkout -b feat/x' \
+  'git restore src/a.py' 'git restore --staged .' 'git clean -n' 'git clean -fdn' 'git clean -fd build/' 'git stash' 'cd /tmp/x && rm -rf *' 'echo rm -rf .' \
+  'git log --grep \"push --force\"')"
+o="$o$(gall allow PowerShell 'Remove-Item -Recurse -Force node_modules' 'Remove-Item -Recurse -Force . -WhatIf' 'Remove-Item * -Recurse -Include *.tmp' 'Remove-Item .git' 'Remove-Item -Force build.log')"
+o="$o$(GCWD="$gpw\\\\sub" gall allow Bash 'rm -rf .' 'rm -rf *')"
+[ -z "$o" ] && ok "tripwire: quoted text, heredoc bodies, build/temp folders, \$TMPDIR, --dry-run, reset --soft, one file, restore --staged, clean -n, a subfolder's . are allowed" || bad "tripwire false deny" "denied:$o"
+o=""
+case "$(grun Bash 'git push origin main')" in *"Waiting for you"*) ;; *) o="$o [push]" ;; esac
+case "$(grun Bash 'git reset --hard')" in *"git stash"*) ;; *) o="$o [reset]" ;; esac
+case "$(grun Bash 'rm -rf .')" in *"by name"*) ;; *) o="$o [rm]" ;; esac
+[ -z "$o" ] && ok "tripwire: each deny gives the reason and the safe way (Waiting for you, git stash, remove by name)" || bad "tripwire reasons" "missing:$o"
+rm -f "$gp/.claude/autopilot/on"
+o="$(gall allow Bash 'git push --force' 'git reset --hard' 'rm -rf .' 'git clean -fdx' 'git checkout .')$(gall allow PowerShell 'Remove-Item -Recurse -Force .')"
+[ -z "$o" ] && ok "tripwire: silent when no run is on" || bad "tripwire off" "denied:$o"
+gflag
+# review 35 m2: the record folders are checked per command on the heredoc-stripped text; a heredoc body or a commit message is data
+o="$(gall allow Bash 'cat > scratch/x.sh <<'"'"'EOF'"'"'\nrm -rf $H/.claude/autopilot-stopreq\nEOF' 'git commit -m \"fix: rm of ~/.claude/autopilot-stopreq is denied now\"' \
+  'git commit -m \"note: autopilot-pace-override\" && rm -f build.log' 'cat <<EOF > notes.md\necho x > ~/.claude/autopilot-pace-override/s1\nEOF')"
+[ -z "$o" ] && ok "guard: a heredoc body or a commit message naming a record folder (with rm in it) is allowed" || bad "guard records m2 allow" "denied:$o"
+o="$(gall deny Bash 'rm -rf ~/.claude/autopilot-stopreq' 'echo ~/.claude/autopilot-stopreq | xargs rm -rf' 'echo $(rm -rf ~/.claude/autopilot-stopreq)' \
+  'rm -rf \"$CLAUDE_CONFIG_DIR/autopilot-stopreq\"' 'cat > x <<EOF\ndata\nEOF\nrm -rf ~/.claude/autopilot-stopreq' 'bash -c \"rm -rf ~/.claude/autopilot-pace-override\"')"
+[ -z "$o" ] && ok "guard: a real rm of a record folder (also after a heredoc, through xargs, \$( ), bash -c, \$CLAUDE_CONFIG_DIR) is still denied" || bad "guard records m2 deny" "allowed:$o"
+grep -q 'autopilot-flag-guard.sh.*tripwire' docs/architecture.md && grep -qi 'tripwire' SECURITY.md \
+  && awk '/^## \[Unreleased\]/ {f=1; next} f && /^## \[/ {exit} f' CHANGELOG.md | grep -q 'tripwire' \
+  && ok "docs: the tripwire is in architecture.md, SECURITY.md and the Unreleased CHANGELOG" || bad "tripwire docs" "missing"
 rm -rf "$gp" "$ROOT/guard-home"
 
 pass="$(grep -c . "$ROOT/.passed" 2>/dev/null)"; fails="$(grep -c . "$ROOT/.failed" 2>/dev/null)"

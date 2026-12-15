@@ -8,12 +8,18 @@ brief. You, the main session, are the only integrator: you brief, verify and mer
 lanes = min(the `lanes:` line `autopilot-start.sh` printed (`lanes=` from `autopilot.conf`, else from the `[autopilot]`
 section of the family profile `vobank.conf`; default 3, 1–6; the hook does not enforce it), what the 5-hour window allows).
 Window above 50% used: at most 2; above 70%: 1. Read the numbers as in `references/limits.md`. `lanes=1` = sequential.
+Pacing (`references/limits.md`): while the hook's reason carries a "Pacing: … ahead of pace" note, lanes = 1, on the
+cheapest model that will cope; while paused for pacing, 0. When the user lifts pacing with their word, the configured
+lanes apply again, and the window rule above still applies.
 
 ## What may fan out
 
 Only independent work with **disjoint file sets**: different repos or worktrees, translations, docs, reviews of separate
 parts, research. Never two writers on the same files. Work that needs another lane's result waits for it.
-Lanes editing the same repo each get their own worktree (`git worktree add`, branch per lane); you merge them one by one.
+Lanes editing the same repo each get their own worktree, branched from the run branch's HEAD
+(`git worktree add -b <lane> <path> HEAD`; give the lane its absolute path); you merge them one by one. Not the Agent
+tool's `isolation: "worktree"`: it branches from the default branch (origin's main), so a lane would build on code
+without this run's commits.
 Name lane branches `lane/<name>` (or `wt/<name>`; Claude Code's isolated agents make `worktree-agent-*`): PR delivery
 counts only these and `autopilot/*` as the run's own, and refuses commits that are also on any other local branch.
 Review lanes per dimension (security, tests, docs, performance) may run in parallel; they only read.
@@ -33,6 +39,10 @@ sonnet building, opus only hard design).
 
 Full suite, builds, long benchmarks: only in the main session, in the background, at most one at a time. Lanes run
 targeted tests only. Never poll a lane: its completion wakes you.
+
+**Headless (`claude -p`, the SDK):** a finished background task does not wake an ended turn there — the process exits.
+Run lanes and long commands in the foreground, or keep working and collect each one with a blocking wait before ending
+the turn (the Stop hook blocks a stop while one runs and says so).
 
 ## Integrating
 

@@ -16,6 +16,12 @@ supported; fixes ship as a new release with a note in CHANGELOG.md.
   Only on such a command it writes one small file, `~/.claude/autopilot-pending/<session id>` (session, time,
   deadline, project path — never the prompt text), which the Stop hook uses to hold that turn at most twice until
   the run has started or the model has recorded that it declined. Any other prompt of that session deletes it.
+  When your whole message in the session that owns a run is "use it all" / «выжми» (or a close form, not a question),
+  it writes `~/.claude/autopilot-pace-override/<session id>` (window, that window's reset time, time written) through
+  a temporary file and a rename, never through a link or into a linked folder. The Stop hook then stops pacing that
+  window until it resets (ADR 0006); every limit threshold still applies. The flag guard denies a command that writes,
+  deletes or moves the record, but, as for `autopilot-stopreq`, the Write and Edit tools are not guarded. A forged record would only
+  stop the usage from being spread out within your thresholds; it cannot raise or remove a threshold.
 - The **Stop hook** (`scripts/autopilot-stop.sh`) runs on every attempt of Claude to end a turn. It
   reads `<project>/.claude/autopilot/*`, `~/.claude/autopilot-usage`, `~/.claude/autopilot.conf` and
   `~/.claude/settings.json` plus the project's `.claude/settings.json` and `.claude/settings.local.json`
@@ -25,8 +31,8 @@ supported; fixes ship as a new release with a note in CHANGELOG.md.
   expression: the flag's random nonce must sit inside one Bash, PowerShell or Write tool call; each
   transcript line is first cut at every `"type":"` marker so a match cannot run into a neighbouring block). It
   never reads other sessions' transcripts. (`~/.claude` is `$CLAUDE_CONFIG_DIR` when that is set.) Writes:
-  inside `<project>/.claude/autopilot/` (`on`, `.stamp`, `.idle`, `.progress`, `.paused`, `.offnote`; temporary files come
-  from `mktemp`: `.on.XXXXXX`, `.status.XXXXXX`, `.offnote.XXXXXX`; it deletes `stop`, `unlocked` and those
+  inside `<project>/.claude/autopilot/` (`on`, `.stamp`, `.idle`, `.progress`, `.paused`, `.pace`, `.bgwait`, `.offnote`; temporary files come
+  from `mktemp`: `.on.XXXXXX`, `.status.XXXXXX`, `.offnote.XXXXXX`, `..pace.XXXXXX`; it deletes `stop`, `unlocked` and those
   files when a run ends; a linked service file is replaced, never written through), in the config
   folder (`~/.claude/autopilot-daybase`, `autopilot-lastseen` and `autopilot-other`: the `daily_budget=` baseline
   and the "someone else uses the subscription" markers, each a one-line file written through a temporary file and a rename,
@@ -40,6 +46,22 @@ supported; fixes ship as a new release with a note in CHANGELOG.md.
   status), skips `git status` when the repository's local config defines a clean filter (`filter.<x>.clean` or
   `.process`, which status would run), and never runs over a repository at the home directory or a filesystem root. It never executes file
   contents, never sources configuration and never accesses the network.
+- The **tripwire** in the flag guard (`scripts/autopilot-flag-guard.sh`, PreToolUse for Bash and PowerShell, plugin
+  installs only; subagents pass it too) acts only while a run is on in the project (`.claude/autopilot/on` exists).
+  It denies, with the reason and the safe way: any `git push` but `--dry-run` (pushing is your step; the run lists
+  it under "Waiting for you"), `git reset --hard`, `git checkout`/`git restore` of the whole tree, `git clean -f`
+  with no pathspec, and a recursive `rm` / `Remove-Item` of the project root (or a folder holding it), its `.git`,
+  the home folder or a drive root. It reads only the command text and never runs anything. Like the rest of the flag
+  guard it is a tripwire against an honest model's mistakes, not a sandbox: variables, `xargs`, scripts and other
+  indirect forms pass on purpose, and removing build or temp folders is never denied.
+- The **SessionStart re-anchor** (`scripts/autopilot-session-start.sh`, plugin installs only) runs after a compaction
+  or a resume. It writes nothing. It reads the flag, and only when the flag names this session (or, for an unowned
+  flag, with the Stop hook's proof read the same way: the run record `~/.claude/autopilot-runs/<nonce>` for this
+  folder and this session's own transcript) it reads `log.md`, `run` and `worktree` in `<project>/.claude/autopilot/`
+  and the run's worktree's `.git` and `gitdir` files, and runs one `git ls-files` (`core.fsmonitor=false`). A linked
+  state folder, flag or log, or a state folder git tracks, is foreign: it stays silent. It prints at most ~2 000 bytes of
+  the log's own text (goal, open bar criteria, next plan item) back into that session as context; it never executes
+  file contents and never accesses the network.
 - The **taint guard** (`scripts/autopilot-taint.sh`, plugin installs only) is off unless `~/.claude/autopilot.conf`
   says `taint=on`. **Threat model, plainly: it is a pattern-matching tripwire against accidental or naive
   prompt injection (a web page or a window on screen that tells Claude to edit settings, add a hook, push, upload).
@@ -173,7 +195,7 @@ supported; fixes ship as a new release with a note in CHANGELOG.md.
   It ignores a symlinked `.claude` folder, state directory or file, never writes `stop` through a link, and
   makes no network calls.
 - The **phone app server** (`autopilot-remote`, optional third plugin) is the only component that listens on the
-  network (plain HTTP on the local network by default; `--local` limits it to 127.0.0.1). Threat model, in short:
+  network (plain HTTP, no TLS, on all interfaces `0.0.0.0` by default; `--local` limits it to 127.0.0.1). Threat model, in short:
   a random 256-bit token (`~/.claude/autopilot-remote.json`, mode 600) is shared once through the pairing QR code and
   never travels over the network again: every API call is signed (`X-AR-Time`, `X-AR-Nonce`, `X-AR-Sig` =
   HMAC-SHA256 over method, path, time, nonce and body hash; valid 120 s after signing and at most 10 s ahead of the computer's clock; each nonce accepted once; 401 replies carry a server clock signed with the token, and for about 10 s after every (re)start all requests are refused, so nothing signed before the start can be replayed; only one server can hold a port, also on Windows, so `--new-token` really revokes once the old server is stopped), so a listener
@@ -284,8 +306,12 @@ supported; fixes ship as a new release with a note in CHANGELOG.md.
   message is never taken as the user's start command, stop or confirmation (a notification marker anywhere in a
   prompt blocks a start). A short message of the user's that names autopilot together with an off word (not negated next to it, not a
   question about it, not a part of autopilot) lets the model stop it (fail toward stopping: the record permits, the
-  model decides); the record of that stop request counts for 30 minutes and until a later message of the user's is,
-  as a whole, a take-back ("no wait, keep going", «нет, продолжай»). Like the flag
+  model decides); only an exact switch-off as the whole message ("turn off autopilot", `/autopilot:stop`, with at
+  most a few polite or address words around it) switches off by itself at the next stop, and only for a run of the
+  same session; the record of that stop request is written only while a run is on in the project, and it counts for
+  30 minutes. It ends early when the user starts autopilot again (the start script deletes the session's record) or
+  sends a later message that is a take-back as a whole, or opens with one ("no wait, keep going", «нет, продолжай»,
+  "wait, don't stop, finish the parser first"). Like the flag
   guard, these rules guard against an honest model's mistakes and naive injected instructions; they are not a barrier
   against a model that sets out to end a run with your shell rights (it could write the panel's `stop=1` file with an
   editing tool). Trust in project state is keyed by the folder's path: once a project is recorded, what is later put

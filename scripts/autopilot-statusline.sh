@@ -25,7 +25,7 @@ confcat() {   # confcat [config folder, default $cfgdir] [autopilot.conf path, d
   local cd="${1:-$cfgdir}" ln k val h t sec=0 last="" ki=-1 ind=0 have=" " size=0 out="" cr=$'\r' bom=$'\xef\xbb\xbf' nl=$'\n'
   local f="${2:-$cd/autopilot.conf}" v="$cd/vobank.conf" limits=0 LC_ALL=C
   local up=ABCDEFGHIJKLMNOPQRSTUVWXYZ lo=abcdefghijklmnopqrstuvwxyz
-  local known=" five_hour_limit weekly_limit weekly_free_days idle_limit stale_minutes lang isolation flight_recorder daily_budget five_hour_action schedule taint lanes sign deliver loop_nudge "
+  local known=" five_hour_limit weekly_limit weekly_free_days idle_limit stale_minutes lang isolation flight_recorder daily_budget five_hour_action schedule taint lanes sign pace deliver loop_nudge "
   if [ -f "$f" ]; then
     while IFS= read -r ln || [ -n "$ln" ]; do
       [ "${3:-}" = only ] || printf '%s\n' "$ln"
@@ -154,6 +154,18 @@ if [ -n "$proj" ] && [ -f "$proj/.claude/autopilot/on" ] && [ ! -L "$proj/.claud
   if { [ -n "$owner" ] && [ "$owner" = "$me" ]; } || { [ -z "$owner" ] && [ -z "$me" ]; }; then
     own=1; ind="${esc}[2;32m●${esc}[0m autopilot: on"   # one marker only: the left indicator (a "▶ autopilot" on the right repeated it)
     [ -f "$proj/.claude/autopilot/paused-user" ] && [ ! -L "$proj/.claude/autopilot/paused-user" ] && ind="autopilot: paused"   # the user said a bare "stop"
+    pf="$proj/.claude/autopilot/.pace"   # a pacing pause (ADR 0006): "<resume epoch> <cause> ...": show it while the resume time is ahead
+    if [ -f "$pf" ] && [ ! -L "$pf" ]; then
+      pr=""; { IFS=' ' read -r -n 32 pr _ < "$pf"; } 2>/dev/null || :
+      pr="${pr%"$cr"}"; pnow="${EPOCHSECONDS:-}"; [ -n "$pnow" ] || pnow="$(date +%s)"
+      case "${AUTOPILOT_TEST_NOW:-}" in ''|*[!0-9]*) ;; *) if [ "${AUTOPILOT_TEST:-}" = 1 ]; then pnow="$AUTOPILOT_TEST_NOW"; fi ;; esac
+      case "$pr" in ''|*[!0-9]*) ;; *)
+        if [ "${#pr}" -le 12 ] && [ "$((10#$pr))" -gt "$pnow" ] && [ "$((10#$pr))" -le $((pnow + 18000)) ]; then
+          ph="$(date -d "@$((10#$pr))" +%H:%M 2>/dev/null || date -r "$((10#$pr))" +%H:%M 2>/dev/null)"
+          [ -n "$ph" ] && ind="autopilot: pacing pause until $ph"
+        fi ;; esac
+    fi
+    [ -f "$proj/.claude/autopilot/api-error" ] && [ ! -L "$proj/.claude/autopilot/api-error" ] && ind="autopilot: stalled (API error)"   # StopFailure (#33); the next Stop round clears it
   fi
   # Another session's run: is that session still there? autopilot-watchdog.sh (next to this script: the start copies it
   # with it) answers alive, silent or dead; the answer is cached for a minute in <config>/autopilot-watch, so a status

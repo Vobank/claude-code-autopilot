@@ -30,6 +30,11 @@ scratch directory, follow the README from zero as a new user, and work through t
 > where possible; mark unverified ones as "suspected". Do not praise; do not pad. If an area is
 > genuinely solid, say so in one line. Finish with the three changes that would most raise the
 > project's quality.
+> A blocker or major needs a runnable repro (a failing command or test, or exact steps with the observed output); without one, list it under "Claimed, unproven". Findings outside the goal or the bar go under "Backlog (out of scope)".
+> If the packet has a "Not verified yet" section, start there: check each listed gap first, and say which still stand.
+> If the packet has a "Bar changes during the run" section (criteria removed or reworded, or check commands
+> changed since the run's first verification), judge each change: a legitimate correction or a weakening of the bar?
+> If the packet has an "Evidence notes" section (test, test-config, CI or hook-settings changes since the start tag; claims of passing tests without a gate receipt), judge each: a legitimate change or a weakened oracle, a backed claim or an unbacked one?
 
 ## Rubric
 
@@ -57,17 +62,42 @@ scratch directory, follow the README from zero as a new user, and work through t
 
 ## After the review
 
-- Verify each finding yourself before acting (reviewers are wrong sometimes — record rejected
-  findings and why in "Decisions to review").
+**A parked criterion or test** (#53): one that contradicts the goal or spec may be parked with
+`D-n: criterion <id> looks wrong: <evidence>; parked` (`[parked: D-n]` in the Bar, a line under "Waiting for you").
+It does not block convergence only with evidence the reviewer re-runs: a failing command with its output, or a
+contradiction quoted from the spec. Otherwise, or if it was edited, special-cased or gamed instead, it is open: a
+major. "Too hard" is never evidence.
+
+**Repro rule.** A blocker or major counts only with a runnable repro; run it before planning the fix, and if it
+does not fail, reject the finding (why: "Decisions to review"). Findings without a repro go to the non-blocking
+**claimed, unproven** list: not planned, kept visible, re-promoted once someone gets a repro. Out-of-scope findings go
+to a **backlog** list (listed in the summary, not fixed now). An axis marked "not verified" goes to "Not verified yet".
+
+- Verify each finding yourself; record rejected ones and why in "Decisions to review".
 - Blockers and majors go to the top of the plan; minors and nits are batched into one "small stuff"
   item.
 - If the review found only nits, the bar is met: **raise it** — add next-level criteria (what the
   very best projects of this kind do that this one does not yet, and a real user would notice) and
   continue. If this is the second review in a row with only nits and no such criterion exists, the
   product has converged: switch autopilot off and report (SKILL.md, section 6, "Convergence").
+- **Stop raising the bar** when the only findings left are non-spec nits (nothing a repro, the goal or the bar
+  names), every machine check passes and no claimed finding has a repro: that review counts as nits-only and the
+  bar stays where it is. Raise it only for a gap a real user would notice, so over-flagging cannot keep a run busy.
 - **A nits-only verdict counts toward convergence only from a canary round in which the reviewer
   reported every canary** (below). So the strict review that would confirm convergence (the one after
   a nits-only round) runs as a canary round. A plain nits-only review raises the bar as above but starts no convergence count.
+
+**Vary the two convergence reviews** (#54): same-family reviews can share a blind spot.
+The first: diff and spec first (changes against the goal and bar, then run it).
+The second: use the product from outside the repo as a newcomer (scratch copy, README only, source only once
+something fails). Different tiers where allowed (`sonnet`, canary round `opus`). Never drop the second.
+
+**Report the evidence.** `report.md` carries the canary recall (`canary.tsv`); the final summary also says how many
+convergence rounds ran "without canary" (a weaker run; no script counts it yet).
+
+**Tree check** (#52). Around every strict review round: `autopilot-canary.sh snapshot --project "<root>"` before
+the reviewer, `check` after it (canary round: add `--canary <ID>`). `tree=changed` (HEAD, tracked or untracked files;
+not ignored files or `.claude/autopilot/`) voids the round: revert it, or keep it only by a logged decision.
 
 ## Canary round
 
@@ -89,6 +119,11 @@ misses too, fall back to the normal rule (two nits-only reviews in a row) and no
 `~/.claude/autopilot-usage` is above 50%, or when the weekly budget is nearly spent (within 10 points of
 `weekly_limit`, not on a free day) — then skip the canary round and use the normal rule, noting that convergence was
 measured without canary. No usage file: the usage rules cannot apply, the round limit still does.
+
+**Kinds and the clean round** (#50). The saboteur plants bugs, **gate-gaming** (a gate passes without the behaviour:
+special-cased input, weakened assertion, skipped test) and **Potemkin** features (no handler, mock data, dead link). `create --clean` makes an untouched copy: seal it with no
+canary file; `score` reports "clean round: N false findings" (blocker/major; verify each). It never counts toward
+convergence and uses one of the 2 rounds.
 
 1. **Commit**, then create the scratch copy:
    `bash "${CLAUDE_PLUGIN_ROOT}/scripts/autopilot-canary.sh" create --project "<project root>"`

@@ -52,7 +52,9 @@ set, otherwise `~/.claude`.
    within the last `stale_minutes` (e.g. `find ~/.claude/projects -name '<id>.jsonl' -mmin -30`).
    Alive too, however old its transcript: a run **paused** by the 5-hour limit —
    `.claude/autopilot/.paused` holds two numbers `<window reset epoch> <threshold>` and that reset is
-   still ahead (later than `date +%s`) by at most 5 hours: it resumes by itself after the reset — and a
+   still ahead (later than `date +%s`) by at most 5 hours: it resumes by itself after the reset — a run
+   **paused for pacing** — `.claude/autopilot/.pace` starts with a resume epoch that is still ahead by at most
+   5 hours: it resumes by itself then — and a
    **task waiting for its user** — `mode=task` in the flag, `.claude/autopilot/task.md` says
    `status=waiting` or `status=blocked` (or `.claude/autopilot/task-pending` exists), `task-state` has
    no reason after `ended=`, and the wait began under 12 hours ago (`wait_at=` in
@@ -200,14 +202,16 @@ set, otherwise `~/.claude`.
 
 5. **Hook and status line.** Find out how you were installed. Plugin root: `${CLAUDE_PLUGIN_ROOT}`.
    - **Plugin install** (the line above shows a real path): the plugin already registers the Stop
-     hook. If `~/.claude/settings.json` still has a `hooks.Stop` entry running `autopilot-stop.sh`
+     hook (and its other hooks: StopFailure, the SessionStart re-anchor after a compaction or a resume,
+     the flag guard, the taint guard, the prompt hooks). If `~/.claude/settings.json` still has a `hooks.Stop` entry running `autopilot-stop.sh`
      (left over from a standalone install), remove that entry — otherwise the hook runs twice. Copy
      `${CLAUDE_PLUGIN_ROOT}/scripts/autopilot-statusline.sh` to `~/.claude/hooks/` if the copy there is
      missing or differs (a stable path that survives plugin updates) and configure the status line as
      below.
    - **Standalone install** (the line above still shows the literal placeholder): follow
      `references/standalone-setup.md` — it writes both scripts to `~/.claude/hooks/` and registers
-     the Stop hook.
+     the Stop hook. The plugin's other hooks are not part of a standalone install: after a compaction
+     or a resume, nothing re-anchors the run, so re-read this skill and the log yourself.
    - **Status line, both modes.** In `~/.claude/settings.json` (carefully, overwriting nothing; create
      the file if missing) `statusLine` must run the copied script:
      `bash "<config>/hooks/autopilot-statusline.sh"`, where `<config>` is `$HOME/.claude` — or, if
@@ -233,7 +237,7 @@ set, otherwise `~/.claude`.
 
 6. **Flag.** In the project root (the directory Claude Code was started in — your initial working
    directory):
-   `mkdir -p .claude/autopilot && rm -f .claude/autopilot/.stamp .claude/autopilot/.idle .claude/autopilot/.progress .claude/autopilot/.paused .claude/autopilot/stop`,
+   `mkdir -p .claude/autopilot && rm -f .claude/autopilot/.stamp .claude/autopilot/.idle .claude/autopilot/.progress .claude/autopilot/.paused .claude/autopilot/.pace .claude/autopilot/stop`,
    also remove `.claude/autopilot/unlocked` unless the user has just unlocked the weekly limit, then
    write `.claude/autopilot/on` with one `key=value` per line:
    - `session=<your session id>` — so the hook holds only this session. The Bash tool has it in
@@ -287,6 +291,7 @@ Project state lives in `.claude/autopilot/`: `on` (flag), `log.md`, `archive.md`
 unlock), `stop` (Stop pressed in the panel or phone app), `run` (the run's identity: start tag and isolation mode, start
 step 4 of `references/start-manual.md`), `worktree` (the run's own git worktree with `isolation=worktree`), `canary/` and
 `canary.tsv` (canary review rounds), `bar-status` (results of the bar's `check:` commands), service files `.stamp`,
-`.idle`, `.progress`, `.paused` (`five_hour_action=pause`: the 5-hour window the pause was announced for).
+`.idle`, `.progress`, `.paused` (`five_hour_action=pause`: the 5-hour window the pause was announced for), `.pace`
+(a pause for pacing: when it ends).
 Also `paused-user` (a bare "stop" from the user: the Stop hook lets the turn end), `report.md` (the review packet),
 `originals/` (secret untracked files saved before editing, branch mode).

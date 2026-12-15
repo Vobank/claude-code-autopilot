@@ -114,6 +114,9 @@ keys in English, literally, whatever the log's language: the verify script parse
   check: npm run build && node dist/cli.js --help
 - [ ] The UI reads clearly on a phone-width screen
   judged by: review #2
+- [ ] Exports are sorted by date [parked: D-5]
+  (a parked criterion, see the log's D-5 line below: `autopilot-verify-bar.sh` counts it as parked, shows it
+  on its own and does not run its checks; keep the marker exactly `[parked: D-n]`)
 
 # Quality gates
 (exact commands: format, lint, types, tests, build; baseline warning count)
@@ -133,7 +136,15 @@ Updated: DD.MM HH:MM
 - [ ] [small stuff] batch: ... — ~N h
 
 # Done (newest first; older items move to archive.md)
+(over ~8 KB: `bash "${CLAUDE_PLUGIN_ROOT}/scripts/autopilot-log-trim.sh" "<project root>"` moves Done items past the
+newest 12 and earlier runs' marker lines to archive.md; every start does it too)
 - [x] ... — how verified — estimate N h, took M h (HH:MM–HH:MM)
+
+# Not verified yet
+(only real gaps: a Done entry that skipped a check — a platform not run, a live path only read, a test run on a
+stale snapshot — adds one line: what, why not checked, how to check it; the round that verifies it deletes the line;
+section empty: leave it out; "Не проверено" in a Russian log)
+- <what> — <why not checked> — <how to check>
 
 # Decisions to review
 (where you chose without the user, and what you chose; one line each, numbered D-1, D-2… in order —
@@ -144,9 +155,15 @@ never renumber or reuse an id; the phone app approves, vetoes or asks about them
   - Veto: <what you undid or redid, commit>
 - D-4: …
   - Why: <the answer to an "explain D-4" from the phone, 1–4 lines>
+- D-5: criterion <id or text> looks wrong: <evidence: the failing command and its output, or the contradiction
+  quoted from the spec with its source>; parked
+  (the "criterion or test is wrong" outcome: stop working on it, never game, special-case or silently edit it;
+  mark the criterion `[parked: D-5]` in the Bar and add one line under "Waiting for you" naming D-5 with a
+  proposed default; same form for a test: `test <path> looks wrong: …; parked`)
 
 # Waiting for you
-(what needs a human: push, deploy, payments, access, passwords, taste calls)
+(what needs a human: push, deploy, payments, access, passwords, taste calls; also every parked criterion or test,
+as one line "D-n parked: <question> (default: <what happens if you say nothing>)")
 
 # Stuck
 (what failed after 3 attempts, and why)

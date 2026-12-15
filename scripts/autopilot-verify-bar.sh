@@ -9,6 +9,8 @@
 #   --list        print each check and whether it would run or be refused, with a warning header and an origin hint
 #                 (the criterion number, the log's modification time); runs nothing, writes nothing
 #   --status      print "verified X/Y · claimed Z/Y" and the gap from the recorded results; runs nothing, writes nothing
+#   --changes     print what changed in the bar since the run's ledger first saw it (criteria removed, reworded or with a
+#                 changed check); nothing when nothing did; runs nothing, writes nothing
 #   --lang en|ru  labels (default: Russian when the log's bar heading is Russian or autopilot.conf says lang=ru)
 # Log:    the Bar section of .claude/autopilot/log.md (heading "Bar…", "Планка…" or "Критерии…"). Each checkbox line is
 #         a criterion; the lines under it may say how it is proven:
@@ -16,10 +18,17 @@
 #             check: <command>          runnable proof, exit 0 = met (several check: lines: all must pass)
 #           - [x] <criterion>
 #             judged by: review #N      not runnable: judged by a strict review
+#           - [ ] <criterion> [parked: D-n]
+#                                       parked by decision D-n (the criterion or its test looks wrong): counted as parked,
+#                                       shown on its own, not met and not failing; its check: lines are not run
 #         or inline, on the criterion line: `- [x] <criterion> — check: `<command>``.
 # Writes: .claude/autopilot/bar-status (one header with the counts, then one line per check: result, time, duration,
-#         exit code, command, criterion) and .claude/autopilot/bar-status.out (the output tail of each check that did not
-#         pass), each through a fresh temporary file renamed into place: never through a link. Nothing else.
+#         exit code, command, criterion; the header also counts removed=, changed= and reworded= against the ledger) and
+#         .claude/autopilot/bar-status.out (the output tail of each check that did not pass), and the ledger
+#         .claude/autopilot/bar-ledger (each criterion's normalized text and check commands as first seen in this run,
+#         at most 200 criteria; reset when the run's start tag, from the run file, differs from the one it records;
+#         criteria gone, reworded or with other checks are reported, never blocked: raising the bar is fine),
+#         each through a fresh temporary file renamed into place: never through a link. Nothing else.
 # Safety: a check runs only when you run this script (never from the Stop hook or the status line), in the project dir
 #         (or --in), with stdin from /dev/null and a timeout. A command that looks destructive or irreversible is
 #         refused, not run: rm/rmdir/shred/dd/mkfs, mv/tee/chmod/chown, output redirection to a file (> other than
@@ -50,7 +59,7 @@ confcat() {   # confcat [config folder, default $cfgdir] [autopilot.conf path, d
   local cd="${1:-$cfgdir}" ln k val h t sec=0 last="" ki=-1 ind=0 have=" " size=0 out="" cr=$'\r' bom=$'\xef\xbb\xbf' nl=$'\n'
   local f="${2:-$cd/autopilot.conf}" v="$cd/vobank.conf" limits=0 LC_ALL=C
   local up=ABCDEFGHIJKLMNOPQRSTUVWXYZ lo=abcdefghijklmnopqrstuvwxyz
-  local known=" five_hour_limit weekly_limit weekly_free_days idle_limit stale_minutes lang isolation flight_recorder daily_budget five_hour_action schedule taint lanes sign deliver loop_nudge "
+  local known=" five_hour_limit weekly_limit weekly_free_days idle_limit stale_minutes lang isolation flight_recorder daily_budget five_hour_action schedule taint lanes sign pace deliver loop_nudge "
   if [ -f "$f" ]; then
     while IFS= read -r ln || [ -n "$ln" ]; do
       [ "${3:-}" = only ] || printf '%s\n' "$ln"
@@ -125,9 +134,10 @@ while [ $# -gt 0 ]; do
     --timeout=*) to="${1#--timeout=}"; shift ;;
     --list) mode=list; shift ;;
     --status) mode=status; shift ;;
+    --changes) mode=changes; shift ;;
     --lang) [ $# -ge 2 ] || die "--lang needs en or ru"; lang="$2"; shift 2 ;;
     --lang=*) lang="${1#--lang=}"; shift ;;
-    -h|--help) sed -n '2,36p' "$0"; exit 0 ;;
+    -h|--help) sed -n '2,41p' "$0"; exit 0 ;;
     --) shift; [ $# -gt 0 ] && { root="$1"; shift; } ;;
     -*) die "unknown option $1" ;;
     *) [ -z "$root" ] || die "one project dir only"; root="$1"; shift ;;
@@ -187,6 +197,10 @@ parsed="$(head -c 1048576 "$log" | LC_ALL=C awk '
   !inbar { next }
   /^[ \t]*[-*+][ \t]+\[[ xX]\]/ {
     n++; l = $0; sub(/^[ \t]*[-*+][ \t]+/, "", l); cl[n] = (substr(l, 2, 1) == " ") ? "-" : "x"; l = substr(l, 4)
+    if (match(tolower(l), /\[parked[ \t]*:[^]]*\]/)) {   # [parked: D-n]: the criterion is parked by a decision (not met, not failing)
+      m = substr(l, RSTART + 1, RLENGTH - 2); sub(/^[Pp][Aa][Rr][Kk][Ee][Dd][ \t]*:[ \t]*/, "", m); pk[n] = trim(m); if (pk[n] == "") pk[n] = "?"
+      l = substr(l, 1, RSTART - 1) substr(l, RSTART + RLENGTH)
+    }
     lt = tolower(l); txt = l
     if (match(lt, /(^|[ (;])judged by[ \t]*:/)) { jd[n] = trim(substr(l, RSTART + RLENGTH)); sub(/\)$/, "", jd[n]); txt = substr(l, 1, RSTART) }
     if (match(lt, /(^|[ (;])check[ \t]*:[ \t]*`/)) {   # inline only with a backticked command
@@ -199,17 +213,17 @@ parsed="$(head -c 1048576 "$log" | LC_ALL=C awk '
   n && /^[ \t]*([-*+][ \t]+)?[Cc]heck[ \t]*:/ { c = $0; sub(/^[ \t]*([-*+][ \t]+)?[Cc]heck[ \t]*:/, "", c); c = unq(c); if (c != "") { k++; ki[k] = n; kc[k] = c }; next }
   n && /^[ \t]*([-*+][ \t]+)?[Jj]udged [Bb]y[ \t]*:/ { c = $0; sub(/^[ \t]*([-*+][ \t]+)?[Jj]udged [Bb]y[ \t]*:/, "", c); if (jd[n] == "") jd[n] = trim(c); next }
   END {
-    for (i = 1; i <= n && i <= 200; i++) print "C\t" cl[i] "\t" tx[i] "\t" jd[i]
+    for (i = 1; i <= n && i <= 200; i++) print "C\t" cl[i] "\t" tx[i] "\t" (pk[i] == "" ? "-" : pk[i]) "\t" jd[i]
     for (i = 1; i <= k && i <= 100; i++) if (ki[i] <= 200) print "K\t" ki[i] "\t" kc[i]
     if (ru) print "L\tru"
   }
 ')"
 
 ntot=0; nk=0
-ccl=(); ctx=(); cjd=(); kix=(); kcm=()
-while IFS="$tab" read -r a b c e; do
+ccl=(); ctx=(); cjd=(); cpk=(); kix=(); kcm=()
+while IFS="$tab" read -r a b c e f; do
   case "$a" in
-    C) ntot=$((ntot + 1)); ccl[ntot]="$b"; ctx[ntot]="$c"; cjd[ntot]="$e" ;;
+    C) ntot=$((ntot + 1)); ccl[ntot]="$b"; ctx[ntot]="$c"; cpk[ntot]="$e"; [ "$e" = - ] && cpk[ntot]=""; cjd[ntot]="$f" ;;
     K) nk=$((nk + 1)); kix[nk]="$b"; kcm[nk]="$c" ;;
     L) [ -n "$lang" ] || lang=ru ;;
   esac
@@ -231,6 +245,8 @@ if [ "$lang" = ru ]; then
   L_nobar="В логе нет критериев планки."
   L_warn="ВНИМАНИЕ: строка check: — произвольный код, он выполняется при запуске скрипта. Чёрный список ловит лишь очевидные разрушительные опечатки и легко обходится. Запускайте только проверки, которые написали сами."
   L_origin="Происхождение: строки check: взяты из лога; он изменён"
+  L_cmark="планка изменена"; L_crm="удалено"; L_cchg="проверка изменена"; L_crw="переформулировано"; L_cchk="проверка"; L_cnone="без проверки"
+  L_park="Отложено решением (не выполнено, не провалено; доказательство в решении):"
 else
   L_head="Verified %s/%s · claimed %s/%s"; L_judged="judged by review %s"; L_asof="checks run %s"; L_never="no checks run yet"
   L_gap="Gap — claimed [x] but not verified by a check (%s):"; L_nogap="No gap: everything claimed is verified by a check or a review."
@@ -241,6 +257,8 @@ else
   L_nobar="No bar criteria in the log."
   L_warn="WARNING: a check: line is arbitrary code that runs when this script runs. The denylist only catches obvious destructive typos and is easily bypassed. Run only checks you wrote yourself."
   L_origin="Origin: the check: lines come from the log, last modified"
+  L_cmark="bar changed"; L_crm="removed"; L_cchg="check changed"; L_crw="reworded"; L_cchk="check"; L_cnone="no check"
+  L_park="Parked by a decision (not met, not failing; the evidence is in the decision):"
 fi
 fmt() { date -d "@$1" "+$2" 2>/dev/null || date -r "$1" "+$2" 2>/dev/null; }
 clean() { R="${1//$tab/ }"; R="${R//$cr/}"; R="${R//$nl/ }"; }
@@ -380,6 +398,7 @@ if [ "$mode" = run ]; then
   recs=""; j=1
   while [ "$j" -le "$nk" ]; do
     i="${kix[j]}"; cmd="${kcm[j]}"
+    if [ -n "${cpk[i]}" ]; then j=$((j + 1)); continue; fi   # a parked criterion's checks are not run: the decision holds the evidence
     t0="$(date +%s)"
     if refused "$cmd"; then res=refused; clean "$R"; rc="$R"; secs=0
       printf '## %s\n$ %s\n(%s: %s)\n\n' "${ctx[i]}" "$cmd" "$L_refl" "$rc" >> "$otmp"
@@ -411,10 +430,11 @@ if [ "$mode" = status ]; then
     done < "$st"
   fi
 fi
-ran=""; ver=0; cla=0; jud=0; gapn=0; gap=""; jl=""; unt=""; newest=0
+ran=""; ver=0; cla=0; jud=0; gapn=0; gap=""; jl=""; unt=""; newest=0; park=0; pl=""
 i=1
 while [ "$i" -le "$ntot" ]; do
   [ "${ccl[i]}" = x ] && cla=$((cla + 1))
+  if [ -n "${cpk[i]}" ]; then park=$((park + 1)); pl="$pl- ${ctx[i]} — ${cpk[i]}$nl"; i=$((i + 1)); continue; fi
   clean "${ctx[i]}"; tx="$R"; has=0; allp=1; why=""; whyf=0; j=1
   while [ "$j" -le "$nk" ]; do
     if [ "${kix[j]}" = "$i" ]; then
@@ -454,10 +474,114 @@ while [ "$i" -le "$ntot" ]; do
   i=$((i + 1))
 done
 
+# --- the ledger: the bar as this run first saw it, so a criterion deleted or reworded, or a check changed, is noticed ----
+# bar-ledger: "tag=<run start tag>", "rev=<n>", then per criterion "C<TAB>rev<TAB>position<TAB>text" and one
+# "K<TAB>command" per check. Entries are only ever appended (a criterion first seen in a later run gets a later rev), so
+# what was removed stays reported. Report only: nothing here blocks or refuses.
+ld="$d/bar-ledger"; US=$'\037'
+norm() { local IFS=$' \t\r\n'; set -f; set -- $1; set +f; R="$*"; }   # trim, collapse runs of white space
+shw() { R="${1//$US/; }"; R="${R%; }"; [ -n "$R" ] || R="$L_cnone"; }
+rtag=""
+if [ -f "$d/run" ] && [ ! -L "$d/run" ]; then
+  k=0
+  while [ "$k" -lt 40 ] && { IFS= read -r -n 256 ln || [ -n "$ln" ]; }; do
+    k=$((k + 1)); ln="${ln%"$cr"}"; case "$ln" in tag=*) rtag="${ln#tag=}"; break ;; esac
+  done < "$d/run"
+  case "$rtag" in *[!A-Za-z0-9._-]*) rtag="" ;; esac
+fi
+ntx=(); nck=(); i=1
+while [ "$i" -le "$ntot" ]; do
+  norm "${ctx[i]}"; ntx[i]="${R:0:500}"; v=""; j=1
+  while [ "$j" -le "$nk" ]; do
+    if [ "${kix[j]}" = "$i" ]; then norm "${kcm[j]}"; v="$v${R:0:1000}$US"; fi
+    j=$((j + 1))
+  done
+  nck[i]="$v"; i=$((i + 1))
+done
+lcount=0; lrev=0; ltg=""; lhave=0; lcur=0; ltx=(); lrv=(); lps=(); lck=()
+if [ -f "$ld" ] && [ ! -L "$ld" ]; then
+  while IFS= read -r ln || [ -n "$ln" ]; do
+    ln="${ln%"$cr"}"
+    case "$ln" in
+      tag=*) ltg="${ln#tag=}"; lhave=1 ;;
+      rev=*) lrev="${ln#rev=}"; case "$lrev" in ''|*[!0-9]*) lrev=0 ;; esac ;;
+      "C$tab"*)
+        lcur=0
+        if [ "$lcount" -lt 200 ]; then
+          lcount=$((lcount + 1)); lcur="$lcount"; rest="${ln#C"$tab"}"
+          lrv[lcur]="${rest%%"$tab"*}"; rest="${rest#*"$tab"}"; lps[lcur]="${rest%%"$tab"*}"; ltx[lcur]="${rest#*"$tab"}"; lck[lcur]=""
+          case "${lrv[lcur]}" in ''|*[!0-9]*) lrv[lcur]=0 ;; esac
+        fi ;;
+      "K$tab"*) [ "$lcur" -gt 0 ] && lck[lcur]="${lck[lcur]}${ln#K"$tab"}$US" ;;
+    esac
+  done < <(head -c 262144 "$ld" 2>/dev/null)
+fi
+if [ "$lhave" = 0 ] || [ "$ltg" != "$rtag" ]; then lcount=0; lrev=0; fi   # a new run: the ledger starts again
+cmat=(); lst=(); used=(); chg=0; rem=0; rwd=0; bl=""
+i=1
+while [ "$i" -le "$lcount" ]; do
+  lst[i]=gone; j=1
+  while [ "$j" -le "$ntot" ]; do
+    if [ -z "${cmat[j]:-}" ] && [ "${ntx[j]}" = "${ltx[i]}" ]; then
+      cmat[j]="$i"; lst[i]=same
+      if [ "${nck[j]}" != "${lck[i]}" ]; then
+        lst[i]=chg; chg=$((chg + 1)); shw "${lck[i]}"; o="$R"; shw "${nck[j]}"
+        bl="$bl- $L_cchg: \"${ltx[i]}\" ($L_cchk: $o -> $R)$nl"
+      fi
+      break
+    fi
+    j=$((j + 1))
+  done
+  i=$((i + 1))
+done
+i=1   # the rest: removed, or reworded when a criterion first seen later has the same checks (and, with none, the same place)
+while [ "$i" -le "$lcount" ]; do
+  if [ "${lst[i]}" = gone ]; then
+    j=1; pj=0
+    while [ "$j" -le "$ntot" ]; do
+      e="${cmat[j]:-}"
+      if [ -z "${used[j]:-}" ] && { [ -z "$e" ] || [ "${lrv[e]}" -gt "${lrv[i]}" ]; } && [ "${nck[j]}" = "${lck[i]}" ] \
+         && { [ -n "${lck[i]}" ] || [ "${lps[i]}" = "$j" ]; }; then pj="$j"; break; fi
+      j=$((j + 1))
+    done
+    shw "${lck[i]}"
+    if [ "$pj" -gt 0 ]; then
+      used[pj]=1; rwd=$((rwd + 1)); bl="$bl- $L_crw: \"${ltx[i]}\" -> \"${ntx[pj]}\" ($L_cchk: $R)$nl"
+    else
+      rem=$((rem + 1)); bl="$bl- $L_crm: \"${ltx[i]}\" ($L_cchk: $R)$nl"
+    fi
+  fi
+  i=$((i + 1))
+done
+nchg=$((rem + chg + rwd))
+if [ "$mode" = changes ]; then printf '%s' "$bl"; exit 0; fi
+if [ "$mode" = run ] && { [ "$ntot" -gt 0 ] || [ "$lcount" -gt 0 ]; }; then
+  lnum=$lcount; newrev=$((lrev + 1)); lw=""; i=1
+  while [ "$i" -le "$lcount" ]; do
+    lw="${lw}C$tab${lrv[i]}$tab${lps[i]}$tab${ltx[i]}$nl"; v="${lck[i]}"
+    while [ -n "$v" ]; do lw="${lw}K$tab${v%%"$US"*}$nl"; v="${v#*"$US"}"; done
+    i=$((i + 1))
+  done
+  j=1
+  while [ "$j" -le "$ntot" ] && [ "$lnum" -lt 200 ]; do
+    if [ -z "${cmat[j]:-}" ]; then
+      lnum=$((lnum + 1)); lrev="$newrev"; lw="${lw}C$tab$newrev$tab$j$tab${ntx[j]}$nl"; v="${nck[j]}"
+      while [ -n "$v" ]; do lw="${lw}K$tab${v%%"$US"*}$nl"; v="${v#*"$US"}"; done
+    fi
+    j=$((j + 1))
+  done
+  ltmp="$(mktemp "$d/.bar-ledger.XXXXXX" 2>/dev/null)" && {
+    printf '# autopilot bar-ledger: the bar as this run first saw it; written by autopilot-verify-bar.sh\ntag=%s\nrev=%s\n%s' "$rtag" "$lrev" "$lw" > "$ltmp" 2>/dev/null \
+      && [ ! -d "$ld" ] && { [ -L "$ld" ] && rm -f "$ld"; mv -f "$ltmp" "$ld" 2>/dev/null; }
+    rm -f "$ltmp" 2>/dev/null
+  }
+fi
+
 if [ "$mode" = run ]; then
   {
     printf '# autopilot bar-status: written by autopilot-verify-bar.sh; read by the status line and the review packet\n'
     printf 'updated=%s\ntotal=%s\nclaimed=%s\nverified=%s\njudged=%s\ngap=%s\n' "$now" "$ntot" "$cla" "$ver" "$jud" "$gapn"
+    printf 'removed=%s\nchanged=%s\nreworded=%s\nparked=%s\n' "$rem" "$chg" "$rwd" "$park"
     printf '%s' "$st_recs"
   } > "$tmp" || die "cannot write $tmp"
   [ -L "$st" ] && rm -f "$st"; [ -L "$so" ] && rm -f "$so"
@@ -480,8 +604,14 @@ else
   if [ "$gapn" -gt 0 ]; then printf "\n$L_gap\n\n" "$gapn"; printf '%s' "$gap"; else printf '\n%s\n' "$L_nogap"; fi
   [ -n "$jl" ] && printf '\n%s\n\n%s' "$L_jd" "$jl"
   [ -n "$unt" ] && printf '\n%s\n\n%s' "$L_unt" "$unt"
+  [ -n "$pl" ] && printf '\n%s\n\n%s' "$L_park" "$pl"
   # shellcheck disable=SC2059
   [ -f "$so" ] && [ ! -L "$so" ] && [ "$gapn" -gt 0 ] && printf "\n$L_out\n" "\`$so\`"
+fi
+if [ "$nchg" -gt 0 ]; then
+  printf '\n%s: %s (%s %s, %s %s' "$L_cmark" "$nchg" "$L_crm" "$rem" "$L_cchg" "$chg"
+  [ "$rwd" -gt 0 ] && printf ', %s %s' "$L_crw" "$rwd"
+  printf ')\n'
 fi
 if [ "$mode" = run ]; then
   case "$st_recs" in *"${tab}fail${tab}"*|*"${tab}timeout${tab}"*|*"${tab}refused${tab}"*) exit 1 ;; esac

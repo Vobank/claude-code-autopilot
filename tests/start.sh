@@ -229,6 +229,11 @@ scase; grepo; mkdir -p "$A" "$CF/projects/x"; printf 'session=other-sess\nnonce=
 want "stale_minutes=0 never takes over" 2 REFUSED
 scase; grepo; mkdir -p "$A"; printf 'session=gone-sess\nnonce=ownerown1234\n' > "$A/on"; printf '%s 70\n' $((NOW + 3600)) > "$A/.paused"; st
 want "a run paused by the 5-hour limit is alive" 2 REFUSED
+scase; grepo; mkdir -p "$A"; printf 'session=gone-sess\nnonce=ownerown1234\n' > "$A/on"; printf '%s five 1 1 1\n' $((NOW + 3600)) > "$A/.pace"; st
+want "a run paused for pacing is alive" 2 REFUSED
+scase; grepo; mkdir -p "$A"; printf 'session=gone-sess\nnonce=ownerown1234\n' > "$A/on"; printf '%s five 1 1 1\n' $((NOW - 60)) > "$A/.pace"; st
+want "a pacing pause that has ended: the stale run is taken over" 0 STARTED
+okif "...and the new run starts without the old .pace marker" '[ ! -e "$A/.pace" ]'
 scase; grepo; mkdir -p "$A"; printf 'session=gone-sess\nnonce=ownerown1234\nmode=task\n' > "$A/on"; st
 okif "a stale task flag: a project run starts, with a note" '[ "$SCODE" = 0 ] && printf "%s" "$SOUT" | grep -q "^tell user:.*task"'
 
@@ -289,8 +294,30 @@ scase; grepo; wsuse 4; wsrec 14 "$(date +%s)" other-session; st
 okif "weekly stop: another session's record is ignored" '[ "$SCODE" = 0 ] && ! grep -q weekstop "$A/on"'
 scase; grepo; wsuse 4; wsrec 140 "$(date +%s)"; st
 okif "weekly stop: out of range (140) is ignored" '[ "$SCODE" = 0 ] && ! grep -q weekstop "$A/on"'
+# review 35: a stop request of this session from before the start is used up by the start (STARTED and CONTINUED), so a
+# "turn off autopilot" said after the last run ended never ends the next run at its first stop; another session's stays
+SRD="$CF/autopilot-stopreq"   # (re-read after each scase: CF changes)
+srec() { SRD="$CF/autopilot-stopreq"; mkdir -p "$SRD"; printf 'session=%s\nat=%s\nkind=exact\n' "${1:-$SID}" "$(date +%s)" > "$SRD/${1:-$SID}"; }
+scase; grepo; srec; srec other-session; st
+want "an old stop request of this session: STARTED" 0 STARTED
+okif "...the start uses up this session's stop request and leaves another session's" '[ ! -e "$SRD/$SID" ] && [ -f "$SRD/other-session" ]'
+srec; NONCE1="zzzzzzzz9999"; st; NONCE1="abcdefgh1234"
+want "...again in the same run: CONTINUED" 0 CONTINUED
+okif "...CONTINUED uses up the stop request too" '[ ! -e "$SRD/$SID" ]'
+scase; grepo; mkdir -p "$C/elsewhere"; printf 'keep\n' > "$C/elsewhere/$SID"
+if mklink "$C/elsewhere" "$CF/autopilot-stopreq"; then st
+  okif "a linked stop-request folder is not followed by the start" '[ "$SCODE" = 0 ] && [ -f "$C/elsewhere/$SID" ]'
+else ok "linked stop-request folder (skipped: no symlinks here)"; fi
 scase; grepo; st
 okif "no limit data: a note" 'printf "%s" "$SOUT" | grep -q "^tell user:.*no limit data"'
+okif "...and no pacing line (pacing needs limit data)" '! printf "%s" "$SOUT" | grep -q "pacing"'
+# pacing (ADR 0006): one tell line with the word that lifts it; none with pace=off or a nopace rule
+scase; grepo; wsuse 4; st
+okif "pacing on: one tell line names the word that lifts it" '[ "$SCODE" = 0 ] && [ "$(printf "%s\n" "$SOUT" | grep -c "^tell user: pacing is on:.*use it all.*pace=off")" = 1 ]'
+scase; grepo; wsuse 4; printf 'pace=off\n' > "$CF/autopilot.conf"; st
+okif "pace=off: no pacing line" '[ "$SCODE" = 0 ] && ! printf "%s" "$SOUT" | grep -q "pacing is on"'
+scase; grepo; wsuse 4; printf 'schedule=nopace\n' > "$CF/autopilot.conf"; st
+okif "a matching nopace rule: no pacing line" '[ "$SCODE" = 0 ] && ! printf "%s" "$SOUT" | grep -q "pacing is on"'
 
 # 14. v1 leftovers
 scase; grepo; mkdir -p "$P/.claude"; printf 'old log\n' > "$P/.claude/autopilot-log.md"; printf 'x\n' > "$P/.claude/autopilot.on"; st
@@ -431,6 +458,42 @@ if [ -n "$PY" ]; then
   scase; grepo; PLUG="$REPO"; mkdir -p "$P/.claude"; printf '{}\n' > "$P/.claude/settings.local.json"; chmod 444 "$P/.claude/settings.local.json"; st
   okif "block-cap-set marker only if the cap was really saved" 'grep -q "STOP_HOOK_BLOCK_CAP" "$P/.claude/settings.local.json" || { [ ! -e "$A/block-cap-set" ] && ! printf "%s" "$SOUT" | grep -q "8 rounds"; }'
   chmod 644 "$P/.claude/settings.local.json" 2>/dev/null
+fi
+
+# Python is a hidden requirement of the plugin-install chores: without it the status line is not registered (no limit data),
+# the block cap is not set. The start still runs, but says so plainly in a tell line.
+NOPY="$(nopy_path)"   # tests/run.sh: PATH with every Python hidden, every other program kept
+if PATH="$NOPY" python -c 1 >/dev/null 2>&1 || PATH="$NOPY" python3 -c 1 >/dev/null 2>&1; then ok "no-python start cases (skipped: could not hide python)"
+else
+  scase; grepo; PLUG="$REPO"; PATH="$NOPY" st
+  want "no Python: the start still STARTS" 0 STARTED
+  okif "no Python: the tell line says limits are NOT enforced and the block cap is not raised" 'printf "%s" "$SOUT" | grep -q "^tell user: Python 3 is missing.*limits.*NOT enforced.*block cap"'
+  okif "no Python: settings were not touched" '[ ! -e "$CF/settings.json" ] && [ ! -e "$P/.claude/settings.local.json" ]'
+  scase; grepo; PLUG="$REPO"; mkdir -p "$P/.claude"
+  printf '{"statusLine":{"type":"command","command":"bash \\"$HOME/.claude/hooks/autopilot-statusline.sh\\""}}\n' > "$CF/settings.json"
+  printf '{"env":{"CLAUDE_CODE_STOP_HOOK_BLOCK_CAP":"1000"}}\n' > "$P/.claude/settings.local.json"; PATH="$NOPY" st
+  want "no Python but both settings done by hand: STARTED" 0 STARTED
+  okif "no Python but both settings done by hand: no warning" '! printf "%s" "$SOUT" | grep -q "Python 3 is missing"'
+  # the message says the accurate thing: a status line registered by hand keeps the limits working; no data and no
+  # status line is ONE statement (NOT enforced), not "limits start as soon as data appears" next to it
+  scase; grepo; PLUG="$REPO"; mkdir -p "$P/.claude"
+  printf '{"statusLine":{"type":"command","command":"bash \\"$HOME/.claude/hooks/autopilot-statusline.sh\\""}}\n' > "$CF/settings.json"
+  printf 'five_pct=10\nupdated=%s\n' "$(date +%s)" > "$CF/autopilot-usage"; PATH="$NOPY" st
+  okif "no Python, status line registered by hand with fresh data: the limits are not called NOT enforced; the cap is" 'printf "%s" "$SOUT" | grep -q "^tell user: Python 3 is missing.*limits.*still work.*block cap is not raised" && ! printf "%s" "$SOUT" | grep -q "NOT enforced"'
+  scase; grepo; PLUG="$REPO"; PATH="$NOPY" st
+  okif "no Python, no limit data: one statement (NOT enforced), no \"start as soon as limit data appears\"" 'printf "%s" "$SOUT" | grep -q "NOT enforced" && ! printf "%s" "$SOUT" | grep -q "no limit data yet"'
+fi
+
+# Only the Windows launcher "py" is installed (python.org without "Add to PATH"): it is probed as "py -3" and used for the
+# settings edits, like the doctor does. The shim accepts only "py -3 ..." and runs the real interpreter for the rest.
+REALPY=""; for c in python3 python; do "$c" -c 'import json' >/dev/null 2>&1 && { REALPY="$(command -v "$c")"; break; }; done
+if [ -z "$REALPY" ] || [ -z "$NOPY" ]; then ok "py-only start case (skipped: no real python to delegate to)"
+else
+  PYSHIM="$C/pyshim"; mkdir -p "$PYSHIM"
+  printf '#!/bin/sh\n[ "$1" = -3 ] || exit 9\nshift\nexec "%s" "$@"\n' "$REALPY" > "$PYSHIM/py"; chmod +x "$PYSHIM/py"
+  scase; grepo; PLUG="$REPO"; PATH="$PYSHIM:$NOPY" st
+  want "only py on PATH: the start STARTS" 0 STARTED
+  okif "only py on PATH: no \"Python 3 is missing\", the status line and the block cap are set" '! printf "%s" "$SOUT" | grep -q "Python 3 is missing" && grep -q autopilot-statusline "$CF/settings.json" && grep -q STOP_HOOK_BLOCK_CAP "$P/.claude/settings.local.json"'
 fi
 
 # 17. review round 2: each case below failed on the first review-fixed version of the script

@@ -34,7 +34,7 @@ Autopilot is on. To pause: Esc, then "stop". To switch off: "turn off autopilot"
 - **Pianifica prima di costruire.** Prima l'architettura e una soglia scritta di criteri verificabili, poi fette verticali verificate.
 - **Dimostra il proprio lavoro.** I tuoi controlli di qualità a ogni modifica, un revisore indipendente e una ricevuta di ciò che è stato davvero eseguito.
 - **Tiene al sicuro il tuo codice.** Un branch dedicato con tag di rollback, solo commit locali, mai un push, a meno che tu attivi `deliver=pr`: allora pubblica solo quel branch e apre una pull request in bozza da rivedere. Una chiave di firma che chiede una passphrase o un tocco non lo blocca: con `sign=auto` (predefinito) i commit dell'esecuzione vengono creati senza firma, la tua configurazione git resta intatta, e ti dice come firmarli al merge. Ogni avvio verifica prima che le sue protezioni funzionino.
-- **Rispetta i tuoi limiti.** Si ferma alle soglie delle 5 ore e settimanale che imposti (70% di default; quella settimanale non vale di domenica per default né nelle 24 ore prima del reset settimanale), o a una cifra che indichi per una singola esecuzione.
+- **Rispetta i tuoi limiti.** Si ferma alle soglie delle 5 ore e settimanale che imposti (70% di default; quella settimanale non vale di domenica per default né nelle 24 ore prima del reset settimanale), o a una cifra che indichi per una singola esecuzione; inoltre distribuisce il consumo perché una finestra non si esaurisca molto prima del reset (il messaggio "use it all" lo toglie per la finestra corrente).
 
 ## Installazione
 
@@ -51,7 +51,7 @@ installer guidato ([install.sh / install.ps1](https://github.com/Vobank/claude-c
 Dopo il primo `enable autopilot`, esegui `/autopilot:doctor`: controlla che i dati sui limiti e l'hook Stop siano configurati e indica una soluzione per ogni problema. Un avviso che i dati sui limiti non ci sono ancora è normale finché la riga di stato non è stata eseguita una volta.
 
 **Requisiti:** Claude Code con supporto ai plugin, bash (su Windows: [Git for Windows](https://git-scm.com/download/win)),
-git per il punto di rollback e un login claude.ai Pro o Max per le regole sui limiti. Windows, Linux e macOS. La sessione principale usa Opus (Sonnet e Haiku funzionano, peggio); su Fable o Mythos non parte: passa con `/model opus`.
+git per il punto di rollback, Python 3 (l'avvio lo usa per registrare la riga di stato che rileva i tuoi limiti e per impostare il tetto dei blocchi; senza di esso i limiti non vengono applicati) e un login claude.ai Pro o Max per le regole sui limiti. Windows, Linux e macOS. La sessione principale usa Opus (Sonnet e Haiku funzionano, peggio); su Fable o Mythos non parte: passa con `/model opus`.
 
 **Aggiornamento da 2.2.x:** il primo avvio in un progetto usato in precedenza viene rifiutato una volta. Autopilot mette da parte
 il vecchio stato e stampa un comando che lo rimette a posto.
@@ -71,6 +71,11 @@ il vecchio stato e stampa un comando che lo rimette a posto.
 Segui un'esecuzione dal telefono con l'[app per telefono](remote/README.md), oppure accanto alla chat con il [pannello](panel/README.md).
 
 Consenti i comandi di routine o cambia la modalità dei permessi (Shift+Tab), altrimenti autopilot resta in attesa delle tue approvazioni. Le esecuzioni lunghe consumano molti token: per questo ci sono le regole sui limiti. Per rimuoverlo: [Uninstall](docs/guide.md#uninstall).
+
+## FAQ
+
+**Cosa fa quando un test continua a fallire?**
+Prova un approccio diverso e annulla ciò che non è servito. Dopo 3 tentativi falliti registra la voce sotto "Stuck" con il motivo e passa ad altro lavoro. Non indebolisce né elimina mai un test o un controllo di qualità per ottenere il verde. Le voci bloccate compaiono nel log e nel rapporto finale. Se non progredisce per diversi stop di fila (`idle_limit`, 3 per impostazione predefinita), l'hook Stop spegne l'autopilot.
 
 ## Documentazione
 

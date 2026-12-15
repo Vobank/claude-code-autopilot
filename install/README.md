@@ -2,7 +2,7 @@
 
 [**English**](README.md) | [Українська](README.uk.md)
 
-An interactive installer for **autopilot**, **autopilot-panel**, **autopilot-remote**, **fresh-web** and **arms**
+An interactive installer for **autopilot**, **autopilot-panel**, **autopilot-remote**, **fresh-web**, **arms** and **wake**
 (marketplace `vobank`). It is a convenience wrapper: everything it does is a `claude plugin ...` command, the same
 ones you can type by hand (see [the main README](../README.md#install)).
 
@@ -13,6 +13,7 @@ ones you can type by hand (see [the main README](../README.md#install)).
 | `autopilot-remote` | Phone app: watch the run, send instructions (PWA + Android APK; Python 3.9+) |
 | `fresh-web` | Keyless web search and page reading (Python 3.9+) |
 | `arms` | Screenshots, mouse, keyboard in a sandbox world (Windows Sandbox or a Linux container; Python 3.9+) |
+| `wake` | Turn your PC on from anywhere: Wake-on-LAN through your router or a tiny always-on relay, Remote Desktop only through Tailscale; after installing run `/wake:setup` ([Vobank/vobank-wake](https://github.com/Vobank/vobank-wake)) |
 
 Presets: **Recommended** (autopilot + panel + fresh-web), **Everything**, **Custom** (a checklist).
 
@@ -79,7 +80,7 @@ no keyboard, so that one needs `--yes`; to choose interactively, download the fi
 | `--yes`, `-y` | Do not ask. Installs `--plugins`, or the Recommended preset when omitted |
 | `--plugins a,b,c` | Names from the table (also `all`, `recommended`; `name@vobank` is accepted) |
 | `--dry-run` | Print every command that would run and change nothing. Read-only queries (`claude --version`, `claude plugin list --json`, `claude plugin marketplace list --json`) still run so the plan is accurate |
-| `--uninstall` | Remove plugins instead (you choose among the installed ones; with `--yes`, `--plugins` is required). The marketplace stays |
+| `--uninstall` | Remove plugins instead (you choose among the installed ones; with `--yes`, `--plugins` is required). The marketplace stays. Besides the `claude plugin uninstall` commands it also: for `autopilot-remote`, stops the phone server through its own `--stop` and removes its login autostart entry; for `autopilot`, puts your original status line back in `settings.json` (from `hooks/autopilot-statusline-orig.sh`) or removes autopilot's, only when `statusLine.command` runs `autopilot-statusline.sh` (needs Python 3; without it the exact steps are printed). `--dry-run` lists these and changes nothing |
 | `--lang en\|ru\|de\|uk` | Language. Default: from the OS locale (English, Russian, German, Ukrainian), else English. `--help` is English only |
 | `--purge` | With `--uninstall`: also delete the plugins' saved data (default: kept) |
 | `--simple` | Numbered prompts instead of arrow keys; also reads answers from a pipe |
@@ -108,19 +109,26 @@ install.sh --uninstall --yes --plugins arms
 
 ## Safety
 
-- No admin rights, no system changes: the only commands that change anything are `claude plugin marketplace add|update`
-  and `claude plugin install|update|uninstall`. Everything else is a read-only probe (`--version`, `git --version`,
-  `python --version`, a file check for Windows Sandbox).
-- It never reads or writes files under `~/.claude`; Claude Code does that itself when you run its commands.
-- It downloads nothing and runs no remote code. (Plugins from `Vobank/fresh-web` and `Vobank/claude-arms` are fetched
+- No admin rights, no system changes. Installing and updating change only what `claude plugin marketplace add|update` and
+  `claude plugin install|update` change. `--uninstall` also does the following, and only that, for the plugin you remove:
+  `autopilot-remote`: `<plugin>/launcher/autopilot-remote --stop` (the server's own stop, never a process name), then
+  `reg delete` of the `VobankAutopilotRemote` Run value (Windows), `launchctl unload -w` and `rm -f` of its LaunchAgent
+  (macOS), `systemctl --user disable` and `rm -f` of its unit or XDG autostart file (Linux), each only if the entry runs
+  `autopilot_remote.py`; `autopilot`: one edit of `settings.json` under `$CLAUDE_CONFIG_DIR` (default `~/.claude`) if
+  its `statusLine.command` runs `autopilot-statusline.sh`: restore it from `hooks/autopilot-statusline-orig.sh` if that
+  exists, else delete the `statusLine` key (the rest of the file is kept; a status line of your own is never touched).
+  Everything else is a read-only probe (`--version`, `git --version`, `python --version`, a file check for Windows
+  Sandbox).
+- Install and update never read or write files under `~/.claude`; Claude Code does that itself when you run its commands.
+- It downloads nothing and runs no remote code. (Plugins from `Vobank/fresh-web`, `Vobank/claude-arms` and `Vobank/vobank-wake` are fetched
   by Claude Code from GitHub, as with a manual install.)
 - An installed plugin is detected in any scope. New installs use Claude Code's default (`user`) scope; update and
   uninstall run once per scope the plugin is installed in (user, project, local), with the matching `--scope`.
 - If a `vobank` marketplace already exists but does not point at GitHub `Vobank/claude-code-autopilot` (for example a
   local folder), the installer warns and installs from it; interactively you can keep it or cancel. It never switches
   the source for you: `claude plugin marketplace remove vobank` uninstalls all its plugins and deletes their saved
-  options and data, so that is yours to run by hand (the warning prints the exact commands). `fresh-web` and `arms`
-  come from GitHub (`Vobank/fresh-web`, `Vobank/claude-arms`) as that marketplace's entries say.
+  options and data, so that is yours to run by hand (the warning prints the exact commands). `fresh-web`, `arms` and `wake`
+  come from GitHub (`Vobank/fresh-web`, `Vobank/claude-arms`, `Vobank/vobank-wake`) as that marketplace's entries say.
 - `--uninstall` passes `--keep-data`, so a plugin's saved options and data survive (a later reinstall finds them).
   Add `--purge` to delete that data too; the plan then says "and delete its saved data".
 - Plugins installed in the `managed` scope (set by your organisation) are never touched.

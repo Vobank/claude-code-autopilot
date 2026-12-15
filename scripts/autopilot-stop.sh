@@ -4,7 +4,7 @@
 #
 # Input:  Stop-hook JSON on stdin (session_id, transcript_path, cwd, ...). Missing or invalid stdin is tolerated.
 # Output: nothing (let Claude stop) or {"decision":"block","reason":"..."} (keep working). Always exits 0.
-# State:  <project>/.claude/autopilot/{on,log.md,.stamp,.idle,.progress,.paused,unlocked}; the flight recorder appends one
+# State:  <project>/.claude/autopilot/{on,log.md,.stamp,.idle,.progress,.paused,.pace,.bgwait,unlocked}; the flight recorder appends one
 #         JSON line per stop of a held run to flight.jsonl (counter in .flight; rotated to flight.1.jsonl); limits from
 #         <config>/autopilot-usage; settings from <config>/autopilot.conf, then the [autopilot] section of the family profile
 #         <config>/vobank.conf for keys autopilot.conf does not set (<config> = $CLAUDE_CONFIG_DIR or ~/.claude).
@@ -23,10 +23,13 @@
 # Safety: the hook never pulls a session into autopilot: it holds only the session that owns the flag — and, at most
 #         twice, a turn whose own prompt was the user's explicit autopilot command (sure start) that ended unstarted.
 #         A stale flag is taken over only by the skill, on an explicit "enable autopilot".
+# Evidence: on a stop file reading "converged" it runs scripts/autopilot-evidence.sh (read-only, plugin only) and names
+#         its note — tests, test config, CI or hook settings changed since the start tag, claims of passing tests
+#         without a gate receipt — in the reason. A note, never a block.
 # Churn:   rarely (every 5th progress stop) it also runs scripts/autopilot-churn.sh (read-only) and
 #         adds a one-line advice when the same code keeps flipping across the run's commits.
 # Speed:  runs on every stop, so the hot path uses bash builtins (no fork at all without a flag); external
-#         commands are limited to git and the rare switch-off / claim / phone paths (each fork costs ~30 ms
+#         commands are limited to git and the rare switch-off / claim / phone / pacing-pause paths (each fork costs ~30 ms
 #         on Windows). Git runs with core.fsmonitor off and never over a home-directory repository.
 # Compat: bash 3.2+ (macOS), GNU and BSD userlands, Git Bash on Windows.
 
@@ -67,7 +70,7 @@ confcat() {   # confcat [config folder, default $cfgdir] [autopilot.conf path, d
   local cd="${1:-$cfgdir}" ln k val h t sec=0 last="" ki=-1 ind=0 have=" " size=0 out="" cr=$'\r' bom=$'\xef\xbb\xbf' nl=$'\n'
   local f="${2:-$cd/autopilot.conf}" v="$cd/vobank.conf" limits=0 LC_ALL=C
   local up=ABCDEFGHIJKLMNOPQRSTUVWXYZ lo=abcdefghijklmnopqrstuvwxyz
-  local known=" five_hour_limit weekly_limit weekly_free_days idle_limit stale_minutes lang isolation flight_recorder daily_budget five_hour_action schedule taint lanes sign deliver loop_nudge "
+  local known=" five_hour_limit weekly_limit weekly_free_days idle_limit stale_minutes lang isolation flight_recorder daily_budget five_hour_action schedule taint lanes sign pace deliver loop_nudge "
   if [ -f "$f" ]; then
     while IFS= read -r ln || [ -n "$ln" ]; do
       [ "${3:-}" = only ] || printf '%s\n' "$ln"
@@ -134,8 +137,10 @@ confcat() {   # confcat [config folder, default $cfgdir] [autopilot.conf path, d
 root="${CLAUDE_PROJECT_DIR:-${cwd:-$PWD}}"
 d="$root/.claude/autopilot"
 flag="$d/on"; log="$d/log.md"; stamp="$d/.stamp"; idlef="$d/.idle"; progf="$d/.progress"; unl="$d/unlocked"; pausef="$d/.paused"
+pacef="$d/.pace"   # pacing pause (ADR 0006): "<resume> <five|week|both> <five_reset> <week_reset> <told 0|1>"
 pauseu="$d/paused-user"   # the user paused the answer with a bare "stop" (prompt hook): the turn may end, autopilot stays on
 stopf="$d/stop"   # a stop request: the panel's or phone app's Stop, /autopilot:stop, the skill's section 9
+bgf="$d/.bgwait"   # a transcript-read agent wait: "<first seen> <stops let through> <newest agent event> <newest notice>"
 
 # A standalone copy (~/.claude/hooks) steps aside when the plugin is enabled anywhere: the plugin's hook does the job.
 if [ -z "${CLAUDE_PLUGIN_ROOT:-}" ]; then
@@ -151,6 +156,21 @@ fi
 ibox="$cfgdir/autopilot-remote/inbox/$sid"   # phone app instructions for this session (see below)
 offnote="$d/.offnote"   # the reason of the stop that switched autopilot off, until it is known to have arrived
 
+# Size of a reason (issue #49). Claude Code caps each string a hook returns at 10,000 characters (hooks docs, "Hook
+# output cap"): above that the output goes to a file and the model sees only the file path and the first 2,000
+# characters, without being told to read the file. So a reason stays under rmax characters, the phone part included:
+# phone messages are taken within a budget (takemsgs below), and the notes at the end of a reason are added by fit()
+# most important first, whole, until the next one would not fit; the rest is named as left out, never cut mid-sentence.
+rmax=9000
+fit() {   # fit <reason head> <note>...: R = the head plus as many whole notes as fit under rmax with the phone part
+  local room=$((rmax - ${#phone} - ${#1} - 200)) n lost=0; R="$1"; shift
+  for n; do
+    [ -n "$n" ] || continue
+    if [ "$lost" = 0 ] && [ "${#n}" -le "$room" ]; then R="$R$n"; room=$((room - ${#n})); else lost=$((lost + 1)); fi
+  done
+  [ "$lost" -gt 0 ] && R="$R (Autopilot left $lost lower-priority note(s) out of this message to keep it under Claude Code's 10,000-character hook-output limit; the next stops repeat what still applies.)"
+  return 0
+}
 block() {   # print the block decision (JSON-escaped without forks) and exit
   local s="$phone$1"; s="${s//\\/\\\\}"; s="${s//\"/\\\"}"; s="${s//$nl/ }"; s="${s//$cr/}"; s="${s//$tab/ }"
   s="${s//[[:cntrl:]]/ }"
@@ -176,9 +196,9 @@ sched_dt() {   # sched_dt YYYY-MM-DD -> R as the integer YYYYMMDD ("" = invalid)
   fi
 }
 sched_pick() {   # sched_pick <now> <weekly reset epoch or 0>; reads $sched
-  SCH_RULE=""; SCH_5=""; SCH_W=""; SCH_ONLY=0; SCH_BURN=0; SCH_BAD=""
+  SCH_RULE=""; SCH_5=""; SCH_W=""; SCH_ONLY=0; SCH_BURN=0; SCH_NOPACE=0; SCH_BAD=""
   [ -n "${sched:-}" ] || return 0
-  local now="$1" wr="${2:-0}" t="" tod=0 day=0 tv=1 hit=0 li=0 first ln txt w wa wb ok c5 cw burn only ex cp ca fl fb midn
+  local now="$1" wr="${2:-0}" t="" tod=0 day=0 tv=1 hit=0 li=0 first ln txt w wa wb ok c5 cw burn only np ex cp ca fl fb midn
   local fr="${SCH_FR:-0}" pres="${SCH_PRES:-0}" oth="${SCH_OTH:-0}"   # context from sched_ctx (defaults: unknown reset, away, alone)
   local redur='^([0-9]{1,5})([mhd])$' recap='^[0-9]{1,3}$' rerng='^([0-9]{1,2}:[0-9]{2})-([0-9]{1,2}:[0-9]{2})$'
   local retm='^[0-9]{2} [0-9]{2} [0-9]{8}$'
@@ -201,7 +221,7 @@ sched_pick() {   # sched_pick <now> <weekly reset epoch or 0>; reads $sched
     [ -n "$ln" ] || continue
     li=$((li + 1))
     set -f; set -- $ln; set +f
-    txt="$*"; w=always; wa=0; wb=0; ok=1; c5=""; cw=""; burn=0; only=0; ex=0; first=1; cp=""; ca=0; fl=""; fb=""
+    txt="$*"; w=always; wa=0; wb=0; ok=1; c5=""; cw=""; burn=0; only=0; np=0; ex=0; first=1; cp=""; ca=0; fl=""; fb=""
     while [ $# -gt 0 ] && [ "$ok" = 1 ]; do
       case "$1" in
         always)   [ "$first" = 1 ] || ok=0; w=always ;;
@@ -223,6 +243,7 @@ sched_pick() {   # sched_pick <now> <weekly reset epoch or 0>; reads $sched
         week\<=*) [ -z "$cw" ] || ok=0; cw="${1#*<=}"; if [[ $cw =~ $recap ]] && [ $((10#$cw)) -le 100 ]; then cw=$((10#$cw)); else ok=0; fi ;;
         burn)     [ "$burn" = 0 ] || ok=0; burn=1 ;;
         only)     [ "$only" = 0 ] || ok=0; only=1 ;;
+        nopace)   [ "$np" = 0 ] || ok=0; np=1 ;;
         present|away) [ -z "$cp" ] || ok=0; cp="$1" ;;
         alone)    [ "$ca" = 0 ] || ok=0; ca=1 ;;
         five-last) [ -z "$fl" ] && [ $# -ge 2 ] || { ok=0; break; }
@@ -241,7 +262,7 @@ sched_pick() {   # sched_pick <now> <weekly reset epoch or 0>; reads $sched
       first=0; shift
     done
     if [ "$ok" != 1 ]; then
-      SCH_RULE=""; SCH_5=""; SCH_W=""; SCH_ONLY=0; SCH_BURN=0; SCH_BAD="schedule line $li does not parse: $txt"
+      SCH_RULE=""; SCH_5=""; SCH_W=""; SCH_ONLY=0; SCH_BURN=0; SCH_NOPACE=0; SCH_BAD="schedule line $li does not parse: $txt"
       return 0
     fi
     [ "$hit" = 0 ] && [ "$tv" = 1 ] || continue
@@ -258,7 +279,7 @@ sched_pick() {   # sched_pick <now> <weekly reset epoch or 0>; reads $sched
     [ "$ca" = 0 ] || [ "$oth" = 0 ] || continue
     [ -z "$fl" ] || { [ "$fr" -gt "$now" ] && [ $((fr - now)) -le "$fl" ]; } || continue
     [ -z "$fb" ] || { [ "$fr" -gt "$now" ] && [ "$fr" -le $((midn + fb * 60)) ]; } || continue
-    hit=1; SCH_RULE="$txt"; SCH_5="$c5"; SCH_W="$cw"; SCH_ONLY="$only"; SCH_BURN="$burn"   # keep reading: later lines are still checked
+    hit=1; SCH_RULE="$txt"; SCH_5="$c5"; SCH_W="$cw"; SCH_ONLY="$only"; SCH_BURN="$burn"; SCH_NOPACE=$((np | burn | only))   # keep reading: later lines are still checked
   done <<< "$sched"
   return 0
 }
@@ -341,7 +362,7 @@ inbox_collect() {   # inbox_collect: redelivered (.sent) and waiting (.msg) phon
       esac
       m="$(< "$f")"; again="$again${again:+ | }$m"
     done
-    takemsgs 12000; mkphone
+    takemsgs 4500; mkphone
   fi
 }
 
@@ -362,7 +383,7 @@ if [ ! -f "$flag" ]; then
       case "$nsid" in session=*) nsid="${nsid#session=}" ;; *) nsid="" ;; esac
       case "$nat" in at=*) digits "${nat#at=}"; nat="${R:-0}" ;; *) nat=0 ;; esac
       if [ "$nsid" = "$sid" ] && [ "$active" = 0 ] && [ "$nat" -le "$now" ] && [ $((now - nat)) -le 86400 ]; then
-        while [ "$i" -lt 128 ] && { IFS= read -r -n 1024 ln || [ -n "$ln" ]; }; do   # at most 128K characters
+        while [ "$i" -lt 9 ] && { IFS= read -r -n 1024 ln || [ -n "$ln" ]; }; do   # at most 9 216 characters: a reason is never longer (rmax)
           i=$((i + 1)); ntext="$ntext$ln"
           [ "${#ln}" -lt 1024 ] && ntext="$ntext "   # a line ended here (a full chunk continues the line)
         done
@@ -371,7 +392,7 @@ if [ ! -f "$flag" ]; then
     if [ "$nsid" = "$sid" ] || [ "$nat" -gt "$now" ] || [ $((now - nat)) -gt 86400 ]; then
       rm -f "$offnote"
       if [ -n "$ntext" ]; then
-        rm -f "$stamp" "$idlef" "$progf" "$pausef" "$unl" "$stopf" 2>/dev/null
+        rm -f "$stamp" "$idlef" "$progf" "$pausef" "$pacef" "$unl" "$stopf" 2>/dev/null
         block "AUTOPILOT IS OFF. Repeated because Claude Code may have dropped this message at the stop that switched autopilot off; if you have already done what it asks, just end your turn. The message was: $ntext"
       fi
     fi
@@ -406,8 +427,8 @@ if [ ! -f "$flag" ]; then
     fi
   fi
   # Clean up only what is there: `rm` is a fork (~30 ms on Windows), and most stops of most sessions get here.
-  for f in "$stamp" "$idlef" "$progf" "$pausef" "$unl" "$stopf"; do
-    if [ -e "$f" ] || [ -L "$f" ]; then rm -f "$stamp" "$idlef" "$progf" "$pausef" "$unl" "$stopf" 2>/dev/null; break; fi
+  for f in "$stamp" "$idlef" "$progf" "$pausef" "$pacef" "$unl" "$stopf" "$bgf"; do
+    if [ -e "$f" ] || [ -L "$f" ]; then rm -f "$stamp" "$idlef" "$progf" "$pausef" "$pacef" "$unl" "$stopf" "$bgf" 2>/dev/null; break; fi
   done
   if [ -n "$sid" ] && [ -d "$ibox" ] && [ ! -L "$ibox" ]; then
     for f in "$ibox"/*.msg "$ibox"/*.sent; do
@@ -524,11 +545,11 @@ settle() {
 }
 # --- end settle ---
 # Every switch-off by the hook settles the run file first (as the stop flow does), while the flag still exists.
-off() { settle "$d"; rm -f "$flag" "$stamp" "$idlef" "$progf" "$pausef" "$unl" "$stopf" "$offnote" "$pauseu"; }
+off() { settle "$d"; rm -f "$flag" "$stamp" "$idlef" "$progf" "$pausef" "$pacef" "$unl" "$stopf" "$offnote" "$pauseu" "$bgf"; }
 offblock() {   # switch autopilot off, remember the reason until it is known to have arrived, block with it
   # Phone messages still waiting would be deleted at the next stop (autopilot is off): hand over all that fit
   # a generous budget now, and say plainly how many were not delivered.
-  if [ "$left" -gt 0 ]; then takemsgs 48000; mkphone off; fi
+  if [ "$left" -gt 0 ]; then takemsgs 6000; mkphone off; fi
   local why=other
   case "$1" in
     "Stop was requested"*) why=stop ;; "The autopilot deadline"*) why=deadline ;;
@@ -563,7 +584,7 @@ claim() {   # bind the flag to this session: under a lock, re-validated, rewritt
   if [ ! -f "$flag" ]; then rm -f "$tmp"; rmdir "$lock" 2>/dev/null; exit 0; fi   # stopped meanwhile
   mv -f "$tmp" "$flag"
   rmdir "$lock" 2>/dev/null
-  rm -f "$stamp" "$idlef" "$progf" "$pausef"
+  rm -f "$stamp" "$idlef" "$progf" "$pausef" "$pacef" "$bgf"
   owner="$sid"
 }
 # Without a session id we cannot tell who is stopping: hold only legacy v1 runs (no owner, no nonce), never a
@@ -596,9 +617,14 @@ if [ -n "$sid" ] && [ "$owner" != "$sid" ]; then
   if [ -n "$nonce" ] && [ -f "$runrec" ] && [ ! -L "$runrec" ]; then
     IFS= read -r -n 4096 recdir < "$runrec" 2>/dev/null; recdir="${recdir#project=}"; recdir="${recdir%"$cr"}"
   fi
+  # The transcript is written asynchronously and may lag (issue #34): when the record names this folder but the call
+  # is not found yet, it is read once more after 0.2 s (only on this rare path: a flag waiting to be claimed).
+  ownsnonce() {
+    awk '{ gsub(/"type":"/, "\n&"); print }' "$tpath" 2>/dev/null \
+      | grep -qE "^\"type\":\"tool_use\",(\"id\":\"[^\"]*\",)?\"name\":\"(Bash|PowerShell|Write)\",.*([^A-Za-z0-9_-]|[\\\`]n)nonce=$nonce([^A-Za-z0-9_-]|\$)"
+  }
   if [ -n "$recdir" ] && [ "$recdir" -ef "$d" ] && [ -n "$tpath" ] && [ -f "$tpath" ] \
-     && awk '{ gsub(/"type":"/, "\n&"); print }' "$tpath" 2>/dev/null \
-        | grep -qE "^\"type\":\"tool_use\",(\"id\":\"[^\"]*\",)?\"name\":\"(Bash|PowerShell|Write)\",.*([^A-Za-z0-9_-]|[\\\`]n)nonce=$nonce([^A-Za-z0-9_-]|\$)"; then
+     && { ownsnonce || { sleep 0.2 2>/dev/null || sleep 1; ownsnonce; }; }; then
     claim
     rm -f "$runrec" 2>/dev/null
   else
@@ -645,7 +671,7 @@ flight() {   # flight <event> [why]
       case "$ln" in
         '#'*) [ -n "$it" ] && [ "$ry" != null ] && break
               t="${ln#"${ln%%[!#]*}"}"; t="${t#"${t%%[![:space:]]*}"}"; sec=""
-              case "$t" in [Pp]lan|[Pp]lan[[:space:]:\(]*|План*|план*) sec=plan ;; esac ;;
+              case "$t" in [Pp]lan|[Pp]lan[[:space:]:\(]*|План|план|План[[:space:]:\(]*|план[[:space:]:\(]*) sec=plan ;; esac ;;   # not «Планка» (the bar); no [Пп]: bytes under LC_ALL=C
         *) if [ "$ry" = null ] && [[ $ln =~ $re ]]; then digits "${BASH_REMATCH[2]}"; ry="${R:-null}"
            elif [ "$sec" = plan ] && [ -z "$it" ]; then
              t="${ln#"${ln%%[![:space:]]*}"}"
@@ -675,10 +701,22 @@ flight() {   # flight <event> [why]
 inbox_collect
 
 flagref="Autopilot flag: $flag."
+# The StopFailure hook (autopilot-stop-failure.sh, issue #33) leaves api-error when a turn ended on an API error: a Stop
+# round now means the run is alive again, so the marker goes and the continue reasons say what happened.
+apif="$d/api-error"
+if [ -f "$apif" ] && [ ! -L "$apif" ]; then
+  ak=""; aat=""; i=0
+  while [ "$i" -lt 4 ] && { IFS= read -r -n 64 ln || [ -n "$ln" ]; }; do
+    i=$((i + 1)); case "$ln" in error=*) ak="${ln#error=}" ;; at=*) aat="${ln#at=}" ;; esac
+  done < "$apif"
+  case "$ak" in *[!a-z_]*|'') ak=unknown ;; esac; digits "$aat"; aat="$R"
+  rm -f "$apif"
+  flagref="$flagref Note: the previous turn ended on an API error (${ak}${aat:+ at $(date -d "@$aat" +%H:%M 2>/dev/null || date -r "$aat" +%H:%M 2>/dev/null)}); no stop was checked then — continue from where the log says you were."
+fi
 logref="the autopilot log ($log)"
 
 # Settings: <config>/autopilot.conf, key=value lines; '#' starts a comment; the first occurrence of a key wins.
-five_hour_limit=70; weekly_limit=70; weekly_free_days=7; idle_limit=3; isolation=branch; flight_recorder=1; daily_budget=0; five_hour_action=off; seen=" "; sched=""
+five_hour_limit=70; weekly_limit=70; weekly_free_days=7; idle_limit=3; isolation=branch; flight_recorder=1; daily_budget=0; five_hour_action=off; pace=on; seen=" "; sched=""
 conf="$cfgdir/autopilot.conf"
 if [ -f "$conf" ] || [ -f "$cfgdir/vobank.conf" ]; then
   while IFS= read -r ln || [ -n "$ln" ]; do
@@ -698,6 +736,7 @@ if [ -f "$conf" ] || [ -f "$cfgdir/vobank.conf" ]; then
       daily_budget)     [ -n "$n" ] && daily_budget="$n" ;;
       five_hour_action) case "${raw//[[:space:]]/}" in [Pp][Aa][Uu][Ss][Ee]) five_hour_action=pause ;; esac ;;   # else off: the 5-hour limit switches autopilot off
       isolation)        case "${raw//[[:space:]]/}" in [Ww][Oo][Rr][Kk][Tt][Rr][Ee][Ee]) isolation=worktree ;; esac ;;   # else branch
+      pace)             case "${raw//[[:space:]]/}" in [Oo][Ff][Ff]|0) pace=off ;; esac ;;   # else on (ADR 0006: any other value counts as on)
       *) continue ;;
     esac
     seen="$seen$k "
@@ -709,6 +748,8 @@ free=" $weekly_free_days "                     # weekdays without the weekly rul
 digits "$idle_limit";      idlemax="${R:-0}"   # stop attempts without progress; 0 disables the check
 digits "$flight_recorder"; frec="${R:-1}"      # 0: no flight.jsonl lines
 digits "$daily_budget";    dbud="${R:-0}"      # points of the weekly limit per calendar day; 0 = off
+dbudc="$dbud"                                  # as configured (a one-off weekly stop suspends dbud below, not this)
+ufresh=0                                       # 1: the limit data is fresh (pacing judges only then)
 
 # Isolation: a run started with isolation=worktree works in a git worktree of this project, recorded by the skill
 # (scripts/autopilot-worktree.sh) as worktree=<absolute path> in $d/worktree, while the state folder stays here. Which
@@ -726,7 +767,7 @@ sq() {   # sq <s> -> R: s single-quoted for a POSIX shell (' becomes '\'')
     case "$s" in *"$q"*) R="$R${s%%"$q"*}$q\\$q$q"; s="${s#*"$q"}" ;; *) R="$q$R$s$q"; break ;; esac
   done
 }
-# --- begin wtvalid (identical in autopilot-stop.sh, autopilot-report.sh, autopilot-doctor.sh, autopilot-worktree.sh; tests/run.sh compares them) ---
+# --- begin wtvalid (identical in autopilot-stop.sh, autopilot-report.sh, autopilot-doctor.sh, autopilot-worktree.sh, autopilot-session-start.sh; tests/run.sh compares them) ---
 gitdirof() {   # gitdirof <checkout> -> R: the git directory its .git names ("" when there is none we trust)
   R=""; local g="$1/.git" ln=""
   if [ -d "$g" ] && [ ! -L "$g" ]; then R="$g"; return 0; fi
@@ -768,7 +809,7 @@ wtvalid() {
   return 1
 }
 # --- end wtvalid ---
-# --- begin runid (identical in autopilot-stop.sh, autopilot-report.sh, autopilot-doctor.sh; tests/run.sh compares them) ---
+# --- begin runid (identical in autopilot-stop.sh, autopilot-report.sh, autopilot-doctor.sh, autopilot-session-start.sh; tests/run.sh compares them) ---
 # runid <state folder>: which run the worktree record belongs to. The run's identity is <state folder>/run — tag=<its
 # autopilot-start-* tag> and mode=branch|worktree, frozen when the run started (written before the flag by the skill, in
 # worktree mode by autopilot-worktree.sh) and kept while it continues. autopilot.conf is global and can change mid-run,
@@ -1000,14 +1041,52 @@ fivecap() {   # fivecap <five reset epoch>: sets lim5
   [ $((10#$ca)) -le 100 ] && [ $((10#$cb)) -le 100 ] && [ "$now" -lt $((10#$ce)) ] || return 0
   if [ "$1" -le $((10#$ct)) ]; then lim5=$((10#$ca)); else lim5=$((10#$cb)); fi
 }
+# >>> pacewin
+# Pacing (docs/adr/0006-pace-usage-over-windows.md): how far one window's usage runs ahead of an even spend that reaches the
+# pacing budget at the reset. Integer arithmetic, builtins only (no fork); reads $now.
+# pacewin <five|week> <used, tenths of a point> <reset epoch> <cap %, 0 = none> <1 = crossing the cap ends the run>
+#         <relax span s before the reset, 0 = none> [<latest resume epoch, 0 = none: the deadline>]
+# -> PW_LV   0 = not judged (window unknown, in the floor at its start, or in the relax span), 1 = on pace, 2 = ahead,
+#            3 = far ahead (a pause of 10 min or more)
+#    PW_L / PW_EL  the window's length and elapsed seconds; PW_B10  the pacing budget in tenths of a point
+#    PW_LEAD seconds ahead of the clock; PW_RES  the resume epoch (levels 2-3 when far ahead by the lead, else 0);
+#    PW_CAP=1  the resume epoch was capped (by the reset, the deadline or now + 5 h): not yet back on pace then
+pacewin() {
+  local L=18000 tol=600 flo=900 U="$2" R="$3" C="$4" rx="$6" left el b a res
+  if [ "$1" = week ]; then L=604800; tol=3600; flo=28800; fi
+  PW_LV=0; PW_L=$L; PW_EL=0; PW_B10=1000; PW_LEAD=0; PW_RES=0; PW_CAP=0
+  left=$((R - now))
+  { [ "$left" -gt 0 ] && [ "$left" -le $((L + tol)) ]; } || return 0   # a reset in the past or too far ahead: no window
+  [ "$rx" -gt 0 ] && [ "$left" -le "$rx" ] && return 0                   # relaxation near the reset
+  el=$((L - left)); [ "$el" -lt 0 ] && el=0; PW_EL=$el
+  [ "$el" -ge "$flo" ] || return 0                                       # the floor: noise at the start of a window
+  if [ "$C" -le 0 ]; then b=1000; elif [ "$5" = 1 ]; then b=$((C * 50 / 6)); else b=$((C * 10)); fi   # 5/6: see the ADR
+  [ "$b" -gt 0 ] || b=1
+  PW_B10=$b; PW_LEAD=$((U * L / b - el)); a=$((L / 10))
+  if [ "$PW_LEAD" -le "$a" ]; then PW_LV=1; return 0; fi
+  PW_LV=2
+  [ "$PW_LEAD" -gt $((L / 5)) ] || return 0
+  res=$((now + PW_LEAD - a))                                             # back on pace if spending stops
+  [ "$res" -le $((R - rx)) ] || res=$((R - rx))
+  [ "${7:-0}" -gt 0 ] && [ "$res" -gt "$7" ] && res="$7"
+  [ "$res" -le $((now + 18000)) ] || res=$((now + 18000))                # a long pause is taken in chunks of 5 h at most
+  [ "$res" = $((now + PW_LEAD - a)) ] || PW_CAP=1
+  PW_RES=$res
+  [ $((res - now)) -lt 600 ] || PW_LV=3                                  # a pause under 10 min is not worth a turn
+  return 0
+}
+# <<< pacewin
 # Whose stop file is it? The panel's/phone app's ("stop=1"), or one written after the user's own stop request in this
 # session (the prompt hook's record <config>/autopilot-stopreq/<session id>) counts: stopreq=1. Any other stop file
 # was written by the model on its own and is removed. Only the owner session gets here; project runs and tasks alike.
 ureqf="$cfgdir/autopilot-stopreq/$sid"
 # The record counts for 30 minutes (at= is when the user wrote it): an old record, left by a message long ago, is
-# removed instead of letting the model end a later run whenever it likes.
+# removed instead of letting the model end a later run whenever it likes. kind=exact: the whole message was an exact
+# switch-off ("turn off autopilot", «выключи автопилот», /autopilot:stop, "/autopilot stop"); anything else (kind=loose,
+# or no kind: an older record) came from the loose match and only permits the model's own stop file.
+ukind=""
 if [ -n "$sid" ] && [ -f "$ureqf" ] && [ ! -L "$ureqf" ]; then
-  ua=""; while IFS= read -r -n 64 ln || [ -n "$ln" ]; do case "$ln" in at=*) ua="${ln#at=}" ;; esac; done < "$ureqf"
+  ua=""; while IFS= read -r -n 64 ln || [ -n "$ln" ]; do ln="${ln%"$cr"}"; case "$ln" in at=*) ua="${ln#at=}" ;; kind=*) ukind="${ln#kind=}" ;; esac; done < "$ureqf"
   digits "$ua"; ua="$R"
   if [ -z "$ua" ] || [ $((now - ua)) -gt 1800 ] || [ $((ua - now)) -gt 60 ]; then rm -f "$ureqf" 2>/dev/null; fi
 fi
@@ -1033,14 +1112,41 @@ convok() {
   h="$(git -C "$w" rev-parse -q --verify HEAD 2>/dev/null)"; case "$h" in "$c"*) ;; *) return 1 ;; esac
   convc="$c"
 }
+# Evidence note (#37, #39), only on a 'converged' stop file: scripts/autopilot-evidence.sh (read-only, cut off after
+# 8 s) lists tests, test config, CI and hook settings changed since the run's start tag, and Done entries (and the last
+# assistant message, when Claude Code passes last_assistant_message) that claim passing tests or verification with no
+# passing gate receipt of this run behind them. Never a block: the reason names it, whether convergence is accepted or
+# not, so the deciding review and the summary account for it. A standalone install has no such script: nothing.
+evnote=""
+evidence() {
+  local ev="${0%/*}/autopilot-evidence.sh" w="$root" m="" re tmo="" o
+  [ -n "$rtag" ] && [ -f "$ev" ] || return 0
+  [ "$wtok" = 1 ] && w="$wt"
+  case "$flat" in *'"last_assistant_message"'*)
+    m="${flat#*\"last_assistant_message\"}"; m="${m:0:16384}"
+    re='^[[:space:]]*:[[:space:]]*"(([^"\\]|\\.)*)'
+    if [[ $m =~ $re ]]; then m="${BASH_REMATCH[1]}"; m="${m//\\n/$nl}"; m="${m//\\\"/\"}"; else m=""; fi ;;
+  esac
+  command -v timeout >/dev/null 2>&1 && tmo="timeout 8"
+  o="$(printf '%s\n' "$m" | $tmo bash "$ev" --short --repo "$w" --base "$rtag" --ref HEAD --text - "$root" 2>/dev/null)" || o=""
+  o="${o%%"$nl"*}"
+  [ -n "$o" ] && evnote=" $o The strict review must have been shown this note (the review packet lists it in full); if the deciding review did not see it, say so in your summary."
+  return 0
+}
 if [ -z "$stopreq" ] && [ -f "$stopf" ] && [ ! -L "$stopf" ]; then
   sl=""; { IFS= read -r -n 64 sl < "$stopf"; } 2>/dev/null; sl="${sl%"$cr"}"; sl="${sl#"$bom"}"
   if [ "$sl" = stop=1 ] || { [ -n "$sid" ] && [ -f "$ureqf" ] && [ ! -L "$ureqf" ]; }; then stopreq=1
   elif [ "${sl%% *}" = converged ]; then
     rm -f "$stopf"
-    convok || convnote=" Your 'converged' stop file was NOT accepted and is removed: the last strict review recorded in this run is not exactly 'nits only' at HEAD, a commit of this run (commit nothing after the deciding review) (record the deciding review with autopilot-receipt.py review --verdict \"nits only\" after committing, per section 6, Convergence)."
+    evidence
+    convok || convnote=" Your 'converged' stop file was NOT accepted and is removed: the last strict review recorded in this run is not exactly 'nits only' at HEAD, a commit of this run (commit nothing after the deciding review) (record the deciding review with autopilot-receipt.py review --verdict \"nits only\" after committing, per section 6, Convergence).$evnote"
   else rm -f "$stopf"; fi
 fi
+# The user's own exact stop request (the prompt hook's fresh kind=exact record for this session; the flag guard never
+# lets the model write it) switches off by itself, also when the model kept working and wrote no stop file (review 33).
+# A loose one ("autopilot: don't stop until all tests pass", "make autopilot stop when tests pass") does not: it only
+# lets the model's own stop file count (a later review: with any record switching off, each of those ended a run).
+if [ -z "$stopreq" ] && [ "$ukind" = exact ] && [ -n "$sid" ] && [ -f "$ureqf" ] && [ ! -L "$ureqf" ]; then stopreq=1; fi
 # Task mode (flag mode=task): its own finish rules and reason, in a sourced file that always ends in block or exit; nothing
 # below applies to a task. Without that file (a standalone install copies only this hook) a task cannot run: switch off
 # once with a note instead of falling into the project rules.
@@ -1051,7 +1157,7 @@ fi
 
 # Stop requested: the panel's or phone app's `stop` file ("stop=1"; older panels appended stop=1 to the flag), or a
 # stop file written after the user's own stop in this session (/autopilot:stop, "/autopilot stop", «выключи автопилот»; a bare «стоп» only pauses: the prompt
-# hook's record <config>/autopilot-stopreq/<session id>). A stop file the model wrote on its own is not the user's
+# hook's record <config>/autopilot-stopreq/<session id>), or the user's exact stop alone (kind=exact, above). A stop file the model wrote on its own is not the user's
 # (Arena 01.12: "the goal was met", so it wrote one): it is removed and the run goes on. Classified above, before the
 # task branch, so a task follows the same rule.
 if [ -n "$stopreq" ]; then
@@ -1061,7 +1167,7 @@ fi
 
 # Convergence confirmed above (convok): switch off for the model, which may not delete the flag itself.
 if [ -n "$convc" ]; then
-  offblock "Convergence accepted: the last strict review of this run found only nits (at ${convc:0:12}), and autopilot is now OFF. Start nothing new: follow section 9 (Stopping) of the autopilot skill from step 2 (log, lessons, review packet) and give the user the summary in their language."
+  offblock "Convergence accepted: the last strict review of this run found only nits (at ${convc:0:12}), and autopilot is now OFF. Start nothing new: follow section 9 (Stopping) of the autopilot skill from step 2 (log, lessons, review packet) and give the user the summary in their language.$evnote"
 fi
 
 # Paused by the user (a bare "stop"/«стоп», recorded by the prompt hook): let this turn end and keep autopilot on; the
@@ -1099,8 +1205,10 @@ if [ -f "$u" ]; then
   daybase "$wpr" "$wr"
   sched_apply "$wr"
   fivecap "$fr"
-  if [ -z "$upd" ] || [ $((now - upd)) -gt "$stalemax" ]; then
-    age="an unknown time"; [ -n "$upd" ] && age="$(( (now - upd) / 60 )) min"
+  ufresh=1
+  # a stamp more than 5 min ahead of the clock (clock change, hand-edited or foreign file) is not fresh: as in the doctor
+  if [ -z "$upd" ] || [ $((now - upd)) -gt "$stalemax" ] || [ $((upd - now)) -gt 300 ]; then
+    ufresh=0; age="an unknown time"; [ -n "$upd" ] && [ "$upd" -le "$now" ] && age="$(( (now - upd) / 60 )) min"
     limnote=" Note: the subscription-limit data ($u) was last refreshed $age ago — the autopilot status line or panel refreshes it while it is visible — so the usage may have grown or its window moved and a limit threshold may already be crossed unnoticed; if this persists, mention it under 'Waiting for you'."
   fi
   pause5=0
@@ -1162,6 +1270,169 @@ else
   limnote=" Note: there is no subscription-limit data ($u is missing; the autopilot status line or panel writes it), so the limit thresholds are not enforced; if this persists, mention it under 'Waiting for you'."
 fi
 [ "$lim5" -gt 0 ] || [ "$limw" -gt 0 ] || [ "$dbud" -gt 0 ] || [ -n "$wson" ] || limnote=""   # all rules disabled: nothing to warn about (the daily budget needs fresh data too)
+
+# Pacing (docs/adr/0006-pace-usage-over-windows.md): spread the usage over the 5-hour window and the week, so that no
+# window reaches its cap long before its reset. Every threshold and the .paused hold above run first and win; pacing never
+# switches autopilot off and never moves a threshold. Ahead of pace: a note with economy rules on the continue reason.
+# Only with fresh limit data (the stale or missing data note above already says why there is none). Builtins only on the
+# way to a note; the far-ahead pause forks only for its HH:MM (date) and its marker (mktemp + mv).
+pacenote=""; p5lv=0; pwlv=0; p5res=0; pwres=0; p5cap=0; pwcap=0; pd5=""; pdw=""; p5back=0; pwback=0
+# The user's word lifting pacing for one window ("use it all" / «выжми»): the prompt hook's record, never the model's,
+# <config>/autopilot-pace-override/<session id> = window=five|week, until=<that window's reset>, at=<when written>. It
+# counts while it is a regular file (never through a linked folder), at <= now + 60, now < until, until within the
+# window's length (+ 10 min / 1 h) of at, and until within 30 min (5-hour) / 1 h (week) of the current reset (without
+# limit data: the record's own bounds). Anything else is removed. -> PO = none | five | week (a week lifts both windows)
+paceovr() {
+  PO=none
+  local f="$cfgdir/autopilot-pace-override/$sid" ln ow="" ou=0 oa=0 i=0 cur=0 span=18600 tol=1800
+  [ -n "$sid" ] && { [ -e "$f" ] || [ -L "$f" ]; } || return 0
+  [ -L "${f%/*}" ] && return 0   # a linked folder is not the prompt hook's: neither read nor touched
+  if [ -f "$f" ] && [ ! -L "$f" ]; then
+    while [ "$i" -lt 4 ] && { IFS= read -r -n 64 ln || [ -n "$ln" ]; }; do
+      i=$((i + 1)); ln="${ln%"$cr"}"
+      case "$ln" in window=*) ow="${ln#window=}" ;; until=*) digits "${ln#until=}"; ou="${R:-0}" ;; at=*) digits "${ln#at=}"; oa="${R:-0}" ;; esac
+    done < "$f"
+    case "$ow" in five) cur="${fr:-0}" ;; week) cur="${wr:-0}"; span=608400; tol=3600 ;; *) ow="" ;; esac
+    if [ -n "$ow" ] && [ "$oa" -gt 0 ] && [ "$oa" -le $((now + 60)) ] && [ "$now" -lt "$ou" ] && [ "$ou" -le $((oa + span)) ] \
+       && { [ "$cur" = 0 ] || { [ $((ou - cur)) -le "$tol" ] && [ $((cur - ou)) -le "$tol" ]; }; }; then PO="$ow"; return 0; fi
+  fi
+  rm -f "$f" 2>/dev/null
+}
+paceovr
+p5ok=0; pwok=0
+if [ "$pace" = on ] && [ "${SCH_NOPACE:-0}" = 0 ] && [ "$PO" != week ]; then   # a week override lifts both windows
+  [ "$PO" = five ] || p5ok=1
+  pwok=1
+  # The week is not paced while the user paces it themselves (daily_budget), a one-off weekly stop holds, it is unlocked,
+  # or on a free day (the weekly threshold's own exemption; an explicit week<=N rule beats the free days as there).
+  if [ "$dbudc" -gt 0 ] || [ -n "$wson" ] || { [ -f "$unl" ] && [ ! -L "$unl" ]; }; then pwok=0
+  elif [ -z "$SCH_W" ] && [ -n "${free// /}" ]; then
+    pwday=""   # the weekday of $now (bash 3.2 has no %()T: GNU date -d @N, else BSD date -r N)
+    if printf '%(%u)T' 0 >/dev/null 2>&1; then printf -v pwday '%(%u)T' "$now"; else pwday="$(date -d "@$now" +%u 2>/dev/null || date -r "$now" +%u 2>/dev/null)"; fi
+    case "$free" in *" $pwday "*) pwok=0 ;; esac
+  fi
+fi
+# Far ahead of pace: a pause with a marker of its own, .pace = "<resume> <five|week|both> <five_reset> <week_reset> <told>".
+# It holds (silently, no spinning count) while it is a regular file, now < resume <= now + 5 h, pacing still applies to
+# its cause and, with fresh data, the cause window has not moved to a new reset; with stale or missing data it keeps
+# holding, like .paused. Anything else is removed and the stop is judged normally. told=0: the announcement may not
+# have arrived; a turn our block started (stop_hook_active) proves it did, a fresh turn repeats it once.
+paceblock() {   # paceblock <resume> <cause> <what is far ahead, with figures, or ""> <1 = capped> [repeat]: block
+  local t w h="" when=", when it is back on pace" paceexit
+  # the exits: the user's word for the paused window (the prompt hook records it; a week lifts both), or pace=off
+  # (a standalone install has no prompt hook to hear the word: there pace=off is the one exit)
+  paceexit="putting pace=off in $conf switches pacing off"
+  if [ -f "${BASH_SOURCE[0]%/*}/autopilot-start-intent.sh" ]; then
+    paceexit="saying 'use it all' (or «выжми») lifts pacing for this 5-hour window"
+    [ "$2" = five ] || paceexit="saying 'use it all this week' (or «выжми неделю») lifts pacing until the weekly reset"
+    paceexit="$paceexit, and pace=off in $conf switches it off"
+  fi
+  t="$(hm "$1")"; w="$3"
+  if [ -z "$w" ]; then
+    case "$2" in five) w="the 5-hour window is" ;; week) w="the week is" ;; *) w="the 5-hour window and the week are" ;; esac
+    w="$w far ahead of pace"
+  fi
+  [ "$4" = 1 ] && when=", when pacing is checked again"
+  [ -n "${5:-}" ] && { h="Repeated because Claude Code may have dropped this message at the previous stop; if you have already done what it asks, just end your turn. "; when=""; }
+  block "${h}PACING: $w, so autopilot PAUSES until $t$when; autopilot stays ON. Start nothing new: bring the current change to a working state or revert it and note in $logref where you stopped. Then schedule ONE one-shot wake-up at $(hm $(($1 + 60))) (the CronCreate tool, non-recurring, prompt 'continue autopilot: back on pace'); if no such tool exists, tell the user you continue after $t as soon as they send any message. Tell the user briefly about the pause and that $paceexit, then end your turn."
+}
+# Headless sessions (claude -p, the Agent SDK): the process exits after a stop that is let through, and whatever was
+# meant to resume it (a background agent's completion notice, a CronCreate wake-up) dies with it. So a headless run
+# never pauses for pacing: far ahead of pace it gets the note only (as when .pace cannot be written), and an old
+# .pace is not honoured there. The signal: CLAUDE_CODE_ENTRYPOINT, which Claude Code sets for its own process and so
+# for its hooks (cli and the IDE/desktop names interactively, sdk-cli under -p, sdk-ts/sdk-py under the SDK; the Stop
+# input has no such field); when it is not sdk-*, the "entrypoint" Claude Code records in this session's transcript
+# (the same value; a launch from inside another session can inherit that session's variable). Either one saying sdk-*
+# is enough: a wrong guess costs a block or a note, never an early end.
+headless() {
+  case "${CLAUDE_CODE_ENTRYPOINT:-}" in sdk-*) return 0 ;; esac
+  [ -n "$tpath" ] && [ -f "$tpath" ] && [ ! -L "$tpath" ] || return 1
+  case "$(tail -c 200000 "$tpath" 2>/dev/null | grep -oE '"entrypoint":"[A-Za-z0-9_-]{1,32}"' 2>/dev/null | tail -n 1)" in
+    *'"sdk-'*) return 0 ;;
+  esac
+  return 1
+}
+if [ -L "$pacef" ]; then rm -f "$pacef"   # a linked marker is never the hook's own
+elif [ -f "$pacef" ] && headless; then rm -f "$pacef"   # no pause holds under claude -p (above)
+elif [ -f "$pacef" ]; then
+  mr=""; mc=""; mf=""; mw=""; mt=""; pv=1
+  { IFS=' ' read -r -n 128 mr mc mf mw mt < "$pacef"; } 2>/dev/null || :
+  digits "$mr"; mr="${R:-0}"; digits "$mf"; mf="${R:-0}"; digits "$mw"; mw="${R:-0}"; mt="${mt%"$cr"}"
+  { [ "$mr" -gt "$now" ] && [ "$mr" -le $((now + 18000)) ]; } || pv=0
+  case "$mt" in 0|1) ;; *) pv=0 ;; esac
+  case "$mc" in
+    five) [ "$p5ok" = 1 ] || pv=0 ;;
+    week) [ "$pwok" = 1 ] || pv=0 ;;
+    both) { [ "$p5ok" = 1 ] && [ "$pwok" = 1 ]; } || pv=0 ;;
+    *) pv=0 ;;
+  esac
+  if [ "$pv" = 1 ] && [ "$ufresh" = 1 ]; then   # a new window ends the pause
+    case "$mc" in five|both) { [ $((fr - mf)) -le 1800 ] && [ $((mf - fr)) -le 1800 ]; } || pv=0 ;; esac
+    case "$mc" in week|both) { [ $((wr - mw)) -le 3600 ] && [ $((mw - wr)) -le 3600 ]; } || pv=0 ;; esac
+  fi
+  if [ "$pv" = 0 ]; then rm -f "$pacef"
+  else
+    rm -f "$stamp" "$idlef"   # silent stops are not spinning
+    # a pause never swallows a phone message (one typed in the terminal starts its own turn and is answered normally)
+    [ -n "$phone" ] && block "(autopilot is paused for pacing until $(hm "$mr"): answer the message, then end your turn; the pause continues)"
+    if [ "$mt" = 0 ]; then
+      wstate "$pacef" "$mr $mc $mf $mw 1" || :
+      [ "$active" = 0 ] && paceblock "$mr" "$mc" "" 0 repeat
+    fi
+    exit 0
+  fi
+fi
+if [ "$ufresh" = 1 ]; then
+  if [ "$p5ok" = 1 ] && [[ $fpr =~ $repct ]]; then
+    tenths pu "$fpr"; pe=0; prx=1800   # crossing the cap only pauses (or there is none): the last 30 min are free
+    if [ "$lim5" -gt 0 ] && [ "$five_hour_action" = off ]; then pe=1; prx=0; fi
+    pacewin five "$pu" "$fr" "$lim5" "$pe" "$prx" "${deadline:-0}"
+    p5lv=$PW_LV; p5res=$PW_RES; p5cap=$PW_CAP; p5back=$((PW_LEAD - PW_L / 10))
+    pd5="$((pu / 10))% used at $((PW_EL * 100 / PW_L))% of its time; pacing budget $((PW_B10 / 10))%"
+  fi
+  if [ "$pwok" = 1 ] && [[ $wpr =~ $repct ]]; then
+    tenths pu "$wpr"; pe=0; prx=86400   # the last 24 h are free, as for the weekly threshold, unless week<=N says otherwise
+    [ "$limw" -gt 0 ] && pe=1; [ -n "$SCH_W" ] && prx=0
+    pacewin week "$pu" "$wr" "$limw" "$pe" "$prx" "${deadline:-0}"
+    pwlv=$PW_LV; pwres=$PW_RES; pwcap=$PW_CAP; pwback=$((PW_LEAD - PW_L / 10))
+    pdw="$((pu / 10))% used at $((PW_EL * 100 / PW_L))% of its time; pacing budget $((PW_B10 / 10))%"
+  fi
+fi
+pacefail=""
+paceabout() {   # paceabout <seconds> -> R: "about N min" or "about N h"
+  local m=$(( ($1 + 59) / 60 )); [ "$m" -ge 1 ] || m=1
+  if [ "$m" -gt 90 ]; then R="about $(( (m + 30) / 60 )) h"; else R="about $m min"; fi
+}
+if [ "$p5lv" = 3 ] || [ "$pwlv" = 3 ]; then
+  pc=five; pr="$p5res"; pcap="$p5cap"; pwhat="the 5-hour window is far ahead of pace ($pd5)"
+  if [ "$p5lv" = 3 ] && [ "$pwlv" = 3 ]; then
+    pc=both; pwhat="the 5-hour window ($pd5) and the week ($pdw) are far ahead of pace"
+    if [ "$pwres" -gt "$pr" ]; then pr="$pwres"; pcap="$pwcap"; fi
+  elif [ "$pwlv" = 3 ]; then pc=week; pr="$pwres"; pcap="$pwcap"; pwhat="the week is far ahead of pace ($pdw)"
+  fi
+  if headless; then   # claude -p / the SDK: a pause would end the run (above): the note only, no .pace
+    pacefail=" (no pause under claude -p or the Agent SDK: the session would exit at the pause and its wake-up with it)"
+  else
+    if wstate "$pacef" "$pr $pc ${fr:-0} ${wr:-0} 0"; then   # atomic, never through a link
+      flight pause pace; rm -f "$stamp" "$idlef"
+      paceblock "$pr" "$pc" "$pwhat" "$pcap"
+    fi
+    # the marker cannot be written (a folder, a read-only state folder): fail open to the note, never OFF, never a re-announcement loop
+    pacefail=" (the pacing pause could not be recorded)"
+  fi
+fi
+if [ "$p5lv" -ge 2 ] || [ "$pwlv" -ge 2 ]; then
+  pn=""
+  if [ "$p5lv" -ge 2 ]; then
+    lw="ahead"; [ "$p5lv" = 3 ] && lw="far ahead"; paceabout "$p5back"
+    pn="the 5-hour window is $lw of pace ($pd5; back on pace in $R if spending stops)"
+  fi
+  if [ "$pwlv" -ge 2 ]; then
+    lw="ahead"; [ "$pwlv" = 3 ] && lw="far ahead"; paceabout "$pwback"
+    pn="${pn:+$pn; }the week is $lw of pace ($pdw; back on pace in $R if spending stops)"
+  fi
+  pacenote=" Pacing: $pn.$pacefail Economise until then: at most one helper agent at a time, only for work that cannot wait, on the cheapest model that will certainly cope (haiku for mechanical work, never opus); targeted tests, not the full suite; read only what you need (grep, line ranges, no whole-file dumps, no re-reading what you know); no optional reviews, research or refactors; fewer, larger steps. This is not a reason to stop."
+fi
 
 # Spinning: stop attempts in a row without progress. Progress = the log changed AND, in a git repository,
 # the project's files changed since the previous stop: the status (HEAD, set of changed paths) differs, or a
@@ -1227,30 +1498,119 @@ idle=0
 digits "$idle"; idle="${R:-0}"
 # Waiting for its own background agents is not spinning (Arena, 01.12: a review subagent ran in the background, the
 # model stopped six times in 15 s waiting for its result, and the idle check switched a 20-minute run off after 4).
-# Without progress and with a background agent of this session still running, the stop is let through and not
-# counted: the agent's completion notice wakes the session up again. Read from Claude Code's own structured
-# transcript records (the launch result's "status":"async_launched","agentId", and the queued notification or
-# hand-back naming that id), never from text the model wrote; agents only — a background shell (a dev server) may
-# never finish. Unknown format or no transcript: counted as before.
+# With a background agent of this session still running, the stop is let through and not counted (progress, if
+# any, resets the count): the agent's completion notice wakes the session up again. Agents only — a background shell
+# (a dev server) or a monitor may never finish.
+# Source 1, preferred (issue #34): the Stop input's own background_tasks array, Claude Code's live task registry: a
+# "type":"subagent" entry in it is an agent in flight. Present only when the registry is reachable; an input cut at
+# 1 MiB may have lost it, so then it is not trusted. Read with the builtin regex: no fork. The structural marker cannot
+# come from text (inside a JSON string every quote is escaped), and no other Stop input field has a "type".
+# Source 2, older Claude Code without the field: Claude Code's own structured transcript records (the launch result's
+# "status":"async_launched","agentId", and the queued notification or hand-back naming that id), never text the model
+# wrote. The transcript is written asynchronously and may lag the conversation (hooks documentation), so its last
+# entries can be missing at this stop: see the re-read and the expiry below. Unknown format or no transcript: counted.
+bgsrc=""; bgsig=""
 bgwait() {
+  local re='"background_tasks"[[:space:]]*:[[:space:]]*\[' a n
+  if [ "${#input}" -lt 1048576 ] && [[ $flat =~ $re ]]; then
+    bgsrc=field; bgsig=""; re='"type"[[:space:]]*:[[:space:]]*"subagent"'
+    [[ $flat =~ $re ]]; return
+  fi
+  bgsrc=""; bgsig=""
   [ -n "$tpath" ] && [ -f "$tpath" ] && [ ! -L "$tpath" ] || return 1
-  local ids fin id x
-  ids="$(tail -c 4000000 "$tpath" 2>/dev/null | grep -oE '"status":"async_launched","agentId":"[A-Za-z0-9_-]{1,64}"' 2>/dev/null)" || return 1
-  [ -n "$ids" ] || return 1
-  fin="$(tail -c 4000000 "$tpath" 2>/dev/null | grep -E '^\{"type":"queue-operation","operation":"enqueue"' 2>/dev/null \
-    | grep -oE '<task-id>[A-Za-z0-9_-]{1,64}</task-id>|<agent-message from=\\"[A-Za-z0-9_-]{1,64}\\"' 2>/dev/null)"
-  fin="$fin
-$(tail -c 4000000 "$tpath" 2>/dev/null | grep -oE '"subtype":"task_notification","task_id":"[A-Za-z0-9_-]{1,64}"' 2>/dev/null)"
-  for x in $ids; do
-    id="${x##*\"agentId\":\"}"; id="${id%\"}"
-    case "$fin" in *"<task-id>$id</task-id>"*|*"from=\\\"$id\\\""*|*"\"task_id\":\"$id\""*) ;; *) return 0 ;; esac
-  done
+  bgsrc=transcript
+  # In transcript order, the last event per agent decides: a launch ("async_launched") or a resume through SendMessage
+  # ("resumedAgentId") opens a wait; its final notice closes it: a hand-back (an enqueued <agent-message from=...>,
+  # always final), a task_notification record, or an enqueued <task-notification> — decided by that notification's
+  # own <summary> element, never by a phrase anywhere in the line (review 35, M3: a hand-back that quoted the interim
+  # phrase kept its agent "running" for good). A summary ending in "is waiting on its own background work" is interim
+  # and changes nothing (seen 14.12: the agent still works); "was resumed by the user" reopens the wait. Prints, while a
+  # wait is open, the newest agent event and the newest notice of any background task ("<kind>:<id>@<timestamp>" each).
+  bgsig="$(tail -c 4000000 "$tpath" 2>/dev/null | awk '
+    function key(k, id,   r) {
+      r = k ":" id "@"
+      if (match(line, /"timestamp":"[0-9A-Za-z:.+-]+"/)) r = r substr(line, RSTART + 13, RLENGTH - 14)
+      return r }
+    function ev(k, id) { last = key(k, id); if (k != "L") note = last }
+    { line = $0
+      s = line
+      while (match(s, /"status":"async_launched","agentId":"[A-Za-z0-9_-]+"|"resumedAgentId":"[A-Za-z0-9_-]+"/)) {
+        m = substr(s, RSTART, RLENGTH); s = substr(s, RSTART + RLENGTH)
+        sub(/"$/, "", m); sub(/.*"/, "", m); st[m] = 1; ev("L", m) }
+      i = index(line, "\"content\":\"")
+      if (index(line, "{\"type\":\"queue-operation\",\"operation\":\"enqueue\"") == 1 && i > 0) {
+        c = substr(line, i + 11)
+        if (match(c, /^<agent-message from=\\"[A-Za-z0-9_-]+\\"/)) {
+          m = substr(c, 23, RLENGTH - 24); st[m] = 0; ev("H", m)
+        } else if (index(c, "<task-notification>") == 1 && match(c, /<task-id>[A-Za-z0-9_-]+<\/task-id>/)) {
+          m = substr(c, RSTART + 9, RLENGTH - 19); sm = ""; j = index(c, "<summary>"); note = key("T", m)
+          if (j > 0) { sm = substr(c, j + 9); k = index(sm, "</summary>"); if (k > 0) sm = substr(sm, 1, k - 1); else sm = "" }
+          if (sm ~ /\\" is waiting on its own background work$/) { if (m in st) ev("I", m) }
+          else if (sm ~ /\\" was resumed by the user$/) { st[m] = 1; ev("R", m) }
+          else if (m in st) { st[m] = 0; ev("N", m) }
+        }
+      }
+      s = line
+      while (match(s, /"subtype":"task_notification","task_id":"[A-Za-z0-9_-]+"/)) {
+        m = substr(s, RSTART, RLENGTH); s = substr(s, RSTART + RLENGTH)
+        sub(/"$/, "", m); sub(/.*"/, "", m); note = key("T", m); if (m in st) { st[m] = 0; ev("N", m) } }
+    }
+    END { for (k in st) if (st[k] == 1) { print last " " note; exit 0 } }' 2>/dev/null)"
+  a="${bgsig%% *}"; n=""; case "$bgsig" in *" "*) n="${bgsig#* }" ;; esac
+  a="${a//[!A-Za-z0-9:._@+-]/}"; n="${n//[!A-Za-z0-9:._@+-]/}"; n="${n:0:160}"
+  bgsig="${a:0:160} ${n:--}"
+  [ -n "$a" ]
+}
+# A transcript-read wait is bounded (review 35, M3): an agent that died with its process (a --continue session) or a
+# notice this reading misses would otherwise let every stop through, uncounted, for good. A let-through stop ends the
+# turn, so the next stop needs a wake-up: a notice (a shell's, a monitor's, an agent's) or the user, a cron, the phone.
+# The wait expires after 6 stops in a row let through with no new notice of any background task in between, or 2 hours
+# after the newest agent event; then stops count again and the reason says so. A wait from the live registry
+# (source 1) needs no bound: its agents are really running and their notice comes.
+bgexpired() {   # -> 0: this transcript-read wait has expired; otherwise records one more let-through stop in .bgwait
+  [ "$bgsrc" = transcript ] || return 1
+  local t="" c="" s="" q="" a="${bgsig%% *}" n="${bgsig#* }"
+  [ -f "$bgf" ] && [ ! -L "$bgf" ] && { IFS=' ' read -r -n 512 t c s q < "$bgf"; } 2>/dev/null
+  digits "$t"; t="${R:-0}"; digits "$c"; c="${R:-0}"; q="${q%"$cr"}"
+  if [ "$s" != "$a" ] || [ "$t" -gt "$now" ]; then t="$now"; c=0; fi
+  [ "$q" = "$n" ] || c=0
+  if [ "$c" -ge 6 ] || [ $((now - t)) -ge 7200 ]; then return 0; fi
+  [ -L "$bgf" ] || [ -d "$bgf" ] || printf '%s %s %s\n' "$t" $((c + 1)) "$bgsig" > "$bgf" 2>/dev/null
   return 1
 }
-if { [ "$logmoved" = 0 ] || [ "$gitmoved" = 0 ]; } && bgwait; then
-  [ -n "$gitst" ] && printf '%s' "$gitst" > "$progf"
-  : > "$stamp"; fidle="$idle"; fprog=false; flight round wait
-  exit 0
+# Headless sessions (claude -p, the Agent SDK) are the exception (Arena v8, 10.12, issue #24): there the process exits
+# after a stop that is let through, the completion notice never resumes it, and a run with a deadline ended hours
+# early. So there the stop is blocked instead (the model collects the agent in the foreground) and counted as usual:
+# the spinning limit below still bounds it. (headless() is defined above, before pacing, which has the same exception.)
+fgwait=0; bgnote=""; bgw=1
+bgwait && bgw=0
+# A lagging transcript (issue #34), read once more after 0.2 s, only where its missing last entries would decide wrongly:
+# - it shows a wait: the turn that ends now may have taken the agent's final notice already, and that line may not be
+#   written yet; letting the stop through would leave the session idle with no notice left to wake it. (The session
+#   is about to idle anyway, so the pause costs nothing visible.)
+# - it shows none, and this stop would switch autopilot off for spinning: an agent launched in the turn's last tool
+#   call may not be written yet.
+# Every other stop pays nothing; the Stop input's registry (source 1) needs no re-read.
+if [ "$bgsrc" = transcript ]; then
+  if [ "$bgw" = 0 ] || { [ "$idlemax" -gt 0 ] && [ $((idle + 1)) -ge "$idlemax" ] && ! { [ "$logmoved" = 1 ] && [ "$gitmoved" = 1 ]; }; }; then
+    sleep 0.2 2>/dev/null || sleep 1
+    bgw=1; bgwait && bgw=0
+  fi
+fi
+# With progress too (seen 14.12): blocking a session that just logged and committed, while its agents still work, only
+# cost a turn that re-read the whole context to say "waiting"; the notice wakes it, and the progress resets the count.
+if [ "$bgw" = 0 ]; then
+  if headless; then fgwait=1
+  elif bgexpired; then
+    bgnote="The wait for a background agent of this session has expired: its launch is in the transcript, but nothing from it for 2 hours, or 6 stops in a row with no notice in between, so it has most likely finished unnoticed or died with its process; your stops count again. Check it once without blocking (TaskOutput with block=false, or its output file), use its result if there is one, and go on with the plan. "
+  else
+    if [ "$logmoved" = 1 ] && [ "$gitmoved" = 1 ]; then idle=0; echo 0 > "$idlef"; fi
+    [ -n "$gitst" ] && printf '%s' "$gitst" > "$progf"
+    : > "$stamp"; fidle="$idle"; fprog=false; flight round wait
+    exit 0
+  fi
+else
+  { [ -e "$bgf" ] || [ -L "$bgf" ]; } && rm -f "$bgf"   # no wait: a later one starts its own count
 fi
 if [ "$logmoved" = 1 ] && [ "$gitmoved" = 1 ]; then idle=0; else idle=$((idle + 1)); fi
 [ -n "$gitst" ] && printf '%s' "$gitst" > "$progf"
@@ -1258,7 +1618,13 @@ echo "$idle" > "$idlef"; : > "$stamp"
 fidle="$idle"; fprog=false; [ "$idle" = 0 ] && fprog=true
 
 if [ "$idlemax" -gt 0 ] && [ "$idle" -ge "$idlemax" ]; then
-  offblock "$idle stop attempts in a row without progress (no log entry or no change to the project's files): autopilot is spinning and is now OFF to save limits. Update $logref and briefly explain to the user, in their language, what blocks progress and what you need from them."
+  offblock "$bgnote$idle stop attempts in a row without progress (no log entry or no change to the project's files): autopilot is spinning and is now OFF to save limits. Update $logref and briefly explain to the user, in their language, what blocks progress and what you need from them."
+fi
+if [ "$fgwait" = 1 ]; then
+  flight round fgwait
+  spin=""; [ "$idlemax" -gt 0 ] && spin=" Stops without progress still count: $idle of $idlemax in a row so far, and at $idlemax autopilot switches off."
+  fit "AUTOPILOT IS ON and a background agent of this session is still running, but this session is headless (claude -p or the SDK): if you end your turn, the process exits, the agent's completion notice never arrives and the run ends early. Do not end your turn: wait for the agent in the foreground — with a blocking wait your tools offer (TaskOutput with block=true on its id; or Monitor until its output file shows it finished), or take other unfinished items from $logref meanwhile and collect it after — then go on with the plan, and in this headless session start further agents in the foreground (no run_in_background).$spin $flagref" "$wtnote$wtfix" "$convnote" "$signnote" "$limnote" "$dbnote" "$burnnote"
+  block "$R"
 fi
 flight round
 # Denial breaker (scripts/autopilot-denials.sh, denial_breaker=on): the guards' denials tripped it in this run, so remind
@@ -1269,7 +1635,8 @@ if [ -f "$d/.denials-trip" ] && [ ! -L "$d/.denials-trip" ] && [ ! -e "$d/.denia
   { : > "$d/.denials-told"; } 2>/dev/null
 fi
 if [ "$idlemax" -gt 0 ] && [ "$idle" -ge $(((idlemax + 1) / 2)) ]; then
-  block "Autopilot is ON, but you are trying to stop without progress ($idle attempts in a row; progress means real changes to the project plus a log entry). Do not stop: take the most valuable plan item or run a strict review and find new work. If something depends on the user, put it under 'Waiting for you' and do what does not. $flagref$convnote$wtnote$wtfix$limnote$dbnote$burnnote$denote"
+  fit "${bgnote}Autopilot is ON, but you are trying to stop without progress ($idle attempts in a row; progress means real changes to the project plus a log entry). Do not stop: take the most valuable plan item or run a strict review and find new work. If something depends on the user, put it under 'Waiting for you' and do what does not. $flagref" "$wtnote$wtfix" "$convnote" "$signnote" "$denote" "$limnote" "$dbnote" "$burnnote" "$pacenote"
+  block "$R"
 fi
 
 # Oscillation check (rare, bounded, never fatal): scripts/autopilot-churn.sh looks for code that keeps flipping across the
@@ -1299,4 +1666,5 @@ if [ "$idle" = 0 ] && [ -n "$gitst" ] && [ -n "$rtag" ] && [ ! -L "$d/.churn" ];
   echo "$cn $clast $rtag" > "$d/.churn" 2>/dev/null
 fi
 
-block "AUTOPILOT IS ON: the user has not switched it off, so do not end your turn. They asked to switch it off ('turn off autopilot' / «выключи автопилот» / /autopilot:stop, or a message of theirs asking to switch autopilot off; if the hook refuses your stop, ask them to type /autopilot:stop) → section 9 of the autopilot skill (a bare stop/стоп only pauses: end the answer); a question → answer from the log and go on. Otherwise: the most valuable unfinished item in $logref (empty plan: strict review), build it, verify it for real against the quality gates, log it, commit only your files (rules forgotten after a compaction: reopen the autopilot skill). No questions, no reports, never say 'done' — the one exit is the Convergence rule of section 6 (write 'converged' to the stop file; the hook checks the recorded review). $flagref$convnote$wtnote$wtfix$limnote$dbnote$burnnote$churnnote$signnote$denote"
+fit "${bgnote}AUTOPILOT IS ON: the user has not switched it off, so do not end your turn. They asked to switch it off ('turn off autopilot' / «выключи автопилот» / /autopilot:stop, or a message of theirs asking to switch autopilot off; if the hook refuses your stop, ask them to type /autopilot:stop) → section 9 of the autopilot skill (a bare stop/стоп only pauses: end the answer); a question → answer from the log and go on. Otherwise: the most valuable unfinished item in $logref (empty plan: strict review), build it, verify it for real against the quality gates, log it, commit only your files (rules forgotten after a compaction: reopen the autopilot skill). No questions, no reports, never say 'done' — the one exit is the Convergence rule of section 6 (write 'converged' to the stop file; the hook checks the recorded review). $flagref" "$wtnote$wtfix" "$convnote" "$signnote" "$denote" "$limnote" "$dbnote" "$burnnote" "$pacenote" "$churnnote"
+block "$R"

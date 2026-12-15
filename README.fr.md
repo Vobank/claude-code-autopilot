@@ -34,7 +34,7 @@ Autopilot is on. To pause: Esc, then "stop". To switch off: "turn off autopilot"
 - **Planifie avant de construire.** D'abord l'architecture et un cahier des charges écrit de critères vérifiables, puis des tranches verticales vérifiées.
 - **Prouve son travail.** Vos contrôles qualité à chaque changement, un relecteur indépendant et un reçu de ce qui a réellement été exécuté.
 - **Protège votre code.** Sa propre branche avec un tag de retour arrière, des commits locaux uniquement, jamais de push. Sauf si vous activez `deliver=pr` : il pousse alors seulement cette branche et ouvre une pull request en brouillon à relire. Une clé de signature qui demande une phrase secrète ou un contact ne le bloque pas : avec `sign=auto` (par défaut), les commits de l'exécution sont alors faits sans signature, votre configuration git reste intacte, et il vous dit comment les signer lors de la fusion. Chaque démarrage vérifie d'abord que ses protections fonctionnent.
-- **Respecte vos limites.** S'arrête aux seuils des 5 heures et de la semaine que vous fixez (70 % par défaut ; le seuil hebdomadaire ne s'applique pas le dimanche par défaut ni dans les 24 heures avant la remise à zéro hebdomadaire), ou à un chiffre que vous indiquez pour une exécution.
+- **Respecte vos limites.** S'arrête aux seuils des 5 heures et de la semaine que vous fixez (70 % par défaut ; le seuil hebdomadaire ne s'applique pas le dimanche par défaut ni dans les 24 heures avant la remise à zéro hebdomadaire), ou à un chiffre que vous indiquez pour une exécution ; il répartit aussi sa consommation pour qu'une fenêtre ne s'épuise pas bien avant sa remise à zéro (le message "use it all" lève cela pour la fenêtre en cours).
 
 ## Installation
 
@@ -51,7 +51,7 @@ disponible ([install.sh / install.ps1](https://github.com/Vobank/claude-code-aut
 Après le premier `enable autopilot`, lancez `/autopilot:doctor` : il vérifie que les données de limites et le hook Stop sont en place et indique une correction pour chaque problème. Un avertissement « pas encore de données de limites » est normal tant que la ligne d'état n'a pas tourné une fois.
 
 **Prérequis :** Claude Code avec prise en charge des plugins, bash (sous Windows : [Git for Windows](https://git-scm.com/download/win)),
-git pour le point de retour arrière, et une connexion claude.ai Pro ou Max pour les règles de limites. Windows, Linux et macOS. La session principale tourne sur Opus (Sonnet et Haiku fonctionnent, moins bien) ; il ne démarre pas sur Fable ou Mythos : passez à `/model opus`.
+git pour le point de retour arrière, Python 3 (le démarrage s'en sert pour enregistrer la ligne d'état qui relève vos limites et pour fixer le plafond de blocages ; sans lui, les limites ne sont pas appliquées) et une connexion claude.ai Pro ou Max pour les règles de limites. Windows, Linux et macOS. La session principale tourne sur Opus (Sonnet et Haiku fonctionnent, moins bien) ; il ne démarre pas sur Fable ou Mythos : passez à `/model opus`.
 
 **Mise à jour depuis 2.2.x :** le premier démarrage dans un projet déjà utilisé est refusé une fois. Autopilot met l'ancien
 état de côté et affiche une commande qui le remet en place.
@@ -71,6 +71,11 @@ git pour le point de retour arrière, et une connexion claude.ai Pro ou Max pour
 Suivez une exécution depuis votre téléphone avec l'[application mobile](remote/README.md), ou à côté du chat avec le [panneau](panel/README.md).
 
 Autorisez les commandes courantes ou changez de mode d'autorisation (Shift+Tab), sinon autopilot attend vos validations. Les longues exécutions consomment beaucoup de tokens : c'est le rôle des règles de limites. Pour le retirer : [Uninstall](docs/guide.md#uninstall).
+
+## FAQ
+
+**Que fait-il quand un test échoue sans cesse ?**
+Il essaie une autre approche et annule ce qui n'a pas aidé. Après 3 tentatives ratées, il note l'élément sous « Stuck » avec la raison et passe à autre chose. Il n'affaiblit ni ne supprime jamais un test ou un contrôle qualité pour passer au vert. Les éléments bloqués figurent dans le journal et dans le rapport final. S'il ne progresse pas pendant plusieurs arrêts de suite (`idle_limit`, 3 par défaut), le hook Stop éteint l'autopilot.
 
 ## Documentation
 

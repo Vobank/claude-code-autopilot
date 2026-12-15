@@ -9,13 +9,14 @@
 # Out:  SCH_RULE  the matching rule, normalised ("" = none: the plain thresholds apply)
 #       SCH_5 / SCH_W  five/week cap of the rule in % ("" = the rule does not name it)
 #       SCH_ONLY=1  the rule has `only`; SCH_BURN=1  the rule has `burn`
+#       SCH_NOPACE=1  the rule lifts pacing (ADR 0006): it has `nopace`, `burn` or `only`
 #       SCH_BAD  "" or "schedule line N does not parse: <line>": EVERY line is checked, matching or not, and one
 #                bad line anywhere makes the callers fail closed (the hook switches autopilot off): no rule applies.
 #       sched_eff  applies the rule to the caller's lim5 / limw.
 # Read-only view for the skill:  bash autopilot-schedule.sh --show <autopilot.conf>
 #
 # Grammar (whitespace-separated words, first valid matching line wins; the window, if any, comes FIRST):
-#   schedule = [WINDOW] [CONDITION...] [five<=N] [week<=N] [burn] [only] [expires YYYY-MM-DD]
+#   schedule = [WINDOW] [CONDITION...] [five<=N] [week<=N] [burn] [only] [nopace] [expires YYYY-MM-DD]
 #   WINDOW   always (default) | until HH:MM | after HH:MM | HH:MM-HH:MM (may wrap midnight)
 #            | date YYYY-MM-DD | week-last <N>m|h|d   (the last N before the weekly limit resets)
 #   CONDITION (each at most once, any order after the window; ALL named conditions must hold for the line to match)
@@ -30,7 +31,8 @@
 #   limit), replacing five_hour_limit / weekly_limit; a cap the rule does not name keeps the conf value. An
 #   explicit week<=N also applies on free days and in the last 24 h before the reset. Each word at most once.
 #   only: caps the rule does not name are off. burn: weekly limit off (unless week<=N) and the model is told to
-#   parallelise, because unused weekly quota expires at the reset. A line that does not parse is an ERROR, not
+#   parallelise, because unused weekly quota expires at the reset. nopace: no pacing (both windows) while the rule
+#   matches; burn and only imply it. A line that does not parse is an ERROR, not
 #   a skipped line. Without a working `date` (bash 3.2 and neither date form) no rule matches.
 # >>> schedule
 SCHED_DF=""   # which `date` form works on this system: d = GNU (-d @N), r = BSD (-r N), n = none; remembered per run
@@ -48,9 +50,9 @@ sched_dt() {   # sched_dt YYYY-MM-DD -> R as the integer YYYYMMDD ("" = invalid)
   fi
 }
 sched_pick() {   # sched_pick <now> <weekly reset epoch or 0>; reads $sched
-  SCH_RULE=""; SCH_5=""; SCH_W=""; SCH_ONLY=0; SCH_BURN=0; SCH_BAD=""
+  SCH_RULE=""; SCH_5=""; SCH_W=""; SCH_ONLY=0; SCH_BURN=0; SCH_NOPACE=0; SCH_BAD=""
   [ -n "${sched:-}" ] || return 0
-  local now="$1" wr="${2:-0}" t="" tod=0 day=0 tv=1 hit=0 li=0 first ln txt w wa wb ok c5 cw burn only ex cp ca fl fb midn
+  local now="$1" wr="${2:-0}" t="" tod=0 day=0 tv=1 hit=0 li=0 first ln txt w wa wb ok c5 cw burn only np ex cp ca fl fb midn
   local fr="${SCH_FR:-0}" pres="${SCH_PRES:-0}" oth="${SCH_OTH:-0}"   # context from sched_ctx (defaults: unknown reset, away, alone)
   local redur='^([0-9]{1,5})([mhd])$' recap='^[0-9]{1,3}$' rerng='^([0-9]{1,2}:[0-9]{2})-([0-9]{1,2}:[0-9]{2})$'
   local retm='^[0-9]{2} [0-9]{2} [0-9]{8}$'
@@ -73,7 +75,7 @@ sched_pick() {   # sched_pick <now> <weekly reset epoch or 0>; reads $sched
     [ -n "$ln" ] || continue
     li=$((li + 1))
     set -f; set -- $ln; set +f
-    txt="$*"; w=always; wa=0; wb=0; ok=1; c5=""; cw=""; burn=0; only=0; ex=0; first=1; cp=""; ca=0; fl=""; fb=""
+    txt="$*"; w=always; wa=0; wb=0; ok=1; c5=""; cw=""; burn=0; only=0; np=0; ex=0; first=1; cp=""; ca=0; fl=""; fb=""
     while [ $# -gt 0 ] && [ "$ok" = 1 ]; do
       case "$1" in
         always)   [ "$first" = 1 ] || ok=0; w=always ;;
@@ -95,6 +97,7 @@ sched_pick() {   # sched_pick <now> <weekly reset epoch or 0>; reads $sched
         week\<=*) [ -z "$cw" ] || ok=0; cw="${1#*<=}"; if [[ $cw =~ $recap ]] && [ $((10#$cw)) -le 100 ]; then cw=$((10#$cw)); else ok=0; fi ;;
         burn)     [ "$burn" = 0 ] || ok=0; burn=1 ;;
         only)     [ "$only" = 0 ] || ok=0; only=1 ;;
+        nopace)   [ "$np" = 0 ] || ok=0; np=1 ;;
         present|away) [ -z "$cp" ] || ok=0; cp="$1" ;;
         alone)    [ "$ca" = 0 ] || ok=0; ca=1 ;;
         five-last) [ -z "$fl" ] && [ $# -ge 2 ] || { ok=0; break; }
@@ -113,7 +116,7 @@ sched_pick() {   # sched_pick <now> <weekly reset epoch or 0>; reads $sched
       first=0; shift
     done
     if [ "$ok" != 1 ]; then
-      SCH_RULE=""; SCH_5=""; SCH_W=""; SCH_ONLY=0; SCH_BURN=0; SCH_BAD="schedule line $li does not parse: $txt"
+      SCH_RULE=""; SCH_5=""; SCH_W=""; SCH_ONLY=0; SCH_BURN=0; SCH_NOPACE=0; SCH_BAD="schedule line $li does not parse: $txt"
       return 0
     fi
     [ "$hit" = 0 ] && [ "$tv" = 1 ] || continue
@@ -130,7 +133,7 @@ sched_pick() {   # sched_pick <now> <weekly reset epoch or 0>; reads $sched
     [ "$ca" = 0 ] || [ "$oth" = 0 ] || continue
     [ -z "$fl" ] || { [ "$fr" -gt "$now" ] && [ $((fr - now)) -le "$fl" ]; } || continue
     [ -z "$fb" ] || { [ "$fr" -gt "$now" ] && [ "$fr" -le $((midn + fb * 60)) ]; } || continue
-    hit=1; SCH_RULE="$txt"; SCH_5="$c5"; SCH_W="$cw"; SCH_ONLY="$only"; SCH_BURN="$burn"   # keep reading: later lines are still checked
+    hit=1; SCH_RULE="$txt"; SCH_5="$c5"; SCH_W="$cw"; SCH_ONLY="$only"; SCH_BURN="$burn"; SCH_NOPACE=$((np | burn | only))   # keep reading: later lines are still checked
   done <<< "$sched"
   return 0
 }
@@ -176,7 +179,7 @@ if [ "${BASH_SOURCE[0]}" = "$0" ]; then
     local cd="${1:-$cfgdir}" ln k val h t sec=0 last="" ki=-1 ind=0 have=" " size=0 out="" cr=$'\r' bom=$'\xef\xbb\xbf' nl=$'\n'
     local f="${2:-$cd/autopilot.conf}" v="$cd/vobank.conf" limits=0 LC_ALL=C
     local up=ABCDEFGHIJKLMNOPQRSTUVWXYZ lo=abcdefghijklmnopqrstuvwxyz
-    local known=" five_hour_limit weekly_limit weekly_free_days idle_limit stale_minutes lang isolation flight_recorder daily_budget five_hour_action schedule taint lanes sign deliver loop_nudge "
+    local known=" five_hour_limit weekly_limit weekly_free_days idle_limit stale_minutes lang isolation flight_recorder daily_budget five_hour_action schedule taint lanes sign pace deliver loop_nudge "
     if [ -f "$f" ]; then
       while IFS= read -r ln || [ -n "$ln" ]; do
         [ "${3:-}" = only ] || printf '%s\n' "$ln"
@@ -274,6 +277,7 @@ if [ "${BASH_SOURCE[0]}" = "$0" ]; then
   echo "five_limit=$lim5"
   echo "week_limit=$limw"
   echo "burn=$SCH_BURN"
+  [ "$SCH_NOPACE" = 1 ] && echo "pace=off"   # the active rule lifts pacing (nopace, burn or only)
   # an explicit week<=N is enforced also on free days and in the last 24 h before the weekly reset
   if [ -n "$SCH_W" ]; then echo "week_explicit=1"; else echo "week_explicit=0"; fi
   echo "(percent; 0 = that limit is off)"

@@ -108,7 +108,7 @@ mine() {   # before every change: the lock is still this helper's
   lockpid "$lk"; [ "$R" = "$$" ] || die "another autopilot-worktree.sh took this helper's lock $(q "$lk") over: nothing was changed by this one; run again"
 }
 
-# --- begin wtvalid (identical in autopilot-stop.sh, autopilot-report.sh, autopilot-doctor.sh, autopilot-worktree.sh; tests/run.sh compares them) ---
+# --- begin wtvalid (identical in autopilot-stop.sh, autopilot-report.sh, autopilot-doctor.sh, autopilot-worktree.sh, autopilot-session-start.sh; tests/run.sh compares them) ---
 gitdirof() {   # gitdirof <checkout> -> R: the git directory its .git names ("" when there is none we trust)
   R=""; local g="$1/.git" ln=""
   if [ -d "$g" ] && [ ! -L "$g" ]; then R="$g"; return 0; fi

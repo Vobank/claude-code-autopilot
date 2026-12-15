@@ -662,6 +662,28 @@ class PaidRunTests(unittest.TestCase):
             with arena._ledger_lock(timeout=0.2):
                 pass
 
+    def test_lock_retries_windows_delete_pending(self):
+        # Windows reports a lock file being deleted by its holder as access denied: retried, not a crash
+        from unittest import mock
+        real_open, calls = os.open, []
+        def flaky(path, flags, *a):
+            calls.append(path)
+            if len(calls) <= 2:
+                raise PermissionError(13, "Permission denied", path)
+            return real_open(path, flags, *a)
+        os.makedirs(os.path.dirname(self.ledger), exist_ok=True)
+        with mock.patch.object(arena.os, "open", flaky):
+            with arena._ledger_lock(timeout=2):
+                pass
+        self.assertEqual(len(calls), 3)
+        self.assertFalse(os.path.exists(self.ledger + ".lock"))
+        def denied(path, flags, *a):
+            raise PermissionError(13, "Permission denied", path)
+        with mock.patch.object(arena.os, "open", denied):
+            with self.assertRaisesRegex(arena.ArenaError, "cannot create the ledger lock"):
+                with arena._ledger_lock(timeout=0.2):
+                    pass
+
     def test_plugin_copy_has_no_answers(self):
         (rd,) = arena.prepare("todo-cli", "with", self.root)
         self.paid(rd)

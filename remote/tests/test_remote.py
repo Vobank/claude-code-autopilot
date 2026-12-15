@@ -421,6 +421,20 @@ class Control(ServerCase):
         self.assertEqual((self.state / "stop").read_text(), "stop=1\n")
         self.assertTrue(self.req("GET", "/api/status")[1]["projects"][0]["stop_requested"])
 
+    def test_status_reports_a_pacing_pause(self):
+        self.turn_on()
+        st = lambda: self.req("GET", "/api/status")[1]["projects"][0]
+        self.assertIsNone(st()["paused_state"])
+        resume = int(time.time()) + 3600
+        (self.state / ".pace").write_text("%d five 0 0 1\n" % resume)
+        self.assertEqual((st()["paused_state"], st()["pace_resume"]), ("paused-pace", resume))
+        (self.state / "paused-user").write_text("paused=phone\n")   # the user's own pause wins
+        self.assertEqual(st()["paused_state"], "paused-user")
+        (self.state / "paused-user").unlink()
+        (self.state / ".pace").write_text("%d five 0 0 1\n" % (int(time.time()) - 5))   # past: the hook drops it too
+        self.assertIsNone(st()["paused_state"])
+        self.assertIsNone(st()["pace_resume"])
+
     def test_pause_writes_and_removes_the_paused_file(self):
         body = {"id": self.project.id, "pause": True}
         self.assertEqual(self.req("POST", "/api/pause", body)[0], 409)   # not running
@@ -1605,7 +1619,7 @@ class DecisionDocs(unittest.TestCase):
         tpl = (REPO / "skills" / "autopilot" / "references" / "templates.md").read_text(encoding="utf-8")
         skill = (REPO / "skills" / "autopilot" / "SKILL.md").read_text(encoding="utf-8")
         log_tpl = tpl.split("## Autopilot log", 1)[1]
-        self.assertEqual([d["id"] for d in ar.parse_decisions(log_tpl)], ["D-4", "D-1", "D-3", "D-2"])
+        self.assertEqual([d["id"] for d in ar.parse_decisions(log_tpl)], ["D-5", "D-4", "D-1", "D-3", "D-2"])
         self.assertIn("Decisions from the phone", skill)   # the instruction the server sends points here
         self.assertIn("references/decisions.md", skill)    # ... and the skill sends the model on to the full procedure
         ref = (REPO / "skills" / "autopilot" / "references" / "decisions.md").read_text(encoding="utf-8")
@@ -1837,6 +1851,12 @@ class WakeExtra(unittest.TestCase):
     def test_every_remote_readme_has_the_wake_section(self):
         for f in HERE.parent.glob("README*.md"):
             self.assertIn("vobank-wake", f.read_text("utf-8"), f.name)
+
+    def test_every_remote_readme_states_the_bind_address_and_local_option(self):
+        for f in HERE.parent.glob("README*.md"):
+            t = f.read_text("utf-8")
+            self.assertIn("0.0.0.0", t, f.name)
+            self.assertIn("--local", t, f.name)
 
     def test_manifest_registers_the_wake_scheme(self):
         self.assertIn('android:scheme="vobank-wake"', (self.MAIN / "AndroidManifest.xml").read_text("utf-8"))

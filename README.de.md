@@ -34,7 +34,7 @@ Autopilot is on. To pause: Esc, then "stop". To switch off: "turn off autopilot"
 - **Plant, bevor es baut.** Zuerst Architektur und eine schriftliche Bar aus prüfbaren Kriterien, dann geprüfte vertikale Slices.
 - **Belegt seine Arbeit.** Deine Qualitäts-Gates bei jeder Änderung, ein unabhängiger Reviewer und ein Beleg dafür, was tatsächlich ausgeführt wurde.
 - **Hält deinen Code sicher.** Eigener Branch mit Rollback-Tag, nur lokale Commits, nie ein Push, außer du schaltest `deliver=pr` ein: dann pusht es nur diesen Branch und öffnet einen Draft-Pull-Request zur Prüfung. Ein Signaturschlüssel, der nach Passphrase oder Berührung fragt, hält ihn nicht auf: mit `sign=auto` (Standard) entstehen die Commits des Laufs dann unsigniert, deine git-Konfiguration bleibt unverändert, und er sagt dir, wie du sie beim Mergen signierst. Jeder Start prüft zuerst, ob seine Schutzmechanismen funktionieren.
-- **Respektiert deine Limits.** Hält an den Schwellen für 5 Stunden und Woche an, die du festlegst (standardmäßig 70 %; die Wochenschwelle gilt standardmäßig sonntags nicht und nicht in den letzten 24 Stunden vor dem Wochen-Reset), oder bei einem Wert, den du für einen Lauf nennst.
+- **Respektiert deine Limits.** Hält an den Schwellen für 5 Stunden und Woche an, die du festlegst (standardmäßig 70 %; die Wochenschwelle gilt standardmäßig sonntags nicht und nicht in den letzten 24 Stunden vor dem Wochen-Reset), oder bei einem Wert, den du für einen Lauf nennst; außerdem teilt er den Verbrauch ein, damit ein Fenster nicht lange vor seinem Reset aufgebraucht ist (die Nachricht "use it all" hebt das für das aktuelle Fenster auf).
 
 ## Installation
 
@@ -51,7 +51,7 @@ ebenfalls ([install.sh / install.ps1](https://github.com/Vobank/claude-code-auto
 Führe nach dem ersten `enable autopilot` `/autopilot:doctor` aus: Es prüft, ob die Limit-Daten und der Stop-Hook eingerichtet sind, und nennt für jedes Problem eine Lösung. Eine Warnung, dass noch keine Limit-Daten vorliegen, ist normal, bis die Statuszeile einmal gelaufen ist.
 
 **Voraussetzungen:** Claude Code mit Plugin-Unterstützung, bash (unter Windows: [Git for Windows](https://git-scm.com/download/win)),
-git für den Rollback-Punkt und ein claude.ai-Login mit Pro oder Max für die Limit-Regeln. Windows, Linux und macOS. Die Hauptsitzung läuft auf Opus (Sonnet und Haiku gehen, schlechter); auf Fable oder Mythos startet es nicht — wechsle mit `/model opus`.
+git für den Rollback-Punkt, Python 3 (der Start nutzt es, um die Statuszeile zu registrieren, die Ihre Limits erfasst, und die Block-Obergrenze zu setzen; ohne Python werden die Limits nicht durchgesetzt) und ein claude.ai-Login mit Pro oder Max für die Limit-Regeln. Windows, Linux und macOS. Die Hauptsitzung läuft auf Opus (Sonnet und Haiku gehen, schlechter); auf Fable oder Mythos startet es nicht — wechsle mit `/model opus`.
 
 **Update von 2.2.x:** Der erste Start in einem Projekt, in dem du schon gearbeitet hast, wird einmal abgelehnt. Autopilot legt den
 alten Zustand beiseite und gibt einen Befehl aus, der ihn zurückholt.
@@ -71,6 +71,11 @@ alten Zustand beiseite und gibt einen Befehl aus, der ihn zurückholt.
 Verfolge einen Lauf auf dem Handy mit der [Handy-App](remote/README.md) oder neben dem Chat mit dem [Panel](panel/README.md).
 
 Erlaube Routinebefehle oder wechsle den Berechtigungsmodus (Shift+Tab), sonst wartet Autopilot auf deine Bestätigungen. Lange Läufe verbrauchen viele Tokens: Dafür gibt es die Limit-Regeln. Entfernen: [Uninstall](docs/guide.md#uninstall).
+
+## FAQ
+
+**Was passiert, wenn ein Test immer wieder fehlschlägt?**
+Es versucht einen anderen Ansatz und macht zurück, was nicht geholfen hat. Nach 3 gescheiterten Versuchen trägt es den Punkt mit dem Grund unter "Stuck" ein und arbeitet an anderem weiter. Es schwächt oder löscht nie einen Test oder ein Qualitätstor, nur um grün zu werden. Steckengebliebene Punkte stehen im Protokoll und im Abschlussbericht. Kommt es mehrere Stopps in Folge nicht voran (`idle_limit`, Standard 3), schaltet der Stop-Hook den Autopiloten ab.
 
 ## Dokumentation
 

@@ -942,6 +942,17 @@ class Project:
         f = self.flag()
         dec = self.decisions(f["owner"] if f else "")
         out["paused"] = _regular(self.state / "paused-user")
+        # A pacing pause (ADR 0006): the Stop hook's .pace marker "<resume> <five|week|both> <fr> <wr> <told>".
+        # Valid only while resume is in the future and within 5 hours, as the hook checks it.
+        out["paused_state"] = "paused-user" if out["paused"] else None
+        out["pace_resume"] = None
+        pace = _read_head(self.state / ".pace", 128)
+        if pace is not None:
+            first = (pace.split() or [""])[0]
+            if first.isdigit() and now < int(first) <= now + 18000:
+                out["pace_resume"] = int(first)
+                if not out["paused"]:
+                    out["paused_state"] = "paused-pace"
         out["decisions_open"] = sum(1 for d in dec if d["status"] == "open")
         out["decisions_total"] = len(dec)
         # Changes whenever a card would change (text, details, status, a request sent or delivered): the app

@@ -202,7 +202,9 @@ Mark it in the log: what was done, how it was verified, estimate vs. actual time
    command unchanged, passes its exit code through and
    appends the output's sha256 to `.claude/autopilot/receipt-log.jsonl`, which the review packet chains into
    `receipt.json`. Never record a gate you did not run, and never hand-edit that file. Standalone or no
-   Python: skip it. Update the architecture doc/ADRs if the design moved. If there is git —
+   Python: skip it. **Bug fix:** record a fail-first receipt for the new test
+   (`autopilot-receipt.py failfirst --project "<project root>" --test "<the new test's command>" [--base <rev>]`,
+   see quality-gates.md rule 4): it must fail on the old code and pass now. Update the architecture doc/ADRs if the design moved. If there is git —
    stage only the files you changed (`git add <paths>`; never `git add -A` or `git add .`, which
    would sweep in the user's scratch files or secrets) and commit with a message that explains why
    (no push).

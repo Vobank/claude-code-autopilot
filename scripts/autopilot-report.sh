@@ -9,6 +9,9 @@
 #         the bar's verified/claimed status and gap through `autopilot-verify-bar.sh --status` next to this script (it
 #         reads .claude/autopilot/bar-status and runs no check); the processes the run left running through
 #         `autopilot-procs.sh list` next to this script (reads .claude/autopilot/procs and the process list; stops nothing);
+#         the evidence notes through `autopilot-evidence.sh` next to this script (read-only: the tamper note — tests,
+#         test config, CI and hook settings changed since the start tag — and Done claims of passing tests without a
+#         gate receipt in .claude/autopilot/receipt-log.jsonl; #37, #39);
 #         git: the run's start tag (tag= of .claude/autopilot/run when it is on HEAD, else the newest autopilot-start-*
 #         tag on HEAD), the commits since it, diff totals, uncommitted tracked changes; wall time from the run's start
 #         (its run file's tag, else that newest tag). When the run file says mode=worktree — or, with no run file (a run
@@ -44,7 +47,7 @@ confcat() {   # confcat [config folder, default $cfgdir] [autopilot.conf path, d
   local cd="${1:-$cfgdir}" ln k val h t sec=0 last="" ki=-1 ind=0 have=" " size=0 out="" cr=$'\r' bom=$'\xef\xbb\xbf' nl=$'\n'
   local f="${2:-$cd/autopilot.conf}" v="$cd/vobank.conf" limits=0 LC_ALL=C
   local up=ABCDEFGHIJKLMNOPQRSTUVWXYZ lo=abcdefghijklmnopqrstuvwxyz
-  local known=" five_hour_limit weekly_limit weekly_free_days idle_limit stale_minutes lang isolation flight_recorder daily_budget five_hour_action schedule taint lanes sign deliver loop_nudge "
+  local known=" five_hour_limit weekly_limit weekly_free_days idle_limit stale_minutes lang isolation flight_recorder daily_budget five_hour_action schedule taint lanes sign pace deliver loop_nudge "
   if [ -f "$f" ]; then
     while IFS= read -r ln || [ -n "$ln" ]; do
       [ "${3:-}" = only ] || printf '%s\n' "$ln"
@@ -160,7 +163,7 @@ if [ -f "$cfgdir/autopilot.conf" ] || [ -f "$cfgdir/vobank.conf" ]; then
     break
   done < <(confcat)
 fi
-# --- begin wtvalid (identical in autopilot-stop.sh, autopilot-report.sh, autopilot-doctor.sh, autopilot-worktree.sh; tests/run.sh compares them) ---
+# --- begin wtvalid (identical in autopilot-stop.sh, autopilot-report.sh, autopilot-doctor.sh, autopilot-worktree.sh, autopilot-session-start.sh; tests/run.sh compares them) ---
 gitdirof() {   # gitdirof <checkout> -> R: the git directory its .git names ("" when there is none we trust)
   R=""; local g="$1/.git" ln=""
   if [ -d "$g" ] && [ ! -L "$g" ]; then R="$g"; return 0; fi
@@ -202,7 +205,7 @@ wtvalid() {
   return 1
 }
 # --- end wtvalid ---
-# --- begin runid (identical in autopilot-stop.sh, autopilot-report.sh, autopilot-doctor.sh; tests/run.sh compares them) ---
+# --- begin runid (identical in autopilot-stop.sh, autopilot-report.sh, autopilot-doctor.sh, autopilot-session-start.sh; tests/run.sh compares them) ---
 # runid <state folder>: which run the worktree record belongs to. The run's identity is <state folder>/run — tag=<its
 # autopilot-start-* tag> and mode=branch|worktree, frozen when the run started (written before the flag by the skill, in
 # worktree mode by autopilot-worktree.sh) and kept while it continues. autopilot.conf is global and can change mid-run,
@@ -310,6 +313,7 @@ parsed="$(head -c 1048576 "$log" | LC_ALL=C awk '
     else if (any(lt, "estimate|estimates"))                    sec = "estimate"
     else if (any(lt, "plan"))                                  sec = "plan"
     else if (any(lt, "done"))                                  sec = "done"
+    else if (any(lt, "not verified"))                          sec = "unverified"
     else if (any(lt, "decisions"))                             sec = "decisions"
     else if (any(lt, "waiting"))                               sec = "waiting"
     else if (any(lt, "stuck"))                                 sec = "stuck"
@@ -320,6 +324,7 @@ parsed="$(head -c 1048576 "$log" | LC_ALL=C awk '
       else if (any(t, "Оценка|оценка|Прогноз|прогноз"))                       sec = "estimate"
       else if (any(t, "План|план"))                                          sec = "plan"
       else if (any(t, "Сделано|сделано|Выполнено|выполнено|Готово|готово"))   sec = "done"
+      else if (any(t, "Не проверено|не проверено"))                          sec = "unverified"
       else if (any(t, "Решения|решения"))                                    sec = "decisions"
       else if (any(t, "Ждёт|ждёт|Ждет|ждет|Ожидает|ожидает"))                 sec = "waiting"
       else if (any(t, "Застряло|застряло|Тупик|тупик"))                       sec = "stuck"
@@ -357,13 +362,14 @@ fi
 case "$lang" in [Rr][Uu]) lang=ru ;; *) getval lang && lang=ru || lang=en ;; esac
 if [ "$lang" = ru ]; then
   T_title="Отчёт автопилота для проверки"; T_project="Проект"; T_branch="Ветка"; T_generated="Создан"
-  H_goal="Цель"; H_ready="Готовность и планка"; H_done="Что сделано (сначала новое)"; H_commits="Коммиты с"
-  H_tests="Тесты и проверки качества"; H_dec="Решения на проверку"; H_wait="Ждёт вас"; H_stuck="Не получилось"
-  H_limits="Лимиты (на момент отчёта)"; H_procs="Процессы, которые ещё работают"; H_time="Время работы"; H_rollback="Откат"; H_pr="Описание для PR"
+  H_barchg="Изменения планки за прогон"; H_goal="Цель"; H_ready="Готовность и планка"; H_done="Что сделано (сначала новое)"; H_commits="Коммиты с"
+  H_tests="Тесты и проверки качества"; H_dec="Решения на проверку"; H_unver="Не проверено"; H_wait="Ждёт вас"; H_stuck="Не получилось"
+  H_evid="Заметки о доказательствах"; H_limits="Лимиты (на момент отчёта)"; H_procs="Процессы, которые ещё работают"; H_time="Время работы"; H_rollback="Откат"; H_pr="Описание для PR"
   T_readylog="Готовность (по логу)"; T_bar="Планка: выполнено %s из %s критериев."; T_open="Ещё открыто:"; T_nobar="В логе нет критериев планки."
   T_none="В логе ничего не записано."; T_older="Ещё %s старых пунктов в archive.md."; T_more="… и ещё %s строк в логе"
   T_nogit="Нет git-репозитория: коммитов нет."; T_notag="На этой ветке нет тега autopilot-start-*: коммиты с начала прогона неизвестны."
   H_canary="Канарейки ревьюера"; T_canary="Раундов: %s · заложено ошибок: %s · ревьюер нашёл: %s · полнота (recall): %s%% · раундов, засчитанных к сходимости: %s"
+  T_cclean="чистый раунд: ложных замечаний (blocker/major) на нетронутой копии: %s"; T_ckind="виды: %s"
   T_cround="найдено %s из %s, остальные замечания: %s, к сходимости: %s"
   T_ncommits="Коммитов: %s"; T_dirty="Незакоммиченные изменения в %s отслеживаемых файлах: закоммитьте или откатите их перед слиянием."
   T_nolimits="Неизвестны (нет данных о лимитах)."; T_five="5 часов"; T_week="неделя"; T_resets="сброс"; T_asof="данные от"; T_stale="могли устареть"
@@ -387,13 +393,14 @@ if [ "$lang" = ru ]; then
   T_yourbr="ВАША-ВЕТКА"; T_snapnote="Ваши незакоммиченные изменения на момент старта — в первом коммите прогона «State before autopilot» (\`git cherry-pick -n %s\` вернёт их в рабочую копию, подготовленными к коммиту).";  T_switchback="Вернуться на свою ветку без прогона (ветка прогона остаётся на потом): %s"; T_cleanup="Убрать после слияния"; T_discard="Ваша копия не менялась, сбрасывать нечего. Отказаться от прогона: %s — это удалит работу прогона, только после проверки."; T_and="и"
 else
   T_title="Autopilot review packet"; T_project="Project"; T_branch="Branch"; T_generated="Generated"
-  H_goal="Goal"; H_ready="Readiness and bar"; H_done="What was done (newest first)"; H_commits="Commits since"
-  H_tests="Tests and quality gates"; H_dec="Decisions to review"; H_wait="Waiting for you"; H_stuck="Stuck"
-  H_limits="Limits (at report time)"; H_procs="Processes still running"; H_time="Wall time"; H_rollback="Rollback"; H_pr="PR description"
+  H_barchg="Bar changes during the run"; H_goal="Goal"; H_ready="Readiness and bar"; H_done="What was done (newest first)"; H_commits="Commits since"
+  H_tests="Tests and quality gates"; H_dec="Decisions to review"; H_unver="Not verified yet"; H_wait="Waiting for you"; H_stuck="Stuck"
+  H_evid="Evidence notes"; H_limits="Limits (at report time)"; H_procs="Processes still running"; H_time="Wall time"; H_rollback="Rollback"; H_pr="PR description"
   T_readylog="Readiness (from the log)"; T_bar="Bar: %s of %s criteria met."; T_open="Still open:"; T_nobar="No bar criteria in the log."
   T_none="Nothing recorded in the log."; T_older="%s older item(s) in archive.md."; T_more="… and %s more line(s) in the log"
   T_nogit="No git repository: no commits to show."; T_notag="No autopilot-start-* tag on this branch: the commits since the run started are unknown."
   H_canary="Reviewer canary"; T_canary="Rounds: %s · bugs planted: %s · reported by the reviewer: %s · recall: %s%% · rounds counted toward convergence: %s"
+  T_cclean="clean round: %s false findings (blocker or major on an untouched copy)"; T_ckind="kinds: %s"
   T_cround="found %s of %s, other findings: %s, counts toward convergence: %s"
   T_ncommits="%s commit(s)"; T_dirty="Uncommitted changes to %s tracked file(s): commit or revert them before merging."
   T_nolimits="Not known (no limit data)."; T_five="5-hour"; T_week="weekly"; T_resets="resets"; T_asof="as of"; T_stale="may be out of date"
@@ -427,9 +434,9 @@ digits() { R="${1%%[.,]*}"; R="${R//[!0-9]/}"; R="${R:0:12}"; [ -n "$R" ] && R=$
 
 # --- reviewer canary: .claude/autopilot/canary.tsv, one line per scored round (scripts/autopilot-canary.sh) ------------
 # id, planted, found, nit_rated, other, verdict, counts, scored. Only well-formed lines are counted; the newest 5 listed.
-can_n=0; can_p=0; can_f=0; can_y=0; can_rows=""
+can_n=0; can_p=0; can_f=0; can_y=0; can_rows=""; can_cn=0; can_cfp=0   # + kinds (bug,gate-gaming,potemkin,clean) and the clean round's false findings
 if [ -f "$d/canary.tsv" ] && [ ! -L "$d/canary.tsv" ]; then
-  while IFS="$tab" read -r c_id c_p c_f _ _ c_v c_y _ || [ -n "$c_id" ]; do
+  while IFS="$tab" read -r c_id c_p c_f _ _ c_v c_y _ c_k c_fp || [ -n "$c_id" ]; do
     case "$c_id" in ''|*[!0-9-]*) continue ;; esac
     case "$c_p" in ''|*[!0-9]*) continue ;; esac
     case "$c_f" in ''|*[!0-9]*) continue ;; esac
@@ -438,7 +445,10 @@ if [ -f "$d/canary.tsv" ] && [ ! -L "$d/canary.tsv" ]; then
     [ "$can_n" -lt 1000 ] || break
     c_p=$((10#${c_p:0:3})); c_f=$((10#${c_f:0:3})); [ "$c_f" -le "$c_p" ] || continue
     can_n=$((can_n + 1)); can_p=$((can_p + c_p)); can_f=$((can_f + c_f)); [ "$c_y" = yes ] && can_y=$((can_y + 1))
-    can_rows="$can_rows$c_id$tab$c_f$tab$c_p$tab$c_v$tab$c_y$nl"
+    case "$c_k" in ''|*[!a-z,-]*) c_k="-" ;; esac; c_k="${c_k:0:60}"
+    case "$c_fp" in ''|*[!0-9]*) c_fp="-" ;; *) c_fp=$((10#${c_fp:0:6})) ;; esac
+    if [ "$c_k" = clean ] && [ "$c_fp" != - ]; then can_cn=$((can_cn + 1)); can_cfp=$((can_cfp + c_fp)); fi
+    can_rows="$can_rows$c_id$tab$c_f$tab$c_p$tab$c_v$tab$c_y$tab$c_k$tab$c_fp$nl"
   done < "$d/canary.tsv"
 fi
 
@@ -476,6 +486,7 @@ if [ -f "$arch" ] && [ ! -L "$arch" ]; then
 fi
 older=$((older + (ndone > 15 ? ndone - 15 : 0)))
 sect gates 15; gates="$R"
+sect unverified 20; unverified="$R"
 sect decisions 20; decisions="$R"
 sect waiting 20; waiting="$R"
 sect stuck 10; stuck="$R"
@@ -488,6 +499,11 @@ if [ -f "$dl" ]; then . "$dl" && denial_summary "$d" && dsum="$R"; fi
 vstat=""; case "$0" in */*) vb="${0%/*}/autopilot-verify-bar.sh" ;; *) vb="autopilot-verify-bar.sh" ;; esac
 if [ "$total" -gt 0 ] && [ -f "$vb" ]; then
   vstat="$(CLAUDE_CONFIG_DIR="$cfgdir" "${BASH:-bash}" "$vb" --status --lang "$lang" "$root" 2>/dev/null)" || vstat=""
+fi
+# Criteria or checks removed, reworded or changed since the run's bar ledger first saw them (report only; read-only).
+vchg=""
+if [ -f "$vb" ]; then
+  vchg="$(CLAUDE_CONFIG_DIR="$cfgdir" "${BASH:-bash}" "$vb" --changes --lang "$lang" "$root" 2>/dev/null)" || vchg=""
 fi
 
 # --- git ------------------------------------------------------------------------------------------------------------------
@@ -518,6 +534,13 @@ if [ -n "$top" ]; then
   if [ "$wtok" = 1 ] || [ "$iso" = 0 ]; then
     dirty="$(gw_ status --porcelain --untracked-files=no -- . ':(exclude).claude/autopilot' 2>/dev/null | wc -l | tr -d ' ')"
   fi
+fi
+
+# Evidence notes (#37, #39; a note, never a verdict): the tamper note and the claims without a gate receipt, from
+# autopilot-evidence.sh next to this script, for the run's commits (tag..ref, in the checkout the run works in).
+evid=""; ev="${BASH_SOURCE[0]%/*}/autopilot-evidence.sh"
+if [ -n "$top" ] && [ -n "$tag" ] && [ -n "${ref:-}" ] && [ -f "$ev" ]; then
+  evid="$(CLAUDE_CONFIG_DIR="$cfgdir" "${BASH:-bash}" "$ev" --lang "$lang" --repo "$gr" --base "$tag" --ref "$ref" "$root" </dev/null 2>/dev/null)" || evid=""
 fi
 
 # --- wall time: from the latest run's start — its run file's tag, else the run's own record (base=) under isolation,
@@ -621,6 +644,7 @@ tmp="$(mktemp "$d/.report.XXXXXX" 2>/dev/null)" || die "cannot create a file in 
     [ -n "$openl" ] && { printf '\n%s\n\n' "$T_open"; printf '%s' "$openl"; }
     [ -n "$vstat" ] && printf '\n%s\n' "$vstat"
   else printf '%s\n' "$T_nobar"; fi
+  [ -n "$vchg" ] && printf '\n## %s\n\n%s\n' "$H_barchg" "$vchg"
 
   printf '\n## %s\n\n' "$H_done"
   if [ -n "$done_items" ]; then printf '%s' "$done_items"; else printf '%s\n' "$T_none"; fi
@@ -646,15 +670,24 @@ tmp="$(mktemp "$d/.report.XXXXXX" 2>/dev/null)" || die "cannot create a file in 
   [ "${dirty:-0}" -gt 0 ] && printf "\n$T_dirty\n" "$dirty"
 
   section "$H_tests" "$gates"
+  [ -n "$evid" ] && printf '\n## %s\n\n%s\n' "$H_evid" "$evid"
   if [ "$can_n" -gt 0 ]; then
     printf '\n## %s\n\n' "$H_canary"
+    can_r=0; [ "$can_p" -gt 0 ] && can_r=$((can_f * 100 / can_p))   # no ?: here: bash 3.2 divides in both branches
     # shellcheck disable=SC2059  # the formats are label strings above
-    printf "$T_canary\n\n" "$can_n" "$can_p" "$can_f" "$(( can_p > 0 ? can_f * 100 / can_p : 0 ))" "$can_y"
-    printf '%s' "$can_rows" | tail -n 5 | while IFS="$tab" read -r c_id c_f c_p c_v c_y; do
+    printf "$T_canary\n\n" "$can_n" "$can_p" "$can_f" "$can_r" "$can_y"
+    printf '%s' "$can_rows" | tail -n 5 | while IFS="$tab" read -r c_id c_f c_p c_v c_y c_k c_fp; do
+      if [ "$c_k" = clean ] && [ "$c_fp" != - ]; then
+        # shellcheck disable=SC2059
+        printf -- "- \`%s\`: $T_cclean\n" "$c_id" "$c_fp"; continue
+      fi
       # shellcheck disable=SC2059
-      printf -- "- \`%s\`: $T_cround\n" "$c_id" "$c_f" "$c_p" "$c_v" "$c_y"
+      printf -- "- \`%s\`: $T_cround" "$c_id" "$c_f" "$c_p" "$c_v" "$c_y"
+      # shellcheck disable=SC2059
+      if [ "$c_k" != - ]; then printf " · $T_ckind" "$c_k"; fi; printf '\n'
     done
   fi
+  [ -n "$unverified" ] && section "$H_unver" "$unverified"
   section "$H_dec" "$decisions"
   section "$H_wait" "$waiting"
   [ -n "$stuck" ] && section "$H_stuck" "$stuck"
@@ -806,9 +839,12 @@ mv -f "$tmp" "$out" || { rm -f "$tmp"; die "cannot write $out"; }
 # receipt.json: a hash chain over the run's commits (scripts/autopilot-receipt.py; verify with tools/verify.py).
 # Best effort: needs python and a start tag; never fails or changes the report.
 if [ -n "$top" ] && [ -n "$tag" ] && [ -n "${ref:-}" ]; then
-  for pyc in python3 python; do
-    if "$pyc" -I -c 'import json' >/dev/null 2>&1; then
-      "$pyc" -I "$(dirname "${BASH_SOURCE[0]}")/autopilot-receipt.py" build --repo "$gr" --base "$tag" --ref "$ref" \
+  for pyc in python3 python py; do
+    command -v "$pyc" >/dev/null 2>&1 || continue
+    pya=""; [ "$pyc" = py ] && pya="-3"   # the Windows launcher needs -3 to pick Python 3
+    # shellcheck disable=SC2086
+    if "$pyc" $pya -I -c 'import json, sys; sys.exit(0 if sys.version_info[0] == 3 else 1)' >/dev/null 2>&1; then
+      "$pyc" $pya -I "$(dirname "${BASH_SOURCE[0]}")/autopilot-receipt.py" build --repo "$gr" --base "$tag" --ref "$ref" \
         --flight "$d/receipt-log.jsonl" --out "$d/receipt.json" >/dev/null || :   # stderr (e.g. "signing requested but ...") reaches the caller
       break
     fi

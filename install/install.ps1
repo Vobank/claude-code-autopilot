@@ -11,7 +11,7 @@ $Z.Version = '1.0.0'
 $Z.Market = 'vobank'
 $Z.MarketSrc = 'Vobank/claude-code-autopilot'
 $Z.ApkUrl = 'https://github.com/Vobank/claude-code-autopilot/releases/latest'
-$Z.All = @('autopilot', 'autopilot-panel', 'autopilot-remote', 'fresh-web', 'arms')
+$Z.All = @('autopilot', 'autopilot-panel', 'autopilot-remote', 'fresh-web', 'arms', 'wake')
 $Z.Recommended = @('autopilot', 'autopilot-panel', 'fresh-web')
 $Z.PanelMin = [version]'2.1.330'
 $Z.Rc = 0
@@ -26,7 +26,7 @@ $S = @{
         'claude_old' = 'Claude Code {0} is older than {1} (needed by autopilot-panel)'
         'claude_old_fix' = 'Update it with: claude update'
         'git_ok' = 'git {0}'
-        'git_missing' = 'git not found (autopilot uses it for the rollback point; fresh-web and arms are fetched from GitHub)'
+        'git_missing' = 'git not found (autopilot uses it for the rollback point; fresh-web, arms and wake are fetched from GitHub)'
         'git_fix' = 'Install git: https://git-scm.com/downloads'
         'py_ok' = 'Python {0} (needed by {1})'
         'py_missing' = 'Python 3.9+ not found (needed by {0})'
@@ -45,7 +45,7 @@ $S = @{
         'preset_rec' = 'Recommended'
         'preset_rec_d' = 'autopilot + panel + fresh-web'
         'preset_all' = 'Everything'
-        'preset_all_d' = 'all five plugins'
+        'preset_all_d' = 'all six plugins'
         'preset_custom' = 'Custom'
         'preset_custom_d' = 'pick plugins one by one'
         'list_title' = 'Choose plugins'
@@ -60,6 +60,7 @@ $S = @{
         'd_autopilot-remote' = 'Phone app: watch the run, send instructions (PWA + APK)'
         'd_fresh-web' = 'Keyless web search and page reading (Python)'
         'd_arms' = 'Screenshots, mouse, keyboard in a sandbox (Windows)'
+        'd_wake' = 'Turn your PC on from anywhere: Wake-on-LAN, Remote Desktop only via Tailscale (Windows)'
         'plan' = 'Plan'
         'v_install' = 'install'
         'v_update' = 'update (already installed)'
@@ -102,9 +103,19 @@ $S = @{
         'next_remote' = 'autopilot-remote: pair the phone as described in remote/README.md'
         'next_web' = 'fresh-web: ask Claude to search the web, no API key is needed.'
         'next_arms' = 'arms: see its guide (https://github.com/Vobank/claude-arms/blob/main/docs/guide.md) to choose a world. Task mode (/autopilot:task) needs arms with Windows Sandbox (Windows Pro or Enterprise).'
+        'next_wake' = 'wake: run /wake:setup to set up turning this PC on from anywhere (https://github.com/Vobank/vobank-wake).'
         'phone' = 'Phone app (Android APK, or any phone browser as a PWA): {0}'
         'phone_open' = 'Open the phone-app download page in your browser? [y/N] '
         'removed_note' = 'Per-project files stay in .claude/autopilot/ (see Uninstall in docs/guide.md).'
+        'autostart_off' = 'Removed the phone server''s login autostart (autopilot-remote).'
+        'autostart_would' = 'Would remove the phone server''s login autostart (autopilot-remote).'
+        'sl_restored' = 'Status line: your original line is back in {0} (autopilot''s was replaced).'
+        'sl_removed' = 'Status line: autopilot''s line removed from {0}.'
+        'sl_would_restore' = 'Would put your original status line back in {0} (autopilot''s would be replaced).'
+        'sl_would_remove' = 'Would remove autopilot''s status line from {0}.'
+        'sl_manual' = 'Could not check the status line in {0} (no Python 3). If statusLine.command there runs autopilot-statusline.sh, restore it from {1} if that file exists, otherwise delete the statusLine key (references/uninstall.md in the autopilot plugin). Leave any other command alone.'
+        'sl_bad' = '{0} is not valid JSON: the status line was not touched.'
+        'srv_stop' = 'Stopping the phone server (autopilot-remote --stop).'
         'update_note' = 'Updated plugins apply after a restart.'
         'yes_chars' = 'yY'
     }
@@ -117,7 +128,7 @@ $S = @{
         'claude_old' = 'Claude Code {0} старше {1} (нужен для autopilot-panel)'
         'claude_old_fix' = 'Обновите: claude update'
         'git_ok' = 'git {0}'
-        'git_missing' = 'git не найден (autopilot делает с ним точку отката; fresh-web и arms берутся с GitHub)'
+        'git_missing' = 'git не найден (autopilot делает с ним точку отката; fresh-web, arms и wake берутся с GitHub)'
         'git_fix' = 'Установите git: https://git-scm.com/downloads'
         'py_ok' = 'Python {0} (нужен для {1})'
         'py_missing' = 'Python 3.9+ не найден (нужен для {0})'
@@ -136,7 +147,7 @@ $S = @{
         'preset_rec' = 'Рекомендуемый'
         'preset_rec_d' = 'autopilot + panel + fresh-web'
         'preset_all' = 'Всё'
-        'preset_all_d' = 'все пять плагинов'
+        'preset_all_d' = 'все шесть плагинов'
         'preset_custom' = 'Свой выбор'
         'preset_custom_d' = 'отметить плагины по одному'
         'list_title' = 'Выберите плагины'
@@ -151,6 +162,7 @@ $S = @{
         'd_autopilot-remote' = 'Приложение для телефона: следить и слать задачи (PWA + APK)'
         'd_fresh-web' = 'Поиск в вебе и чтение страниц без ключей (Python)'
         'd_arms' = 'Скриншоты, мышь и клавиатура в песочнице (Windows)'
+        'd_wake' = 'Включайте ПК откуда угодно: Wake-on-LAN, Удалённый рабочий стол только через Tailscale (Windows)'
         'plan' = 'План'
         'v_install' = 'установить'
         'v_update' = 'обновить (уже установлен)'
@@ -193,9 +205,19 @@ $S = @{
         'next_remote' = 'autopilot-remote: свяжите телефон, как описано в remote/README.md'
         'next_web' = 'fresh-web: попросите Claude поискать в вебе, ключ API не нужен.'
         'next_arms' = 'arms: выбор мира - в руководстве (https://github.com/Vobank/claude-arms/blob/main/docs/guide.md). Режим заданий (/autopilot:task) требует arms с Windows Sandbox (Windows Pro или Enterprise).'
+        'next_wake' = 'wake: выполните /wake:setup, чтобы настроить включение этого ПК откуда угодно (https://github.com/Vobank/vobank-wake).'
         'phone' = 'Приложение для телефона (Android APK или любой браузер как PWA): {0}'
         'phone_open' = 'Открыть страницу загрузки приложения в браузере? [y/N] '
         'removed_note' = 'Файлы проектов остаются в .claude/autopilot/ (см. раздел «Удаление» в docs/guide.ru.md).'
+        'autostart_off' = 'Автозапуск сервера для телефона при входе (autopilot-remote) удалён.'
+        'autostart_would' = 'Был бы удалён автозапуск сервера для телефона при входе (autopilot-remote).'
+        'sl_restored' = 'Строка состояния: ваша прежняя строка возвращена в {0} (строка автопилота заменена).'
+        'sl_removed' = 'Строка состояния: строка автопилота удалена из {0}.'
+        'sl_would_restore' = 'Ваша прежняя строка состояния была бы возвращена в {0} (строка автопилота заменена).'
+        'sl_would_remove' = 'Строка состояния автопилота была бы удалена из {0}.'
+        'sl_manual' = 'Не удалось проверить строку состояния в {0} (нет Python 3). Если statusLine.command там запускает autopilot-statusline.sh, верните её из {1}, если этот файл есть, иначе удалите ключ statusLine (references/uninstall.md в плагине autopilot). Любую другую команду не трогайте.'
+        'sl_bad' = '{0} не является корректным JSON: строка состояния не тронута.'
+        'srv_stop' = 'Останавливаю сервер для телефона (autopilot-remote --stop).'
         'update_note' = 'Обновлённые плагины заработают после перезапуска.'
         'yes_chars' = 'yYдД'
     }
@@ -208,7 +230,7 @@ $S = @{
         'claude_old' = 'Claude Code {0} ist älter als {1} (nötig für autopilot-panel)'
         'claude_old_fix' = 'Aktualisiere mit: claude update'
         'git_ok' = 'git {0}'
-        'git_missing' = 'git nicht gefunden (autopilot nutzt es für den Rücksetzpunkt; fresh-web und arms kommen von GitHub)'
+        'git_missing' = 'git nicht gefunden (autopilot nutzt es für den Rücksetzpunkt; fresh-web, arms und wake kommen von GitHub)'
         'git_fix' = 'git installieren: https://git-scm.com/downloads'
         'py_ok' = 'Python {0} (nötig für {1})'
         'py_missing' = 'Python 3.9+ nicht gefunden (nötig für {0})'
@@ -227,7 +249,7 @@ $S = @{
         'preset_rec' = 'Empfohlen'
         'preset_rec_d' = 'autopilot + panel + fresh-web'
         'preset_all' = 'Alles'
-        'preset_all_d' = 'alle fünf Plugins'
+        'preset_all_d' = 'alle sechs Plugins'
         'preset_custom' = 'Eigene Auswahl'
         'preset_custom_d' = 'Plugins einzeln wählen'
         'list_title' = 'Plugins wählen'
@@ -242,6 +264,7 @@ $S = @{
         'd_autopilot-remote' = 'Handy-App: Lauf beobachten, Anweisungen senden (PWA + APK)'
         'd_fresh-web' = 'Websuche und Seiten lesen ohne API-Schlüssel (Python)'
         'd_arms' = 'Screenshots, Maus, Tastatur in einer Sandbox (Windows)'
+        'd_wake' = 'Schalte deinen PC von überall ein: Wake-on-LAN, Remotedesktop nur über Tailscale (Windows)'
         'plan' = 'Plan'
         'v_install' = 'installieren'
         'v_update' = 'aktualisieren (schon installiert)'
@@ -284,9 +307,19 @@ $S = @{
         'next_remote' = 'autopilot-remote: koppele das Handy wie in remote/README.md beschrieben'
         'next_web' = 'fresh-web: bitte Claude, im Web zu suchen, ein API-Schlüssel ist nicht nötig.'
         'next_arms' = 'arms: eine Welt wählst du laut Anleitung (https://github.com/Vobank/claude-arms/blob/main/docs/guide.md). Der Aufgabenmodus (/autopilot:task) braucht arms mit Windows Sandbox (Windows Pro oder Enterprise).'
+        'next_wake' = 'wake: führe /wake:setup aus, um das Einschalten dieses PCs von überall einzurichten (https://github.com/Vobank/vobank-wake).'
         'phone' = 'Handy-App (Android-APK oder jeder Handy-Browser als PWA): {0}'
         'phone_open' = 'Download-Seite der Handy-App im Browser öffnen? [j/N] '
         'removed_note' = 'Projektdateien bleiben in .claude/autopilot/ (siehe Abschnitt Uninstall in docs/guide.md).'
+        'autostart_off' = 'Autostart des Telefon-Servers beim Anmelden (autopilot-remote) entfernt.'
+        'autostart_would' = 'Würde den Autostart des Telefon-Servers beim Anmelden (autopilot-remote) entfernen.'
+        'sl_restored' = 'Statuszeile: Ihre ursprüngliche Zeile ist in {0} wieder da (die von Autopilot wurde ersetzt).'
+        'sl_removed' = 'Statuszeile: Zeile von Autopilot aus {0} entfernt.'
+        'sl_would_restore' = 'Würde Ihre ursprüngliche Statuszeile in {0} wiederherstellen (die von Autopilot würde ersetzt).'
+        'sl_would_remove' = 'Würde die Statuszeile von Autopilot aus {0} entfernen.'
+        'sl_manual' = 'Die Statuszeile in {0} konnte nicht geprüft werden (kein Python 3). Wenn statusLine.command dort autopilot-statusline.sh startet, stellen Sie sie aus {1} wieder her, falls diese Datei existiert, sonst löschen Sie den Schlüssel statusLine (references/uninstall.md im Plugin autopilot). Jeden anderen Befehl lassen Sie unberührt.'
+        'sl_bad' = '{0} ist kein gültiges JSON: die Statuszeile blieb unberührt.'
+        'srv_stop' = 'Telefon-Server wird gestoppt (autopilot-remote --stop).'
         'update_note' = 'Aktualisierte Plugins gelten nach einem Neustart.'
         'yes_chars' = 'yYjJ'
     }
@@ -299,7 +332,7 @@ $S = @{
         'claude_old' = 'Claude Code {0} старіший за {1} (потрібен для autopilot-panel)'
         'claude_old_fix' = 'Оновіть: claude update'
         'git_ok' = 'git {0}'
-        'git_missing' = 'git не знайдено (autopilot робить із ним точку відкату; fresh-web і arms беруться з GitHub)'
+        'git_missing' = 'git не знайдено (autopilot робить із ним точку відкату; fresh-web, arms і wake беруться з GitHub)'
         'git_fix' = 'Встановіть git: https://git-scm.com/downloads'
         'py_ok' = 'Python {0} (потрібен для {1})'
         'py_missing' = 'Python 3.9+ не знайдено (потрібен для {0})'
@@ -318,7 +351,7 @@ $S = @{
         'preset_rec' = 'Рекомендований'
         'preset_rec_d' = 'autopilot + panel + fresh-web'
         'preset_all' = 'Усе'
-        'preset_all_d' = 'усі п''ять плагінів'
+        'preset_all_d' = 'усі шість плагінів'
         'preset_custom' = 'Свій вибір'
         'preset_custom_d' = 'позначити плагіни по одному'
         'list_title' = 'Виберіть плагіни'
@@ -333,6 +366,7 @@ $S = @{
         'd_autopilot-remote' = 'Застосунок для телефона: стежити й надсилати завдання (PWA + APK)'
         'd_fresh-web' = 'Пошук у вебі й читання сторінок без ключів (Python)'
         'd_arms' = 'Знімки екрана, миша й клавіатура в пісочниці (Windows)'
+        'd_wake' = 'Вмикайте ПК звідки завгодно: Wake-on-LAN, Віддалений робочий стіл лише через Tailscale (Windows)'
         'plan' = 'План'
         'v_install' = 'встановити'
         'v_update' = 'оновити (уже встановлений)'
@@ -375,9 +409,19 @@ $S = @{
         'next_remote' = 'autopilot-remote: з''єднайте телефон, як описано в remote/README.md'
         'next_web' = 'fresh-web: попросіть Claude пошукати у вебі, ключ API не потрібен.'
         'next_arms' = 'arms: вибір світу - у посібнику (https://github.com/Vobank/claude-arms/blob/main/docs/guide.md). Режим завдань (/autopilot:task) потребує arms з Windows Sandbox (Windows Pro або Enterprise).'
+        'next_wake' = 'wake: виконайте /wake:setup, щоб налаштувати вмикання цього ПК звідки завгодно (https://github.com/Vobank/vobank-wake).'
         'phone' = 'Застосунок для телефона (Android APK або будь-який браузер як PWA): {0}'
         'phone_open' = 'Відкрити сторінку завантаження застосунку в браузері? [y/N] '
         'removed_note' = 'Файли проєктів залишаються в .claude/autopilot/ (див. розділ Uninstall у docs/guide.md).'
+        'autostart_off' = 'Автозапуск сервера для телефона під час входу (autopilot-remote) видалено.'
+        'autostart_would' = 'Було б видалено автозапуск сервера для телефона під час входу (autopilot-remote).'
+        'sl_restored' = 'Рядок стану: ваш попередній рядок повернуто в {0} (рядок автопілота замінено).'
+        'sl_removed' = 'Рядок стану: рядок автопілота видалено з {0}.'
+        'sl_would_restore' = 'Ваш попередній рядок стану було б повернуто в {0} (рядок автопілота замінено).'
+        'sl_would_remove' = 'Рядок стану автопілота було б видалено з {0}.'
+        'sl_manual' = 'Не вдалося перевірити рядок стану в {0} (немає Python 3). Якщо statusLine.command там запускає autopilot-statusline.sh, поверніть його з {1}, якщо цей файл є, інакше видаліть ключ statusLine (references/uninstall.md у плагіні autopilot). Будь-яку іншу команду не чіпайте.'
+        'sl_bad' = '{0} не є коректним JSON: рядок стану не чіпали.'
+        'srv_stop' = 'Зупиняю сервер для телефона (autopilot-remote --stop).'
         'update_note' = 'Оновлені плагіни запрацюють після перезапуску.'
         'yes_chars' = 'yY'
     }
@@ -410,7 +454,7 @@ Usage: install.ps1 [options]     (one or two dashes: -yes or --yes)
 
   --yes, -y            do not ask; install --plugins (default: the Recommended preset)
   --plugins a,b,c      plugins to install or remove: autopilot, autopilot-panel, autopilot-remote,
-                       fresh-web, arms (also: all, recommended)
+                       fresh-web, arms, wake (also: all, recommended)
   --dry-run            print every command that would run; change nothing (read-only queries still run)
   --uninstall          remove plugins instead (choose them; with --yes: --plugins is required)
   --lang en|ru|de|uk   language (default: from the OS locale, else en)
@@ -778,6 +822,121 @@ function Invoke-Claude([string]$label, [string[]]$cargs) {
     $Z.Fails++
 }
 
+# autopilot-remote can register itself to start at login (its --autostart on). Its uninstall must not leave that entry
+# pointing into the deleted plugin cache. The name is exactly the one remote/server/autopilot_remote.py writes (HKCU Run
+# value VobankAutopilotRemote); it is removed only when its command runs autopilot_remote.py. Anything else of the
+# user's is left alone, and a missing entry is not an error. Windows only (the other platforms are install.sh's).
+function Remove-RemoteAutostart {
+    $key = 'HKCU\Software\Microsoft\Windows\CurrentVersion\Run'; $name = 'VobankAutopilotRemote'
+    if (-not (Get-Command reg -ErrorAction SilentlyContinue)) { return }
+    $ErrorActionPreference = 'Continue'
+    $q = ''
+    try { $q = (& reg query $key /v $name 2>$null | Out-String) } catch { return }
+    if ($LASTEXITCODE -ne 0 -or $q -notmatch 'autopilot_remote\.py') { return }
+    if ($Z.Dry) {
+        W ('  $ reg delete ' + $key + ' /v ' + $name + ' /f') 'Cyan' -nn
+        W '   # autopilot-remote autostart' 'DarkGray'
+    } else {
+        try { & reg delete $key /v $name /f 2>$null | Out-Null } catch { }
+    }
+    if ($Z.Dry) { Write-Host "  $(T 'autostart_would')" } else { Write-Host "  $(T 'autostart_off')" }
+}
+
+# Uninstalling the autopilot plugin: the status line it registered in settings.json would otherwise point at a script that
+# stays behind. The rule is that of skills/autopilot/references/uninstall.md: touch statusLine only if its command contains
+# autopilot-statusline.sh; put the text of <config>/hooks/autopilot-statusline-orig.sh back as the command when that file
+# exists, else remove the key; everything else in the file is kept. Needs Python 3 for the JSON edit (-I: no stray
+# modules; the script goes in on stdin); without it the exact steps are printed instead. CLAUDE_CONFIG_DIR is honoured;
+# --dry-run only reports. The same script as install.sh's SL_PY.
+$Z.SlPy = @'
+import json, os, re, sys
+c, dry = sys.argv[1], len(sys.argv) > 2
+p = os.path.join(c, "settings.json")
+try:
+    raw = open(p, encoding="utf-8", newline="").read()
+except OSError:
+    print("none"); sys.exit(0)
+try:
+    o = json.loads(raw)
+except ValueError:
+    print("badjson"); sys.exit(0)
+s = o.get("statusLine") if isinstance(o, dict) else None
+if not isinstance(s, dict):
+    print("none"); sys.exit(0)
+if "autopilot-statusline.sh" not in str(s.get("command")):
+    print("foreign"); sys.exit(0)
+f = os.path.join(c, "hooks", "autopilot-statusline-orig.sh")
+if os.path.isfile(f):
+    cmd = open(f, encoding="utf-8").read(); res = "restored"
+else:
+    cmd = None; res = "removed"
+if dry:
+    print(res); sys.exit(0)
+if cmd is None:
+    del o["statusLine"]
+else:
+    s["command"] = cmd
+m = re.search(r"\n([ \t]+)\"", raw)
+out = json.dumps(o, indent=m.group(1) if m else 2, ensure_ascii=False)
+if "\r\n" in raw:
+    out = out.replace("\n", "\r\n")
+if raw.endswith("\n"):
+    out += "\r\n" if "\r\n" in raw else "\n"
+tmp = p + ".autopilot-tmp"
+open(tmp, "w", encoding="utf-8", newline="").write(out)
+os.replace(tmp, p)
+print(res)
+'@
+
+function Find-Py3 {
+    foreach ($c in @('python3', 'python', 'py')) {
+        if (-not (Get-Command $c -ErrorAction SilentlyContinue)) { continue }
+        $a = @()
+        if ($c -eq 'py') { $a = @('-3') }
+        $a += @('-I', '-c', 'import sys; sys.exit(0 if sys.version_info[0] == 3 else 1)')
+        try { & $c @a 2>$null | Out-Null } catch { continue }
+        if ($LASTEXITCODE -eq 0) { $r = @($c); if ($c -eq 'py') { $r += '-3' }; return $r }
+    }
+    return $null
+}
+function Restore-StatusLine {
+    $cfg = $env:CLAUDE_CONFIG_DIR
+    if (-not $cfg) { $cfg = Join-Path $HOME '.claude' }
+    $cfg = $cfg.TrimEnd('\', '/')
+    $sj = Join-Path $cfg 'settings.json'
+    if (-not (Test-Path -LiteralPath $sj)) { return }
+    $py = @(Find-Py3)
+    if ($py.Count -eq 0) { Write-Host ('  ' + (TF 'sl_manual' $sj (Join-Path (Join-Path $cfg 'hooks') 'autopilot-statusline-orig.sh'))); return }
+    $pa = @(); if ($py.Count -gt 1) { $pa = @($py[1..($py.Count - 1)]) }
+    $pa += @('-I', '-', $cfg); if ($Z.Dry) { $pa += 'dry' }
+    $res = ''
+    try { $res = ($Z.SlPy | & $py[0] @pa 2>$null | Out-String).Trim() } catch { return }
+    switch ($res) {
+        'restored' { if ($Z.Dry) { Write-Host ('  ' + (TF 'sl_would_restore' $sj)) } else { Write-Host ('  ' + (TF 'sl_restored' $sj)) } }
+        'removed' { if ($Z.Dry) { Write-Host ('  ' + (TF 'sl_would_remove' $sj)) } else { Write-Host ('  ' + (TF 'sl_removed' $sj)) } }
+        'badjson' { Write-Host ('  ' + (TF 'sl_bad' $sj)) }
+    }
+}
+# The phone server that autopilot-remote itself started is stopped through its own --stop (its pid file and token, never a
+# process name). The launcher is found in the plugin's install path from the plugin list; no path or no launcher = nothing.
+function Stop-RemoteServer {
+    $flat = $Z.ListJson -replace '[\r\n]+', ' '
+    $ip = ''
+    foreach ($x in ($flat -split '(?="id")')) {
+        if ($x -match ('^"id"\s*:\s*"autopilot-remote@' + [regex]::Escape($Z.Market) + '"') -and $x -match '"installPath"\s*:\s*"([^"]*)"') { $ip = $Matches[1] -replace '\\\\', '\'; break }
+    }
+    if (-not $ip) { return }
+    $launcher = Join-Path (Join-Path $ip 'launcher') 'autopilot-remote.cmd'
+    if (-not (Test-Path -LiteralPath $launcher)) { return }
+    Write-Host ('  ' + (T 'srv_stop'))
+    if ($Z.Dry) {
+        W ('  $ "' + $launcher + '" --stop') 'Cyan' -nn
+        W '   # autopilot-remote server' 'DarkGray'
+    } else {
+        try { & cmd.exe /c "`"$launcher`" --stop" 2>$null | Out-Null } catch { }
+    }
+}
+
 # ---------------------------------------------------------------- main
 function Invoke-Installer([object[]]$argv) {
     $purge = $false; $yes = $false; $Z.Dry = $false; $uninstall = $false; $simple = $false; $noColor = $false; $help = $false
@@ -926,12 +1085,16 @@ function Invoke-Installer([object[]]$argv) {
     if ($Z.Dry) { Section (T 'dry') } else { Section (T 'run') }
     if ($uninstall) {
         foreach ($p in $todo) {
+            $failsBefore = $Z.Fails
+            if ($p -eq 'autopilot-remote') { Stop-RemoteServer }
             foreach ($sc in (Get-Scope $p)) {
                 if ($sc -eq 'managed') { Write-Host ('  ' + (TF 'managed_skip' $p)); continue }
                 $ua = @('plugin', 'uninstall', "$p@$($Z.Market)") + @(Get-ScopeFlag $sc)
                 if (-not $purge) { $ua += '--keep-data' }
                 Invoke-Claude "$p ($sc)" $ua
             }
+            if (($p -eq 'autopilot-remote') -and ($Z.Fails -eq $failsBefore)) { Remove-RemoteAutostart }
+            if (($p -eq 'autopilot') -and ($Z.Fails -eq $failsBefore)) { Restore-StatusLine }
         }
     } else {
         if (Test-Market) {
@@ -971,6 +1134,7 @@ function Invoke-Installer([object[]]$argv) {
                 'autopilot-remote' { Write-Host "  $n. $(T 'next_remote')"; $n++ }
                 'fresh-web' { Write-Host "  $n. $(T 'next_web')"; $n++ }
                 'arms' { Write-Host "  $n. $(T 'next_arms')"; $n++ }
+                'wake' { Write-Host "  $n. $(T 'next_wake')"; $n++ }
             }
         }
         if ($todo -contains 'autopilot-remote') {

@@ -99,7 +99,7 @@ confcat() {   # confcat [config folder, default $cfgdir] [autopilot.conf path, d
   local cd="${1:-$cfgdir}" ln k val h t sec=0 last="" ki=-1 ind=0 have=" " size=0 out="" cr=$'\r' bom=$'\xef\xbb\xbf' nl=$'\n'
   local f="${2:-$cd/autopilot.conf}" v="$cd/vobank.conf" limits=0 LC_ALL=C
   local up=ABCDEFGHIJKLMNOPQRSTUVWXYZ lo=abcdefghijklmnopqrstuvwxyz
-  local known=" five_hour_limit weekly_limit weekly_free_days idle_limit stale_minutes lang isolation flight_recorder daily_budget five_hour_action schedule taint lanes sign deliver loop_nudge "
+  local known=" five_hour_limit weekly_limit weekly_free_days idle_limit stale_minutes lang isolation flight_recorder daily_budget five_hour_action schedule taint lanes sign pace deliver loop_nudge "
   if [ -f "$f" ]; then
     while IFS= read -r ln || [ -n "$ln" ]; do
       [ "${3:-}" = only ] || printf '%s\n' "$ln"
@@ -166,7 +166,7 @@ confcat() {   # confcat [config folder, default $cfgdir] [autopilot.conf path, d
 d="$root/.claude/autopilot"; flag="$d/on"; log="$d/log.md"; runf="$d/run"
 
 # ---- settings: <config>/autopilot.conf, first occurrence of a key wins (same parsing as the Stop hook) ----
-stale=30; isolation=branch; free_days="7"; lanes=3; signset=auto; loopn=off; seen=" "
+stale=30; isolation=branch; free_days="7"; lanes=3; signset=auto; paceset=on; loopn=off; seen=" "
 conf="$cfg/autopilot.conf"; lim5=70; limw=70
 if [ -f "$conf" ] || [ -f "$cfg/vobank.conf" ]; then
   while IFS= read -r ln || [ -n "$ln" ]; do
@@ -186,6 +186,7 @@ if [ -f "$conf" ] || [ -f "$cfg/vobank.conf" ]; then
                         if [[ $lv =~ ^[0-9]{1,3}$ ]] && [ "$((10#$lv))" -ge 1 ] && [ "$((10#$lv))" -le 6 ]; then lanes="$((10#$lv))"; fi ;;
       sign)             sv="$(printf '%s' "${raw//[[:space:]]/}" | tr 'A-Z' 'a-z')"   # auto|always|never; else auto
                         case "$sv" in auto|always|never) signset="$sv" ;; esac ;;
+      pace)             case "${raw//[[:space:]]/}" in [Oo][Ff][Ff]|0) paceset=off ;; esac ;;   # else on (as the Stop hook)
       loop_nudge)       case "${raw//[[:space:]]/}" in [Oo][Nn]|1|[Yy][Ee][Ss]|[Tt][Rr][Uu][Ee]) loopn=on ;; esac ;;   # the loop detector's notes (autopilot-loop.sh)
       *) continue ;;
     esac
@@ -398,6 +399,11 @@ if [ -f "$flag" ]; then
         pa=""; pb=""; read -r pa pb < "$d/.paused" || :; digits "$pa"; pa="${R:-0}"
         [ "$pa" -gt "$now" ] && [ "$pa" -le $((now + 18000)) ] && alive=1
       fi
+      # a run paused for pacing (ADR 0006: .pace = "<resume> <cause> ...") resumes by itself (resume ahead by at most 5 hours)
+      if [ -f "$d/.pace" ] && [ ! -L "$d/.pace" ]; then
+        pa=""; read -r pa _ < "$d/.pace" || :; digits "$pa"; pa="${R:-0}"
+        [ "$pa" -gt "$now" ] && [ "$pa" -le $((now + 18000)) ] && alive=1
+      fi
       # a task waiting for its user (under 12 hours)
       if [ "$omode" = task ]; then
         tst=""; tm="$d/task.md"
@@ -465,7 +471,7 @@ if ! known_project; then
   for f in "$d"/* "$d"/.[!.]* "$d"/..?*; do
     { [ -e "$f" ] || [ -L "$f" ]; } || continue
     [ -L "$f" ] || case "${f##*/}" in
-      .startlock|task.md|task-*|.task-*|.stamp|.idle|.progress|.paused|.churn|.flight|.loop|stop|paused-user|flight.jsonl|flight.*.jsonl|.offnote*|.claim.lock|.on.*|.denials|.denials-trip|.denials-told) continue ;;
+      .startlock|task.md|task-*|.task-*|.stamp|.idle|.progress|.paused|.pace|..pace.*|api-error|.api-error.*|.anchored|.anchored.*|.churn|.bgwait|.flight|.loop|stop|paused-user|flight.jsonl|flight.*.jsonl|.offnote*|.claim.lock|.on.*|.denials|.denials-trip|.denials-told) continue ;;
       on) [ -n "$ownflag" ] && continue ;;
     esac
     [ "${f##*/}" = .startlock ] && continue
@@ -505,7 +511,7 @@ if [ -f "$usage" ]; then
   done < "$usage"
   digits "${fp%%.*}"; fp="$R"; digits "${fr%%.*}"; fr="${R:-0}"; digits "${wp%%.*}"; wp="$R"; digits "${wr%%.*}"; wr="${R:-0}"
 else
-  tell "no limit data yet: the limit rules start as soon as limit data appears"
+  nodata=1   # told after section 5 (without Python the status line is not registered, and that section says so instead)
 fi
 wexplicit=0
 if [ -f "$here/autopilot-schedule.sh" ]; then
@@ -516,6 +522,7 @@ if [ -f "$here/autopilot-schedule.sh" ]; then
         five_limit=*) digits "${ln#*=}"; [ -n "$R" ] && lim5="$R" ;;
         week_limit=*) digits "${ln#*=}"; [ -n "$R" ] && limw="$R" ;;
         week_explicit=1) wexplicit=1 ;;
+        pace=off) paceset=rule ;;   # a nopace, burn or only rule matches now
       esac
     done <<EOF
 $show
@@ -535,6 +542,11 @@ if [ "$limw" -gt 0 ] && [ -n "$wp" ] && [ "$now" -lt "$wr" ] && [ "$wp" -ge "$li
   case "$fd" in *" $(date +%u) "*) ;; *)
     refuse "weekly limit at the threshold (${wp}% of ${limw}%), needs the unlock" "The weekly limit is ${wp}% used and resets $(hm "$wr"). Autopilot may eat the rest of the week. To start anyway, reply \"yes-yes-yes\" (then I run the start again with --unlocked); any other reply: I do the task in normal mode."
   esac
+fi
+# Pacing (docs/adr/0006-pace-usage-over-windows.md): said once at the start, with the word that lifts it, so a later
+# "ahead of pace" economy or pacing pause surprises nobody. Only with limit data (without it pacing does not run).
+if [ "$paceset" = on ] && [ -f "$usage" ]; then
+  tell "pacing is on: autopilot spreads its usage over the 5-hour window and the week (it economises when ahead of pace and pauses when far ahead); say 'use it all' (or «выжми») to lift it for the current window, or put pace=off in $conf"
 fi
 # The user's weekly stop from the start command ("enable autopilot until 14% of the limit"): read from the prompt hook's
 # record of this session (<config>/autopilot-pending/<session>, written from the user's own prompt in the last 30
@@ -969,7 +981,7 @@ fi
 
 # ---- 5. plugin-install chores ----
 pyedit() {   # pyedit <config> <config word for the command> <project root>: prints capset / error lines
-  "$PY" -I - "$1" "$2" "$3" "$4" 2>&1 <<'PYEOF'
+  "$PY" ${PYA:-} -I - "$1" "$2" "$3" "$4" 2>&1 <<'PYEOF'
 import json, os, re, stat, sys, tempfile
 cfg, cfgword, root, skiplocal = sys.argv[1], sys.argv[2], sys.argv[3], sys.argv[4] == "1"
 cmd = 'bash "%s/hooks/autopilot-statusline.sh"' % cfgword
@@ -1119,10 +1131,32 @@ if [ -n "$pr" ] && [ -f "$pr/scripts/autopilot-statusline.sh" ]; then
   if [ -f "$pr/scripts/autopilot-watchdog.sh" ] && ! cmp -s "$pr/scripts/autopilot-watchdog.sh" "$cfg/hooks/autopilot-watchdog.sh" 2>/dev/null; then
     cp -f "$pr/scripts/autopilot-watchdog.sh" "$cfg/hooks/autopilot-watchdog.sh" 2>/dev/null || :
   fi
-  PY=""
-  for c in python3 python; do if "$c" -c 'import json' >/dev/null 2>&1; then PY="$c"; break; fi; done
+  # The same probe list and check as the doctor and the installer: python3, python, py (run as "py -3": the Windows
+  # launcher needs -3 to pick Python 3). A Windows Store stub fails when run, and a Python 2 fails the version test.
+  PY=""; PYA=""
+  for c in python3 python py; do
+    command -v "$c" >/dev/null 2>&1 || continue
+    a=""; [ "$c" = py ] && a="-3"
+    # shellcheck disable=SC2086
+    if "$c" $a -I -c 'import json, sys; sys.exit(0 if sys.version_info[0] == 3 else 1)' >/dev/null 2>&1; then PY="$c"; PYA="$a"; break; fi
+  done
   if [ -z "$PY" ]; then
-    tell "python3 is missing, so settings were not edited: set statusLine in $cfg/settings.json to {\"type\":\"command\",\"command\":\"bash \\\"$cfg/hooks/autopilot-statusline.sh\\\"\"} and env.CLAUDE_CODE_STOP_HOOK_BLOCK_CAP=\"1000\" in $root/.claude/settings.local.json by hand"
+    # Python is only needed for these JSON edits (the status line and the hook are plain bash). Without it the status line is
+    # never registered, so no ~/.claude/autopilot-usage is written and the limit rules have no data; the block cap is not set
+    # either. Decision: START, but say so plainly (not refuse): the hook already works without limit data, a refusal would lock
+    # out newcomers for a fixable chore, and a user who did the two edits by hand must not be blocked. The warning is skipped
+    # when both entries are already there (done by hand earlier).
+    hs=0; hc=0; hf=0
+    [ -f "$cfg/settings.json" ] && grep -q 'autopilot-statusline' "$cfg/settings.json" 2>/dev/null && hs=1
+    [ -n "$(find "$usage" -maxdepth 0 -mmin -30 2>/dev/null)" ] && hf=1   # limit data written in the last 30 minutes
+    { [ -n "${CLAUDE_CODE_STOP_HOOK_BLOCK_CAP:-}" ] || { [ -f "$root/.claude/settings.local.json" ] && grep -q 'CLAUDE_CODE_STOP_HOOK_BLOCK_CAP' "$root/.claude/settings.local.json" 2>/dev/null; }; } && hc=1
+    if [ "$hs" = 1 ] && [ "$hc" = 1 ]; then :
+    else
+      if [ "$hs" = 1 ] || [ "$hf" = 1 ]; then pm="the status line is already registered or limit data is arriving, so the subscription limits (five_hour_limit, weekly_limit) still work"
+      else pm="the subscription limits (five_hour_limit, weekly_limit) are NOT enforced because the status line that records them is not registered"; limtold=1; fi
+      [ "$hc" = 1 ] || pm="$pm, and the Stop-hook block cap is not raised (the run may end after about 8 rounds)"
+      tell "Python 3 is missing or does not run, so settings were not edited: $pm. Install Python 3.9+ and run /autopilot:doctor, or by hand: set statusLine in $cfg/settings.json to {\"type\":\"command\",\"command\":\"bash \\\"$cfg/hooks/autopilot-statusline.sh\\\"\"} and env.CLAUDE_CODE_STOP_HOOK_BLOCK_CAP=\"1000\" in $root/.claude/settings.local.json"
+    fi
   else
     cfgword="\$HOME/.claude"; [ -n "${CLAUDE_CONFIG_DIR:-}" ] && cfgword="$cfg"
     skl=0   # a settings.local.json that git tracks is the user's (and shared): not edited, the manual step is told
@@ -1134,11 +1168,12 @@ if [ -n "$pr" ] && [ -f "$pr/scripts/autopilot-statusline.sh" ]; then
     case "$pyout" in *error*|*Traceback*) tell "a settings file could not be edited ($(printf '%s' "$pyout" | grep -E "^(error|[A-Za-z]*Error)" | head -n 1 | cut -c1-160)); fix it by hand or run /autopilot:doctor" ;; esac
   fi
 fi
+[ "${nodata:-0}" = 1 ] && [ "${limtold:-0}" != 1 ] && tell "no limit data yet: the limit rules start as soon as limit data appears"
 [ "$cap_set" = 1 ] && tell "this first run may end after about 8 rounds (the block cap takes effect in new sessions); resume with claude --continue"
 
 # ---- 6. the flag, LAST ----
 # the guards' denial counter and the breaker's marks (scripts/autopilot-denials.sh) count per run
-for f in .stamp .idle .progress .paused stop .denials .denials-trip .denials-told; do rm -f "$d/$f"; done
+for f in .stamp .idle .progress .paused .pace .bgwait .anchored api-error stop .denials .denials-trip .denials-told; do rm -f "$d/$f"; done
 # The loop detector's ring (autopilot-loop.sh, PostToolUse): every start begins it afresh, with loop_nudge= of now
 rm -f "$d/.loop"; printf 'loop1 %s 0 - 0 0\n' "$loopn" > "$d/.loop" 2>/dev/null
 [ "$unlocked" = 1 ] && { rm -f "$d/unlocked"; : > "$d/unlocked"; } || rm -f "$d/unlocked"
@@ -1177,6 +1212,9 @@ fi
 for ln in ${lognotes[@]+"${lognotes[@]}"}; do printf '%s\n' "$ln" >> "$log"; done
 [ -n "$tag" ] && printf 'Run-start: %s %s\n' "$tag" "$flag6" >> "$log"
 [ -e "$log" ] || : > "$log"
+# Keep the log short (every compaction re-reads it): earlier runs' marker lines and Done items past the newest 12 move
+# to archive.md. Never fails the start; a standalone install without the script skips it.
+if [ -f "$here/autopilot-log-trim.sh" ]; then bash "$here/autopilot-log-trim.sh" "$root" >/dev/null 2>&1 || true; fi
 # This project is now known to this computer's autopilot (section 2b): its later logs are continued.
 if [ ! -L "$projrecs" ] && mkdir -p "$projrecs" 2>/dev/null; then
   rm -f "$projrec"; printf 'project=%s\n' "$d" > "$projrec" 2>/dev/null; chmod 600 "$projrec" 2>/dev/null
@@ -1198,6 +1236,13 @@ tmpf="$d/.start-on.$$"
   && mv -f "$tmpf" "$flag" || { rm -f "$tmpf"; die "cannot write the flag in '$d'"; }
 
 rm -f "$wpf" 2>/dev/null   # the weekly stop record is used up by this start
+# A stop request of this session from before this start (the prompt hook's <config>/autopilot-stopreq/<session>) is
+# used up too: the user started again, so a "turn off autopilot" said after the last run ended (or at its end) must
+# not end this one at its first stop (review 35: "enable autopilot again" was not a start command the prompt hook
+# knows, so the record stayed). STARTED and CONTINUED alike; a linked folder or record is never followed (rm removes
+# a link itself, not what it points to).
+srq="$cfg/autopilot-stopreq"
+if [ -n "$sid" ] && [ -d "$srq" ] && [ ! -L "$srq" ] && { [ -e "$srq/$sid" ] || [ -L "$srq/$sid" ]; }; then rm -f "$srq/$sid" 2>/dev/null; fi
 
 # ---- output ----
 printf '%s\n' "$verdict"

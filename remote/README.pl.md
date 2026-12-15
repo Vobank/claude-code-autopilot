@@ -29,8 +29,7 @@ Użyj aplikacji na Androida (APK w [Releases](https://github.com/Vobank/claude-c
 
 ## Bezpieczeństwo
 
-Każde żądanie jest podpisane tokenem, który nigdy nie podróżuje po sieci, więc nie można go powtórzyć ani zmienić. W
-sieci lokalnej sam ruch nie jest szyfrowany; poza domem używaj Tailscale. Szczegóły: [docs/security.md](docs/security.md).
+Serwer używa zwykłego HTTP (bez TLS) i domyślnie nasłuchuje na wszystkich interfejsach sieciowych (`0.0.0.0`), więc każdy w tej samej sieci może się z nim połączyć. Każde żądanie jest podpisane tokenem, który jest pokazywany tylko na Twoim komputerze (kod QR) i nigdy nie jest wysyłany przez sieć, dlatego osoba w sieci nie może wysyłać poleceń ani powtarzać lub zmieniać żądań. Ale **nic nie jest szyfrowane**: status, tekst logu, sesję na żywo i Twoje instrukcje może odczytać każdy, kto podsłuchuje sieć, a w przeglądarce telefonu (nie w aplikacji na Androida) sam kod strony nie jest uwierzytelniony, więc atakujący pośrodku mógłby go podmienić i ukraść token. Bezpieczne konfiguracje: zaufana sieć domowa albo `--local` (tylko 127.0.0.1) za [Tailscale](https://tailscale.com) (`tailscale serve`) lub innym tunelem/VPN. Nigdy nie wystawiaj serwera do internetu. Szczegóły: [docs/security.md](docs/security.md).
 
 ## Dokumentacja
 
