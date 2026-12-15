@@ -60,7 +60,13 @@ supported; fixes ship as a new release with a note in CHANGELOG.md.
   It denies, with the reason and the safe way: any `git push` but `--dry-run` (pushing is your step; the run lists
   it under "Waiting for you"), `git reset --hard`, `git checkout`/`git restore` of the whole tree, `git clean -f`
   with no pathspec, and a recursive `rm` / `Remove-Item` of the project root (or a folder holding it), its `.git`,
-  the home folder or a drive root. It reads only the command text and never runs anything. Like the rest of the flag
+  the home folder or a drive root; and publishing past the local repository (#47): `gh pr merge`, `gh release`
+  create/upload/edit/delete, `gh repo delete`/`archive`, and a package or image publish (`npm`/`pnpm`/`yarn`/`poetry`/
+  `flit`/`uv`/`vsce publish`, also through `npx`, `cargo publish`, `twine upload`, `gem push`, `docker`/`podman push`,
+  `dotnet nuget push`) and deploys (`terraform apply`/`destroy`, `kubectl apply`/`delete`, `helm install`/`upgrade`,
+  `vercel --prod`, `netlify deploy --prod`, `fly deploy`, `firebase deploy`) but `--dry-run`; deleting the run's
+  start tag or an `autopilot/*` branch; and a sweeping stage (`git add -A`/`--all`/`.`/`:/`, `git commit -a`), which
+  would commit your untracked or unrelated work into the run's branch. It reads only the command text and never runs anything. Like the rest of the flag
   guard it is a tripwire against an honest model's mistakes, not a sandbox: variables, `xargs`, scripts and other
   indirect forms pass on purpose, and removing build or temp folders is never denied.
 - The **SessionStart re-anchor** (`scripts/autopilot-session-start.sh`, plugin installs only) runs after a compaction
