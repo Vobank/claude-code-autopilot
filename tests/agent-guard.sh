@@ -34,7 +34,7 @@ agpre() {
 }
 agev() { agrun "{\"session_id\":\"${3:-s1}\",\"transcript_path\":\"$AGT\",\"hook_event_name\":\"x\",\"agent_id\":\"$2\",\"agent_type\":\"general-purpose\"}" "$1"; }   # agev start|stop <id> [session]
 agdeny() { case "$AGO" in *'"permissionDecision":"deny"'*) return 0 ;; *) return 1 ;; esac; }
-agjson() { [ -z "$AGPY" ] && return 0; printf '%s' "$AGO" | "$AGPY" -c 'import json,sys; d=json.load(sys.stdin)["hookSpecificOutput"]; assert d["hookEventName"]=="PreToolUse" and d["permissionDecision"]=="deny"' 2>/dev/null; }
+agjson() { [ -z "$AGPY" ] && { case "$AGO" in '{"hookSpecificOutput":{"hookEventName":"PreToolUse","permissionDecision":"deny","permissionDecisionReason":"'*'"}}') return 0 ;; *) return 1 ;; esac; }; printf '%s' "$AGO" | "$AGPY" -c 'import json,sys; d=json.load(sys.stdin)["hookSpecificOutput"]; assert d["hookEventName"]=="PreToolUse" and d["permissionDecision"]=="deny"' 2>/dev/null; }
 aglink() { MSYS=winsymlinks:nativestrict ln -s "$1" "$2" 2>/dev/null || MSYS=winsymlinks:lnk ln -s "$1" "$2" 2>/dev/null; [ -L "$2" ]; }
 agnow="$(date +%s)"; ago=$((agnow - 100))
 
@@ -141,6 +141,12 @@ printf '%s\n' "$agpreh" | grep -B2 'autopilot-agent-guard.sh\\""' | grep -q '"ma
   && sed -n '/"SubagentStart"/,/\]/p' "$REPO/hooks/hooks.json" | grep -q 'autopilot-agent-guard.sh\\" start"' \
   && sed -n '/"SubagentStop"/,/\]/p' "$REPO/hooks/hooks.json" | grep -q 'autopilot-agent-guard.sh\\" stop"' \
   && ok "hooks.json: PreToolUse on Agent and Task (fails open), SubagentStart start, SubagentStop stop" || bad "hooks.json agent guard" "$(grep -n 'agent-guard\|Subagent' "$REPO/hooks/hooks.json")"
+# a resumed agent (same id, a start after its end) runs again and counts (review 1, minor 8)
+agcase; agconf 'agents_inflight=2'; agrec "S $ago a1" "E $ago a1" "S $ago a1" "S $ago a2"; agpre
+agdeny && ok "agent guard: an agent started again after its end (resumed) counts as in flight" || bad "agent guard resumed" "$AGO"
+# a deny is counted for the denial breaker like the flag guard's (review 1, nit)
+agcase; agconf 'agents_inflight=1'; agrec "S $ago a1"; agpre
+{ agdeny && grep -q 'agent-guard' "$AGP/.claude/autopilot/.denials" 2>/dev/null; } && ok "agent guard: a deny is counted in .claude/autopilot/.denials (agent-guard)" || bad "agent guard denial count" "$(cat "$AGP/.claude/autopilot/.denials" 2>&1)"
 # the model: never Fable or Mythos for a run's agents (rules audit #47); a "model" inside the prompt text is data
 agmod() { agrun "{\"session_id\":\"s1\",\"transcript_path\":\"$AGT\",\"cwd\":\"$AGP\",\"hook_event_name\":\"PreToolUse\",\"tool_name\":\"Agent\",\"tool_input\":{\"description\":\"lane\",\"prompt\":\"${2:-work}\"$1}}"; }
 o=""; for m in fable claude-fable-5-2 Mythos 'claude-mythos[1m]'; do agcase; agmod ",\"model\":\"$m\""; agdeny && agjson || o="$o [$m]"; done

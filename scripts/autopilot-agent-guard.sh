@@ -97,8 +97,11 @@ if [ -f "$cfg/autopilot.conf" ]; then
     if [ "$k" = agents_inflight ]; then capn="$v"; else capd="$v"; fi
   done < "$cfg/autopilot.conf"
 fi
-deny() {
-  printf '{"hookSpecificOutput":{"hookEventName":"PreToolUse","permissionDecision":"deny","permissionDecisionReason":"%s"}}\n' "$1"
+deny() {   # deny <reason> <key>: counted like the flag guard's denies (autopilot-denials.sh, the denial breaker)
+  R=""; local lib="${BASH_SOURCE[0]%[/\\]*}/autopilot-denials.sh"
+  # shellcheck source=autopilot-denials.sh
+  [ -f "$lib" ] && { . "$lib" && denial_note "$root/.claude/autopilot" agent-guard "$2" run; } 2>/dev/null
+  printf '{"hookSpecificOutput":{"hookEventName":"PreToolUse","permissionDecision":"deny","permissionDecisionReason":"%s"}}\n' "$1$R"
   exit 0
 }
 
@@ -108,7 +111,7 @@ re='"model"[[:space:]]*:[[:space:]]*"([^"\\]{1,64})"'
 if [[ $input =~ $re ]]; then
   m="${BASH_REMATCH[1]}"; shopt -s nocasematch
   case "$m" in *fable*|*mythos*) shopt -u nocasematch
-    deny "Autopilot agent guard: model $m is not for a run's agents (SKILL.md section 3: never Fable or Mythos for subagents). Launch it with model haiku, sonnet or opus - the cheapest that copes." ;;
+    deny "Autopilot agent guard: model $m is not for a run's agents (SKILL.md section 3: never Fable or Mythos for subagents). Launch it with model haiku, sonnet or opus - the cheapest that copes." agent-model ;;
   esac
   shopt -u nocasematch
 fi
@@ -135,7 +138,7 @@ if [ -n "$aid" ] && [ "$capd" -gt 0 ] && [ -n "$subs" ]; then
   if [ -n "$dep" ]; then
     dep=$((10#$dep))
     if [ $((dep + 1)) -gt "$capd" ]; then
-      deny "Autopilot agent guard: you are an agent launched at depth $dep, so this agent would be level $((dep + 1)), past agent_depth=$capd in autopilot.conf. Do this step yourself, or finish and say in your answer what should be launched; the agent that launched you decides. Chains of agents launching agents are how a run burns its limits."
+      deny "Autopilot agent guard: you are an agent launched at depth $dep, so this agent would be level $((dep + 1)), past agent_depth=$capd in autopilot.conf. Do this step yourself, or finish and say in your answer what should be launched; the agent that launched you decides. Chains of agents launching agents are how a run burns its limits." agent-depth
     fi
   fi
 fi
@@ -150,7 +153,7 @@ if [ -d "$sd" ] && [ ! -L "$sd" ]; then
     if [ ! -L "$lock" ] && { printf '%s\n' "$now" > "$lock"; } 2>/dev/null; then held=1; break; fi
     tries=$((tries + 1))
     if [ $((tries % 20)) = 1 ]; then   # a lock older than 5 s is stale (its holder died): break it
-      lt=""; IFS= read -r -n 16 lt < "$lock" 2>/dev/null; lt="${lt//[!0-9]/}"
+      lt=""; IFS= read -r -n 16 lt 2>/dev/null < "$lock"; lt="${lt//[!0-9]/}"   # (the lock may vanish meanwhile)
       t="${EPOCHSECONDS:-}"; [ -n "$t" ] || t="$(date +%s)"
       if [ -n "$lt" ] && [ $((t - 10#$lt)) -gt 5 ]; then rm -f "$lock" 2>/dev/null; continue; fi
     fi
@@ -165,7 +168,7 @@ if [ -f "$sf" ] && [ ! -L "$sf" ]; then
     t=$((10#$t))
     case "$k" in
       L) [ $((now - t)) -le 60 ] && { rl=$((rl + 1)); rls="$rls $t"; } ;;
-      S) case "$a" in ''|*[!A-Za-z0-9_-]*) ;; *) starts="$starts$t:$a " ;; esac ;;
+      S) case "$a" in ''|*[!A-Za-z0-9_-]*) ;; *) starts="$starts$t:$a "; ends="${ends// $a / }" ;; esac ;;   # a resumed agent runs again
       E) ends="$ends$a " ;;
     esac
   done < "$sf"
@@ -190,7 +193,7 @@ fi
 inf=$((running + pend))
 if [ "$inf" -ge "$capn" ]; then
   unlock
-  deny "Autopilot agent guard: $inf agents of this session are already in flight (the cap is agents_inflight=$capn in autopilot.conf). Wait for one to finish - its notice arrives by itself - or do this step yourself, then launch. A runaway fan-out burns the usage limits; raise the cap only if the user asks."
+  deny "Autopilot agent guard: $inf agents of this session are already in flight (the cap is agents_inflight=$capn in autopilot.conf). Wait for one to finish - its notice arrives by itself - or do this step yourself, then launch. A runaway fan-out burns the usage limits; raise the cap only if the user asks." agents-inflight
 fi
 record "L $now"
 # Compaction, rarely: keep only what still counts (open starts of the last 6 hours, launches of the last minute)
