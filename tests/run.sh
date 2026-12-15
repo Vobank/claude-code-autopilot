@@ -86,6 +86,29 @@ ago() {
 # sedi <sed args...> <file>: sed -i for GNU and BSD sed (BSD takes the script as -i's backup suffix)
 sedi() { local f; for f; do :; done; sed "${@:1:$#-1}" "$f" > "$f.sedi.$$" && cat "$f.sedi.$$" > "$f"; rm -f "$f.sedi.$$"; }
 gitq() { git -C "$P" -c user.name=t -c user.email=t@t -c commit.gpgsign=false "$@" >/dev/null 2>&1; }
+# nopy_path: a PATH on which no python, python3 or py is found, while every other program still is. Linux and macOS keep
+# python3 in /usr/bin next to bash, grep, awk and dirname, so a folder that holds a Python stands in as a folder of
+# links to everything else in it (made once under $ROOT); dropping the folder hid bash itself. In Git Bash (ln -s
+# copies there) such a folder is dropped: Python lives in a folder of its own on Windows.
+nopy_path() {
+  local d s f out="" IFS=: win=0
+  local -a keep
+  case "$(uname -s 2>/dev/null)" in MINGW*|MSYS*|CYGWIN*) win=1 ;; esac
+  for d in $PATH; do
+    if [ -e "$d/python" ] || [ -e "$d/python.exe" ] || [ -e "$d/python3" ] || [ -e "$d/python3.exe" ] || [ -e "$d/py" ] || [ -e "$d/py.exe" ]; then
+      [ "$win" = 0 ] || continue
+      s="$ROOT/nopy/${d//[!A-Za-z0-9]/_}"
+      if [ ! -d "$s" ]; then
+        mkdir -p "$s"; keep=()
+        for f in "$d"/*; do case "${f##*/}" in python*|py|py.exe|'*') ;; *) keep+=("$f") ;; esac; done
+        [ "${#keep[@]}" = 0 ] || ln -s "${keep[@]}" "$s/" 2>/dev/null
+      fi
+      d="$s"
+    fi
+    out="${out:+$out:}$d"
+  done
+  printf '%s' "$out"
+}
 # mklink <target> <link>: a real symbolic link, or fail (then the test is skipped). On Windows, native links need
 # Developer Mode or admin (CI has them); otherwise Cygwin-style links, which bash itself treats as links.
 mklink() {
@@ -1067,8 +1090,10 @@ dexpect "settings with a BOM and CRLF line ends are read" 0 "block cap 1000"
 doc_case; printf 'five_hour_limit=85.5\nweekly_limit=abc\nnot a setting\nweekly_free_days=Sat Sun\nlang=xx\nidle_limit=6\nidle_limit=7\nfive_hour_lmit=50\n' > "$CFG/autopilot.conf"; doc
 dexpect "autopilot.conf: a non-number is a problem" 1 'line 2: weekly_limit="abc" is not a number, so the default (70) is used'
 case "$OUT" in *"line 1: five_hour_limit=85.5 is read as 85"*"line 3 is not key=value"*"line 4: weekly_free_days"*"line 5: lang=xx"*"line 7 sets idle_limit again"*'line 8: unknown key "five_hour_lmit"'*) ok "autopilot.conf: decimals, junk lines, bad days, unknown lang, duplicates and typos each named by line" ;; *) bad "conf diagnostics" "$OUT" ;; esac
-doc_case; printf 'five_hour_limit=$(touch %s/pwned)\n' "$C" > "$CFG/autopilot.conf"; doc
-[ ! -e "$C/pwned" ] && dexpect "autopilot.conf content is never executed" 1 "is not a number" || bad "doctor conf injection" "command ran"
+# (~ for the folder: an absolute temp path can hold digits before its first dot, e.g. macOS /var/folders/jn/h2s6tv791...,
+# and the doctor reads the digits of the integer part as the Stop hook does, so "is not a number" would depend on it)
+doc_case; printf 'five_hour_limit=$(touch ~/pwned)\n' > "$CFG/autopilot.conf"; doc
+[ ! -e "$H/pwned" ] && [ ! -e "$HOME/pwned" ] && dexpect "autopilot.conf content is never executed" 1 "is not a number" || bad "doctor conf injection" "command ran"
 # autopilot.conf numbers: the doctor reads them as the Stop hook does (digits of the integer part, leading zeros dropped)
 for cv in '70%:70' ' 70:' '70 # c:' '070:70' '7 0:70' '-5:5' '1e3:13' '85,5:85'; do
   doc_case; printf 'five_hour_limit=%s\n' "${cv%%:*}" > "$CFG/autopilot.conf"; doc
@@ -1079,8 +1104,7 @@ done
 doc_case; printf 'weekly_limit=\n' > "$CFG/autopilot.conf"; doc; dexpect "doctor conf: an empty number keeps the default (as the hook)" 1 'weekly_limit="" is not a number, so the default (70) is used'
 doc_case; printf 'daily_budget=7%%\n' > "$CFG/autopilot.conf"; doc; dexpect "doctor conf: daily_budget=7% is read as 7 (as the hook)" 0 "daily_budget=7% is read as 7"
 # Python missing: the doctor says what does not work
-doc_nopy() { local d out="" IFS=:; for d in $PATH; do [ -e "$d/python" ] || [ -e "$d/python.exe" ] || [ -e "$d/python3" ] || [ -e "$d/python3.exe" ] || [ -e "$d/py" ] || [ -e "$d/py.exe" ] || out="${out:+$out:}$d"; done; printf '%s' "$out"; }
-NOPYP="$(doc_nopy)"
+NOPYP="$(nopy_path)"
 if PATH="$NOPYP" python3 -c 1 >/dev/null 2>&1 || PATH="$NOPYP" python -c 1 >/dev/null 2>&1; then ok "doctor without Python (skipped: could not hide python)"
 else
   doc_case; OUT="$(PATH="$NOPYP" HOME="$H" CLAUDE_PROJECT_DIR="$P" CLAUDE_CONFIG_DIR="" CLAUDE_PLUGIN_ROOT="" "$SH" "$DOC" 2>>"$ERR")"; CODE=$?
@@ -1783,16 +1807,18 @@ else ok "ledger: (symbolic links unavailable here; link case skipped)"; fi
 # the review packet lists the changes
 if [ "$HASGIT" = 1 ]; then
   rep_case; mkdir -p "$H/.claude/autopilot-projects"; printf 'project=%s\n' "$A" > "$H/.claude/autopilot-projects/p$n"; printf 'tag=%s\nmode=branch\n' "$TAG" > "$A/run"
-  sed -i 's/^- \[x\] converts valid CSV$/- [x] converts valid CSV\n  check: true/' "$A/log.md"
+  sedi 's/^- \[x\] converts valid CSV$/&\
+  check: true/' "$A/log.md"
   (cd "$C" && HOME="$H" CLAUDE_PROJECT_DIR="$P" "$SH" "$VB" "$P" >/dev/null 2>&1)
-  sed -i 's/^  check: true$/  check: test 1 = 1/; s/^- \[x\] tests for the main journeys$/- [x] tests for all journeys/' "$A/log.md"
+  sedi 's/^  check: true$/  check: test 1 = 1/; s/^- \[x\] tests for the main journeys$/- [x] tests for all journeys/' "$A/log.md"
   (cd "$C" && HOME="$H" CLAUDE_PROJECT_DIR="$P" "$SH" "$VB" "$P" >/dev/null 2>&1); rep; rpt="$(cat "$A/report.md" 2>/dev/null)"
   grep -q '^## Bar changes during the run$' <<< "$rpt" && grep -q 'check changed: "converts valid CSV" (check: true -> test 1 = 1)' <<< "$rpt" \
     && grep -q 'reworded: "tests for the main journeys" -> "tests for all journeys"' <<< "$rpt" && ok "report: a 'Bar changes during the run' section lists old text and check" || bad "report bar changes" "$(grep -n -i 'bar\|ledger' <<< "$rpt" | head)"
   rep_case; rep; rpt="$(cat "$A/report.md" 2>/dev/null)"
   ! grep -q 'Bar changes during the run' <<< "$rpt" && ok "report: no section when the bar did not change" || bad "report no changes" ""
 fi
-vb_case; sed -i 's/^- \[ \] Not started$/- [ ] Not started [parked: D-4]\n  check: exit 9/' "$A/log.md"; vb "$P"
+vb_case; sedi 's/^- \[ \] Not started$/- [ ] Not started [parked: D-4]\
+  check: exit 9/' "$A/log.md"; vb "$P"
 case "$OUT" in *"Parked by a decision"*"- Not started — D-4"*) ok "verify: a [parked: D-n] criterion is shown as parked" ;; *) bad "verify parked" "$OUT" ;; esac
 grep -q '^parked=1$' "$A/bar-status" && ! grep -q 'exit 9' "$A/bar-status" && ok "verify: parked is counted, and its check is not run (not a failure)" || bad "verify parked count" "$(cat "$A/bar-status")"
 echo "Isolation (isolation=worktree: the run works in its own git worktree)"

@@ -462,14 +462,7 @@ fi
 
 # Python is a hidden requirement of the plugin-install chores: without it the status line is not registered (no limit data),
 # the block cap is not set. The start still runs, but says so plainly in a tell line.
-nopy_path() {   # PATH without any folder that holds python, python3 or py
-  local d out="" IFS=:
-  for d in $PATH; do
-    [ -e "$d/python" ] || [ -e "$d/python.exe" ] || [ -e "$d/python3" ] || [ -e "$d/python3.exe" ] || [ -e "$d/py" ] || [ -e "$d/py.exe" ] || out="${out:+$out:}$d"
-  done
-  printf '%s' "$out"
-}
-NOPY="$(nopy_path)"
+NOPY="$(nopy_path)"   # tests/run.sh: PATH with every Python hidden, every other program kept
 if PATH="$NOPY" python -c 1 >/dev/null 2>&1 || PATH="$NOPY" python3 -c 1 >/dev/null 2>&1; then ok "no-python start cases (skipped: could not hide python)"
 else
   scase; grepo; PLUG="$REPO"; PATH="$NOPY" st
