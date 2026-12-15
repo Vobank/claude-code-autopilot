@@ -251,6 +251,14 @@ timeline, the readiness curve, commits per slice with diff stats, the limit burn
 absolute paths, your user name, e-mail addresses and commit authors unless you pass `--include-paths`; commit
 subjects, relative file names and the project folder name stay, so read the page before you share it.
 
+**Loop detector.** The Stop hook sees only the ends of turns, so a loop inside one long turn (the same tool call with
+the same input, again and again) would go unnoticed. A PostToolUse hook (`scripts/autopilot-loop.sh`, builtins only)
+keeps hashes of the run's last 20 tool calls in `.claude/autopilot/.loop`, and the review packet says
+"Repeated tool calls: max K× (tool)". With `loop_nudge=on` the model is also told when it repeats a call 8 times in its
+last 20 (and once more, more firmly, at 16). Polling (`gh run view`, `gh pr checks`, `git status`, `tail`, a command
+with `sleep`, Monitor and background-task output) is not counted. The nudge is off by default: it is not yet measured
+in Arena.
+
 **Where `tools/` and `scripts/` are.** Paths like `tools/replay.py` or `scripts/autopilot-receipt.py` in this guide
 are relative to the plugin's folder. After `/plugin install` it is
 `~/.claude/plugins/cache/vobank/autopilot/<version>/` (or under `$CLAUDE_CONFIG_DIR`); find it with
@@ -385,6 +393,8 @@ taint=off
 denial_breaker=off
 # parallel lanes: how many helper agents may run at once on independent work (1-6; advice for the model; the 5-hour window can lower it)
 lanes=3
+# loop detector: on = tell the model when it repeats the same tool call (8 and 16 times in its last 20); off = record only (review packet)
+loop_nudge=off
 # record one line per stop in .claude/autopilot/flight.jsonl (for tools/replay.py); 0 disables
 flight_recorder=1
 # points of the WEEKLY limit autopilot may use per calendar day (local time; unused points carry over within the week); 0 = off (see "Personal limit policy")

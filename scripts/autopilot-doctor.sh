@@ -382,6 +382,11 @@ confcheck() {
       lanes)
         if [[ $v =~ $redigits ]] && [ "$((10#$v))" -ge 1 ] && [ "$((10#$v))" -le 6 ]; then :
         else warn "$lbl $lw $i: lanes=$v is not a number from 1 to 6, so 3 is used" "lanes=3 (the default) is how many helper agents autopilot may run at once (1-6; 1 = one at a time); it is advice for the model, the hook does not enforce it" ; fi ;;
+      loop_nudge)
+        lc="$(printf '%s' "$v" | tr 'A-Z' 'a-z')"
+        case "$lc" in on|off|1|0|yes|no|true|false|'') ;;
+          *) warn "$lbl $lw $i: loop_nudge=$v is neither on nor off, so off is used" "loop_nudge=on lets the loop detector tell the model when it repeats the same tool call (8 and 16 times in its last 20 calls); off (the default) only records it for the review packet" ;;
+        esac ;;
       flight_recorder)
         case "$v" in 0|1) ;;
           *) warn "$lbl $lw $i: flight_recorder=$v is neither 0 nor 1" "flight_recorder=1 (the default) records one line per stop in .claude/autopilot/flight.jsonl for tools/replay.py; 0 switches it off" ;;
@@ -392,7 +397,7 @@ confcheck() {
         elif [[ $n =~ $redigits ]] && [[ ${v#"$n"} =~ ^[.,][0-9]*$ ]]; then warn "$lbl $lw $i: daily_budget=$v is read as $((10#$n))" "write a whole number"
         else fail "$lbl $lw $i: daily_budget=\"$v\" is not a number, so the budget is off" "write the points of the weekly limit per day, e.g. daily_budget=7 (0 = off)"; fi ;;
       block_cap_set_by_autopilot) ;;
-      *) warn "$lbl $lw $i: unknown key \"$k\" is ignored (a typo?)" "known keys: five_hour_limit weekly_limit weekly_free_days idle_limit stale_minutes lang isolation flight_recorder daily_budget five_hour_action schedule taint lanes sign deliver denial_breaker" ;;
+      *) warn "$lbl $lw $i: unknown key \"$k\" is ignored (a typo?)" "known keys: five_hour_limit weekly_limit weekly_free_days idle_limit stale_minutes lang isolation flight_recorder daily_budget five_hour_action schedule taint lanes sign deliver denial_breaker loop_nudge" ;;
     esac
   done
   if [ -n "$sched" ]; then
@@ -419,7 +424,7 @@ confcat() {   # confcat [config folder, default $cfgdir] [autopilot.conf path, d
   local cd="${1:-$cfgdir}" ln k val h t sec=0 last="" ki=-1 ind=0 have=" " size=0 out="" cr=$'\r' bom=$'\xef\xbb\xbf' nl=$'\n'
   local f="${2:-$cd/autopilot.conf}" v="$cd/vobank.conf" limits=0 LC_ALL=C
   local up=ABCDEFGHIJKLMNOPQRSTUVWXYZ lo=abcdefghijklmnopqrstuvwxyz
-  local known=" five_hour_limit weekly_limit weekly_free_days idle_limit stale_minutes lang isolation flight_recorder daily_budget five_hour_action schedule taint lanes sign deliver "
+  local known=" five_hour_limit weekly_limit weekly_free_days idle_limit stale_minutes lang isolation flight_recorder daily_budget five_hour_action schedule taint lanes sign deliver loop_nudge "
   if [ -f "$f" ]; then
     while IFS= read -r ln || [ -n "$ln" ]; do
       [ "${3:-}" = only ] || printf '%s\n' "$ln"
@@ -999,7 +1004,7 @@ if [ "$family" = 1 ]; then
       case "$sec" in
         fresh-web) pfw="$pfw${pfw:+, }$k"; case " allow_private robots flag_injection browser searxng_url " in *" $k "*) fwweak="$fwweak${fwweak:+, }$k" ;; esac ;;
         arms) par="$par${par:+, }$k"; case "$armsafe" in *" $k "*) ;; *) armweak="$armweak${armweak:+, }$k" ;; esac ;;
-        autopilot) case " five_hour_limit weekly_limit weekly_free_days idle_limit stale_minutes lang isolation flight_recorder daily_budget five_hour_action schedule taint lanes sign deliver " in
+        autopilot) case " five_hour_limit weekly_limit weekly_free_days idle_limit stale_minutes lang isolation flight_recorder daily_budget five_hour_action schedule taint lanes sign deliver loop_nudge " in
             *" ${k//-/_} "*) ;; *) punk="$punk${punk:+, }$k" ;; esac ;;   # listed below from what autopilot actually takes
       esac
     done < "$vb"
@@ -1011,7 +1016,7 @@ if [ "$family" = 1 ]; then
     [ -z "$psecret" ] || warn "family profile has keys that look like secrets ($psecret): the products never take them" "fix: keep API keys and tokens in the environment, and delete them from $vb"
     [ -z "$fwweak" ] || warn "family profile sets fresh-web keys that can weaken safety: $fwweak" "check you want them: fresh-web takes them only from a file no other user can write (POSIX)"
     [ -z "$armweak" ] || warn "family profile sets arms keys that can weaken host safety: $armweak" "check you want them: arms takes them only from a file no other user can write (POSIX), and host control still needs Allow"
-    [ -z "$punk" ] || warn "family profile [autopilot] has unknown keys: $punk (a typo? autopilot ignores them)" "known keys: five_hour_limit weekly_limit weekly_free_days idle_limit stale_minutes lang isolation flight_recorder daily_budget five_hour_action schedule taint lanes sign deliver"
+    [ -z "$punk" ] || warn "family profile [autopilot] has unknown keys: $punk (a typo? autopilot ignores them)" "known keys: five_hour_limit weekly_limit weekly_free_days idle_limit stale_minutes lang isolation flight_recorder daily_budget five_hour_action schedule taint lanes sign deliver loop_nudge"
     pap=""; while IFS= read -r ln; do [ -n "$ln" ] && pap="$pap${pap:+, }${ln%%=*}"; done <<< "$pkeys"
     [ -z "$pap" ] || warn "family profile sets autopilot keys: $pap (autopilot.conf wins for every key it sets; on Linux/macOS only from a file no other user can write)" "check you want them: they can change limits and guards (see $cfgdir/autopilot.conf for what wins)"
     [ -z "$pother" ] || warn "family profile has sections no product reads: $pother" "fix: use [autopilot], [fresh-web], [arms]"
