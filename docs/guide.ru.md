@@ -399,6 +399,10 @@ taint=off
 denial_breaker=off
 # параллельные линии: сколько помощников могут работать одновременно над независимыми частями (1-6; совет модели; окно 5 часов может снизить)
 lanes=3
+# защита агентов: отказывать в запуске агента, пока столько агентов сессии уже работает; 0 = выкл (предохранитель, не ручка настройки)
+agents_inflight=12
+# защита агентов: насколько глубоко агенты могут запускать агентов (1 = запускает только основная сессия, 2 = основная -> агент -> агент); 0 = выкл
+agent_depth=2
 # детектор петель: on = говорить модели, что она повторяет тот же вызов инструмента (8 и 16 раз из последних 20); off = только запись (отчёт)
 loop_nudge=off
 # записывать одну строку на остановку в .claude/autopilot/flight.jsonl (для tools/replay.py); 0 отключает
@@ -748,7 +752,7 @@ run_recipe, ...) требует подтверждения, с пометкой 
    `.claude/settings.local.json` этого проекта.
 5. Удалите в `~/.claude` (это `$CLAUDE_CONFIG_DIR`, если он задан):
    - `hooks/autopilot-*`, `autopilot-usage`, `autopilot.conf`, `autopilot-remote.json`, `autopilot-remote/`
-   - `autopilot-taint/` (записи заражения); `autopilot-daybase`, `autopilot-lastseen`, `autopilot-other` (метки, которые
+   - `autopilot-taint/` (записи заражения); `autopilot-agents/` (записи запусков защиты агентов); `autopilot-daybase`, `autopilot-lastseen`, `autopilot-other` (метки, которые
      пишет Stop-хук)
    - `autopilot-present`, `autopilot-five-cap` и `autopilot-week-stop` (только если вы их создавали)
    - `autopilot/` (одобренные и ожидающие уроки); `autopilot-canary/` (запечатанные файлы канарейки ревьюера; обычно

@@ -34,7 +34,7 @@
      `.claude/settings.local.json` and delete the marker. Older versions set it globally: remove it from
      `~/.claude/settings.json` only if `~/.claude/autopilot.conf` contains `block_cap_set_by_autopilot=1`.
 4. Delete `~/.claude/hooks/autopilot-*`, `~/.claude/autopilot-usage`, `~/.claude/autopilot.conf`, `~/.claude/autopilot-remote.json` (the phone pairing token),
-   the folder `~/.claude/autopilot-remote/` (phone instruction inboxes and the pairing page), the folder `~/.claude/autopilot-taint/` (taint records),
+   the folder `~/.claude/autopilot-remote/` (phone instruction inboxes and the pairing page), the folder `~/.claude/autopilot-taint/` (taint records), the folder `~/.claude/autopilot-agents/` (the agent guard's launch records),
    the folder `~/.claude/autopilot-pending/` (sure-start records of explicit commands), the folder `~/.claude/autopilot-stopreq/` (the user's recorded switch-off requests),
    the folder `~/.claude/autopilot-pace-override/` (the user's recorded "use it all" for one window), the folder
    `~/.claude/autopilot-unlockreq/` (the user's recorded "yes-yes-yes" weekly unlocks),

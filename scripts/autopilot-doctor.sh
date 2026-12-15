@@ -435,8 +435,13 @@ confcheck() {
         hooknum "$v"
         if [ -z "$HN" ]; then fail "$lbl $lw $i: daily_budget=\"$v\" is not a number, so the budget is off" "write the points of the weekly limit per day, e.g. daily_budget=7 (0 = off)"
         elif [ "$HN" != "$v" ]; then warn "$lbl $lw $i: daily_budget=$v is read as $HN" "write a whole number"; fi ;;
+      agents_inflight|agent_depth)   # read by the agent guard (autopilot-agent-guard.sh) with the Stop hook's number rule
+        def=12; [ "$k" = agent_depth ] && def=2
+        hooknum "$v"
+        if [ -z "$HN" ]; then warn "$lbl $lw $i: $k=\"$v\" is not a number, so the default ($def) is used" "write a whole number, e.g. $k=$def (0 switches the cap off)"
+        elif [ "$HN" != "$v" ]; then warn "$lbl $lw $i: $k=$v is read as $HN$([ "$HN" = 0 ] && echo " (0 switches the cap off)")" "write a whole number"; fi ;;
       block_cap_set_by_autopilot) ;;
-      *) warn "$lbl $lw $i: unknown key \"$k\" is ignored (a typo?)" "known keys: five_hour_limit weekly_limit weekly_free_days idle_limit stale_minutes lang isolation flight_recorder daily_budget five_hour_action schedule taint lanes sign pace deliver denial_breaker loop_nudge" ;;
+      *) warn "$lbl $lw $i: unknown key \"$k\" is ignored (a typo?)" "known keys: five_hour_limit weekly_limit weekly_free_days idle_limit stale_minutes lang isolation flight_recorder daily_budget five_hour_action schedule taint lanes sign pace deliver denial_breaker loop_nudge agents_inflight agent_depth" ;;
     esac
   done
   if [ -n "$sched" ]; then

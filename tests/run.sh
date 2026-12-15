@@ -5726,6 +5726,8 @@ part installer && . "$REPO/tests/installer.sh"
 . "$REPO/tests/try.sh"
 # shellcheck source=tests/denials.sh
 . "$REPO/tests/denials.sh"
+# shellcheck source=tests/agent-guard.sh
+. "$REPO/tests/agent-guard.sh"
 # shellcheck source=tests/unlock.sh
 . "$REPO/tests/unlock.sh"
 
