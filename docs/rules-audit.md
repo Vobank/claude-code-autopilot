@@ -167,6 +167,23 @@ says "note" in its cell.
 | X4 | Worktree runs: the worktree and its branch stay; a finished record is moved to `worktree.done-*`, never deleted | stopping.md:68-74; start-manual.md:174,190 | `autopilot-worktree.sh` archives a finished record, never moves a live one | run.sh:1920,1943,2075 | gate |
 | X5 | Self-off (deadline, limits, spin): same summary plus the reason; `PushNotification` unless the panel sends it | SKILL.md:202; stopping.md:76-83 | SH writes the off-reason and keeps it until it arrives (`.offnote`) | run.sh:536-545 | advisory |
 
+## Status after the audit (15.12.2026)
+
+The audit's counts and verdicts below are as found. Gates built since, in the same set of changes:
+
+| Row | Gate | Where |
+|---|---|---|
+| S6 | `--unlocked` needs the user's own whole-message "yes-yes-yes", recorded by the prompt hook in `autopilot-unlockreq/<session>`; the Stop hook needs the run's record | `autopilot-start-intent.sh`, `autopilot-start.sh`, `autopilot-stop.sh`; tests/unlock.sh, tests/start.sh |
+| S7 | `--takeover` of a live session's run needs a message of the user's own after the question (`takeover.<session>.ask` / `.ok`) | same; tests/start.sh |
+| P2, P3 (in part) | the tripwire denies `gh pr merge`, `gh release` create/upload/edit/delete, `gh repo delete`/`archive` and package or image publishes while a run is on | `autopilot-flag-guard.sh` (`twpub`); tests/run.sh "tripwire" |
+| V14 | the tripwire denies `git add -A`/`.`/`:/` at the root and `git commit -a` | `autopilot-flag-guard.sh` (`twgit`); tests/run.sh |
+| T2 | the agent guard denies a run's agent with a Fable or Mythos model | `autopilot-agent-guard.sh`; tests/agent-guard.sh |
+| L9 (in part) | agents in flight and agent depth are capped (#45) | `autopilot-agent-guard.sh` |
+
+Still GAP: P3's deploy commands (`terraform apply`, `kubectl apply`, `vercel --prod`), P4 outside the listed roots, P5,
+S15, S16, R4, R5, V15, P6, P7, V11, G5. Like the rest of the flag guard these gates are tripwires against honest
+mistakes, not a sandbox (SECURITY.md).
+
 ## Counts
 
 99 rows: gate 46, gate untested 0, advisory 34, GAP 19. A `gate` that only writes a note (V3, V4, V6, V8, EV, R3's
@@ -175,12 +192,12 @@ evidence) detects but does not block; a model that hand-writes the log's receipt
 
 ## Gaps worth a gate
 
-Ranked by what a violation costs the user. Proposals only; none is implemented. All new denies should go through
+Ranked by what a violation costs the user. Written as proposals; the status below says which were built. All new denies should go through
 `autopilot-denials.sh` (so the denial breaker and the review packet count them), be probed by `autopilot-guard-probe.sh`,
 and ship with an arena run before they become a default (CLAUDE.md, research loop).
 
 1. **S6, S7: unlock and take-over on the model's word (runaway usage, a hijacked run).** Gate: SI already sees the user's
-   prompt, so it writes `autopilot-unlock/<session>` (kind `yes-yes-yes`, `at=`, 30 min, same shape as `autopilot-stopreq`)
+   prompt, so it writes `autopilot-unlockreq/<session>` (kind `yes-yes-yes`, `at=`, 30 min, same shape as `autopilot-stopreq`)
    when the whole message is the phrase (case, spaces, hyphens ignored, «да-да-да»), and the same for a "the other
    session is closed" confirmation (a distinct record). ST honours `--unlocked` / `--takeover` only with a fresh record
    of this session, else `REFUSED`. FG already denies the model writing records in that folder (L7). False positives:
