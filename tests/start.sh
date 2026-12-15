@@ -785,6 +785,7 @@ scase; grepo; mkdir -p "$P/sub"; printf 'x\n' > "$P/sub/a.txt"; printf 'sub/\n' 
 okif "project folder ignored by its enclosing repository: REFUSED, no branch, nothing written" '[ "$SCODE" = 2 ] && printf "%s" "$SOUT" | grep -q "^REFUSED:.*enclosing repository ignores" && printf "%s" "$SOUT" | grep -q "git init" && [ "$(g symbolic-ref --short HEAD)" = main ] && [ -z "$(g branch --list "autopilot/*")" ] && [ ! -e "$P/sub/.claude/autopilot/on" ]'
 # index.lock with a stale branch-mode run file, user on main (--takeover): still refused
 scase; grepo; mkdir -p "$A" "$CF/projects/x"; printf 'session=other-sess\nnonce=ownerown1234\n' > "$A/on"; : > "$CF/projects/x/other-sess.jsonl"
+mkdir -p "$CF/autopilot-unlockreq"; printf 'at=%s\n' "$NOW" > "$CF/autopilot-unlockreq/takeover.$SID.ask"; printf 'at=%s\n' "$NOW" > "$CF/autopilot-unlockreq/takeover.$SID.ok"   # the user said the other session is closed
 printf 'tag=autopilot-start-20200101-0101\nmode=branch\n' > "$A/run"; printf 'two\n' >> "$P/f.txt"; : > "$P/.git/index.lock"; st --takeover
 okif "--takeover from main with an index.lock and an old branch-mode run file: REFUSED up front" '[ "$SCODE" = 2 ] && printf "%s" "$SOUT" | grep -q "^REFUSED: git.s index is locked" && [ "$(g symbolic-ref --short HEAD)" = main ] && ! grep -qF ".claude/autopilot/" "$P/.git/info/exclude"'
 # the user's hooks do not run on the snapshot's checkout and commits
