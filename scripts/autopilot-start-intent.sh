@@ -114,6 +114,32 @@ p="${p//für/fuer}"; p="${p//Für/Fuer}"; p="${p//FÜR/FUER}"   # German "für" 
 p="${p//…/...}"; p="${p//«/\"}"; p="${p//»/\"}"; p="${p//“/\"}"; p="${p//”/\"}"; p="${p//„/\"}"
 p="${p//—/ - }"; p="${p//–/ - }"; p="${p//‑/-}"; p="${p//$'\xc2\xa0'/ }"
 [ -n "$p" ] || miss
+# The user's own weekly-limit unlock (SKILL.md section 2): the whole message is "yes-yes-yes" / «да-да-да» (case,
+# spaces, hyphens and end punctuation ignored). Recorded per session in <config>/autopilot-unlockreq/<session id>
+# (at=); autopilot-start.sh honours --unlocked only with a fresh record of its own session and turns it into the run's
+# record (run.<nonce>), which the Stop hook requires beside .claude/autopilot/unlocked (#47: the model's word alone
+# unlocked the week before). Only the prompt hook writes the folder; the flag guard denies commands that touch it.
+if [ -z "$notuser" ] && [ -n "$pwhole" ]; then
+  u="${p//[[:space:]-]/}"; u="${u%"${u##*[!.!]}"}"
+  re='^(((y|Y)(e|E)(s|S)){3}|((Д|д)(А|а)){3})$'
+  if [[ $u =~ $re ]]; then
+    ud="$cfg/autopilot-unlockreq"
+    if [ ! -L "$ud" ] && mkdir -p "$ud" 2>/dev/null; then
+      ut="$ud/.$sid.$$"; un="${EPOCHSECONDS:-}"; [ -n "$un" ] || un="$(date +%s)"
+      rm -f "$ut" 2>/dev/null
+      { printf 'session=%s\nat=%s\n' "$sid" "$un" > "$ut" && mv -f "$ut" "$ud/$sid"; } 2>/dev/null || rm -f "$ut" 2>/dev/null
+    fi
+  fi
+fi
+# The take-over question (autopilot-start.sh, another live session owns the run): it leaves takeover.<session>.ask in
+# the same folder; any later message of the user's own in this session is the reply, recorded as takeover.<session>.ok,
+# and only then does --takeover pass (#47: the model's word alone took another session's run over before).
+ud="$cfg/autopilot-unlockreq"
+if [ -z "$notuser" ] && [ ! -L "$ud" ] && [ -f "$ud/takeover.$sid.ask" ] && [ ! -L "$ud/takeover.$sid.ask" ]; then
+  ut="$ud/.t$sid.$$"; un="${EPOCHSECONDS:-}"; [ -n "$un" ] || un="$(date +%s)"
+  rm -f "$ut" 2>/dev/null
+  { printf 'session=%s\nat=%s\n' "$sid" "$un" > "$ut" && mv -f "$ut" "$ud/takeover.$sid.ok"; } 2>/dev/null || rm -f "$ut" 2>/dev/null
+fi
 
 hit=0; after=""   # after: the text right after the command (where a deadline may follow)
 # Off-words: the first argument switches autopilot off or asks about it. Whole words only ("end-to-end tests",
