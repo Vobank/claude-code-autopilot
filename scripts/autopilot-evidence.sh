@@ -231,7 +231,7 @@ while IFS= read -r -d '' st; do
         # shellcheck disable=SC2059
         [ "$ncnt" -le 80 ] && det="$(printf "$L_had" "$oa")"; sd="removed"
       else
-        [ "$st" != A ] && [ "$na" -lt "$oa" ] && { det="$L_asr $oa → $na"; sd="assertions $oa→$na"; }
+        [ "$st" != A ] && [ "$na" -lt "$oa" ] && { det="$L_asr $oa → $na"; sd="assertions ${oa}→${na}"; }
         [ "$ns" -gt "$os" ] && { det="${det:+$det, }$L_skip +$((ns - os))"; sd="${sd:+$sd, }skips +$((ns - os))"; }
         [ "$st" = A ] && [ -z "$det" ] && continue   # a new test file without skip markers is not tampering
       fi

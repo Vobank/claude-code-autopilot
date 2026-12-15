@@ -691,10 +691,10 @@ povr "pacing word: «Используй весь лимит»" 'Использу
 povr "pacing word: 'ok, use the full limit so we don't waste it'" "ok, use the full limit so we don't waste it" "window=five until=$F5 "
 povr "pacing word: 'max out the limit'" 'max out the limit' "window=five until=$F5 "
 for pq in 'не используй лимит до максимума' 'Хорошо, главное почини тесты, чтобы не терять время' 'используй лимит до максимума?' 'ok, use the full limit for the tests'; do
-  povr "pacing word: not the word: «$pq»" "$pq" ""
+  povr "pacing word: not the word: «${pq}»" "$pq" ""
 done
 for pq in 'use it all?' 'use it all and fix the tests' 'please check why use it all fails' 'выжми максимум из тестов' 'burn it all?!' 'stop pacing please'; do
-  povr "pacing word: not the whole message or a question: «$pq»" "$pq" ""
+  povr "pacing word: not the whole message or a question: «${pq}»" "$pq" ""
 done
 rm -f "$(OVR)"; IOUT="$(SRC_PROMPT 'use it all' | HOME="$H" CLAUDE_PROJECT_DIR="$P" "$SH" "$INTENT" 2>/dev/null)"
 [ ! -e "$(OVR)" ] && [ -z "$IOUT" ] && ok "pacing word: a scheduler fire (source) records nothing" || bad "pacing word source" "$IOUT"

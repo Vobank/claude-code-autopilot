@@ -222,7 +222,7 @@ cut_() {   # cut_ <s> <max bytes> -> R: s cut to at most max bytes, never inside
     [ "$c" -ge 192 ] && R="${R%?}"   # the lead byte of the character the cut went through
     break
   done
-  R="$R…"
+  R="${R}…"
 }
 item() {   # item <list line> -> R: the text without the indentation, list marker and checkbox
   R="${1#"${1%%[![:space:]]*}"}"; R="${R#[-*+] }"; R="${R#\[[xX ]\] }"; R="${R#\[[xX ]\]}"
