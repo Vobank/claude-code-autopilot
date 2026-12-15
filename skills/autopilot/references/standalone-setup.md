@@ -1364,7 +1364,8 @@ if [ "$pace" = on ] && [ "${SCH_NOPACE:-0}" = 0 ] && [ "$PO" != week ]; then   #
   # or on a free day (the weekly threshold's own exemption; an explicit week<=N rule beats the free days as there).
   if [ "$dbudc" -gt 0 ] || [ -n "$wson" ] || { [ -f "$unl" ] && [ ! -L "$unl" ]; }; then pwok=0
   elif [ -z "$SCH_W" ] && [ -n "${free// /}" ]; then
-    pwday=""; if printf '%(%u)T' 0 >/dev/null 2>&1; then printf -v pwday '%(%u)T' "$now"; else pwday="$(date +%u)"; fi
+    pwday=""   # the weekday of $now (bash 3.2 has no %()T: GNU date -d @N, else BSD date -r N)
+    if printf '%(%u)T' 0 >/dev/null 2>&1; then printf -v pwday '%(%u)T' "$now"; else pwday="$(date -d "@$now" +%u 2>/dev/null || date -r "$now" +%u 2>/dev/null)"; fi
     case "$free" in *" $pwday "*) pwok=0 ;; esac
   fi
 fi
