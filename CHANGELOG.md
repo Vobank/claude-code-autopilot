@@ -248,6 +248,9 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions follo
   enforced and the block cap is not raised (the README lists Python 3 as a requirement).
 - `autopilot-doctor.sh` checks for Python 3 (a problem when there is also no limit data) and reads the numbers in
   `autopilot.conf` exactly as the Stop hook does (`70%`, `070`, `7 0`, empty), reporting the value the hook will use.
+- docs: rules audit (`docs/rules-audit.md`, #47): every hard rule of the skill, references and agents, with the script
+  that enforces it, the test that proves it, and a verdict (gate, advisory, GAP); gate proposals for the gaps. No
+  behaviour change.
 
 ## [2.4.0] — 2026-12-15
 
