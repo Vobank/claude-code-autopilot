@@ -1619,7 +1619,7 @@ class DecisionDocs(unittest.TestCase):
         tpl = (REPO / "skills" / "autopilot" / "references" / "templates.md").read_text(encoding="utf-8")
         skill = (REPO / "skills" / "autopilot" / "SKILL.md").read_text(encoding="utf-8")
         log_tpl = tpl.split("## Autopilot log", 1)[1]
-        self.assertEqual([d["id"] for d in ar.parse_decisions(log_tpl)], ["D-4", "D-1", "D-3", "D-2"])
+        self.assertEqual([d["id"] for d in ar.parse_decisions(log_tpl)], ["D-5", "D-4", "D-1", "D-3", "D-2"])
         self.assertIn("Decisions from the phone", skill)   # the instruction the server sends points here
         self.assertIn("references/decisions.md", skill)    # ... and the skill sends the model on to the full procedure
         ref = (REPO / "skills" / "autopilot" / "references" / "decisions.md").read_text(encoding="utf-8")
