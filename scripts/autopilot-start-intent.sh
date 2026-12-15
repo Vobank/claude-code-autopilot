@@ -70,7 +70,7 @@ pu="$root/.claude/autopilot/paused-user"   # the user paused the answer with a b
 ownrun() {   # this session owns the run in this project (the flag's session=), or the flag has no owner yet
   local l own="" f="$root/.claude/autopilot/on"
   [ -f "$f" ] && [ ! -L "$f" ] || return 1
-  while IFS= read -r l || [ -n "$l" ]; do case "$l" in session=*) own="${l#session=}"; own="${own%$'\r'}"; break ;; esac; done < "$f"
+  while IFS= read -r l || [ -n "$l" ]; do l="${l#$'\xef\xbb\xbf'}"; case "$l" in session=*) own="${l#session=}"; own="${own%$'\r'}"; break ;; esac; done < "$f"   # a BOM as the Stop hook reads it: never an unowned flag
   [ -z "$own" ] || [ "$own" = "$sid" ]
 }
 lift() {   # any prompt but a pause or an explicit stop ends a pause: say so (builtin test; rm only when there is one)

@@ -228,8 +228,8 @@ if [ -n "$sched" ] && [ -f "$lib" ]; then
     while IFS= read -r ln || [ -n "$ln" ]; do
       case "$ln" in week_reset=*) twr="${ln#*=}"; twr="${twr%%.*}"; twr="${twr%"$cr"}" ;; five_reset=*) tfr="${ln#*=}"; tfr="${tfr%%.*}"; tfr="${tfr%"$cr"}" ;; esac
     done < "$u"
-    case "$twr" in ''|*[!0-9]*) twr=0 ;; esac
-    case "$tfr" in ''|*[!0-9]*) tfr=0 ;; esac
+    case "$twr" in ''|*[!0-9]*) twr=0 ;; *) twr=$((10#${twr:0:12})) ;; esac   # "0176..." by hand: decimal, never octal
+    case "$tfr" in ''|*[!0-9]*) tfr=0 ;; *) tfr=$((10#${tfr:0:12})) ;; esac
   fi
   sched_ctx "$cfgdir" "$tnow" "$tfr"
   sched_pick "$tnow" "$twr"

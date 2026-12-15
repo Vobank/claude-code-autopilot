@@ -224,9 +224,13 @@ ws_="weekstop="; cmd_s="${cmd//$ws_/}"   # weekstop=1x (the run's usage stop) is
 if [ "$ureq" != 1 ]; then
   case "$cmd_s" in *stop=1*)
     case "$cmd" in *.claude*|*autopilot*)
-      case "$cmd" in *">"*|*tee*|*set-content*|*add-content*|*out-file*|*new-item*|*cp\ *|*copy*|*mv\ *|*move*)
-        gdeny "Autopilot flag guard: stop=1 is the panel's and phone app's stop; you may not write it yourself. A run ends when the user switches it off. If you believe it should end, say so to the user and keep working." stop-write ;;
-      esac ;;
+      # the writers: redirections, tee, the cmdlets, cp/mv; also (issue #43) the aliases sc/ac/ni, set-item, dd, install
+      # and a script (python, node, perl, ruby, php: open(), WriteAllText, writeFile) that writes the same text
+      swre='(^|[^a-z0-9_.-])(sc|ac|ni|set-item|dd|install|python[0-9.]*|py|node|perl|ruby|php)($|[^a-z0-9_.-])|open\(|::(write|append)all|writefile|write_text'
+      case "$cmd" in *">"*|*tee*|*set-content*|*add-content*|*out-file*|*new-item*|*cp\ *|*copy*|*mv\ *|*move*) swre='' ;; esac
+      if [ -z "$swre" ] || [[ $lcmd =~ $swre ]]; then
+        gdeny "Autopilot flag guard: stop=1 is the panel's and phone app's stop; you may not write it yourself. A run ends when the user switches it off. If you believe it should end, say so to the user and keep working." stop-write
+      fi ;;
     esac ;;
   esac
 fi

@@ -201,20 +201,30 @@ if [ "$cmd" = gate ]; then
       done < "$cfgdir/autopilot-usage"
     fi
     if [ -f "$cfgdir/autopilot.conf" ] || [ -f "$cfgdir/vobank.conf" ]; then
+      # read as the Stop hook reads it (issue #43): the first line of a key wins, spaces around the key and "=" and a
+      # trailing comment or CR do not matter, "60.5" counts as 60, "6,7" lists days; a value that does not parse keeps the default
+      seen=" "
       while IFS= read -r ln || [ -n "$ln" ]; do
-        ln="${ln%"$cr"}"
-        case "$ln" in weekly_limit=*) wl="${ln#*=}" ;; weekly_free_days=*) wf="${ln#*=}" ;; esac
+        ln="${ln#$'\xef\xbb\xbf'}"; ln="${ln%%#*}"
+        case "$ln" in *=*) ;; *) continue ;; esac
+        k="${ln%%=*}"; k="${k//[[:space:]]/}"; v="${ln#*=}"
+        case "$k" in weekly_limit|weekly_free_days) ;; *) continue ;; esac
+        case "$seen" in *" $k "*) continue ;; esac
+        seen="$seen$k "
+        if [ "$k" = weekly_limit ]; then v="${v%%[.,]*}"; v="${v//[!0-9]/}"; [ -n "$v" ] && wl="$v"
+        else v="${v//,/ }"; v="${v//[[:space:]]/ }"; case "$v" in *[!0-9\ ]*) ;; *) wf="$v" ;; esac; fi
       done < <(confcat)
     fi
   fi
-  num() { case "$1" in ''|*[!0-9]*) return 1 ;; esac; N=$((10#${1:0:12})); }
+  # A number as written by the status line ("26.9": the whole part counts) or by hand ("08": decimal, never octal).
+  num() { local v="${1%%[.,]*}"; v="${v//[[:space:]]/}"; case "$v" in ''|*[!0-9]*) return 1 ;; esac; N=$((10#${v:0:12})); }
   if num "$fp"; then
     fpn="$N"; live=1; if num "$fr" && [ "$N" -le "$now" ] && [ "$N" -gt 0 ]; then live=0; fi
     [ "$live" = 0 ] || [ "$fpn" -le 50 ] || gno "5-hour usage is $fpn% (canary rounds run only at 50% or less)"
   fi
   if num "$wp"; then
     wpn="$N"; live=1; if num "$wr" && [ "$N" -le "$now" ] && [ "$N" -gt 0 ]; then live=0; fi
-    num "$wl" || wl=70; [ "$wl" -gt 0 ] || wl=70
+    if num "$wl"; then wl="$N"; else wl=70; fi; [ "$wl" -gt 0 ] || wl=70
     today="$(date +%u)"; free=0
     for dd in $wf; do [ "$dd" = "$today" ] && free=1; done
     if [ "$live" = 1 ] && [ "$free" = 0 ] && [ "$wpn" -ge "$((wl - 10))" ]; then gno "weekly usage is $wpn% of a $wl% limit: the budget is nearly spent"; fi

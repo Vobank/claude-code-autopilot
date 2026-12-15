@@ -121,6 +121,16 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions follo
 
 ### Fixed
 
+- Bugs found by the Ralph-loop bug-catalogue audit (#43): the canary gate read the 5-hour share only as a whole number,
+  so the `five_pct=60.5` the status line writes skipped its 50% rule (a canary round ran anyway), ignored
+  `weekly_limit = 60` with spaces, a CR or a comment (the default 70 applied), and `weekly_limit=08` ended the gate on
+  an octal error; it now reads the conf and the usage file as the Stop hook does. Leading-zero resets in the usage file
+  (`five_reset=0176…`) no longer end the status line and `autopilot-schedule.sh --show` on an octal error, nor does
+  `rev=08` in the bar ledger stop `autopilot-verify-bar.sh` from rewriting it. The prompt hook and the StopFailure hook
+  strip a BOM from the flag as the Stop hook does (the prompt hook took a BOM'd flag as unowned, so another session's
+  "turn off autopilot" counted as the owner's exact stop). The flag guard also denies `stop=1` written into the state
+  folder through the PowerShell aliases `sc`/`ac`/`ni`, `Set-Item`, `[IO.File]::WriteAllText`, `dd`, `install` or a
+  script (`python`, `node`, `perl`, `ruby`, `php`), not only through `>`, `tee`, `cp`, `mv` and the cmdlets.
 - The Stop hook counted a run whose work happens in lanes as spinning: lanes commit on `lane/*` and `wt/*` branches in
   worktrees of their own, and the hook looked only at the project's checkout, so "log entry + lane commit" read as "log
   entry alone" and the run was told to stop idling. A change of those branches now counts as a change of the project
@@ -262,6 +272,12 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions follo
 
 ### Changed
 
+- Tests: `tests/ralph-audit.sh` turns the Ralph-loop bug catalogue of neighbouring loop tools into regression tests of
+  autopilot's scripts (#43): 08/09 in every state file, the conf and the clock (08:09 local), writer/reader round trips
+  (usage file, a BOM+CRLF flag), whitespace/CR/BOM in conf lines, the stop staying off after a limit or deadline
+  switch-off (Stop, SessionStart, watchdog, loop detector, status line, prompt hook), no `set -e`, `bash "…"` for every
+  hook command, `stop=1` writers, fake hook text inside model output and other input fields, checks that fail closed
+  when `cd` fails (verify-bar, receipt gate), and the spin counter across `stop_hook_active` true/false/missing.
 - CI runs the Windows test suite in two parallel jobs: whole, it took about 54 of the job's 60 minutes. `TEST_PART=b
   bash tests/run.sh` runs only the slow files (start, signing, PR delivery, installer), `TEST_PART=a` everything else,
   unset the whole suite as before. Checks in the suite keep the two parts equal to the whole: every test file is
