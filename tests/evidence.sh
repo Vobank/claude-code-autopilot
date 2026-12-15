@@ -12,7 +12,7 @@ if ! git --version >/dev/null 2>&1; then ok "evidence tests skipped (no git)"; e
 evg() { git -C "$P" -c user.name=t -c user.email=t@t -c commit.gpgsign=false -c tag.gpgsign=false "$@" >/dev/null 2>&1; }
 evrun() { EVOUT="$(CLAUDE_PROJECT_DIR="" "$SH" "$EV" "$@" "$P" 2>"$C/ev-err")"; EVRC=$?; }
 evhas() {   # evhas <name> <fragment>: the last output contains it
-  case "$EVOUT" in *"$2"*) ok "evidence: $1" ;; *) bad "evidence: $1" "lacks «$2»: $EVOUT" ;; esac
+  case "$EVOUT" in *"$2"*) ok "evidence: $1" ;; *) bad "evidence: $1" "lacks «$2» (rc=$EVRC, stderr: $(head -c 2000 "$C/ev-err" 2>/dev/null)): $EVOUT" ;; esac
 }
 evnot() {   # evnot <name> <fragment>: the last output does not contain it
   case "$EVOUT" in *"$2"*) bad "evidence: $1" "has «$2»: $EVOUT" ;; *) ok "evidence: $1" ;; esac
