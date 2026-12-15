@@ -49,11 +49,13 @@ grep -q 'moved 0 done item(s) and 5 old run line(s)' <<< "$OUT" && grep -qx -- '
 
 # "Not verified yet" / "Не проверено" stay word for word (a section the script does not know is never touched)
 for hd in "Not verified yet" "Не проверено"; do
-  ltcase; txt="$(cat "$L")"; txt="${txt/\# Decisions to review/\# $hd
+  # (split and joined, not ${txt/…/…}: bash 3.2 keeps the backslash of \# in a replacement)
+  ltcase; txt="$(cat "$L")"; dh='# Decisions to review'
+  txt="${txt%%"$dh"*}# $hd
 - Windows path not run — no Windows box here — run tests/run.sh there
   more: the second line of that item
 
-\# Decisions to review}"; printf '%s\n' "$txt" > "$L"
+$dh${txt#*"$dh"}"; printf '%s\n' "$txt" > "$L"
   ltrun "$P"
   { [ "$CODE" = 0 ] && grep -qxF "# $hd" "$L" && grep -qxF -- '- Windows path not run — no Windows box here — run tests/run.sh there' "$L" \
     && grep -qxF '  more: the second line of that item' "$L" && ! grep -q 'Windows path' "$A"; } \

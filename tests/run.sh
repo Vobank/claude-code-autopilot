@@ -4872,7 +4872,7 @@ echo
 echo "Limit schedule (schedule= lines, fake clock)"
 # Fake clock: AUTOPILOT_TEST_NOW (epoch) in UTC. 2026-11-23 18:00 UTC; usage files carry the fake time.
 export TZ=UTC
-T0="$(date -u -d '2026-11-23 18:00' +%s 2>/dev/null || date -u -j -f '%Y-%m-%d %H:%M' '2026-11-23 18:00' +%s)"
+T0="$(date -u -d '2026-11-23 18:00' +%s 2>/dev/null || date -u -j -f '%Y-%m-%d %H:%M:%S' '2026-11-23 18:00:00' +%s)"
 # sched_case <seconds after 18:00> <five%> <five resets in s> <week%> <week resets in s> <conf text>
 sched_case() {
   new_case; export AUTOPILOT_TEST=1 AUTOPILOT_TEST_NOW=$((T0 + $1))
@@ -5046,7 +5046,7 @@ echo "Personal limit policy (daily_budget, present/away/alone/five-last/five-res
 # Ported from a hand-written v1 hook's policy tests: the same scenarios against the plugin hook with the policy below.
 export TZ=UTC AUTOPILOT_TEST=1
 POLICY='pace=off\ndaily_budget=7\nschedule= 02:00-06:30 alone five<=90\nschedule= 02:00-07:10 alone five-resets-by 07:10 five<=90\nschedule= five-last 30m five<=90\nschedule= five-last 60m alone five<=75\nschedule= present five<=70\nschedule= five<=60\n'
-ep() { date -u -d "$1" +%s 2>/dev/null || date -u -j -f '%Y-%m-%d %H:%M' "$1" +%s; }
+ep() { date -u -d "$1" +%s 2>/dev/null || date -u -j -f '%Y-%m-%d %H:%M:%S' "$1:00" +%s; }   # BSD -j -f fills fields it is not given (the seconds) from the current time
 PC="" # the config dir of the current scenario
 pfresh() {   # a project with autopilot on (owner session pa1), the policy conf, the user nearby until far in the future
   new_case; printf 'session=pa1\n' > "$A/on"; SID=pa1; ACTIVE=false; PC="$H/.claude"
