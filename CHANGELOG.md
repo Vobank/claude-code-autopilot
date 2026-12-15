@@ -101,6 +101,11 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions follo
 
 ### Fixed
 
+- The Stop hook counted a run whose work happens in lanes as spinning: lanes commit on `lane/*` and `wt/*` branches in
+  worktrees of their own, and the hook looked only at the project's checkout, so "log entry + lane commit" read as "log
+  entry alone" and the run was told to stop idling. A change of those branches now counts as a change of the project
+  (one `git for-each-ref` per stop); a log entry alone still does not.
+
 - The pacing word was heard only as an exact short phrase, and the length check counted bytes, so a Cyrillic
   sentence of 82 letters was "too long". A short lead-in ("ok,", «хорошо, главное») and a purpose clause (", so we
   don't waste it", «, чтобы не терять время») around it are now accepted, with phrasings like «используй лимит до
