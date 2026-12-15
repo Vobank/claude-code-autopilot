@@ -5697,6 +5697,8 @@ unset AUTOPILOT_TEST_NOW AUTOPILOT_TEST TZ
 . "$REPO/tests/try.sh"
 # shellcheck source=tests/denials.sh
 . "$REPO/tests/denials.sh"
+# shellcheck source=tests/agent-guard.sh
+. "$REPO/tests/agent-guard.sh"
 
 # shellcheck source=tests/guard-probe.sh
 . "$REPO/tests/guard-probe.sh"

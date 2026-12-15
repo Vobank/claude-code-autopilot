@@ -27,7 +27,9 @@ Human-readable reset time: `date -d @N '+%d.%m %H:%M'` (macOS: `date -r N '+%d.%
 
 `lanes=` (1–6, default 3) in `autopilot.conf` (or the profile's `[autopilot]` section) caps how many helper agents run
 at once (advice, the hook does not enforce it); the start script prints the value in effect as `lanes: N`, and
-`references/parallel.md` lowers it with the 5-hour window: above 50% used at most 2, above 70% one.
+`references/parallel.md` lowers it with the 5-hour window: above 50% used at most 2, above 70% one. What the hook does
+enforce is a tripwire far above it: the agent guard's `agents_inflight=` (default 12) and `agent_depth=` (default 2);
+0 switches one off. A deny from it says wait or do the step yourself; raise a cap only if the user asks.
 
 `denial_breaker=on` in `autopilot.conf` (default off; not measured in Arena) arms the denial breaker: autopilot's own
 guards (flag guard, task gate) count every deny, and from the 3rd denial in a row for the same reason (within 10
