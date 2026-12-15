@@ -6028,18 +6028,23 @@ case "$(grun Bash 'rm -rf .')" in *"by name"*) ;; *) o="$o [rm]" ;; esac
 # publishing past the local repository (rules audit #47): PR merges, releases, package and image uploads
 o="$(gall deny Bash 'gh pr merge 12 --squash --delete-branch' 'gh -R o/r pr merge 3' 'gh release create v1.0.0 dist/*' 'gh release upload v1 a.zip' 'gh repo delete o/r --yes' \
   'npm publish' 'npm publish --access public' 'pnpm publish -r' 'yarn npm publish' 'cargo publish' 'twine upload dist/*' 'python -m build && twine upload -r pypi dist/*' \
-  'gem push x.gem' 'docker push ghcr.io/o/i:1' 'docker image push o/i' 'dotnet nuget push p.nupkg' 'uv publish' 'poetry publish --build' 'cd web && npx vsce publish' 'npx -y @vscode/vsce@3 publish')$(gall deny PowerShell 'gh pr merge 5 --merge' 'npm.exe publish')"
+  'gem push x.gem' 'docker push ghcr.io/o/i:1' 'docker image push o/i' 'dotnet nuget push p.nupkg' 'uv publish' 'poetry publish --build' 'cd web && npx vsce publish' 'npx -y @vscode/vsce@3 publish' \
+  'npm --prefix web publish' 'npm -w web publish' 'pnpm --filter web publish' 'pnpm -r publish' 'python -m twine upload dist/*' 'docker buildx build --push -t x .' 'docker compose push')$(gall deny PowerShell 'gh pr merge 5 --merge' 'npm.exe publish' 'npm.cmd publish')"
 [ -z "$o" ] && ok "tripwire: gh pr merge, gh release create/upload, gh repo delete and package or image publishes are denied while a run is on" || bad "tripwire publish deny" "allowed:$o"
 o="$(gall allow Bash 'gh pr view 12' 'gh pr create --draft --title x --body y' 'gh release view v1' 'gh pr list' 'npm publish --dry-run' 'cargo publish --dry-run' \
   'npm install' 'npm run build' 'docker build -t x .' 'docker pull o/i' 'uv run pytest' 'git commit -m \"docs: how to npm publish and gh pr merge\"' 'echo gh pr merge later' \
-  'cat > notes.md <<EOF\ngh release create v2\nEOF' 'gh repo view' 'poetry build' 'dotnet nuget list source' 'npx vsce package' 'npx eslint .')"
+  'cat > notes.md <<EOF\ngh release create v2\nEOF' 'gh repo view' 'poetry build' 'dotnet nuget list source' 'npx vsce package' 'npx eslint .' \
+  'npm run publish' 'npm -w web run publish' 'npm view publish' 'npm install publish-tool' 'python -m pytest')"
 [ -z "$o" ] && ok "tripwire: reads, builds, a --dry-run, a draft PR and text that only names a publish (echo, a commit message, a heredoc) are allowed" || bad "tripwire publish allow" "denied:$o"
 # sweeping stages (rules audit #47): the skill says commit only your files, by name
 o="$(gall deny Bash 'git add -A' 'git add --all' 'git add .' 'git add :/' 'git commit -am fix' 'git commit -a -m x' 'git commit --all -m x' 'git -C sub add -A' 'git add -A && git commit -m wip')"
 [ -z "$o" ] && ok "tripwire: git add -A / --all / . / :/ and git commit -a are denied while a run is on" || bad "tripwire add deny" "allowed:$o"
-o="$(gall allow Bash 'git add src/a.py tests/t.py' 'git add -u' 'git add -p src' 'git add -n .' 'git commit -m x' 'git commit -F msg.txt' 'git add docs' \
+o="$(gall allow Bash 'git add src/a.py tests/t.py' 'git add -u' 'git add -u .' 'git add -p src' 'git add -n .' 'git add -A -n' 'git add -A docs/' 'git commit -m x' 'git commit -F msg.txt' 'git add docs' \
+  'git commit -S3aa5c34 -m x' 'git commit -uall -m x' \
   'git commit -m \"docs: never git add -A\"' 'git commit -m \"fix: add -A guard\" src/x.sh')"
 [ -z "$o" ] && ok "tripwire: staging by name, -u, -p, a dry run and commit -m/-F (even naming add -A in the message) are allowed" || bad "tripwire add allow" "denied:$o"
+o="$(GCWD="$gpm/sub" gall allow Bash 'git add .' 'git add -A .')$(GCWD="$gpm/sub" gall deny Bash 'git add :/')"
+[ -z "$o" ] && ok "tripwire: git add . / -A . from a sub-folder stages that folder only (allowed); :/ is still the whole tree" || bad "tripwire add sub-folder" "wrong:$o"
 case "$(grun Bash 'git add -A')" in *"by name"*) ok "tripwire: the sweeping-add deny says to stage by name" ;; *) bad "tripwire add reason" "$(grun Bash 'git add -A')" ;; esac
 case "$(grun Bash 'gh pr merge 1')" in *"Waiting for you"*) ok "tripwire: the publish deny says it is the user's step (Waiting for you)" ;; *) bad "tripwire publish reason" "$(grun Bash 'gh pr merge 1')" ;; esac
 rm -f "$gp/.claude/autopilot/on"

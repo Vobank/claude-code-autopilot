@@ -163,7 +163,7 @@ if [[ $lcmd =~ $re ]] && [[ $lcmd =~ $t ]]; then tw=1; else
   re='(^|[^a-z0-9_.-])(rm|ri|remove-item|del|erase|rd|rmdir)([^a-z0-9_-]|$)'; t='[[:space:]]-[a-z-]*r'
   [[ $lcmd =~ $re ]] && [[ $lcmd =~ $t ]] && tw=1
 fi
-re='(^|[^a-z0-9_.-])(gh|npx|pnpx|bunx|npm|pnpm|yarn|cargo|poetry|flit|uv|vsce|twine|gem|docker|podman|dotnet)([^a-z0-9_-]|$)'
+re='(^|[^a-z0-9_.-])(gh|npx|pnpx|bunx|bun|python|python3|py|npm|pnpm|yarn|cargo|poetry|flit|uv|vsce|twine|gem|docker|podman|dotnet)([^a-z0-9_-]|$)'
 t='(merge|release|repo|publish|upload|push)'
 [ "$tw" = 1 ] || { [[ $lcmd =~ $re ]] && [[ $lcmd =~ $t ]] && tw=1; }
 case "$lcmd" in *autopilot-stopreq*|*autopilot-pace-override*) recm=1 ;; esac
@@ -372,7 +372,7 @@ psv='^\$[A-Za-z_][A-Za-z0-9_:]*([-+*/]?=)?(.*)$'; pseq='^[-+*/]?=$'   # a PowerS
 cdre='(^|[[:space:]])(cd|chdir|pushd|popd|sl|set-location|push-location|pop-location)([[:space:]]|$)'
 resub="\\\$\\(\\([^()]*\\)\\)|\\\$\\([^()]*\\)|[!@+*?]\\([^()]*\\)"   # $(( )), $( ), extglob !( ) @( ) +( ) *( ) ?( )
 rebt="${bt}[^${bt}]*$bt"; renet='::([A-Za-z]+)\('; sep='[|&;()]'; brc='[{}]'; dl='$_'
-twre='(^|[^A-Za-z0-9_.-])(git|rm|ri|remove-item|del|erase|rd|rmdir|gh|npx|pnpx|bunx|npm|pnpm|yarn|cargo|poetry|flit|uv|vsce|twine|gem|docker|podman|dotnet)([^A-Za-z0-9_-]|$)'
+twre='(^|[^A-Za-z0-9_.-])(git|rm|ri|remove-item|del|erase|rd|rmdir|gh|npx|pnpx|bunx|bun|python|python3|py|npm|pnpm|yarn|cargo|poetry|flit|uv|vsce|twine|gem|docker|podman|dotnet)([^A-Za-z0-9_-]|$)'
 recpart() {   # recpart <mode>: the record folders in this simple command (W, RT), see the note at recword
   local w x s vb="" mut=0 i
   local -a rw=()
@@ -448,30 +448,51 @@ twdel() {   # twdel <word>: removing it recursively takes the root (or above), t
   i=0; while [ "$i" -lt "$rn" ]; do [[ ${NC[i]} == "${RC[i]}" ]] || return 1; i=$((i + 1)); done
   return 0
 }
-twpub() {   # twpub: W[j] is gh or a package tool; its first two words that are not options decide
-  local k=$((j + 1)) a w1="" w2="" v="$v"
-  case "$v" in npx|pnpx|bunx)   # npx vsce publish: the tool is the first word that is not an option
-    while [ "$k" -lt "$n" ]; do unq "${W[k]}"; k=$((k + 1)); case "$U" in -*) ;; *) v="${U##*/}"; v="${v%%@*}"; break ;; esac; done ;;   # @scope/tool@1 is tool
+twpub() {   # twpub: W[j] is gh, a package tool or a Python running one; which words decide depends on the tool
+  local k=$((j + 1)) a w1="" w2="" v="${v%.cmd}" pubw=0 pushw=0 pw=""
+  v="${v%.ps1}"
+  case "$v" in
+    npx|pnpx|bunx)   # npx vsce publish: the tool is the first word that is not an option (@scope/tool@1 is tool)
+      while [ "$k" -lt "$n" ]; do unq "${W[k]}"; k=$((k + 1)); case "$U" in -*) ;; *) v="${U##*/}"; v="${v%%@*}"; break ;; esac; done ;;
+    python|python3|py)   # python -m twine upload
+      unq "${W[k]:-}"; [ "$U" = -m ] || return 0
+      unq "${W[k+1]:-}"; [ "$U" = twine ] || return 0
+      v=twine; k=$((k + 2)) ;;
   esac
   while [ "$k" -lt "$n" ]; do
     unq "${W[k]}"; a="$U"; k=$((k + 1))
     case "$a" in
-      --dry-run|-n) [ "$v" = gh ] || return 0 ;;
-      -R|--repo|-C|--cwd|--manifest-path|--registry|-r|--repository|--repository-url|-H|--host|--context) k=$((k + 1)) ;;
-      -*) ;;
-      *) if [ -z "$w1" ]; then w1="$a"; elif [ -z "$w2" ]; then w2="$a"; fi ;;
+      --dry-run) return 0 ;;
+      --push|--push=true) pushw=1 ;;
+      -n) [ "$v" = gh ] || return 0 ;;
+      -*) case "$v:$a" in   # options that take a value, where the value could be read as the verb
+            gh:-R|gh:--repo|cargo:--manifest-path|cargo:--registry|twine:-r|twine:--repository|twine:--repository-url) k=$((k + 1)) ;;
+          esac ;;
+      *) if [ -z "$w1" ]; then w1="$a"; elif [ -z "$w2" ]; then w2="$a"; fi
+         if [ "$a" = publish ]; then   # npm -w web run publish runs a script; view/info read about the package
+           case "$pw" in run|run-script|exec|x|dlx|view|info|show|install|i|add|why|help|docs) ;; *) pubw=1 ;; esac
+         fi
+         [ "$a" = push ] && pushw=1; pw="$a" ;;
     esac
   done
-  case "$v:$w1:$w2" in
-    gh:pr:merge|gh:release:create|gh:release:upload|gh:release:edit|gh:release:delete|gh:repo:delete|gh:repo:archive) ;;
-    npm:publish:*|pnpm:publish:*|yarn:publish:*|yarn:npm:publish|poetry:publish:*|flit:publish:*|uv:publish:*|vsce:publish:*) ;;
-    cargo:publish:*|twine:upload:*|gem:push:*|docker:push:*|podman:push:*|docker:image:push|dotnet:nuget:push) ;;
-    *) return 0 ;;
+  case "$v" in
+    # npm -w web publish, pnpm --filter web publish, pnpm -r publish: an option's value can come before the verb, so
+    # "publish" anywhere counts, unless the first word runs or reads something (npm run publish runs a script)
+    npm|pnpm|yarn|poetry|flit|uv|vsce|bun)
+      case "$w1" in run|run-script|exec|x|dlx|install|i|add|ci|view|info|show|search|ls|list|docs|pack|why|help) return 0 ;; esac
+      [ "$pubw" = 1 ] || return 0 ;;
+    docker|podman)   # docker push, docker image push, docker compose push, docker buildx build --push
+      [ "$pushw" = 1 ] || return 0 ;;
+    *) case "$v:$w1:$w2" in
+         gh:pr:merge|gh:release:create|gh:release:upload|gh:release:edit|gh:release:delete|gh:repo:delete|gh:repo:archive) ;;
+         cargo:publish:*|twine:upload:*|gem:push:*|dotnet:nuget:push) ;;
+         *) return 0 ;;
+       esac ;;
   esac
   gdeny "$twpubm" tripwire-publish
 }
 twgit() {   # twgit: W[j] is git
-  local k sub="" a force=0 dry=0 stg=0 wt=0 pos=0 whole=0 eo=0 i
+  local k sub="" a force=0 dry=0 stg=0 wt=0 pos=0 whole=0 eo=0 i all=0 upd=0
   k=$((j + 1))
   while [ "$k" -lt "$n" ]; do   # global options, then the subcommand
     unq "${W[k]}"; k=$((k + 1))
@@ -487,7 +508,9 @@ twgit() {   # twgit: W[j] is git
         push:--force|push:--force=*|push:--force-with-lease|push:--force-with-lease=*|push:--force-if-includes|push:--mirror|push:--delete|clean:--force) force=1; continue ;;
         push:-o|push:--push-option|push:--repo|push:--receive-pack|push:--exec|clean:--exclude|checkout:--orphan|checkout:-b|restore:--source) k=$((k + 1)); continue ;;
         reset:--hard) gdeny "$twgitm" tripwire-git ;;
-        add:--all|add:-A|commit:--all) gdeny "$twaddm" tripwire-add ;;   # sweeping stages (rules audit #47)
+        add:--all|add:-A) all=1; continue ;;   # sweeping only without a pathspec (rules audit #47)
+        commit:--all) gdeny "$twaddm" tripwire-add ;;
+        add:--update|add:-u) upd=1; continue ;;
         add:--dry-run|add:-n) return 0 ;;
         commit:-m|commit:-F|commit:-c|commit:-C|commit:--file|commit:--author|commit:--date|commit:--fixup|commit:--squash|commit:--cleanup|commit:-t|commit:--template|commit:--trailer) k=$((k + 1)); continue ;;
         restore:--staged) stg=1; continue ;;
@@ -500,8 +523,9 @@ twgit() {   # twgit: W[j] is git
               clean) [ "${a:i:1}" = n ] && dry=1; [ "${a:i:1}" = f ] && force=1; [ "${a:i:1}" = e ] && [ "$i" = $(( ${#a} - 1 )) ] && k=$((k + 1)) ;;
               restore) [ "${a:i:1}" = S ] && stg=1; [ "${a:i:1}" = W ] && wt=1; [ "${a:i:1}" = s ] && [ "$i" = $(( ${#a} - 1 )) ] && k=$((k + 1)) ;;
               checkout) case "${a:i:1}" in b|B) [ "$i" = $(( ${#a} - 1 )) ] && k=$((k + 1)) ;; esac ;;
-              add) [ "${a:i:1}" = A ] && gdeny "$twaddm" tripwire-add; [ "${a:i:1}" = n ] && return 0 ;;
-              commit) case "${a:i:1}" in a) gdeny "$twaddm" tripwire-add ;; m|F|c|C|t) [ "$i" = $(( ${#a} - 1 )) ] && k=$((k + 1)); break ;; esac ;;
+              add) case "${a:i:1}" in A) all=1 ;; u) upd=1 ;; n) return 0 ;; esac ;;
+              # -S<keyid>, -u<mode>: the rest of the cluster is the value; -m/-F/-c/-C/-t at the end take the next word
+              commit) case "${a:i:1}" in a) gdeny "$twaddm" tripwire-add ;; S|u) break ;; m|F|c|C|t) [ "$i" = $(( ${#a} - 1 )) ] && k=$((k + 1)); break ;; esac ;;
             esac
             i=$((i + 1))
           done
@@ -509,12 +533,16 @@ twgit() {   # twgit: W[j] is git
       esac
     fi
     case "$sub" in push) case "$a" in +*) force=1 ;; esac ;; esac
-    pos=1; twtree "$a" && whole=1
+    pos=1
+    if [ "$sub" = add ]; then   # git add . is the whole tree only at the root (from a sub-folder it is that folder)
+      case "$a" in :/|:/.|:/'*'|':(top)'|':(top).'|':(top)*') whole=1 ;; *) twroot "$a" && whole=1 ;; esac
+    else twtree "$a" && whole=1; fi
   done
   case "$sub" in
     push) [ "$dry" = 1 ] && return 0; [ "$force" = 1 ] && gdeny "$twforce" tripwire-push; gdeny "$twpush" tripwire-push ;;
     checkout) [ "$whole" = 1 ] && gdeny "$twgitm" tripwire-git ;;
-    add) [ "$whole" = 1 ] && gdeny "$twaddm" tripwire-add ;;   # git add . (or :/, *) at the root: the whole tree
+    add) { [ "$all" = 1 ] && [ "$pos" = 0 ]; } && gdeny "$twaddm" tripwire-add   # -A with no pathspec, or . / :/ / *
+         [ "$whole" = 1 ] && [ "$upd" = 0 ] && gdeny "$twaddm" tripwire-add ;;   # at the root (-u: tracked files only)
     restore) [ "$whole" = 1 ] && { [ "$stg" = 0 ] || [ "$wt" = 1 ]; } && gdeny "$twgitm" tripwire-git ;;
     clean) [ "$force" = 1 ] && [ "$dry" = 0 ] && { [ "$pos" = 0 ] || [ "$whole" = 1 ]; } && gdeny "$twgitm" tripwire-git ;;
   esac
@@ -671,7 +699,7 @@ check() {   # check <text> <mode: b bash, p PowerShell, c cmd> <depth>: every si
     if [ "$tw" = 1 ]; then   # the tripwire (issue #32)
       case "$v" in
         git) twgit ;;
-        gh|npx|pnpx|bunx|npm|pnpm|yarn|cargo|poetry|flit|uv|vsce|twine|gem|docker|podman|dotnet) twpub ;;
+        gh|npx|pnpx|bunx|npm|npm.cmd|pnpm|pnpm.cmd|yarn|yarn.cmd|bun|cargo|poetry|flit|uv|vsce|twine|gem|docker|podman|dotnet|python|python3|py) twpub ;;
         rm) [ "$2" = c ] || twrm "$ps" ;;
         ri|remove-item|del|erase|rd|rmdir) [ "$2" = p ] && twrm 1 ;;
       esac
