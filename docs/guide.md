@@ -394,6 +394,10 @@ taint=off
 denial_breaker=off
 # parallel lanes: how many helper agents may run at once on independent work (1-6; advice for the model; the 5-hour window can lower it)
 lanes=3
+# agent guard: deny an agent launch while this many agents of the session are in flight; 0 = off (a tripwire, not a tuning knob)
+agents_inflight=12
+# agent guard: how deep agents may launch agents (1 = only the main session launches, 2 = main -> agent -> agent); 0 = off
+agent_depth=2
 # loop detector: on = tell the model when it repeats the same tool call (8 and 16 times in its last 20); off = record only (review packet)
 loop_nudge=off
 # record one line per stop in .claude/autopilot/flight.jsonl (for tools/replay.py); 0 disables
@@ -762,7 +766,7 @@ Say `remove autopilot completely` (the steps live in
    project's `.claude/settings.local.json`.
 5. Delete under `~/.claude` (that is `$CLAUDE_CONFIG_DIR` when it is set):
    - `hooks/autopilot-*`, `autopilot-usage`, `autopilot.conf`, `autopilot-remote.json`, `autopilot-remote/`
-   - `autopilot-taint/` (taint records); `autopilot-daybase`, `autopilot-lastseen`, `autopilot-other` (markers the Stop
+   - `autopilot-taint/` (taint records); `autopilot-agents/` (the agent guard's launch records); `autopilot-daybase`, `autopilot-lastseen`, `autopilot-other` (markers the Stop
      hook writes)
    - `autopilot-present`, `autopilot-five-cap` and `autopilot-week-stop` (only if you made them)
    - `autopilot/` (approved and pending lessons); `autopilot-canary/` (sealed reviewer-canary files; normally removed

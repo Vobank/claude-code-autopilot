@@ -19,7 +19,13 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions follo
   prose only, and such a commit takes the user's untracked or unrelated work into the run's branch. Staging by name
   or by folder (`git add -A docs/`, `git add .` from a sub-folder), `-u`, `-p` and `-n` pass.
 
-
+- Agent guard (`scripts/autopilot-agent-guard.sh`, #45; PreToolUse on Agent/Task, SubagentStart, SubagentStop): while a
+  run is on, a launch is denied when the session already has `agents_inflight` agents in flight (default 12) or when an
+  agent at `agent_depth` would launch another (default 2: main → agent → agent; depth from Claude Code's
+  `subagents/agent-<id>.meta.json`, else only the in-flight cap); 0 switches a cap off. A tripwire against runaway
+  fan-out with generous defaults, not measured in Arena; it fails open. Records in `<config>/autopilot-agents/`. It
+  also denies a run's agent launched with a Fable or Mythos model (SKILL.md section 3; rules audit #47). Its denies
+  count toward the denial breaker like the flag guard's.
 - New, not yet measured in Arena (#44, #53): `autopilot-receipt.py failfirst` runs a new test on a temporary detached
   checkout of the base (expects a failure), then on the current tree (expects a pass) and records a `failfirst` receipt
   (timeout, 1 MB output cap, worktree removed on error; "does not fail first" is a note, not a block); the quality gates
@@ -115,6 +121,10 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions follo
 
 ### Fixed
 
+- The Stop hook counted a run whose work happens in lanes as spinning: lanes commit on `lane/*` and `wt/*` branches in
+  worktrees of their own, and the hook looked only at the project's checkout, so "log entry + lane commit" read as "log
+  entry alone" and the run was told to stop idling. A change of those branches now counts as a change of the project
+  (one `git for-each-ref` per stop); a log entry alone still does not.
 - The weekly-limit unlock now needs the user's own "yes-yes-yes" / «да-да-да». Before, `autopilot-start.sh --unlocked`
   and the file `.claude/autopilot/unlocked` worked on the model's own reading of a reply, or on no reply at all (rules
   audit, #47). The prompt hook records the user's whole-message reply in `~/.claude/autopilot-unlockreq/<session>`;
