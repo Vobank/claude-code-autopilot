@@ -430,6 +430,8 @@ twdel() {   # twdel <word>: removing it recursively takes the root (or above), t
   local t="${1//"$B"/$sl}" i
   t="${t//"$bs"/$sl}"
   case "$t" in '~'|'~/'|'~/*'|'$HOME'|'$HOME/'|'$HOME/*'|'${HOME}'|'${HOME}/'|'${HOME}/*'|'$env:USERPROFILE'|'$env:USERPROFILE/'|'$env:USERPROFILE/*'|'$env:HOME'|'$env:HOME/'|'$env:HOME/*') return 0 ;; esac
+  # a drive root (C:\, D:/*) is one whatever drive the project is on (twroot below only sees the project's own drive)
+  case "$t" in [A-Za-z]:/|[A-Za-z]:/'*'|[A-Za-z]:/'.*') return 0 ;; esac
   twroot "$t" && return 0
   case "$t" in *'$'*|'~'*|*"$bt"*) return 1 ;; esac
   npath "$t"; if [ "$na" = 0 ]; then [ -n "$cwd" ] || return 1; npath "$cwd/$t"; fi
