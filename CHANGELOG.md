@@ -72,6 +72,15 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions follo
   and nothing is blocked. The ledger starts again with each run's start tag (#31).
 - The installers (`install.sh`, `install.ps1`) offer `wake`, the sixth plugin of the family, in the full list (not in the
   Recommended preset), with its description and `/wake:setup` hint in all four languages.
+- Denial counter and breaker (#55, after Anthropic's auto mode, which stops after 3 denials in a row or 20 in all):
+  every deny of autopilot's own guards (the flag guard, the task gate) is counted in `.claude/autopilot/.denials`
+  (`scripts/autopilot-denials.sh`, sourced on the deny path only, so allowed calls cost nothing more); the review
+  packet shows "Guard denials: N (by guard)" and flight lines carry `denials`. With `denial_breaker=on` in
+  `autopilot.conf`, from the 3rd denial in a row for the same reason (within 10 minutes) or the 20th of a run, the deny
+  reason adds one sentence: stop retrying variants, park the item under Stuck and move on; the Stop hook reminds once.
+  A deny never becomes an allow; a run or task start resets the count. Behaviour change not measured in Arena; off by
+  default (counting and reporting are always on). `/autopilot:doctor` knows the key.
+- A small hidden gift. Ask Claude Code for pull requests and see what happens.
 - `sign=auto|always|never` in autopilot.conf (default `auto`): a commit-signing key that asks for a passphrase, a
   touch or an approval no longer stalls a run at its first commit. The start (and `/autopilot:doctor`) tries one
   signature in a temporary repository with stdin closed and a 10-second limit (`scripts/autopilot-sign.sh`); when the
@@ -105,7 +114,38 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions follo
   `<config>/autopilot-pace-override/<session id>` with that window's reset (the flag guard denies commands that touch
   it; a week override lifts both windows; it ends with its window). The pause names the word, the start says once that
   pacing is on, and `/autopilot:doctor` shows the pacing level per window, a pacing pause and a lifted window.
-
+- Watchdog for a dead or silent run (#48). When a run's session dies without a word (the computer restarts, the
+  terminal is closed), its flag stays on and, until now, nothing told the user: hours later a new session in the same
+  project still found autopilot "on". `scripts/autopilot-watchdog.sh <project>` says `off`, `alive`, `silent` (quiet,
+  but in a wait the run recorded: the 5-hour-limit pause, or a task waiting for its user) or `dead`, with the owner
+  session, the age of its last activity and the way back: `claude --resume <id>` in the project folder to continue it,
+  or `/autopilot:stop` to end it. It uses the rule the stop skill, the doctor and the start already apply
+  (`stale_minutes`, default 30) and never deletes, resumes or stops anything. Shown where the user looks: the status
+  line of any other session in the project ("⚠ autopilot: left on", cached for a minute), `/autopilot:status`, the
+  doctor's orphaned-flag fix, the phone server's new `watch` field, the flag guard's denial in another session, and the
+  start (taking over a dead run is now said, and a refusal names the resume command). Reporting only: nothing a live
+  run is told or allowed changes, so it is on by default.
+- Review packet: a "Processes still running" section (#57). `scripts/autopilot-procs.sh` records at every start the
+  run's start time and the Claude Code process it runs under (`.claude/autopilot/procs`), and at the end lists the
+  processes the run started through a tool's shell that are still alive (dev servers, watchers, test runners): PID,
+  start time, the command line masked and cut, and a command that stops only that PID while its start time matches.
+  List only: nothing is ever stopped, and never by name. "None" when nothing is left, "Not checked" when it cannot
+  tell. Linux, macOS (`ps`) and Windows Git Bash (PowerShell CIM, bounded by a timeout); detached processes are
+  found on Linux only. Reporting only, so on by default; not measured in Arena (it changes no run behaviour).
+- Guard probe (#42): `scripts/autopilot-guard-probe.sh` fires every PreToolUse guard (flag guard, taint guard, task
+  gate) once with a known-bad input, in a temporary home and project with fake state (nothing is executed), and checks
+  that it stops it; it also checks their registration in `hooks/hooks.json` (and, when a probe fails, the bash on PATH). The start runs it
+  before every start of a plugin install and refuses, with the reason and the fix, while a guard cannot run, crashes,
+  prints invalid JSON or lets its probe through; `/autopilot:doctor` and the self-test report the same. On by default:
+  it changes the start only when a guard is broken (about 0.3 s per start on Windows Git Bash). Not measured in Arena.
+- In-turn loop detector (#56): a PostToolUse hook for every tool (`scripts/autopilot-loop.sh`, bash builtins only)
+  keeps hashes of the run's last 20 tool calls in `.claude/autopilot/.loop` (reset at every start) and counts repeats
+  of the same call with the same input, which the Stop hook cannot see inside one long turn. The review packet shows
+  "Repeated tool calls: max K× (tool)", the loops (8+ identical calls in 20) and the notes sent. With the new key
+  `loop_nudge=on` the model is told at 8 identical calls to step back (re-read the error, change the approach or park
+  the item), and once more at 16. Polling (`gh run view`, `gh pr checks`, `git status`, `tail`, `sleep`, Monitor,
+  background-task output, MCP `wait`/`status` tools) is exempt. The nudge is not measured in Arena; off by default.
+  Cost on Windows Git Bash: about 2 ms over bash start-up without a run, 10-20 ms with one.
 ### Fixed
 
 - The pacing word was heard only as an exact short phrase, and the length check counted bytes, so a Cyrillic
@@ -241,6 +281,7 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions follo
   UTF-8 and no signatures, whatever the repository's config; no count cap. A snapshot of another run is named as
   such, without advice to publish it. The doctor reads `deliver=` as delivery does and its ok line no longer
   promises a pull request. The push sends the exact commit that was checked.
+
 - Stopping processes by name could kill the user's other programs: in the Arena an autopilot reviewer cleaned up with
   `taskkill /IM python.exe` and killed every Python process on the machine. While autopilot is on, the PreToolUse guard
   now denies kills by image name or pattern (`taskkill /IM`, `pkill`, `killall`, `Stop-Process -Name` or from
@@ -291,12 +332,24 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions follo
 - Headless runs (`claude -p`, the Agent SDK) no longer end early while a background agent runs: the Stop hook blocks
   such a stop (collect the agent in the foreground, counted toward the spin limit) instead of letting it through (#24).
 
+- Flag guard (found by the new fuzz tests, `tests/guard-probe.sh`): a PowerShell assignment in front of the removal
+  (`$null = Remove-Item .claude\autopilot\on`, `$r=ri ...`) and quoted parts glued into one word (`.clau""de`) hid a
+  literal removal of the flag; both are denied now. Removals inside `$( )`, backticks and `eval` stay allowed, as
+  documented (indirect forms).
+
 ### Changed
 
 - `autopilot-start.sh` without a working Python 3 still starts but now says plainly that the subscription limits are not
   enforced and the block cap is not raised (the README lists Python 3 as a requirement).
 - `autopilot-doctor.sh` checks for Python 3 (a problem when there is also no limit data) and reads the numbers in
   `autopilot.conf` exactly as the Stop hook does (`70%`, `070`, `7 0`, empty), reporting the value the hook will use.
+- The flag guard fails closed (#42): `hooks/hooks.json` sets `"onFailure": "block"` on it (documented for Claude Code
+  2.1.295+), so a flag guard that cannot start, crashes, times out or prints invalid JSON blocks the Bash or PowerShell
+  call instead of letting it through. The taint guard and the task gate keep the default: their matchers cover Write,
+  Edit or every tool in every session, autopilot or not, so a broken bash would block all work; the start's probe
+  covers them instead. The flag guard now also denies when the command of a call sits past the first 8 KB
+  of the hook input (it could not be read). The price: without a working bash, Bash and PowerShell calls are blocked
+  until bash is fixed (bash is already required). Not measured in Arena; on by default.
 - The marketplace installs fresh-web 0.1.2 (same code as 0.1.1, whose release did not publish; 0.1.2 also ships the
   MCPB bundle for Claude Desktop).
 - Start: a project that is the home directory, a filesystem root or a parent of the home directory is refused with

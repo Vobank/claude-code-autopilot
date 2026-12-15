@@ -14,7 +14,8 @@
 #         --unlocked the user just answered "yes-yes-yes" to the weekly-limit question: creates .claude/autopilot/unlocked
 #         --takeover the user confirmed that the other session owning the flag is closed
 #         A weekly stop ("until 14% of the limit") is no argument: it is read from the prompt hook's record of the session.
-# Steps:  1 foreign state (links, git-tracked files in .claude/autopilot)  2 another live session  3 limits
+# Steps:  0 guards: each PreToolUse guard stops a known-bad probe (autopilot-guard-probe.sh; plugin installs only)
+#         1 foreign state (links, git-tracked files in .claude/autopilot)  2 another live session  3 limits
 #         (autopilot-schedule.sh --show + the usage file)  4 git: repository, .gitignore, snapshot commit, exclude entry,
 #         branch autopilot/<ts> + tag autopilot-start-<ts> + .claude/autopilot/run (isolation=branch), or
 #         autopilot-worktree.sh (isolation=worktree)  5 plugin-install chores: status-line script and settings, block cap
@@ -98,7 +99,7 @@ confcat() {   # confcat [config folder, default $cfgdir] [autopilot.conf path, d
   local cd="${1:-$cfgdir}" ln k val h t sec=0 last="" ki=-1 ind=0 have=" " size=0 out="" cr=$'\r' bom=$'\xef\xbb\xbf' nl=$'\n'
   local f="${2:-$cd/autopilot.conf}" v="$cd/vobank.conf" limits=0 LC_ALL=C
   local up=ABCDEFGHIJKLMNOPQRSTUVWXYZ lo=abcdefghijklmnopqrstuvwxyz
-  local known=" five_hour_limit weekly_limit weekly_free_days idle_limit stale_minutes lang isolation flight_recorder daily_budget five_hour_action schedule taint lanes sign pace deliver "
+  local known=" five_hour_limit weekly_limit weekly_free_days idle_limit stale_minutes lang isolation flight_recorder daily_budget five_hour_action schedule taint lanes sign pace deliver loop_nudge "
   if [ -f "$f" ]; then
     while IFS= read -r ln || [ -n "$ln" ]; do
       [ "${3:-}" = only ] || printf '%s\n' "$ln"
@@ -165,7 +166,7 @@ confcat() {   # confcat [config folder, default $cfgdir] [autopilot.conf path, d
 d="$root/.claude/autopilot"; flag="$d/on"; log="$d/log.md"; runf="$d/run"
 
 # ---- settings: <config>/autopilot.conf, first occurrence of a key wins (same parsing as the Stop hook) ----
-stale=30; isolation=branch; free_days="7"; lanes=3; signset=auto; paceset=on; seen=" "
+stale=30; isolation=branch; free_days="7"; lanes=3; signset=auto; paceset=on; loopn=off; seen=" "
 conf="$cfg/autopilot.conf"; lim5=70; limw=70
 if [ -f "$conf" ] || [ -f "$cfg/vobank.conf" ]; then
   while IFS= read -r ln || [ -n "$ln" ]; do
@@ -186,6 +187,7 @@ if [ -f "$conf" ] || [ -f "$cfg/vobank.conf" ]; then
       sign)             sv="$(printf '%s' "${raw//[[:space:]]/}" | tr 'A-Z' 'a-z')"   # auto|always|never; else auto
                         case "$sv" in auto|always|never) signset="$sv" ;; esac ;;
       pace)             case "${raw//[[:space:]]/}" in [Oo][Ff][Ff]|0) paceset=off ;; esac ;;   # else on (as the Stop hook)
+      loop_nudge)       case "${raw//[[:space:]]/}" in [Oo][Nn]|1|[Yy][Ee][Ss]|[Tt][Rr][Uu][Ee]) loopn=on ;; esac ;;   # the loop detector's notes (autopilot-loop.sh)
       *) continue ;;
     esac
     seen="$seen$k "
@@ -197,6 +199,23 @@ digits "$stale"; stale="${R:-30}"
 # write them would run without them and refuse the next start in this project, so it refuses now, before any change.
 if ! { mkdir -p "$cfg" 2>/dev/null && [ -d "$cfg" ] && [ -w "$cfg" ]; }; then   # a linked config folder (dotfiles) is fine
   refuse "the config folder '$cfg' cannot be written" "Autopilot keeps its run records in $cfg, and that folder cannot be written (not a folder, or no permission; CLAUDE_CONFIG_DIR sets it). Fix it, then say \"enable autopilot\" again."
+fi
+
+# ---- 0. guards (issue #42): every PreToolUse guard of the plugin must stop a known-bad probe ----
+# A plugin install only (hooks/hooks.json above this folder; a standalone install has no guards). A guard that cannot
+# run, crashes, prints no valid decision or lets its probe through would leave the run unguarded: Claude Code lets a
+# call through when its hook fails. So the start refuses, before it changes anything. The probe works in a temporary
+# folder (a fake flag there) and executes nothing; about 0.3 s on Windows.
+if [ -f "$here/../hooks/hooks.json" ]; then
+  if [ -f "$here/autopilot-guard-probe.sh" ]; then
+    gp="$("${BASH:-bash}" "$here/autopilot-guard-probe.sh" "$here/.." 2>&1)"; gprc=$?
+  else gp="guard probe FAIL: guard probe: $here/autopilot-guard-probe.sh is missing -- fix: update or reinstall the plugin (claude plugin update autopilot@vobank) and restart Claude Code"; gprc=1; fi
+  if [ "$gprc" != 0 ]; then
+    gl=""; while IFS= read -r ln; do case "$ln" in "guard probe FAIL: "*) gl="${ln#guard probe FAIL: }"; break ;; esac; done <<< "$gp"
+    [ -n "$gl" ] || gl="guard probe: it failed without a reason (exit $gprc) -- fix: run /autopilot:doctor"
+    gwhy="${gl%% -- fix: *}"; gfix="${gl#* -- fix: }"
+    refuse "a guard failed its probe: $gwhy" "Autopilot did not start: a safety guard does not work ($gwhy), and a run without it would go unguarded. Fix: $gfix. Then say \"enable autopilot\" again (/autopilot:doctor checks every guard)."
+  fi
 fi
 
 # ---- 1. foreign state: never read it, never continue from it ----
@@ -412,8 +431,13 @@ if [ -f "$flag" ]; then
     if [ "$stale" = 0 ]; then
       refuse "another session owns the run here and stale_minutes=0 never takes a run over" "Another session is running autopilot in this project (stale_minutes=0 in autopilot.conf: never taken over). Stop it there, or delete .claude/autopilot/on if that session is gone, then say \"enable autopilot\" again."
     fi
+    resume=""; [ -n "$osid" ] && resume=" To continue it in its own session instead: claude --resume $osid (run in $root)."
     if [ "$alive" = 1 ] && [ "$takeover" = 0 ]; then
-      refuse "another session is running autopilot in this project" "Another session is running autopilot here (its files are not touched). If that session is closed (crashed, terminal closed), tell me and I will take the run over; otherwise stop it there first."
+      refuse "another session is running autopilot in this project" "Another session is running autopilot here (its files are not touched). If that session is closed (crashed, terminal closed), tell me and I will take the run over; otherwise stop it there first.$resume"
+    fi
+    # Taken over: say so, never silently (the other session wrote nothing for over stale_minutes: crashed, closed, rebooted)
+    if [ "$alive" = 0 ] && [ -n "$osid" ]; then
+      tell "the run of session $osid had been silent for over $stale min (crashed, closed or the computer restarted); this session takes it over."
     fi
     [ "$omode" = task ] && tell "the old task of the other session is left behind (its files stay); a project run starts"
   elif [ "$omode" = task ]; then
@@ -447,7 +471,7 @@ if ! known_project; then
   for f in "$d"/* "$d"/.[!.]* "$d"/..?*; do
     { [ -e "$f" ] || [ -L "$f" ]; } || continue
     [ -L "$f" ] || case "${f##*/}" in
-      .startlock|task.md|task-*|.task-*|.stamp|.idle|.progress|.paused|.pace|..pace.*|api-error|.api-error.*|.anchored|.anchored.*|.churn|.bgwait|.flight|stop|paused-user|flight.jsonl|flight.*.jsonl|.offnote*|.claim.lock|.on.*) continue ;;
+      .startlock|task.md|task-*|.task-*|.stamp|.idle|.progress|.paused|.pace|..pace.*|api-error|.api-error.*|.anchored|.anchored.*|.churn|.bgwait|.flight|.loop|stop|paused-user|flight.jsonl|flight.*.jsonl|.offnote*|.claim.lock|.on.*|.denials|.denials-trip|.denials-told) continue ;;
       on) [ -n "$ownflag" ] && continue ;;
     esac
     [ "${f##*/}" = .startlock ] && continue
@@ -1103,6 +1127,10 @@ if [ -n "$pr" ] && [ -f "$pr/scripts/autopilot-statusline.sh" ]; then
   if ! cmp -s "$pr/scripts/autopilot-statusline.sh" "$cfg/hooks/autopilot-statusline.sh" 2>/dev/null; then
     cp -f "$pr/scripts/autopilot-statusline.sh" "$cfg/hooks/autopilot-statusline.sh" 2>/dev/null || tell "could not copy autopilot-statusline.sh to $cfg/hooks/"
   fi
+  # the watchdog beside it: the status line marks another session's run whose session is gone (reporting only)
+  if [ -f "$pr/scripts/autopilot-watchdog.sh" ] && ! cmp -s "$pr/scripts/autopilot-watchdog.sh" "$cfg/hooks/autopilot-watchdog.sh" 2>/dev/null; then
+    cp -f "$pr/scripts/autopilot-watchdog.sh" "$cfg/hooks/autopilot-watchdog.sh" 2>/dev/null || :
+  fi
   # The same probe list and check as the doctor and the installer: python3, python, py (run as "py -3": the Windows
   # launcher needs -3 to pick Python 3). A Windows Store stub fails when run, and a Python 2 fails the version test.
   PY=""; PYA=""
@@ -1144,7 +1172,10 @@ fi
 [ "$cap_set" = 1 ] && tell "this first run may end after about 8 rounds (the block cap takes effect in new sessions); resume with claude --continue"
 
 # ---- 6. the flag, LAST ----
-for f in .stamp .idle .progress .paused .pace .bgwait .anchored api-error stop; do rm -f "$d/$f"; done
+# the guards' denial counter and the breaker's marks (scripts/autopilot-denials.sh) count per run
+for f in .stamp .idle .progress .paused .pace .bgwait .anchored api-error stop .denials .denials-trip .denials-told; do rm -f "$d/$f"; done
+# The loop detector's ring (autopilot-loop.sh, PostToolUse): every start begins it afresh, with loop_nudge= of now
+rm -f "$d/.loop"; printf 'loop1 %s 0 - 0 0\n' "$loopn" > "$d/.loop" 2>/dev/null
 [ "$unlocked" = 1 ] && { rm -f "$d/unlocked"; : > "$d/unlocked"; } || rm -f "$d/unlocked"
 flag6="${nonce: -6}"
 rm -f "$flag"
@@ -1197,6 +1228,9 @@ if [ ! -L "$runs" ] && mkdir -p "$runs" 2>/dev/null; then
   rm -f "$runs/$nonce"; printf 'project=%s\n' "$d" > "$runs/$nonce" 2>/dev/null
   chmod 600 "$runs/$nonce" 2>/dev/null
 fi
+# The run's start and the Claude Code process it runs under, for the review packet's "Processes still running" (list
+# only, issue #57): .claude/autopilot/procs. Best effort, a second at most; a failure changes nothing here.
+[ -f "$here/autopilot-procs.sh" ] && "${BASH:-bash}" "$here/autopilot-procs.sh" record "$root" "$tag" >/dev/null 2>&1
 tmpf="$d/.start-on.$$"
 { [ -z "$sid" ] || printf 'session=%s\n' "$sid"; printf 'nonce=%s\n' "$nonce"; [ -z "$until_" ] || printf 'until=%s\n' "$until_"; [ -z "$wstop" ] || printf 'weekstop=%s\n' "$wstop"; [ -z "$wsreset" ] || printf 'weekstopreset=%s\n' "$wsreset"; } > "$tmpf" \
   && mv -f "$tmpf" "$flag" || { rm -f "$tmpf"; die "cannot write the flag in '$d'"; }

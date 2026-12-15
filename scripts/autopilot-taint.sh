@@ -41,7 +41,10 @@
 # cd with computed/parent targets, archive extraction, PowerShell aliases (sc ac ni ...), commands over 8 KB (1.5 KB on
 # bash 3.2) or events over 200 KB, and a command that could not be split for want of temporary space (check asks;
 # mark: see above).
-# Fail-open: any error or missing session id means allow (except the oversize case of mark, which fails closed).
+# Fail-open: any error or missing session id means allow (except the oversize case of mark, which fails closed): the
+# check cannot tell whose call an unreadable input is, and it only asks. It has no onFailure: block in hooks.json (its
+# matcher covers Write/Edit in every session, autopilot or not); instead the start probes it (autopilot-guard-probe.sh:
+# a tainted git push must ask) and refuses while it does not.
 # A heuristic tripwire against accidental or naive prompt injection, NOT a sandbox: an adversary who knows it gets around it.
 # Never blocks or denies by itself, never executes input, never touches the network. Always exits 0.
 # Speed: with taint off, or no record at all, it exits after reading autopilot.conf with builtins (no fork; with a family
@@ -65,7 +68,7 @@ confcat() {   # confcat [config folder, default $cfgdir] [autopilot.conf path, d
   local cd="${1:-$cfgdir}" ln k val h t sec=0 last="" ki=-1 ind=0 have=" " size=0 out="" cr=$'\r' bom=$'\xef\xbb\xbf' nl=$'\n'
   local f="${2:-$cd/autopilot.conf}" v="$cd/vobank.conf" limits=0 LC_ALL=C
   local up=ABCDEFGHIJKLMNOPQRSTUVWXYZ lo=abcdefghijklmnopqrstuvwxyz
-  local known=" five_hour_limit weekly_limit weekly_free_days idle_limit stale_minutes lang isolation flight_recorder daily_budget five_hour_action schedule taint lanes sign pace deliver "
+  local known=" five_hour_limit weekly_limit weekly_free_days idle_limit stale_minutes lang isolation flight_recorder daily_budget five_hour_action schedule taint lanes sign pace deliver loop_nudge "
   if [ -f "$f" ]; then
     while IFS= read -r ln || [ -n "$ln" ]; do
       [ "${3:-}" = only ] || printf '%s\n' "$ln"

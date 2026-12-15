@@ -257,6 +257,21 @@ def read_thresholds() -> Dict[str, int]:
     return out
 
 
+def read_stale_minutes() -> int:
+    """stale_minutes from autopilot.conf as the start reads it: the first occurrence counts, default 30, 0 = never stale."""
+    text = _read_head(config_dir() / "autopilot.conf", 16384) or ""
+    for ln in text.splitlines():
+        ln = ln.split("#", 1)[0]
+        if "=" not in ln:
+            continue
+        k, v = ln.split("=", 1)
+        if re.sub(r"\s", "", k) != "stale_minutes":
+            continue
+        digits = re.sub(r"\D", "", re.split(r"[.,]", v, maxsplit=1)[0])[:9]
+        return int(digits) if digits else 30
+    return 30
+
+
 # ------------------------------------------------------------------------------------------ reading
 def project_id(path: Path) -> str:
     return hashlib.sha256(str(path).encode("utf-8")).hexdigest()[:12]
@@ -314,10 +329,13 @@ def parse_flag(text: str) -> Dict[str, Any]:
     legacy = ""
     has_kv = False
     stop = False
+    mode: Optional[str] = None
     for ln in text.lstrip("﻿").split("\n")[:16]:
         ln = ln.rstrip("\r")[:256]
         if ln.startswith("stop="):
             stop = True
+        elif ln.startswith("mode=") and mode is None:
+            mode = re.sub(r"\s", "", ln[5:])
         elif ln.startswith("session=") and owner is None:
             owner = ln[8:]
         elif ln.startswith("until="):
@@ -330,7 +348,7 @@ def parse_flag(text: str) -> Dict[str, Any]:
     digits = re.sub(r"\D", "", re.split(r"[.,]", raw or "", maxsplit=1)[0])[:12]
     until = int(digits) if digits else None
     owner = owner if owner and SESSION_RE.fullmatch(owner) else ""
-    return {"owner": owner, "until": until, "stop": stop}
+    return {"owner": owner, "until": until, "stop": stop, "mode": "task" if mode == "task" else "run"}
 
 
 # Whole words: "Планка" (the Russian "Bar" section) must not read as "План" (Plan).
@@ -836,6 +854,62 @@ def read_session(path: Path, cursor: Optional[str], session: str = "") -> Dict[s
     return out
 
 
+def _mtime(path: Optional[Path]) -> Optional[int]:
+    if path is None or not _regular(path):
+        return None
+    try:
+        return int(path.stat().st_mtime)
+    except OSError:
+        return None
+
+
+def watch_state(state: Path, owner: str, mode: str, now: int, stale: int) -> Dict[str, Any]:
+    """Is a run alive, silent or dead? The rule of scripts/autopilot-watchdog.sh (and of the doctor, the start and the
+    stop skill): alive while the heartbeat — the owner's transcript, or the log of a run not claimed yet — is younger than
+    stale_minutes (0: always alive); silent when older but the run recorded a wait (a 5-hour-limit pause whose reset is
+    ahead by at most 5 hours, or a task waiting for its user for under 12 hours); dead otherwise. Reporting only."""
+    hb = _mtime(find_transcript(owner)) if owner else _mtime(state / "log.md")
+    age = None if hb is None else max(0, now - hb)
+    last = _mtime(state / ".stamp")
+    out: Dict[str, Any] = {"state": "alive", "heartbeat": "transcript" if owner else "log", "heartbeat_age_s": age,
+                           "last_stop_age_s": None if last is None else max(0, now - last), "wait": None}
+    if stale == 0 or (age is not None and age < stale * 60):
+        return out
+    if mode != "task":
+        fields = (_read_head(state / ".paused", 256) or "").split("\n")[0].split(None, 1)   # "<reset> <threshold>"
+        if (len(fields) == 2 and all(re.fullmatch(r"\d{1,12}", f.strip()) for f in fields)
+                and now < int(fields[0]) <= now + 18000):
+            out["wait"] = "paused"
+    else:
+        status = ""
+        for ln in (_read_head(state / "task.md", 65536) or "").split("\n")[:400]:
+            ln = ln.rstrip("\r").lstrip("\ufeff")
+            if ln.startswith("#"):
+                break
+            if ln.startswith("status="):
+                status = ln[7:].strip().lower()
+                break
+        waiting = status in ("waiting", "blocked") or _regular(state / "task-pending")
+        ended, wait_at = "", 0
+        for ln in (_read_head(state / "task-state", 8192) or "").split("\n")[:30]:
+            ln = ln.rstrip("\r")
+            if ln.startswith("ended="):
+                ended = ln[6:]
+            elif ln.startswith("wait_at="):
+                d = re.sub(r"\D", "", ln[8:])[:12]
+                wait_at = int(d) if d else 0
+        if waiting and not ended:
+            if wait_at > 0:
+                if wait_at <= now and now - wait_at <= 43200:
+                    out["wait"] = "task"
+            else:
+                tm = _mtime(state / "task.md")
+                if tm is not None and now - tm < 720 * 60:
+                    out["wait"] = "task"
+    out["state"] = "silent" if out["wait"] else "dead"
+    return out
+
+
 class Project:
     def __init__(self, root: Path) -> None:
         self.root = root.resolve()
@@ -888,6 +962,8 @@ class Project:
             out.update(on=True, owner=f["owner"][:8], until=f["until"],
                        stop_requested=f["stop"] or _regular(self.state / "stop"))
             out["inbox_pending"] = len(pending_messages(f["owner"])) if f["owner"] else 0
+            # The watchdog: is the run's session still there (alive), quiet in a recorded wait (silent), or gone (dead)?
+            out["watch"] = watch_state(self.state, f["owner"], f["mode"], now, read_stale_minutes())
             # How long a Stop has waited: the hook acts on it only at the owner session's next stop.
             out["stop_age_s"] = None
             if _regular(self.state / "stop"):

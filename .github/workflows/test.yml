@@ -26,7 +26,7 @@ jobs:
       run:
         shell: bash
     steps:
-      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - name: Run tests
         run: bash tests/run.sh
         env:
@@ -41,18 +41,29 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
-      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: ShellCheck 0.11
+        # pinned: ubuntu-latest ships 0.9, which lacks --extended-analysis (needed for tests/run.sh below)
+        run: |
+          python3 -m venv "$RUNNER_TEMP/sc"
+          "$RUNNER_TEMP/sc/bin/pip" install --quiet shellcheck-py==0.11.0.1
+          echo "$RUNNER_TEMP/sc/bin" >> "$GITHUB_PATH"
       - name: Lint scripts
-        # errors fail the build; warnings and style notes are shown in the log only
-        run: shellcheck --severity=error scripts/*.sh tools/*.sh tests/*.sh
+        # errors fail the build; warnings and style notes are shown in the log only. tests/run.sh is linted without the
+        # data-flow analysis: on that 5,300-line file it needs about 9.5 GB and the runner was shut down for memory
+        # (#73); without it 0.3 GB and seconds, same errors. Every other file keeps the full analysis.
+        run: |
+          shellcheck --version | sed -n 2p
+          shellcheck --severity=error scripts/*.sh tools/*.sh $(ls tests/*.sh | grep -vx tests/run.sh)
+          shellcheck --severity=error --extended-analysis=false tests/run.sh
 
   validate:
     name: Plugin manifests
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
-      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
-      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 22
       - name: claude plugin validate --strict

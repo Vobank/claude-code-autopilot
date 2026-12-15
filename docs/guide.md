@@ -251,6 +251,14 @@ timeline, the readiness curve, commits per slice with diff stats, the limit burn
 absolute paths, your user name, e-mail addresses and commit authors unless you pass `--include-paths`; commit
 subjects, relative file names and the project folder name stay, so read the page before you share it.
 
+**Loop detector.** The Stop hook sees only the ends of turns, so a loop inside one long turn (the same tool call with
+the same input, again and again) would go unnoticed. A PostToolUse hook (`scripts/autopilot-loop.sh`, builtins only)
+keeps hashes of the run's last 20 tool calls in `.claude/autopilot/.loop`, and the review packet says
+"Repeated tool calls: max K× (tool)". With `loop_nudge=on` the model is also told when it repeats a call 8 times in its
+last 20 (and once more, more firmly, at 16). Polling (`gh run view`, `gh pr checks`, `git status`, `tail`, a command
+with `sleep`, Monitor and background-task output) is not counted. The nudge is off by default: it is not yet measured
+in Arena.
+
 **Where `tools/` and `scripts/` are.** Paths like `tools/replay.py` or `scripts/autopilot-receipt.py` in this guide
 are relative to the plugin's folder. After `/plugin install` it is
 `~/.claude/plugins/cache/vobank/autopilot/<version>/` (or under `$CLAUDE_CONFIG_DIR`); find it with
@@ -382,8 +390,12 @@ lang=en
 isolation=branch
 # taint guard: on = after web pages or screen text, ask before sensitive actions until you send a message
 taint=off
+# denial breaker: on = after 3 guard denials in a row for the same reason (or 20 in a run) the deny also says: stop retrying, park the item; off = only count them
+denial_breaker=off
 # parallel lanes: how many helper agents may run at once on independent work (1-6; advice for the model; the 5-hour window can lower it)
 lanes=3
+# loop detector: on = tell the model when it repeats the same tool call (8 and 16 times in its last 20); off = record only (review packet)
+loop_nudge=off
 # record one line per stop in .claude/autopilot/flight.jsonl (for tools/replay.py); 0 disables
 flight_recorder=1
 # points of the WEEKLY limit autopilot may use per calendar day (local time; unused points carry over within the week); 0 = off (see "Personal limit policy")
@@ -643,6 +655,12 @@ See `scripts/autopilot-lessons.sh`.
   the agent's completion notice wakes the session up (background shells such as a dev server do not count). In a
   headless session (`claude -p`, the Agent SDK) the process would exit instead, so there the stop is blocked: the model
   is told to collect the agent in the foreground, and such stops count toward the spin limit.
+- **Denial breaker (opt-in; not measured in Arena, off by default).** Every deny of autopilot's own guards (the
+  flag guard, the task gate) is counted in `.claude/autopilot/.denials`; the review packet shows
+  "Guard denials: N (by guard)" and each flight line its `denials`. With `denial_breaker=on`, from the 3rd denial in a
+  row for the same reason (within 10 minutes) or the 20th of a run, the deny reason gains one sentence: stop retrying
+  variants, park the item under "Stuck" in the log and move on (in a task: set `status=waiting` and tell you); the
+  Stop hook reminds once. A deny never turns into an allow. A new run or task starts the count again.
 - **Scoped.** The hook never pulls another session into autopilot; it holds only the owning session — and, at most twice, a turn whose own prompt was your explicit autopilot command but which ended without starting (sure start).
   If the flag has no owner (no session id was available, e.g. the skill was uploaded to claude.ai), it binds only a session
   whose own tool call wrote the flag's random nonce (reading the flag is not enough). It reads a few small state files, never executes
@@ -713,6 +731,7 @@ watch get past it. See [SECURITY.md](../SECURITY.md) for the exact threat model.
 | Claude stops after about 8 rounds anyway | The block cap (`"1000"`, set in the project's `.claude/settings.local.json`) takes effect in new sessions, so the first run can end early: continue with `claude --continue` |
 | Status line shows no percentages | Log in with a claude.ai Pro/Max account; API-key sessions get no limit data |
 | `bash: not found` on Windows | Install Git for Windows (Git Bash) |
+| Start refused: "a guard failed its probe" | A safety guard of the plugin could not run or did not stop its test input, so the run would go unguarded. Do what the `Fix:` part says (usually `claude plugin update autopilot@vobank` and a restart of Claude Code); `/autopilot:doctor` shows each guard |
 | Hook fires twice | Remove the `autopilot-stop.sh` entry from `~/.claude/settings.json` when using the plugin (autopilot does this itself on start) |
 | Start refused: `.claude/autopilot` "is a symbolic link or junction" | The old v1 setup linked one project's state into a parent folder; the plugin never works through a link. Open Claude Code in the project folder the message names, or remove only the link. Moving from v1: [docs/migrate-to-plugin.md](../docs/migrate-to-plugin.md) |
 | Start refused: "commit signing did not finish within 45 s" | Your commits are signed with a key that waits for a touch or a passphrase (a hardware key, pinentry). The start stops after 45 s and puts your branch back. Sign with a key that needs no touch in this repository, or `git config commit.gpgsign false` here |

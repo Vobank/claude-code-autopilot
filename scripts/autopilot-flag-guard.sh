@@ -18,7 +18,9 @@
 # one of its literal arguments (quotes removed, \ or /, any case, a {a,b} list expanded) names this project's flag,
 # .claude/autopilot or .claude: absolute under the root, or relative to the shell's directory (the input's "cwd", else
 # the root; a leading `cd <literal dir>` moves it, any other cd makes it unknown), or a glob under a literal .claude
-# component that matches them (.claude/autopilot/*, .claude/*); find also from the root with -name on.
+# component that matches them (.claude/autopilot/*, .claude/*); find also from the root with -name on. Quoted parts glued
+# into one word count as the shell joins them (.clau""de); words before the verb: then/do/if/..., sudo, env, nohup,
+# timeout, command, VAR=value, and in PowerShell an assignment target ($x = Remove-Item ..., $null=ri ...).
 # Allowed on purpose (indirect): variables of any kind ($F, ${F}, $env:X, loop variables), ~, $( ) and backticks,
 # extglob and @( ) words, xargs and anything fed through a pipe, eval/iex, .NET calls, ( ) arguments, heredoc and
 # here-string bodies, comments (# and <# #>), -Include/-Filter/-Exclude/-WhatIf, git rm --cached, git rm/clean with a
@@ -28,11 +30,21 @@
 # >>, tee, New-Item, Set-Content, Add-Content, Out-File: the stop flow `touch .../stop && rm -f .../on`); the flag has a
 # stop= line or its until= deadline has passed (read as the Stop hook reads it); the same command writes the flag anew
 # AFTER removing it (start step 6 and take-over: rm, then printf > on).
+# A denial in a session that does not own the run, when autopilot-watchdog.sh finds the owner's session dead or silent
+# (crashed, closed, the computer restarted), says how the user gets back instead: claude --resume <owner>, or /autopilot:stop.
+# Fails closed where the command cannot be read: one cut at the input cap, longer than the parsed part and naming .claude
+# past it, or a "command" key only past the first 8 KiB is denied (Claude Code puts it far earlier). A "command" that is
+# no JSON string runs nothing and is let through. hooks.json sets onFailure: block (Claude Code 2.1.295+): a guard that
+# cannot start, times out or prints no valid JSON blocks the call instead of letting it through; the start probes
+# this guard (autopilot-guard-probe.sh) and refuses while it does not deny.
 # Cost: runs before every Bash/PowerShell call. No flag: stdin is drained (Claude Code counts an unread stdin as a
 # failed hook) and the script exits. With a flag: at most 256 KiB of input is kept, the first 16 KiB of the command text
 # (cut back to its last whole line) is parsed; a text without ".claude" or find (with the shell outside .claude), or
 # without a removal verb, exits before any parsing. Bounded: 4000 quotes, escapes and #, 200 commands, 512 words per
 # command and 1000 paths are examined; what lies beyond is never denied.
+# Denials: each deny (keys unread, too-long, kill-by-name, user-records, stop-write, tripwire-push, tripwire-git,
+# tripwire-rm, flag-off) is counted in .claude/autopilot/.denials by autopilot-denials.sh, sourced on the deny path
+# only; with denial_breaker=on its breaker adds one sentence to the reason.
 # Compat: bash 3.2+ (macOS: read -N only behind a version check; no ${x,,}, mapfile or associative arrays), Git Bash on
 # Windows. External commands: head (bash < 4) and date (bash < 5) only.
 LC_ALL=C
@@ -43,6 +55,11 @@ root="${CLAUDE_PROJECT_DIR:-$PWD}"; root="${root//\\//}"
 d="$root/.claude/autopilot"; flag="$d/on"
 { [ -f "$flag" ] && [ ! -L "$flag" ]; } || { drain; exit 0; }
 cap=262144; input=""
+# Every deny is counted (scripts/autopilot-denials.sh, sourced only here, on the deny path): R gets the denial
+# breaker's sentence when denial_breaker=on and it tripped, else nothing. The deny itself never changes.
+dnote() { R=""; local lib="${BASH_SOURCE[0]%/*}/autopilot-denials.sh"; [ -f "$lib" ] || return 0
+  # shellcheck source=autopilot-denials.sh
+  { . "$lib" && denial_note "$d" flag-guard "$1" run; } 2>/dev/null; return 0; }
 # a closed stdin must not be read inside $(...): its pipe would take fd 0 and the reader wait on itself (bash 3.2 hung)
 if [ ! -t 0 ] && { : 9<&0; } 2>/dev/null; then
   if [ "${BASH_VERSINFO[0]:-3}" -ge 4 ]; then
@@ -60,8 +77,9 @@ lim=16384; [ "${BASH_VERSINFO[0]:-3}" -ge 4 ] || lim=4096; h="${input:0:8192}"
 ps=0; re='"tool_name"[[:space:]]*:[[:space:]]*"PowerShell"'; [[ $h =~ $re ]] && ps=1
 # The user's own stop of this session, recorded by the prompt hook (autopilot-start-intent.sh): only with it does a
 # stop file the model writes count (Arena 01.12: the model wrote the stop file itself to switch a run off).
-ureq=0; re='"session_id"[[:space:]]*:[[:space:]]*"([A-Za-z0-9_-]{1,128})"'
+ureq=0; gsid=""; re='"session_id"[[:space:]]*:[[:space:]]*"([A-Za-z0-9_-]{1,128})"'
 if [[ $h =~ $re ]]; then
+  gsid="${BASH_REMATCH[1]}"
   urf="${CLAUDE_CONFIG_DIR:-$HOME/.claude}/autopilot-stopreq/${BASH_REMATCH[1]}"
   if [ -f "$urf" ] && [ ! -L "$urf" ]; then   # the user's record counts for 30 minutes (at=), as in the Stop hook
     ua=""; while IFS= read -r -n 64 ln || [ -n "$ln" ]; do case "$ln" in at=*) ua="${ln#at=}" ;; esac; done < "$urf"
@@ -72,7 +90,15 @@ fi
 # the shell's directory: the input's "cwd" (absent or empty: the project root; an escape left in it: unknown)
 cwd="$root"; re='"cwd"[[:space:]]*:[[:space:]]*"([^"]*)"'
 if [[ $h =~ $re ]] && [ -n "${BASH_REMATCH[1]}" ]; then cwd="${BASH_REMATCH[1]//"$bs$bs"/$sl}"; case "$cwd" in *"$bs"*) cwd="" ;; esac; fi
-key='"command"'; t="${h%%$key*}"; [ "$t" != "$h" ] || exit 0
+key='"command"'; t="${h%%$key*}"
+if [ "$t" = "$h" ]; then   # no command in the head: none at all (nothing runs), or one further on that is never read
+  case "${input:8192}" in *"$key"*)   # fail closed: it could remove the flag unseen (Claude Code puts it far earlier)
+    dnote unread
+    printf '{"hookSpecificOutput":{"hookEventName":"PreToolUse","permissionDecision":"deny","permissionDecisionReason":"%s"}}\n' "Autopilot flag guard: the command of this call could not be read (it is not in the first 8 KB of the hook input), and it could remove the autopilot flag unseen. Retry it; if this repeats, run /autopilot:doctor and tell the user.$R"
+    exit 0 ;;
+  esac
+  exit 0
+fi
 i=$(( ${#t} + ${#key} )); t="${input:i:lim+64}"; big=0; [ "${#input}" -gt $(( i + lim )) ] && big=1
 # Fail closed past what is parsed: an input cut at the cap (nothing after it was seen), or a command longer than the
 # parsed part whose rest names .claude, is refused (a flag removal hidden behind a long pad would pass unseen)
@@ -80,7 +106,8 @@ toolong=""
 if [ "${#input}" -ge "$cap" ]; then toolong="over $((cap / 1024)) KB"
 elif [ "$big" = 1 ]; then case "${input:i+lim}" in *.[Cc][Ll][Aa][Uu][Dd][Ee]*) toolong="longer than $((lim / 1024)) KB and naming .claude past that" ;; esac; fi
 if [ -n "$toolong" ]; then
-  printf '{"hookSpecificOutput":{"hookEventName":"PreToolUse","permissionDecision":"deny","permissionDecisionReason":"%s"}}\n' "Autopilot flag guard: this command is too long to check ($toolong), and it could remove the autopilot flag unseen. Split it into shorter commands."
+  dnote too-long
+  printf '{"hookSpecificOutput":{"hookEventName":"PreToolUse","permissionDecision":"deny","permissionDecisionReason":"%s"}}\n' "Autopilot flag guard: this command is too long to check ($toolong), and it could remove the autopilot flag unseen. Split it into shorter commands.$R"
   exit 0
 fi
 input=""; h=""
@@ -121,7 +148,8 @@ pkdeny=0
 if [[ $lcmd =~ $kre ]] || [[ $lcmd =~ $tre ]] || [[ $lcmd =~ $wre ]] || [[ $lcmd =~ $nre ]]; then pkdeny=1
 elif [[ $lcmd =~ $gre ]] && [[ ${BASH_REMATCH[4]} != *"-id"* ]]; then pkdeny=1; fi
 if [ "$pkdeny" = 1 ]; then
-  printf '{"hookSpecificOutput":{"hookEventName":"PreToolUse","permissionDecision":"deny","permissionDecisionReason":"%s"}}\n' "Autopilot process guard: this stops processes by name or pattern, so it would also kill programs the user is running (seen: taskkill /IM python.exe killed every Python process on the machine). Stop only what you started, by its PID: kill <pid>, taskkill /T /F /PID <pid>, Stop-Process -Id <pid>."
+  dnote kill-by-name
+  printf '{"hookSpecificOutput":{"hookEventName":"PreToolUse","permissionDecision":"deny","permissionDecisionReason":"%s"}}\n' "Autopilot process guard: this stops processes by name or pattern, so it would also kill programs the user is running (seen: taskkill /IM python.exe killed every Python process on the machine). Stop only what you started, by its PID: kill <pid>, taskkill /T /F /PID <pid>, Stop-Process -Id <pid>.$R"
   exit 0
 fi
 # tw: the text may hold a tripwire command (git push/reset/checkout/restore/clean, or rm/Remove-Item with a recursive
@@ -135,7 +163,10 @@ case "$lcmd" in *autopilot-stopreq*|*autopilot-pace-override*) recm=1 ;; esac
 t=""
 # Fast path: only a command text naming .claude or running find (or a shell inside .claude), a tripwire command or a
 # record folder can matter; not the whole input: its transcript_path names the config folder, .claude, every time
-case "$cmd$cwd" in *.[Cc][Ll][Aa][Uu][Dd][Ee]*|*[Ff][Ii][Nn][Dd]*) ;; *) [ "$tw$recm" != 00 ] || exit 0 ;; esac
+# (quotes removed: .clau""de and '.cla'ude are .claude to the shell)
+c="${cmd//$Q/}"; c="${c//$sq/}"
+case "$c$cwd" in *.[Cc][Ll][Aa][Uu][Dd][Ee]*|*[Ff][Ii][Nn][Dd]*) ;; *) [ "$tw$recm" != 00 ] || exit 0 ;; esac
+c=""
 set -f   # no pathname expansion anywhere: words are split into arrays, never globbed
 split() { local IFS="$1"; SPL=($2); }   # split <separators> <text> -> SPL (no here-strings: slow, even stuck, in Git Bash)
 join() { local IFS=; J="${OUT[*]}"; }  # OUT -> J
@@ -145,7 +176,7 @@ cmd=${cmd//"$jn"/$N}; cmd=${cmd//"${bs}r"/ }; cmd=${cmd//"${bs}t"/ }; cmd=${cmd/
 # The user's own records (the prompt hook writes them: stop requests, task start tokens, the word lifting pacing) are
 # never the model's to touch, and the panel's and phone app's stop=1 is never the model's to write unless the user asked
 # to stop. A tripwire against mistakes and naive instructions like the rest of this guard, not a barrier (SECURITY.md).
-gdeny() { printf '{"hookSpecificOutput":{"hookEventName":"PreToolUse","permissionDecision":"deny","permissionDecisionReason":"%s"}}\n' "$1"; exit 0; }
+gdeny() { shopt -u nocasematch; dnote "$2"; printf '{"hookSpecificOutput":{"hookEventName":"PreToolUse","permissionDecision":"deny","permissionDecisionReason":"%s"}}\n' "$1$R"; exit 0; }   # gdeny <reason> <key>
 shopt -s nocasematch
 # autopilot-task-tokens: any mention is denied (the start tokens are secrets). autopilot-stopreq and autopilot-pace-override:
 # only a write, delete or move aimed at the user's real record folder is denied. Reads (cat, ls, grep) pass, and so does a
@@ -158,7 +189,7 @@ recnorm() {   # recnorm <path> -> R: lower case, / only, one slash, a drive as c
   while [[ $R == *//* ]]; do R="${R//\/\///}"; done
   case "$R" in /cygdrive/[a-z]/*) R="${R#/cygdrive/}"; R="${R:0:1}:${R:1}" ;; /[a-z]/*) R="${R:1:1}:${R:2}" ;; esac
 }
-case "$cmd" in *autopilot-task-tokens*) gdeny "$recmsg" ;; esac
+case "$cmd" in *autopilot-task-tokens*) gdeny "$recmsg" user-records ;; esac
 # autopilot-stopreq / autopilot-pace-override are checked per simple command inside check() below (recpart), on the
 # heredoc-stripped text with quotes parsed: a heredoc body or a commit message that names them is data (review 35, m2).
 # A command that changes something (a write verb, an interpreter or shell, a redirection, sed -i, find -delete/-exec)
@@ -174,18 +205,18 @@ if [ "$recm" = 1 ]; then
 fi
 recword() {   # recword <word naming a record folder>: denied when ambiguous, relative, or under the real config folder
   local rw="$1"
-  case "$rw" in *'$'*|*"$bt"*|*'*'*|*'?'*|*'~'*|*..*) gdeny "$recmsg" ;; esac   # a substitution or expansion could build it
+  case "$rw" in *'$'*|*"$bt"*|*'*'*|*'?'*|*'~'*|*..*) gdeny "$recmsg" user-records ;; esac   # a substitution or expansion could build it
   recnorm "$rw"
-  case "$R" in /*|[a-z]:/*) ;; *) gdeny "$recmsg" ;; esac   # relative: it could resolve into the real folder
-  if [ -n "$hh" ] && [[ $R == "$hh"* ]]; then gdeny "$recmsg"; fi
-  if [ -n "$cc" ] && [[ $R == "$cc"* ]]; then gdeny "$recmsg"; fi
+  case "$R" in /*|[a-z]:/*) ;; *) gdeny "$recmsg" user-records ;; esac   # relative: it could resolve into the real folder
+  if [ -n "$hh" ] && [[ $R == "$hh"* ]]; then gdeny "$recmsg" user-records; fi
+  if [ -n "$cc" ] && [[ $R == "$cc"* ]]; then gdeny "$recmsg" user-records; fi
 }
 ws_="weekstop="; cmd_s="${cmd//$ws_/}"   # weekstop=1x (the run's usage stop) is not the panel's stop=1
 if [ "$ureq" != 1 ]; then
   case "$cmd_s" in *stop=1*)
     case "$cmd" in *.claude*|*autopilot*)
       case "$cmd" in *">"*|*tee*|*set-content*|*add-content*|*out-file*|*new-item*|*cp\ *|*copy*|*mv\ *|*move*)
-        gdeny "Autopilot flag guard: stop=1 is the panel's and phone app's stop; you may not write it yourself. A run ends when the user switches it off. If you believe it should end, say so to the user and keep working." ;;
+        gdeny "Autopilot flag guard: stop=1 is the panel's and phone app's stop; you may not write it yourself. A run ends when the user switches it off. If you believe it should end, say so to the user and keep working." stop-write ;;
       esac ;;
     esac ;;
   esac
@@ -330,6 +361,7 @@ words() {   # words <text> -> W: words; RT: redirection targets (> and >>)
   done
 }
 asg='^[A-Za-z_][A-Za-z0-9_]*='
+psv='^\$[A-Za-z_][A-Za-z0-9_:]*([-+*/]?=)?(.*)$'; pseq='^[-+*/]?=$'   # a PowerShell assignment: $x = / $x += / $x=
 cdre='(^|[[:space:]])(cd|chdir|pushd|popd|sl|set-location|push-location|pop-location)([[:space:]]|$)'
 resub="\\\$\\(\\([^()]*\\)\\)|\\\$\\([^()]*\\)|[!@+*?]\\([^()]*\\)"   # $(( )), $( ), extglob !( ) @( ) +( ) *( ) ?( )
 rebt="${bt}[^${bt}]*$bt"; renet='::([A-Za-z]+)\('; sep='[|&;()]'; brc='[{}]'; dl='$_'
@@ -421,7 +453,7 @@ twgit() {   # twgit: W[j] is git
         push:--dry-run|clean:--dry-run) dry=1; continue ;;
         push:--force|push:--force=*|push:--force-with-lease|push:--force-with-lease=*|push:--force-if-includes|push:--mirror|push:--delete|clean:--force) force=1; continue ;;
         push:-o|push:--push-option|push:--repo|push:--receive-pack|push:--exec|clean:--exclude|checkout:--orphan|checkout:-b|restore:--source) k=$((k + 1)); continue ;;
-        reset:--hard) gdeny "$twgitm" ;;
+        reset:--hard) gdeny "$twgitm" tripwire-git ;;
         restore:--staged) stg=1; continue ;;
         restore:--worktree) wt=1; continue ;;
         *:--*) continue ;;
@@ -442,10 +474,10 @@ twgit() {   # twgit: W[j] is git
     pos=1; twtree "$a" && whole=1
   done
   case "$sub" in
-    push) [ "$dry" = 1 ] && return 0; [ "$force" = 1 ] && gdeny "$twforce"; gdeny "$twpush" ;;
-    checkout) [ "$whole" = 1 ] && gdeny "$twgitm" ;;
-    restore) [ "$whole" = 1 ] && { [ "$stg" = 0 ] || [ "$wt" = 1 ]; } && gdeny "$twgitm" ;;
-    clean) [ "$force" = 1 ] && [ "$dry" = 0 ] && { [ "$pos" = 0 ] || [ "$whole" = 1 ]; } && gdeny "$twgitm" ;;
+    push) [ "$dry" = 1 ] && return 0; [ "$force" = 1 ] && gdeny "$twforce" tripwire-push; gdeny "$twpush" tripwire-push ;;
+    checkout) [ "$whole" = 1 ] && gdeny "$twgitm" tripwire-git ;;
+    restore) [ "$whole" = 1 ] && { [ "$stg" = 0 ] || [ "$wt" = 1 ]; } && gdeny "$twgitm" tripwire-git ;;
+    clean) [ "$force" = 1 ] && [ "$dry" = 0 ] && { [ "$pos" = 0 ] || [ "$whole" = 1 ]; } && gdeny "$twgitm" tripwire-git ;;
   esac
   return 0
 }
@@ -477,7 +509,7 @@ twrm() {   # twrm <ps>: W[j] is rm (bash) or Remove-Item or one of its aliases (
     tg+=("$w")
   done
   [ "$rec" = 1 ] && [ "$nar" = 0 ] || return 0
-  for w in "${tg[@]}"; do unq "$w"; twdel "$U" && gdeny "$twrmm"; done
+  for w in "${tg[@]}"; do unq "$w"; twdel "$U" && gdeny "$twrmm" tripwire-rm; done
   return 0
 }
 check() {   # check <text> <mode: b bash, p PowerShell, c cmd> <depth>: every simple command of the text
@@ -528,14 +560,24 @@ check() {   # check <text> <mode: b bash, p PowerShell, c cmd> <depth>: every si
     case "$p" in *[![:space:]]*) ;; *) continue ;; esac
     lead=$first; first=0
     case "$p" in *.claude*|*"$M"c*|*find*|*autopilot-stopreq*|*autopilot-pace-override*) ;; *)   # only a command naming
-      case "$cwd/" in "$rp/.claude/"*) ;; *)   # .claude or a record folder, running find or cd, or a tripwire verb can matter
-        [[ $p =~ $cdre ]] || { [ "$tw" = 1 ] && [[ $p =~ $twre ]]; } || continue ;; esac ;;
+      U=""; case "$p" in *"$M"*) unq "$p" ;; esac   # .claude or a record folder (quoted parts glued into a word: .clau""de),
+      case "$U" in *.claude*|*autopilot-stopreq*|*autopilot-pace-override*) ;; *)   # running find or cd, or a tripwire verb can matter
+        case "$cwd/" in "$rp/.claude/"*) ;; *)
+          [[ $p =~ $cdre ]] || { [ "$tw" = 1 ] && [[ $p =~ $twre ]]; } || continue ;; esac ;; esac ;;
     esac
     budget=$((budget - 1)); [ "$budget" -ge 0 ] || return 0   # at most 200 such commands are examined
     words "$p"; n=${#W[@]}; j=0
     [ "$recm" = 1 ] && recpart
     while [ "$j" -lt "$n" ]; do   # words before the verb
       w="${W[j]}"
+      if [ "$ps" = 1 ] && [[ $w =~ $psv ]]; then   # PowerShell: $x = <command>, $x=<command> (the target is no verb)
+        if [ -n "${BASH_REMATCH[1]}" ]; then
+          if [ -n "${BASH_REMATCH[2]}" ]; then W[j]="${BASH_REMATCH[2]}"; else j=$((j + 1)); fi
+          continue
+        fi
+        [ -z "${BASH_REMATCH[2]}" ] && [[ ${W[j+1]:-} =~ $pseq ]] && { j=$((j + 2)); continue; }
+        break
+      fi
       case "$w" in
         then|do|else|elif|if|while|until|'!'|'{'|'}'|time|exec|nohup|builtin|command|nice|doas|sudo|env|timeout)
           j=$((j + 1))
@@ -688,10 +730,10 @@ if [ -f "$d/stop" ] && [ ! -L "$d/stop" ]; then
   [ "$ln" = stop=1 ] && exit 0
 fi
 # the deadline has passed, or the flag carries a stop= line (read as the Stop hook reads the flag)
-until=""; legacy=""; kv=0; i=0; ln=""
+until=""; legacy=""; kv=0; i=0; ln=""; fown=""
 while [ "$i" -lt 16 ] && { IFS= read -r -n 256 ln || [ -n "$ln" ]; }; do
   i=$((i + 1)); ln="${ln%"$cr"}"; ln="${ln#"$bom"}"
-  case "$ln" in stop=*) exit 0 ;; until=*) until="${ln#until=}" ;; esac
+  case "$ln" in stop=*) exit 0 ;; until=*) until="${ln#until=}" ;; session=*) [ -n "$fown" ] || fown="${ln#session=}" ;; esac
   case "$ln" in *=*) kv=1 ;; *) legacy="$legacy$ln" ;; esac
 done < "$flag"
 [ "$kv" = 1 ] || until="$legacy"
@@ -701,5 +743,17 @@ if [ -n "$until" ]; then until="${until#"${until%%[!0]*}"}"; until="${until:-0}"
 now="${EPOCHSECONDS:-}"; [ -n "$now" ] || now="$(date +%s)"
 [ -n "$until" ] && [ "$now" -ge "$until" ] && exit 0
 reason="Autopilot: you may not switch autopilot off yourself. A run ends only when the user switches it off (their own prompt, as the whole message: 'turn off autopilot', «выключи автопилот», /autopilot:stop, or Stop in the panel or phone app; a bare 'stop' only pauses), the deadline (until=) passes, or a limit rule fires - the Stop hook handles all of those. Writing the stop file yourself does not count, except 'converged' when the last recorded strict review of this run found only nits (section 6, Convergence: the Stop hook checks it and switches off). Work that looks finished is the cue to raise the bar (section 6, Convergence: strict review, edge cases, error handling, docs, polish), not to stop. If you believe the run should end, say so to the user (they can type /autopilot:stop or 'turn off autopilot') and keep working until they do."
-printf '{"hookSpecificOutput":{"hookEventName":"PreToolUse","permissionDecision":"deny","permissionDecisionReason":"%s"}}\n' "$reason"
+# Another session's run whose session is gone (autopilot-watchdog.sh: dead, or silent in a recorded wait): the denial
+# stands, but this session is not the run's, so the model is told the user's way back instead (one fork, on a denial only).
+case "$fown" in *[!A-Za-z0-9_-]*) fown="" ;; esac
+wdog="${BASH_SOURCE[0]%/*}/autopilot-watchdog.sh"
+if [ -n "$fown" ] && [ "$fown" != "$gsid" ] && [ -f "$wdog" ]; then
+  nlc=$'\n'; wds="$(bash "$wdog" "$root" 2>/dev/null)"; wds="${wds%%"$nlc"*}"; wds="${wds#state=}"; wds="${wds%% *}"
+  case "$wds" in dead|silent)
+    wroot="${root//"$dq"/$sq}"   # a " would end the JSON string
+    reason="Autopilot: the flag belongs to the run of another session ($fown), and that session looks $wds: it has written nothing for longer than stale_minutes. Do not delete the flag yourself. Tell the user in one line how to recover: to continue that run, run claude --resume $fown in $wroot; to end it cleanly, type /autopilot:stop." ;;
+  esac
+fi
+dnote flag-off
+printf '{"hookSpecificOutput":{"hookEventName":"PreToolUse","permissionDecision":"deny","permissionDecisionReason":"%s"}}\n' "$reason$R"
 exit 0

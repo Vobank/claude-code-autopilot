@@ -21,10 +21,12 @@
 #         branch merged or gone) whose record the next start archives; a run that is on in worktree mode whose record
 #         is missing or another run's is a FAIL; isolation switched off in the global autopilot.conf while such a run
 #         is on is only a warning (the run keeps its worktree). Any other record is a leftover, ignored; archiving it is
-#         advised only once its run is finished and never while a run is on.
-# Safety: read-only. Never writes, moves or deletes a file, never changes git state (git runs with
-#         --no-optional-locks and core.fsmonitor off, never over a home-directory repository), never prints the
-#         flag's nonce, never executes anything it reads. <config> = $CLAUDE_CONFIG_DIR or ~/.claude.
+#         advised only once its run is finished and never while a run is on. Plugin installs: every PreToolUse guard
+#         (flag guard, taint guard, task gate) stops a known-bad probe (autopilot-guard-probe.sh).
+# Safety: read-only. Never writes, moves or deletes a file (the guard probe writes only in a temporary folder),
+#         never changes git state (git runs with --no-optional-locks and core.fsmonitor off, never over a
+#         home-directory repository), never prints the flag's nonce, never executes anything it reads.
+#         <config> = $CLAUDE_CONFIG_DIR or ~/.claude.
 # Compat: bash 3.2+ (macOS), GNU and BSD userlands, Git Bash on Windows.
 
 version=2.3.2
@@ -43,6 +45,7 @@ ok()   { printf '  ok    %s\n' "$1"; }
 warn() { warns=$((warns + 1)); printf '  warn  %s\n' "$1"; [ -z "${2:-}" ] || printf '        %s\n' "$2"; }
 fail() { fails=$((fails + 1)); printf '  FAIL  %s\n' "$1"; printf '        fix: %s\n' "$2"; }
 
+# --- begin jflat (identical in autopilot-doctor.sh and autopilot-guard-probe.sh; tests/guard-probe.sh compares them) ---
 # jflat <file>: one "/path/to/key<TAB>value" line per scalar of a JSON file (string values without their quotes,
 # escapes kept as written; array items are numbered from 0). A tolerant scanner, not a validator: it only has to
 # find a few known keys in Claude Code's settings files. At most 1 MB is read.
@@ -73,6 +76,7 @@ jflat() {
       }
     }'
 }
+# --- end jflat ---
 jget() {   # jget <flattened> <path> -> R: the first value at exactly that path (status 1 if none)
   R=""; local p v
   while IFS="$tab" read -r p v; do [ "$p" = "$2" ] && { R="$v"; return 0; }; done <<< "$1"
@@ -164,6 +168,24 @@ if [ "$standalone" -gt 0 ]; then
     if [ -n "$R" ] && [ "$R" != "$version" ]; then
       warn "the standalone hook $sp is v$R, this doctor is v$version" "refresh it per references/standalone-setup.md step 1 (the next \"enable autopilot\" does it)"
     fi
+  fi
+fi
+
+# --- guards (issue #42): each PreToolUse guard of the plugin stops a known-bad probe ------------------------------------
+# autopilot-guard-probe.sh fires each guard once in a temporary folder (writes only there, executes nothing); the
+# start refuses on the same failures. A standalone install has no guards (no hooks/hooks.json beside the scripts).
+gpr=""; if [ -f "$here/../hooks/hooks.json" ]; then gpr="$here/.."
+elif [ -n "${CLAUDE_PLUGIN_ROOT:-}" ] && [ -f "$CLAUDE_PLUGIN_ROOT/hooks/hooks.json" ]; then gpr="$CLAUDE_PLUGIN_ROOT"; fi
+if [ -n "$gpr" ]; then
+  if [ -f "$gpr/scripts/autopilot-guard-probe.sh" ]; then
+    while IFS= read -r ln; do
+      case "$ln" in
+        "guard probe ok: "*) ok "guards: ${ln#guard probe ok: }" ;;
+        "guard probe FAIL: "*) ln="${ln#guard probe FAIL: }"; fail "${ln%% -- fix: *}; a run does not start until it is fixed" "${ln#* -- fix: }" ;;
+      esac
+    done <<< "$(bash "$gpr/scripts/autopilot-guard-probe.sh" "$gpr" 2>&1)"
+  else
+    fail "the guard probe $gpr/scripts/autopilot-guard-probe.sh is missing, so no run can start" "update or reinstall the plugin (claude plugin update autopilot@vobank) and restart Claude Code"
   fi
 fi
 
@@ -392,9 +414,19 @@ confcheck() {
         case "$lc" in pr) deliverv=pr ;; local|'') ;;
           *) warn "$lbl $lw $i: deliver=$v is neither pr nor local, so local is used" "deliver=local (the default) leaves the run's commits on its branch; deliver=pr pushes only that branch at the end and opens a draft pull request (needs gh, logged in, and a GitHub origin)" ;;
         esac ;;
+      denial_breaker)
+        lc="$(printf '%s' "$v" | tr 'A-Z' 'a-z')"
+        case "$lc" in on|off|1|0|yes|no|true|false|'') ;;
+          *) warn "$lbl $lw $i: denial_breaker=$v is neither on nor off, so off is used" "denial_breaker=on adds one sentence to a guard's deny after 3 denials in a row for the same reason or 20 in a run (stop retrying, park the item); off (the default) only counts them" ;;
+        esac ;;
       lanes)
         if [[ $v =~ $redigits ]] && [ "$((10#$v))" -ge 1 ] && [ "$((10#$v))" -le 6 ]; then :
         else warn "$lbl $lw $i: lanes=$v is not a number from 1 to 6, so 3 is used" "lanes=3 (the default) is how many helper agents autopilot may run at once (1-6; 1 = one at a time); it is advice for the model, the hook does not enforce it" ; fi ;;
+      loop_nudge)
+        lc="$(printf '%s' "$v" | tr 'A-Z' 'a-z')"
+        case "$lc" in on|off|1|0|yes|no|true|false|'') ;;
+          *) warn "$lbl $lw $i: loop_nudge=$v is neither on nor off, so off is used" "loop_nudge=on lets the loop detector tell the model when it repeats the same tool call (8 and 16 times in its last 20 calls); off (the default) only records it for the review packet" ;;
+        esac ;;
       flight_recorder)
         case "$v" in 0|1) ;;
           *) warn "$lbl $lw $i: flight_recorder=$v is neither 0 nor 1" "flight_recorder=1 (the default) records one line per stop in .claude/autopilot/flight.jsonl for tools/replay.py; 0 switches it off" ;;
@@ -404,7 +436,7 @@ confcheck() {
         if [ -z "$HN" ]; then fail "$lbl $lw $i: daily_budget=\"$v\" is not a number, so the budget is off" "write the points of the weekly limit per day, e.g. daily_budget=7 (0 = off)"
         elif [ "$HN" != "$v" ]; then warn "$lbl $lw $i: daily_budget=$v is read as $HN" "write a whole number"; fi ;;
       block_cap_set_by_autopilot) ;;
-      *) warn "$lbl $lw $i: unknown key \"$k\" is ignored (a typo?)" "known keys: five_hour_limit weekly_limit weekly_free_days idle_limit stale_minutes lang isolation flight_recorder daily_budget five_hour_action schedule taint lanes sign pace deliver" ;;
+      *) warn "$lbl $lw $i: unknown key \"$k\" is ignored (a typo?)" "known keys: five_hour_limit weekly_limit weekly_free_days idle_limit stale_minutes lang isolation flight_recorder daily_budget five_hour_action schedule taint lanes sign pace deliver denial_breaker loop_nudge" ;;
     esac
   done
   if [ -n "$sched" ]; then
@@ -431,7 +463,7 @@ confcat() {   # confcat [config folder, default $cfgdir] [autopilot.conf path, d
   local cd="${1:-$cfgdir}" ln k val h t sec=0 last="" ki=-1 ind=0 have=" " size=0 out="" cr=$'\r' bom=$'\xef\xbb\xbf' nl=$'\n'
   local f="${2:-$cd/autopilot.conf}" v="$cd/vobank.conf" limits=0 LC_ALL=C
   local up=ABCDEFGHIJKLMNOPQRSTUVWXYZ lo=abcdefghijklmnopqrstuvwxyz
-  local known=" five_hour_limit weekly_limit weekly_free_days idle_limit stale_minutes lang isolation flight_recorder daily_budget five_hour_action schedule taint lanes sign pace deliver "
+  local known=" five_hour_limit weekly_limit weekly_free_days idle_limit stale_minutes lang isolation flight_recorder daily_budget five_hour_action schedule taint lanes sign pace deliver loop_nudge "
   if [ -f "$f" ]; then
     while IFS= read -r ln || [ -n "$ln" ]; do
       [ "${3:-}" = only ] || printf '%s\n' "$ln"
@@ -587,13 +619,16 @@ if [ "$foreign" = 0 ] && [ -f "$flag" ] && [ ! -L "$flag" ]; then
     fi
   fi
   if [ -n "$owner" ]; then
+    # the way back into the run's own session (the user runs it; the doctor never resumes or stops anything)
+    resume="claude --resume $owner (run in $root) continues it in its own session"
+    orphanfix="$resume; or $orphanfix"
     if [ "$stale" = 0 ]; then
       ok "autopilot is on, owned by session $owner (stale_minutes=0: a run never counts as abandoned)$past"
     elif [ -n "$(find "$cfgdir/projects" -name "$owner.jsonl" -mmin "-$stale" 2>/dev/null | head -n 1)" ]; then
       ok "autopilot is on, owned by live session $owner$past"
       [ -n "$past" ] && warn "the run's deadline has passed" "the hook switches it off at that session's next stop"
     elif [ -n "$idle" ]; then
-      ok "autopilot is on, owned by session $owner: $idle — not orphaned$past"
+      ok "autopilot is on, owned by session $owner: $idle — not orphaned$past (if that session was closed: $resume)"
     elif [ -z "$(find "$cfgdir/projects" -name "$owner.jsonl" 2>/dev/null | head -n 1)" ]; then
       # no transcript at all: the owner is not a session of this config folder (another CLAUDE_CONFIG_DIR, or gone)
       fail "orphaned $what: the owner session $owner has no transcript under $cfgdir/projects (another config folder, or the session is gone)$past" "$orphanfix"
@@ -1136,7 +1171,7 @@ if [ "$family" = 1 ]; then
       case "$sec" in
         fresh-web) pfw="$pfw${pfw:+, }$k"; case " allow_private robots flag_injection browser searxng_url " in *" $k "*) fwweak="$fwweak${fwweak:+, }$k" ;; esac ;;
         arms) par="$par${par:+, }$k"; case "$armsafe" in *" $k "*) ;; *) armweak="$armweak${armweak:+, }$k" ;; esac ;;
-        autopilot) case " five_hour_limit weekly_limit weekly_free_days idle_limit stale_minutes lang isolation flight_recorder daily_budget five_hour_action schedule taint lanes sign pace deliver " in
+        autopilot) case " five_hour_limit weekly_limit weekly_free_days idle_limit stale_minutes lang isolation flight_recorder daily_budget five_hour_action schedule taint lanes sign pace deliver loop_nudge " in
             *" ${k//-/_} "*) ;; *) punk="$punk${punk:+, }$k" ;; esac ;;   # listed below from what autopilot actually takes
       esac
     done < "$vb"
@@ -1148,7 +1183,7 @@ if [ "$family" = 1 ]; then
     [ -z "$psecret" ] || warn "family profile has keys that look like secrets ($psecret): the products never take them" "fix: keep API keys and tokens in the environment, and delete them from $vb"
     [ -z "$fwweak" ] || warn "family profile sets fresh-web keys that can weaken safety: $fwweak" "check you want them: fresh-web takes them only from a file no other user can write (POSIX)"
     [ -z "$armweak" ] || warn "family profile sets arms keys that can weaken host safety: $armweak" "check you want them: arms takes them only from a file no other user can write (POSIX), and host control still needs Allow"
-    [ -z "$punk" ] || warn "family profile [autopilot] has unknown keys: $punk (a typo? autopilot ignores them)" "known keys: five_hour_limit weekly_limit weekly_free_days idle_limit stale_minutes lang isolation flight_recorder daily_budget five_hour_action schedule taint lanes sign pace deliver"
+    [ -z "$punk" ] || warn "family profile [autopilot] has unknown keys: $punk (a typo? autopilot ignores them)" "known keys: five_hour_limit weekly_limit weekly_free_days idle_limit stale_minutes lang isolation flight_recorder daily_budget five_hour_action schedule taint lanes sign pace deliver loop_nudge"
     pap=""; while IFS= read -r ln; do [ -n "$ln" ] && pap="$pap${pap:+, }${ln%%=*}"; done <<< "$pkeys"
     [ -z "$pap" ] || warn "family profile sets autopilot keys: $pap (autopilot.conf wins for every key it sets; on Linux/macOS only from a file no other user can write)" "check you want them: they can change limits and guards (see $cfgdir/autopilot.conf for what wins)"
     [ -z "$pother" ] || warn "family profile has sections no product reads: $pother" "fix: use [autopilot], [fresh-web], [arms]"

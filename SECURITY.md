@@ -117,9 +117,11 @@ supported; fixes ship as a new release with a note in CHANGELOG.md.
   `$a -c id` ask. *Fourth review round*: pipes use an allowlist, not a list of shells: with a network fetch in the command every stage after a pipe must be a passive consumer (`grep`, `head`, `jq`, ...) or it asks; `<(`, `source`, `eval`, `iex` next to a fetch ask. Files that a download wrote are remembered (names only, newest 200) for the current prompt and a later command that runs or loads one asks; renamed or copied files are not followed (`tar`/`unzip` of a downloaded archive asks), and this complements approval prompts and sandboxing. `mark` caps its work: an event over 200 KB is parsed only at its head and a Bash/PowerShell command in it is
   scanned by a plain substring test, **failing closed** (a `curl`/`wget`/URL anywhere in it taints), so a huge command cannot
   outlive the 10 s hook timeout and record nothing.
-  **Fail-open, by design (tripwire semantics):** any hook error, a missing or unusable session id, unreadable or garbage input,
-  an unreadable state file, a record that is not a plain file, or a bash that cannot run the script all end in *allow*, never
-  in a block. A tripwire that can break the session would be switched off.
+  **Fail-open inside the script, by design (tripwire semantics):** any error in its logic, a missing or unusable session id,
+  unreadable or garbage input, an unreadable state file or a record that is not a plain file ends in *allow*, never in a
+  block. A tripwire that can break the session would be switched off. For the same reason hooks.json gives it no
+  `onFailure: "block"` (its matcher covers Write and Edit in every session); instead a run does not start while the check
+  fails its probe (`scripts/autopilot-guard-probe.sh`: a tainted `git push` must ask) (#42).
   **Code-running files not on the path list** (a write to them is allowed while tainted): `package.json` scripts, `Makefile`,
   `setup.py`, `pytest.ini`/`tox.ini`/`pyproject.toml`, the repository's own scripts (`scripts/*.sh`, `bin/`), `.git/HEAD` and
   `.git/refs`, other tools' rc files. Running a script file written earlier is not caught either.
@@ -181,7 +183,9 @@ supported; fixes ship as a new release with a note in CHANGELOG.md.
     boundary, not the gate: whatever the task can read in the project folder or type into the world can leave through the
     web or the world. Verb matching on element names misses unlabelled or oddly named controls, and outside strict mode a
     step that looks harmless (typing, a key) is not checked. It cannot stop you from approving a paused step. Like the
-    taint guard it fails open: a hook error or unreadable input ends in *allow*, not a block. Task
+    taint guard its logic does not block on its own errors, but unreadable input during a task (no tool name) is denied,
+    and a run does not start while the gate fails its probe (#42; no `onFailure: "block"`: its `*` matcher would block
+    every tool in every session if bash broke). Task
     mode needs the plugin install; a standalone hook switches a task off with a note.
 - The **panel** (`autopilot-panel`, optional second plugin) reads the project's
   `.claude/autopilot/{on,log.md,unlocked,stop}`, `~/.claude/autopilot-usage` and `~/.claude/autopilot.conf`.

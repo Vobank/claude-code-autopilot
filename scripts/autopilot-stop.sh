@@ -70,7 +70,7 @@ confcat() {   # confcat [config folder, default $cfgdir] [autopilot.conf path, d
   local cd="${1:-$cfgdir}" ln k val h t sec=0 last="" ki=-1 ind=0 have=" " size=0 out="" cr=$'\r' bom=$'\xef\xbb\xbf' nl=$'\n'
   local f="${2:-$cd/autopilot.conf}" v="$cd/vobank.conf" limits=0 LC_ALL=C
   local up=ABCDEFGHIJKLMNOPQRSTUVWXYZ lo=abcdefghijklmnopqrstuvwxyz
-  local known=" five_hour_limit weekly_limit weekly_free_days idle_limit stale_minutes lang isolation flight_recorder daily_budget five_hour_action schedule taint lanes sign pace deliver "
+  local known=" five_hour_limit weekly_limit weekly_free_days idle_limit stale_minutes lang isolation flight_recorder daily_budget five_hour_action schedule taint lanes sign pace deliver loop_nudge "
   if [ -f "$f" ]; then
     while IFS= read -r ln || [ -n "$ln" ]; do
       [ "${3:-}" = only ] || printf '%s\n' "$ln"
@@ -646,13 +646,14 @@ fi
 # $flmax lines the file moves to flight.1.jsonl (one mv, the only fork, once per $flmax stops), so the two files stay
 # around 2 MB at most. A linked or folder flight file is left alone (nothing is written through a link). Nothing
 # from the flag (session, nonce) and no path is written. flight_recorder=0 in autopilot.conf switches it off.
+# "denials": the run's guard denials so far (lines of $d/.denials, written by scripts/autopilot-denials.sh; at most 200).
 flf="$d/flight.jsonl"; fls="$d/.flight"; flmax=4000; fhead=""; fprog=null; fidle=null; fp=""; wp=""; upd=""; newrun=0
 { [ -f "$stamp" ] && [ ! -L "$stamp" ]; } || newrun=1   # no .stamp: the run's first stop (claim and switch-off delete it)
 jsonesc() { R="${1//\\/\\\\}"; R="${R//\"/\\\"}"; R="${R//[[:cntrl:]]/ }"; }
 flight() {   # flight <event> [why]
   [ "${frec:-1}" = 0 ] && return 0
   { [ -L "$flf" ] || [ -L "$fls" ] || [ -d "$flf" ] || [ -d "$fls" ]; } && return 0
-  local fn=0 ft=0 fr=0 fk="" key dt=null ln t i=0 sec="" ry=null it="" f5=null fw=null age=null re fwt
+  local fn=0 ft=0 fr=0 fk="" key dt=null ln t i=0 sec="" ry=null it="" f5=null fw=null age=null re fwt dn=0
   [ -f "$fls" ] && { IFS=' ' read -r -n 128 fn ft fr fk < "$fls"; } 2>/dev/null
   digits "$fn"; fn="${R:-0}"; digits "$ft"; ft="${R:-0}"; digits "$fr"; fr="${R:-0}"
   # The run's key: the flag's nonce changes with every "enable autopilot" (its last 6 characters, as the run file's
@@ -680,6 +681,9 @@ flight() {   # flight <event> [why]
     done < "$log"
   fi
   jsonesc "${it:0:160}"; it="$R"
+  if [ -f "$d/.denials" ] && [ ! -L "$d/.denials" ]; then
+    while [ "$dn" -lt 200 ] && { IFS= read -r -n 128 ln || [ -n "$ln" ]; }; do dn=$((dn + 1)); done < "$d/.denials"
+  fi 2>/dev/null
   fwt=false; [ "$wtok" = 1 ] && fwt=true
   digits "$fp"; [ -n "$R" ] && f5="$R"; digits "$wp"; [ -n "$R" ] && fw="$R"
   digits "$upd"; [ -n "$R" ] && [ "$R" -le "$now" ] && age=$((now - R))
@@ -687,8 +691,8 @@ flight() {   # flight <event> [why]
     if [ -d "$d/flight.1.jsonl" ]; then : > "$flf"; else mv -f "$flf" "$d/flight.1.jsonl"; fi
     fn=0
   fi 2>/dev/null
-  { printf '{"v":1,"t":%s,"round":%s,"ev":"%s","why":"%s","progress":%s,"idle":%s,"head":"%s","ready":%s,"item":"%s","five":%s,"week":%s,"lim_age":%s,"dt":%s,"run":"%s","wt":%s}\n' \
-      "$now" "$fr" "$1" "${2:-}" "$fprog" "$fidle" "$fhead" "$ry" "$it" "$f5" "$fw" "$age" "$dt" "$rtag" "$fwt" >> "$flf" \
+  { printf '{"v":1,"t":%s,"round":%s,"ev":"%s","why":"%s","progress":%s,"idle":%s,"head":"%s","ready":%s,"item":"%s","five":%s,"week":%s,"lim_age":%s,"dt":%s,"run":"%s","wt":%s,"denials":%s}\n' \
+      "$now" "$fr" "$1" "${2:-}" "$fprog" "$fidle" "$fhead" "$ry" "$it" "$f5" "$fw" "$age" "$dt" "$rtag" "$fwt" "$dn" >> "$flf" \
     && printf '%s %s %s %s\n' $((fn + 1)) "$now" "$fr" "$key" > "$fls"; } 2>/dev/null
   newrun=0
   return 0
@@ -1622,8 +1626,15 @@ if [ "$fgwait" = 1 ]; then
   block "$R"
 fi
 flight round
+# Denial breaker (scripts/autopilot-denials.sh, denial_breaker=on): the guards' denials tripped it in this run, so remind
+# once; .denials-told keeps it quiet until the next start removes both. Builtins only.
+denote=""
+if [ -f "$d/.denials-trip" ] && [ ! -L "$d/.denials-trip" ] && [ ! -e "$d/.denials-told" ] && [ ! -L "$d/.denials-told" ]; then
+  denote=" Denial breaker: Autopilot's guards kept denying the same kind of step in this run. Do not retry variants of a denied step: park it under Stuck in $logref (what you tried, why it was refused) and go on with the next plan item."
+  { : > "$d/.denials-told"; } 2>/dev/null
+fi
 if [ "$idlemax" -gt 0 ] && [ "$idle" -ge $(((idlemax + 1) / 2)) ]; then
-  fit "${bgnote}Autopilot is ON, but you are trying to stop without progress ($idle attempts in a row; progress means real changes to the project plus a log entry). Do not stop: take the most valuable plan item or run a strict review and find new work. If something depends on the user, put it under 'Waiting for you' and do what does not. $flagref" "$wtnote$wtfix" "$convnote" "$signnote" "$limnote" "$dbnote" "$burnnote" "$pacenote"
+  fit "${bgnote}Autopilot is ON, but you are trying to stop without progress ($idle attempts in a row; progress means real changes to the project plus a log entry). Do not stop: take the most valuable plan item or run a strict review and find new work. If something depends on the user, put it under 'Waiting for you' and do what does not. $flagref" "$wtnote$wtfix" "$convnote" "$signnote" "$denote" "$limnote" "$dbnote" "$burnnote" "$pacenote"
   block "$R"
 fi
 
@@ -1654,5 +1665,5 @@ if [ "$idle" = 0 ] && [ -n "$gitst" ] && [ -n "$rtag" ] && [ ! -L "$d/.churn" ];
   echo "$cn $clast $rtag" > "$d/.churn" 2>/dev/null
 fi
 
-fit "${bgnote}AUTOPILOT IS ON: the user has not switched it off, so do not end your turn. They asked to switch it off ('turn off autopilot' / «выключи автопилот» / /autopilot:stop, or a message of theirs asking to switch autopilot off; if the hook refuses your stop, ask them to type /autopilot:stop) → section 9 of the autopilot skill (a bare stop/стоп only pauses: end the answer); a question → answer from the log and go on. Otherwise: the most valuable unfinished item in $logref (empty plan: strict review), build it, verify it for real against the quality gates, log it, commit only your files (rules forgotten after a compaction: reopen the autopilot skill). No questions, no reports, never say 'done' — the one exit is the Convergence rule of section 6 (write 'converged' to the stop file; the hook checks the recorded review). $flagref" "$wtnote$wtfix" "$convnote" "$signnote" "$limnote" "$dbnote" "$burnnote" "$pacenote" "$churnnote"
+fit "${bgnote}AUTOPILOT IS ON: the user has not switched it off, so do not end your turn. They asked to switch it off ('turn off autopilot' / «выключи автопилот» / /autopilot:stop, or a message of theirs asking to switch autopilot off; if the hook refuses your stop, ask them to type /autopilot:stop) → section 9 of the autopilot skill (a bare stop/стоп only pauses: end the answer); a question → answer from the log and go on. Otherwise: the most valuable unfinished item in $logref (empty plan: strict review), build it, verify it for real against the quality gates, log it, commit only your files (rules forgotten after a compaction: reopen the autopilot skill). No questions, no reports, never say 'done' — the one exit is the Convergence rule of section 6 (write 'converged' to the stop file; the hook checks the recorded review). $flagref" "$wtnote$wtfix" "$convnote" "$signnote" "$denote" "$limnote" "$dbnote" "$burnnote" "$pacenote" "$churnnote"
 block "$R"

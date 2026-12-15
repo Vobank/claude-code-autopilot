@@ -127,7 +127,7 @@ confcat() {   # confcat [config folder, default $cfgdir] [autopilot.conf path, d
   local cd="${1:-$cfgdir}" ln k val h t sec=0 last="" ki=-1 ind=0 have=" " size=0 out="" cr=$'\r' bom=$'\xef\xbb\xbf' nl=$'\n'
   local f="${2:-$cd/autopilot.conf}" v="$cd/vobank.conf" limits=0 LC_ALL=C
   local up=ABCDEFGHIJKLMNOPQRSTUVWXYZ lo=abcdefghijklmnopqrstuvwxyz
-  local known=" five_hour_limit weekly_limit weekly_free_days idle_limit stale_minutes lang isolation flight_recorder daily_budget five_hour_action schedule taint lanes sign pace deliver "
+  local known=" five_hour_limit weekly_limit weekly_free_days idle_limit stale_minutes lang isolation flight_recorder daily_budget five_hour_action schedule taint lanes sign pace deliver loop_nudge "
   if [ -f "$f" ]; then
     while IFS= read -r ln || [ -n "$ln" ]; do
       [ "${3:-}" = only ] || printf '%s\n' "$ln"
@@ -703,13 +703,14 @@ fi
 # $flmax lines the file moves to flight.1.jsonl (one mv, the only fork, once per $flmax stops), so the two files stay
 # around 2 MB at most. A linked or folder flight file is left alone (nothing is written through a link). Nothing
 # from the flag (session, nonce) and no path is written. flight_recorder=0 in autopilot.conf switches it off.
+# "denials": the run's guard denials so far (lines of $d/.denials, written by scripts/autopilot-denials.sh; at most 200).
 flf="$d/flight.jsonl"; fls="$d/.flight"; flmax=4000; fhead=""; fprog=null; fidle=null; fp=""; wp=""; upd=""; newrun=0
 { [ -f "$stamp" ] && [ ! -L "$stamp" ]; } || newrun=1   # no .stamp: the run's first stop (claim and switch-off delete it)
 jsonesc() { R="${1//\\/\\\\}"; R="${R//\"/\\\"}"; R="${R//[[:cntrl:]]/ }"; }
 flight() {   # flight <event> [why]
   [ "${frec:-1}" = 0 ] && return 0
   { [ -L "$flf" ] || [ -L "$fls" ] || [ -d "$flf" ] || [ -d "$fls" ]; } && return 0
-  local fn=0 ft=0 fr=0 fk="" key dt=null ln t i=0 sec="" ry=null it="" f5=null fw=null age=null re fwt
+  local fn=0 ft=0 fr=0 fk="" key dt=null ln t i=0 sec="" ry=null it="" f5=null fw=null age=null re fwt dn=0
   [ -f "$fls" ] && { IFS=' ' read -r -n 128 fn ft fr fk < "$fls"; } 2>/dev/null
   digits "$fn"; fn="${R:-0}"; digits "$ft"; ft="${R:-0}"; digits "$fr"; fr="${R:-0}"
   # The run's key: the flag's nonce changes with every "enable autopilot" (its last 6 characters, as the run file's
@@ -737,6 +738,9 @@ flight() {   # flight <event> [why]
     done < "$log"
   fi
   jsonesc "${it:0:160}"; it="$R"
+  if [ -f "$d/.denials" ] && [ ! -L "$d/.denials" ]; then
+    while [ "$dn" -lt 200 ] && { IFS= read -r -n 128 ln || [ -n "$ln" ]; }; do dn=$((dn + 1)); done < "$d/.denials"
+  fi 2>/dev/null
   fwt=false; [ "$wtok" = 1 ] && fwt=true
   digits "$fp"; [ -n "$R" ] && f5="$R"; digits "$wp"; [ -n "$R" ] && fw="$R"
   digits "$upd"; [ -n "$R" ] && [ "$R" -le "$now" ] && age=$((now - R))
@@ -744,8 +748,8 @@ flight() {   # flight <event> [why]
     if [ -d "$d/flight.1.jsonl" ]; then : > "$flf"; else mv -f "$flf" "$d/flight.1.jsonl"; fi
     fn=0
   fi 2>/dev/null
-  { printf '{"v":1,"t":%s,"round":%s,"ev":"%s","why":"%s","progress":%s,"idle":%s,"head":"%s","ready":%s,"item":"%s","five":%s,"week":%s,"lim_age":%s,"dt":%s,"run":"%s","wt":%s}\n' \
-      "$now" "$fr" "$1" "${2:-}" "$fprog" "$fidle" "$fhead" "$ry" "$it" "$f5" "$fw" "$age" "$dt" "$rtag" "$fwt" >> "$flf" \
+  { printf '{"v":1,"t":%s,"round":%s,"ev":"%s","why":"%s","progress":%s,"idle":%s,"head":"%s","ready":%s,"item":"%s","five":%s,"week":%s,"lim_age":%s,"dt":%s,"run":"%s","wt":%s,"denials":%s}\n' \
+      "$now" "$fr" "$1" "${2:-}" "$fprog" "$fidle" "$fhead" "$ry" "$it" "$f5" "$fw" "$age" "$dt" "$rtag" "$fwt" "$dn" >> "$flf" \
     && printf '%s %s %s %s\n' $((fn + 1)) "$now" "$fr" "$key" > "$fls"; } 2>/dev/null
   newrun=0
   return 0
@@ -1679,8 +1683,15 @@ if [ "$fgwait" = 1 ]; then
   block "$R"
 fi
 flight round
+# Denial breaker (scripts/autopilot-denials.sh, denial_breaker=on): the guards' denials tripped it in this run, so remind
+# once; .denials-told keeps it quiet until the next start removes both. Builtins only.
+denote=""
+if [ -f "$d/.denials-trip" ] && [ ! -L "$d/.denials-trip" ] && [ ! -e "$d/.denials-told" ] && [ ! -L "$d/.denials-told" ]; then
+  denote=" Denial breaker: Autopilot's guards kept denying the same kind of step in this run. Do not retry variants of a denied step: park it under Stuck in $logref (what you tried, why it was refused) and go on with the next plan item."
+  { : > "$d/.denials-told"; } 2>/dev/null
+fi
 if [ "$idlemax" -gt 0 ] && [ "$idle" -ge $(((idlemax + 1) / 2)) ]; then
-  fit "${bgnote}Autopilot is ON, but you are trying to stop without progress ($idle attempts in a row; progress means real changes to the project plus a log entry). Do not stop: take the most valuable plan item or run a strict review and find new work. If something depends on the user, put it under 'Waiting for you' and do what does not. $flagref" "$wtnote$wtfix" "$convnote" "$signnote" "$limnote" "$dbnote" "$burnnote" "$pacenote"
+  fit "${bgnote}Autopilot is ON, but you are trying to stop without progress ($idle attempts in a row; progress means real changes to the project plus a log entry). Do not stop: take the most valuable plan item or run a strict review and find new work. If something depends on the user, put it under 'Waiting for you' and do what does not. $flagref" "$wtnote$wtfix" "$convnote" "$signnote" "$denote" "$limnote" "$dbnote" "$burnnote" "$pacenote"
   block "$R"
 fi
 
@@ -1711,7 +1722,7 @@ if [ "$idle" = 0 ] && [ -n "$gitst" ] && [ -n "$rtag" ] && [ ! -L "$d/.churn" ];
   echo "$cn $clast $rtag" > "$d/.churn" 2>/dev/null
 fi
 
-fit "${bgnote}AUTOPILOT IS ON: the user has not switched it off, so do not end your turn. They asked to switch it off ('turn off autopilot' / «выключи автопилот» / /autopilot:stop, or a message of theirs asking to switch autopilot off; if the hook refuses your stop, ask them to type /autopilot:stop) → section 9 of the autopilot skill (a bare stop/стоп only pauses: end the answer); a question → answer from the log and go on. Otherwise: the most valuable unfinished item in $logref (empty plan: strict review), build it, verify it for real against the quality gates, log it, commit only your files (rules forgotten after a compaction: reopen the autopilot skill). No questions, no reports, never say 'done' — the one exit is the Convergence rule of section 6 (write 'converged' to the stop file; the hook checks the recorded review). $flagref" "$wtnote$wtfix" "$convnote" "$signnote" "$limnote" "$dbnote" "$burnnote" "$pacenote" "$churnnote"
+fit "${bgnote}AUTOPILOT IS ON: the user has not switched it off, so do not end your turn. They asked to switch it off ('turn off autopilot' / «выключи автопилот» / /autopilot:stop, or a message of theirs asking to switch autopilot off; if the hook refuses your stop, ask them to type /autopilot:stop) → section 9 of the autopilot skill (a bare stop/стоп only pauses: end the answer); a question → answer from the log and go on. Otherwise: the most valuable unfinished item in $logref (empty plan: strict review), build it, verify it for real against the quality gates, log it, commit only your files (rules forgotten after a compaction: reopen the autopilot skill). No questions, no reports, never say 'done' — the one exit is the Convergence rule of section 6 (write 'converged' to the stop file; the hook checks the recorded review). $flagref" "$wtnote$wtfix" "$convnote" "$signnote" "$denote" "$limnote" "$dbnote" "$burnnote" "$pacenote" "$churnnote"
 block "$R"
 ```
 <!-- end: scripts/autopilot-stop.sh -->
@@ -1724,6 +1735,8 @@ block "$R"
 # claude-code-autopilot v2.3.2 — status line: saves subscription-limit percentages for the autopilot hook
 # and shows the user's previous status line (if any) or the percentages, with "● autopilot: on" in front while it runs
 # (with "verified X/Y · claimed Z/Y" from .claude/autopilot/bar-status once the bar's checks have been run).
+# In any other session in that project it shows "⚠ autopilot: left on" while the run's own session is gone (dead, by
+# autopilot-watchdog.sh next to it; cached for a minute) and "silent (waiting)" while it waits on the 5-hour limit or its user.
 # https://github.com/Vobank/claude-code-autopilot
 # Pure bash parsing (no sed/grep forks) — status lines refresh often and forks are slow on Windows.
 input=""; { : 9<&0; } 2>/dev/null && input="$(cat)"   # a closed stdin is not read (its $(...) pipe would take fd 0)
@@ -1745,7 +1758,7 @@ confcat() {   # confcat [config folder, default $cfgdir] [autopilot.conf path, d
   local cd="${1:-$cfgdir}" ln k val h t sec=0 last="" ki=-1 ind=0 have=" " size=0 out="" cr=$'\r' bom=$'\xef\xbb\xbf' nl=$'\n'
   local f="${2:-$cd/autopilot.conf}" v="$cd/vobank.conf" limits=0 LC_ALL=C
   local up=ABCDEFGHIJKLMNOPQRSTUVWXYZ lo=abcdefghijklmnopqrstuvwxyz
-  local known=" five_hour_limit weekly_limit weekly_free_days idle_limit stale_minutes lang isolation flight_recorder daily_budget five_hour_action schedule taint lanes sign pace deliver "
+  local known=" five_hour_limit weekly_limit weekly_free_days idle_limit stale_minutes lang isolation flight_recorder daily_budget five_hour_action schedule taint lanes sign pace deliver loop_nudge "
   if [ -f "$f" ]; then
     while IFS= read -r ln || [ -n "$ln" ]; do
       [ "${3:-}" = only ] || printf '%s\n' "$ln"
@@ -1886,6 +1899,25 @@ if [ -n "$proj" ] && [ -f "$proj/.claude/autopilot/on" ] && [ ! -L "$proj/.claud
         fi ;; esac
     fi
     [ -f "$proj/.claude/autopilot/api-error" ] && [ ! -L "$proj/.claude/autopilot/api-error" ] && ind="autopilot: stalled (API error)"   # StopFailure (#33); the next Stop round clears it
+  fi
+  # Another session's run: is that session still there? autopilot-watchdog.sh (next to this script: the start copies it
+  # with it) answers alive, silent or dead; the answer is cached for a minute in <config>/autopilot-watch, so a status
+  # line that refreshes often forks it at most once a minute. Reporting only: a live run of another session shows nothing.
+  wdog="${BASH_SOURCE[0]%/*}/autopilot-watchdog.sh"
+  if [ "$own" = 0 ] && [ -n "$owner" ] && [ -f "$wdog" ]; then
+    wnow="${EPOCHSECONDS:-}"; [ -n "$wnow" ] || wnow="$(date +%s)"
+    wdc="$cfgdir/autopilot-watch"; wdt=""; wdo=""; wds=""; wdp=""
+    if [ -f "$wdc" ] && [ ! -L "$wdc" ]; then { IFS=' ' read -r wdt wdo wds wdp < "$wdc"; } 2>/dev/null; fi
+    case "$wdt" in ''|*[!0-9]*) wdt=0 ;; esac
+    if [ "$wdo" != "$owner" ] || [ "$wdp" != "$proj" ] || [ $((wnow - 10#$wdt)) -ge 60 ] || [ $((10#$wdt)) -gt "$wnow" ]; then
+      wds="$(bash "$wdog" "$proj" 2>/dev/null)"; wds="${wds%%"$nl"*}"; wds="${wds#state=}"; wds="${wds%% *}"
+      case "$wds" in off|alive|silent|dead) ;; *) wds=unknown ;; esac
+      [ -L "$wdc" ] || { printf '%s %s %s %s\n' "$wnow" "$owner" "$wds" "$proj" > "$wdc.$$" && mv -f "$wdc.$$" "$wdc" || rm -f "$wdc.$$"; } 2>/dev/null
+    fi
+    case "$wds" in
+      dead)   ind="${esc}[33m⚠ autopilot: left on, its session is gone (/autopilot:status)${esc}[0m" ;;
+      silent) ind="autopilot: on in another session, silent (waiting)" ;;
+    esac
   fi
   # Verified vs claimed bar criteria, from the last autopilot-verify-bar.sh run (header lines only, bounded).
   bs="$proj/.claude/autopilot/bar-status"
@@ -2049,7 +2081,8 @@ exit 0
 <!-- begin: scripts/autopilot-selftest.sh -->
 ```bash
 #!/usr/bin/env bash
-# claude-code-autopilot v2.3.2 — self-test: runs the Stop hook and the status-line script in a temporary home.
+# claude-code-autopilot v2.3.2 — self-test: runs the Stop hook and the status-line script in a temporary home; in a
+# plugin install (hooks/hooks.json above the scripts folder) also the guard probe (autopilot-guard-probe.sh).
 # Usage:  bash autopilot-selftest.sh [scripts folder]   (default: the folder this script is in)
 # Output: one line, "selftest ok: ..." (exit 0) or "selftest FAIL: ..." (exit 1). Writes only in a temporary
 #         directory it removes; never reads or writes the real config or any project. Paths may contain spaces.
@@ -2064,6 +2097,11 @@ hook="$(echo '{"session_id":"t"}' | HOME="$T" CLAUDE_CONFIG_DIR="$T/.claude" CLA
 line="$(echo '{"rate_limits":{"five_hour":{"used_percentage":12,"resets_at":9999999999}}}' | HOME="$T" CLAUDE_CONFIG_DIR="$T/.claude" bash "$d/autopilot-statusline.sh" 2>&1)"
 case "$hook" in *'"decision":"block"'*) ;; *) echo "selftest FAIL: the Stop hook did not block a held run: ${hook:0:120}" | tr '\n\r' '  '; echo; exit 1 ;; esac
 case "$line" in *'5h: 12%'*) ;; *) echo "selftest FAIL: the status line printed no limit figures: ${line:0:120}" | tr '\n\r' '  '; echo; exit 1 ;; esac
-echo "selftest ok: Stop hook holds a run (decision: block), status line shows 5h: 12%"
+gok=""
+if [ -f "$d/../hooks/hooks.json" ] && [ -f "$d/autopilot-guard-probe.sh" ]; then
+  nl=$'\n'; g="$(bash "$d/autopilot-guard-probe.sh" "$d/.." 2>&1)" || { echo "selftest FAIL: ${g%%"$nl"*}"; exit 1; }
+  gok=", guards stop their probes"
+fi
+echo "selftest ok: Stop hook holds a run (decision: block), status line shows 5h: 12%$gok"
 ```
 <!-- end: scripts/autopilot-selftest.sh -->
