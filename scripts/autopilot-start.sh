@@ -85,6 +85,24 @@ sid="${CLAUDE_CODE_SESSION_ID:-${CLAUDE_SESSION_ID:-}}"
 case "$sid" in *[!A-Za-z0-9_-]*) sid="" ;; esac
 
 cfg="${CLAUDE_CONFIG_DIR:-$HOME/.claude}"; cfg="${cfg%/}"; winpath "$cfg"; cfg="$R"
+# --takeover of a live session's run needs a message of the user's own after the take-over question (#47): the refusal
+# leaves takeover.<session>.ask (at=) in <config>/autopilot-unlockreq/, the prompt hook answers any later message of the
+# user's with takeover.<session>.ok. No session id: nothing to check (as before).
+takeask() {
+  [ -n "$sid" ] || return 0
+  local ud="$cfg/autopilot-unlockreq"; [ -L "$ud" ] && return 0
+  mkdir -p "$ud" 2>/dev/null || return 0
+  rm -f "$ud/takeover.$sid.ok" 2>/dev/null; printf 'at=%s\n' "$now" > "$ud/takeover.$sid.ask" 2>/dev/null
+  return 0
+}
+takeok() {
+  [ -n "$sid" ] || return 0
+  local ud="$cfg/autopilot-unlockreq" a="" o=""
+  { [ ! -L "$ud" ] && [ -f "$ud/takeover.$sid.ask" ] && [ ! -L "$ud/takeover.$sid.ask" ] && [ -f "$ud/takeover.$sid.ok" ] && [ ! -L "$ud/takeover.$sid.ok" ]; } || return 1
+  a="$(sed -n 's/^at=//p' "$ud/takeover.$sid.ask" 2>/dev/null | head -n 1)"; digits "$a"; a="$R"
+  o="$(sed -n 's/^at=//p' "$ud/takeover.$sid.ok" 2>/dev/null | head -n 1)"; digits "$o"; o="$R"
+  [ -n "$a" ] && [ -n "$o" ] && [ "$o" -ge "$a" ] && [ "$o" -le $((now + 60)) ] && [ $((now - a)) -le 3600 ]
+}
 # confcat: the effective autopilot.conf, one setting per line: autopilot.conf itself (a link is followed, as before),
 # then the [autopilot] section of the family profile <config>/vobank.conf as key=value lines for the known keys
 # autopilot.conf does not set. autopilot.conf wins in meaning too: the profile's schedule counts only when autopilot.conf
@@ -433,8 +451,14 @@ if [ -f "$flag" ]; then
     fi
     resume=""; [ -n "$osid" ] && resume=" To continue it in its own session instead: claude --resume $osid (run in $root)."
     if [ "$alive" = 1 ] && [ "$takeover" = 0 ]; then
+      takeask
       refuse "another session is running autopilot in this project" "Another session is running autopilot here (its files are not touched). If that session is closed (crashed, terminal closed), tell me and I will take the run over; otherwise stop it there first.$resume"
     fi
+    if [ "$alive" = 1 ] && [ "$takeover" = 1 ] && ! takeok; then
+      takeask
+      refuse "--takeover without the user's reply to the take-over question" "Another session is running autopilot here. If that session is closed (crashed, terminal closed), tell me so in a message of your own and I will take the run over; I may not decide that myself.$resume"
+    fi
+    [ "$alive" = 1 ] && rm -f "$cfg/autopilot-unlockreq/takeover.$sid.ask" "$cfg/autopilot-unlockreq/takeover.$sid.ok" 2>/dev/null
     # Taken over: say so, never silently (the other session wrote nothing for over stale_minutes: crashed, closed, rebooted)
     if [ "$alive" = 0 ] && [ -n "$osid" ]; then
       tell "the run of session $osid had been silent for over $stale min (crashed, closed or the computer restarted); this session takes it over."

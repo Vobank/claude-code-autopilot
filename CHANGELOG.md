@@ -107,6 +107,9 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions follo
   the start script refuses `--unlocked` without a record of its session from the last 30 minutes and turns it into the
   run's record; under the plugin the Stop hook (and task mode) lift the weekly threshold only with that record. The
   flag guard denies commands that touch the folder. A standalone install, which has no prompt hook, keeps the file rule.
+  The same goes for `--takeover` of a live session's run: the refusal leaves a take-over question
+  (`takeover.<session>.ask`), the prompt hook records the user's next own message as the reply, and `--takeover` passes
+  only after it (scheduler fires and notifications are no reply).
 
 - The pacing word was heard only as an exact short phrase, and the length check counted bytes, so a Cyrillic
   sentence of 82 letters was "too long". A short lead-in ("ok,", «хорошо, главное») and a purpose clause (", so we

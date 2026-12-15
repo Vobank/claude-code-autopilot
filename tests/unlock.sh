@@ -26,7 +26,7 @@ ulk_no  "no unlock record: «да»"                       'да'
 ulk_no  "no unlock record: yes-yes (two)"              'yes-yes'
 ulk_no  "no unlock record: yes-yes-yes inside a longer message" 'yes-yes-yes, and then fix the parser'
 ulk_no  "no unlock record: four times"                 'да-да-да-да'
-ulk_no  "no unlock record: a notification quoting it"  '<task-notification>yes-yes-yes</task-notification>'
+ulk_no  "no unlock record: a notification wrapping it (not the whole message)" '<task-notification>yes-yes-yes</task-notification>'
 new_case; rm -f "$A/on"; SID=ul1
 printf '{"session_id":"%s","cwd":"%s","hook_event_name":"UserPromptSubmit","source":"scheduled","prompt":"yes-yes-yes"}' "$SID" "$P" \
   | HOME="$H" CLAUDE_PROJECT_DIR="$P" "$SH" "$ULK_INTENT" >/dev/null 2>>"$ERR"

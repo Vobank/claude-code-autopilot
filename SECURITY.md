@@ -20,7 +20,11 @@ supported; fixes ship as a new release with a note in CHANGELOG.md.
   `~/.claude/autopilot-unlockreq/<session id>` (`at=`) the same way. `autopilot-start.sh --unlocked` refuses without
   that record (this session's, at most 30 minutes old) and renames it to `run.<nonce>`; under the plugin the Stop hook
   lifts the weekly threshold only when `.claude/autopilot/unlocked` and that run record both exist, so the model cannot
-  unlock the week on its own reading of a reply (#47). The flag guard denies commands that touch the folder.
+  unlock the week on its own reading of a reply (#47). As for the other records, only Bash and PowerShell commands are
+  guarded: the Write and Edit tools could still forge one. A tripwire against the model's honest misreading of a
+  reply, not a barrier against a model set on raising its own limit. Likewise `--takeover` of a run whose session is still alive: the
+  refusal leaves `takeover.<session id>.ask` there, your next own message in the session is recorded as
+  `takeover.<session id>.ok`, and only then does the take-over pass. The flag guard denies commands that touch the folder.
   When your whole message in the session that owns a run is "use it all" / «выжми» (or a close form, not a question),
   it writes `~/.claude/autopilot-pace-override/<session id>` (window, that window's reset time, time written) through
   a temporary file and a rename, never through a link or into a linked folder. The Stop hook then stops pacing that

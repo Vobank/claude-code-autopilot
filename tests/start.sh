@@ -220,9 +220,22 @@ okif "...the branch, the index and the working tree are as before, no lock and n
 scase; grepo; mkdir -p "$A" "$CF/projects/x"; printf 'session=other-sess\nnonce=ownerown1234\n' > "$A/on"; : > "$CF/projects/x/other-sess.jsonl"; st
 want "live other session: REFUSED" 2 REFUSED
 okif "...its flag is untouched and the branch not switched" 'grep -qx "nonce=ownerown1234" "$A/on" && [ "$(g symbolic-ref --short HEAD)" = main ]'
+okif "...it leaves the take-over question's record for this session (#47)" '[ -f "$CF/autopilot-unlockreq/takeover.$SID.ask" ]'
 st --takeover
-want "live other session + --takeover: STARTED" 0 STARTED
+want "live other session + --takeover with no message of the user's after the question: REFUSED (#47)" 2 REFUSED
+okif "...says the user must say so, and the flag is untouched" 'printf "%s" "$SOUT" | grep -q "I may not decide that myself" && grep -qx "nonce=ownerown1234" "$A/on"'
+# the user's reply: any message of their own in this session (the prompt hook records it)
+printf '{"session_id":"%s","cwd":"%s","hook_event_name":"UserPromptSubmit","prompt":"yes, that terminal is closed"}' "$SID" "$P" \
+  | HOME="$H" CLAUDE_PROJECT_DIR="$P" "$SH" "$REPO/scripts/autopilot-start-intent.sh" >/dev/null 2>&1
+st --takeover
+want "live other session + --takeover after the user's own reply: STARTED" 0 STARTED
 okif "...the flag is ours now" 'grep -qx "session=$SID" "$A/on" && ! grep -q ownerown "$A/on"'
+okif "...the question and the reply are used up" '[ ! -e "$CF/autopilot-unlockreq/takeover.$SID.ask" ] && [ ! -e "$CF/autopilot-unlockreq/takeover.$SID.ok" ]'
+scase; grepo; mkdir -p "$A" "$CF/projects/x"; printf 'session=other-sess\nnonce=ownerown1234\n' > "$A/on"; : > "$CF/projects/x/other-sess.jsonl"; st
+printf '{"session_id":"%s","cwd":"%s","hook_event_name":"UserPromptSubmit","source":"scheduled","prompt":"it is closed"}' "$SID" "$P" \
+  | HOME="$H" CLAUDE_PROJECT_DIR="$P" "$SH" "$REPO/scripts/autopilot-start-intent.sh" >/dev/null 2>&1
+st --takeover
+want "a scheduler fire after the question is no reply of the user's: --takeover REFUSED" 2 REFUSED
 scase; grepo; mkdir -p "$A"; printf 'session=gone-sess\nnonce=ownerown1234\n' > "$A/on"; st
 want "stale other session (no transcript): STARTED" 0 STARTED
 scase; grepo; mkdir -p "$A" "$CF/projects/x"; printf 'session=other-sess\nnonce=ownerown1234\n' > "$A/on"; : > "$CF/projects/x/other-sess.jsonl"; printf 'stale_minutes=0\n' > "$CF/autopilot.conf"; st --takeover

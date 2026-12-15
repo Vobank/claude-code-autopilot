@@ -131,6 +131,15 @@ if [ -z "$notuser" ] && [ -n "$pwhole" ]; then
     fi
   fi
 fi
+# The take-over question (autopilot-start.sh, another live session owns the run): it leaves takeover.<session>.ask in
+# the same folder; any later message of the user's own in this session is the reply, recorded as takeover.<session>.ok,
+# and only then does --takeover pass (#47: the model's word alone took another session's run over before).
+ud="$cfg/autopilot-unlockreq"
+if [ -z "$notuser" ] && [ ! -L "$ud" ] && [ -f "$ud/takeover.$sid.ask" ] && [ ! -L "$ud/takeover.$sid.ask" ]; then
+  ut="$ud/.t$sid.$$"; un="${EPOCHSECONDS:-}"; [ -n "$un" ] || un="$(date +%s)"
+  rm -f "$ut" 2>/dev/null
+  { printf 'session=%s\nat=%s\n' "$sid" "$un" > "$ut" && mv -f "$ut" "$ud/takeover.$sid.ok"; } 2>/dev/null || rm -f "$ut" 2>/dev/null
+fi
 
 hit=0; after=""   # after: the text right after the command (where a deadline may follow)
 # Off-words: the first argument switches autopilot off or asks about it. Whole words only ("end-to-end tests",
