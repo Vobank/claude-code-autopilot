@@ -30,10 +30,10 @@ Autopilot is on. To pause: Esc, then "stop". To switch off: "turn off autopilot"
 
 ## Cosa fa
 
-- **Lavora finché non lo fermi.** Un hook Stop rimanda Claude al lavoro. L'esecuzione termina a tua parola, a una scadenza, a un limite di utilizzo, o quando due revisioni indipendenti di fila trovano solo dettagli.
+- **Lavora finché non lo fermi.** Un hook Stop rimanda Claude al lavoro. L'esecuzione termina a tua parola, a una scadenza, a un limite di utilizzo, o quando due revisioni indipendenti di fila trovano solo dettagli. Se la sua sessione muore (un crash, un riavvio), la riga di stato lo segnala e dice come riprenderla.
 - **Pianifica prima di costruire.** Prima l'architettura e una soglia scritta di criteri verificabili, poi fette verticali verificate.
 - **Dimostra il proprio lavoro.** I tuoi controlli di qualità a ogni modifica, un revisore indipendente e una ricevuta di ciò che è stato davvero eseguito.
-- **Tiene al sicuro il tuo codice.** Un branch dedicato con tag di rollback, solo commit locali, mai un push, a meno che tu attivi `deliver=pr`: allora pubblica solo quel branch e apre una pull request in bozza da rivedere. Una chiave di firma che chiede una passphrase o un tocco non lo blocca: con `sign=auto` (predefinito) i commit dell'esecuzione vengono creati senza firma, la tua configurazione git resta intatta, e ti dice come firmarli al merge.
+- **Tiene al sicuro il tuo codice.** Un branch dedicato con tag di rollback, solo commit locali, mai un push, a meno che tu attivi `deliver=pr`: allora pubblica solo quel branch e apre una pull request in bozza da rivedere. Una chiave di firma che chiede una passphrase o un tocco non lo blocca: con `sign=auto` (predefinito) i commit dell'esecuzione vengono creati senza firma, la tua configurazione git resta intatta, e ti dice come firmarli al merge. Ogni avvio verifica prima che le sue protezioni funzionino.
 - **Rispetta i tuoi limiti.** Si ferma alle soglie delle 5 ore e settimanale che imposti (70% di default; quella settimanale non vale di domenica per default né nelle 24 ore prima del reset settimanale), o a una cifra che indichi per una singola esecuzione; inoltre distribuisce il consumo perché una finestra non si esaurisca molto prima del reset (il messaggio "use it all" lo toglie per la finestra corrente).
 
 ## Installazione

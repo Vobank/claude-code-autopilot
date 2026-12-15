@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# claude-code-autopilot v2.3.2 — self-test: runs the Stop hook and the status-line script in a temporary home; in a
+# claude-code-autopilot v2.4.0 — self-test: runs the Stop hook and the status-line script in a temporary home; in a
 # plugin install (hooks/hooks.json above the scripts folder) also the guard probe (autopilot-guard-probe.sh).
 # Usage:  bash autopilot-selftest.sh [scripts folder]   (default: the folder this script is in)
 # Output: one line, "selftest ok: ..." (exit 0) or "selftest FAIL: ..." (exit 1). Writes only in a temporary

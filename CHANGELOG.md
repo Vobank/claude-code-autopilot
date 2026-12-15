@@ -72,21 +72,6 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions follo
   and nothing is blocked. The ledger starts again with each run's start tag (#31).
 - The installers (`install.sh`, `install.ps1`) offer `wake`, the sixth plugin of the family, in the full list (not in the
   Recommended preset), with its description and `/wake:setup` hint in all four languages.
-- Denial counter and breaker (#55, after Anthropic's auto mode, which stops after 3 denials in a row or 20 in all):
-  every deny of autopilot's own guards (the flag guard, the task gate) is counted in `.claude/autopilot/.denials`
-  (`scripts/autopilot-denials.sh`, sourced on the deny path only, so allowed calls cost nothing more); the review
-  packet shows "Guard denials: N (by guard)" and flight lines carry `denials`. With `denial_breaker=on` in
-  `autopilot.conf`, from the 3rd denial in a row for the same reason (within 10 minutes) or the 20th of a run, the deny
-  reason adds one sentence: stop retrying variants, park the item under Stuck and move on; the Stop hook reminds once.
-  A deny never becomes an allow; a run or task start resets the count. Behaviour change not measured in Arena; off by
-  default (counting and reporting are always on). `/autopilot:doctor` knows the key.
-- A small hidden gift. Ask Claude Code for pull requests and see what happens.
-- `sign=auto|always|never` in autopilot.conf (default `auto`): a commit-signing key that asks for a passphrase, a
-  touch or an approval no longer stalls a run at its first commit. The start (and `/autopilot:doctor`) tries one
-  signature in a temporary repository with stdin closed and a 10-second limit (`scripts/autopilot-sign.sh`); when the
-  key needs a person, the run's commits and tags are made with `-c commit.gpgsign=false -c tag.gpgsign=false` per
-  command, the user's git config is never changed, and the start message, the Stop hook, the review packet and its PR
-  description say the commits are unsigned and how to sign them when merging (#15).
 - A `StopFailure` hook (`scripts/autopilot-stop-failure.sh`): a turn that ends on an API error (rate limit, server
   error, login…) fires no Stop hook, so the run used to go quiet with no trace. Now, in the session that owns the run,
   it leaves an `api-error` marker (the status line shows "autopilot: stalled (API error)"), adds one line to the log
@@ -99,7 +84,6 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions follo
   the run's worktree in worktree mode, and a reminder to re-open the skill, read the log and run the quality gates
   before new work. Silent for other sources and sessions, without a flag or log, and for foreign state (a linked or
   git-tracked `.claude/autopilot`). Plugin only (#29).
-- A small hidden gift. Ask Claude Code for pull requests and see what happens.
 - Pacing, on by default (`pace=on|off` in autopilot.conf; ADR 0006): the Stop hook spreads usage over the 5-hour
   window and the week so a run no longer burns a window in two hours and then sits off. Ahead of an even spend that
   reaches the pacing budget at the reset, the continue reason carries a "Pacing" note with economy rules (one helper
@@ -114,38 +98,7 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions follo
   `<config>/autopilot-pace-override/<session id>` with that window's reset (the flag guard denies commands that touch
   it; a week override lifts both windows; it ends with its window). The pause names the word, the start says once that
   pacing is on, and `/autopilot:doctor` shows the pacing level per window, a pacing pause and a lifted window.
-- Watchdog for a dead or silent run (#48). When a run's session dies without a word (the computer restarts, the
-  terminal is closed), its flag stays on and, until now, nothing told the user: hours later a new session in the same
-  project still found autopilot "on". `scripts/autopilot-watchdog.sh <project>` says `off`, `alive`, `silent` (quiet,
-  but in a wait the run recorded: the 5-hour-limit pause, or a task waiting for its user) or `dead`, with the owner
-  session, the age of its last activity and the way back: `claude --resume <id>` in the project folder to continue it,
-  or `/autopilot:stop` to end it. It uses the rule the stop skill, the doctor and the start already apply
-  (`stale_minutes`, default 30) and never deletes, resumes or stops anything. Shown where the user looks: the status
-  line of any other session in the project ("⚠ autopilot: left on", cached for a minute), `/autopilot:status`, the
-  doctor's orphaned-flag fix, the phone server's new `watch` field, the flag guard's denial in another session, and the
-  start (taking over a dead run is now said, and a refusal names the resume command). Reporting only: nothing a live
-  run is told or allowed changes, so it is on by default.
-- Review packet: a "Processes still running" section (#57). `scripts/autopilot-procs.sh` records at every start the
-  run's start time and the Claude Code process it runs under (`.claude/autopilot/procs`), and at the end lists the
-  processes the run started through a tool's shell that are still alive (dev servers, watchers, test runners): PID,
-  start time, the command line masked and cut, and a command that stops only that PID while its start time matches.
-  List only: nothing is ever stopped, and never by name. "None" when nothing is left, "Not checked" when it cannot
-  tell. Linux, macOS (`ps`) and Windows Git Bash (PowerShell CIM, bounded by a timeout); detached processes are
-  found on Linux only. Reporting only, so on by default; not measured in Arena (it changes no run behaviour).
-- Guard probe (#42): `scripts/autopilot-guard-probe.sh` fires every PreToolUse guard (flag guard, taint guard, task
-  gate) once with a known-bad input, in a temporary home and project with fake state (nothing is executed), and checks
-  that it stops it; it also checks their registration in `hooks/hooks.json` (and, when a probe fails, the bash on PATH). The start runs it
-  before every start of a plugin install and refuses, with the reason and the fix, while a guard cannot run, crashes,
-  prints invalid JSON or lets its probe through; `/autopilot:doctor` and the self-test report the same. On by default:
-  it changes the start only when a guard is broken (about 0.3 s per start on Windows Git Bash). Not measured in Arena.
-- In-turn loop detector (#56): a PostToolUse hook for every tool (`scripts/autopilot-loop.sh`, bash builtins only)
-  keeps hashes of the run's last 20 tool calls in `.claude/autopilot/.loop` (reset at every start) and counts repeats
-  of the same call with the same input, which the Stop hook cannot see inside one long turn. The review packet shows
-  "Repeated tool calls: max K× (tool)", the loops (8+ identical calls in 20) and the notes sent. With the new key
-  `loop_nudge=on` the model is told at 8 identical calls to step back (re-read the error, change the approach or park
-  the item), and once more at 16. Polling (`gh run view`, `gh pr checks`, `git status`, `tail`, `sleep`, Monitor,
-  background-task output, MCP `wait`/`status` tools) is exempt. The nudge is not measured in Arena; off by default.
-  Cost on Windows Git Bash: about 2 ms over bash start-up without a run, 10-20 ms with one.
+
 ### Fixed
 
 - The pacing word was heard only as an exact short phrase, and the length check counted bytes, so a Cyrillic
@@ -227,6 +180,85 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions follo
   block cap). Without Python and without limit data it prints that one statement instead of also saying "the limit
   rules start as soon as limit data appears".
 - The doctor's "weekly_limit=0.9 is read as 0" (and the same for the other limit keys) now says that 0 turns the rule off.
+- The process guard denied commands that only quoted a kill: a CHANGELOG line written through `cat <<EOF`, a commit
+  message naming the WMI form. Heredoc bodies are data for it now, as for the flag guard, and the WMI form counts
+  only at a command position, like the other forms.
+- `autopilot-receipt.py gate` joined a multi-argument command with spaces, losing its quoting: `-- bash -c 'bash
+  tests/run.sh'` ran an empty `bash` (exit 0, no output) and was recorded as a passing gate. Arguments are now quoted
+  one by one, and a gate that prints nothing is flagged on stderr and recorded with `bytes=0`.
+- The Stop hook's wait for a background agent ended too early: an interim notice ("waiting on its own background
+  work") counted as the agent's end, and an agent resumed through SendMessage was not waited for, so the stops of a
+  session whose agents were still working were counted as spinning. The transcript is now read in order and the last
+  event per agent decides.
+- "Turn off autopilot" / «выключи автопилот» now switches the run off at the next stop by itself; before, the Stop
+  hook waited for the model to write a stop file, so a model that kept working kept the run going. Only an exact
+  switch-off does this (the whole message is "turn off autopilot", «выключи автопилот» or a like phrase,
+  `/autopilot:stop`, `/autopilot stop|off`): its record says `kind=exact`. A loose match, an ordinary message that
+  names autopilot with an off word ("autopilot: don't stop until all tests pass", "make autopilot stop when tests
+  pass", "autopilot, stop asking me questions"), is recorded as `kind=loose` and, as before, only lets the model stop
+  the run; in an earlier build of this change each of those switched the run off. A record without `kind` (written
+  by an older prompt hook) counts as loose.
+- A pacing pause ended headless runs (`claude -p`, the Agent SDK): the hook blocked once with "PAUSES until HH:MM" and
+  let the next stop through, the process exited, and the CronCreate wake-up died with it. Headless, pacing now never
+  pauses: far ahead of pace the run gets the economy note only (no `.pace`), and an existing `.pace` does not hold.
+- Limit data stamped more than 5 minutes in the future (a clock change or a foreign file) counted as fresh forever in
+  the Stop hook; it is now reported as stale, as `/autopilot:doctor` already did.
+- The doctor without Python 3 now decides from what is registered, as the start does: a hand-set status line (or fresh
+  limit data) plus a block cap gives no FAIL; a missing block cap alone is a warning; only an unregistered status line
+  with no limit data is a FAIL. The fix text no longer reads "fix: fix:", and the status-line fix without Python no
+  longer says "enable autopilot" (which cannot edit settings without it). `doctor --family` with Python 3.0-3.8 warns
+  only for remote, fresh-web and arms (they need 3.9; the start works), and shows `py -3` instead of `py`.
+- `install.sh --uninstall` and `install.ps1 --uninstall` of `autopilot` now apply the guarded status-line rule of
+  `references/uninstall.md`: autopilot's `statusLine` is restored from `hooks/autopilot-statusline-orig.sh` or removed
+  (only when its command runs `autopilot-statusline.sh`; `CLAUDE_CONFIG_DIR` honoured; `--dry-run` only reports; without
+  Python 3 the exact steps are printed). Uninstalling `autopilot-remote` also stops the running phone server through its
+  own `--stop`. The dry run says "Would remove" for the login autostart, and that message is now translated (ru, de, uk).
+  `install/README.md` lists exactly what uninstall changes.
+- `remote/launcher/autopilot-remote` also probes `py -3`, like the start and the doctor.
+- The guides' manual uninstall step 3 restores or removes the status line only when the current command is autopilot's;
+  the `uninstall.md` one-liner says "no statusLine" when there is none.
+- Uninstall now also removes the phone server's login autostart (autopilot-remote: the Windows `HKCU\...\Run` value
+  `VobankAutopilotRemote`, the macOS LaunchAgent, the Linux systemd user unit and XDG entry), so it no longer points into the
+  deleted plugin cache. `install.sh --uninstall`, `install.ps1` and `uninstall.cmd` remove only entries that run
+  `autopilot_remote.py`; other entries are left alone and a missing entry is not an error.
+- The manual uninstall steps in the English and Russian guides now match `uninstall.md`: they turn off the autostart and
+  delete `statusLine` only when it is Autopilot's own, instead of whenever the `-orig` backup is missing.
+- Headless runs (`claude -p`, the Agent SDK) no longer end early while a background agent runs: the Stop hook blocks
+  such a stop (collect the agent in the foreground, counted toward the spin limit) instead of letting it through (#24).
+
+### Changed
+
+- `autopilot-start.sh` without a working Python 3 still starts but now says plainly that the subscription limits are not
+  enforced and the block cap is not raised (the README lists Python 3 as a requirement).
+- `autopilot-doctor.sh` checks for Python 3 (a problem when there is also no limit data) and reads the numbers in
+  `autopilot.conf` exactly as the Stop hook does (`70%`, `070`, `7 0`, empty), reporting the value the hook will use.
+
+## [2.4.0] — 2026-12-15
+
+Safer and more transparent unattended runs: every guard is probed at the start, a dead run is detected and named with
+its resume command, guard denials and repeated tool calls are counted, leftover processes are listed, a signing key
+that needs a person no longer stalls a run, and a run can end as a draft pull request (`deliver=pr`). autopilot-panel
+0.3.3 and autopilot-remote 0.3.2 come with it. Behaviour changes not yet measured in Arena (`denial_breaker`,
+`loop_nudge`) are off by default.
+
+### Added
+
+- Denial counter and breaker (#55, after Anthropic's auto mode, which stops after 3 denials in a row or 20 in all):
+  every deny of autopilot's own guards (the flag guard, the task gate) is counted in `.claude/autopilot/.denials`
+  (`scripts/autopilot-denials.sh`, sourced on the deny path only, so allowed calls cost nothing more); the review
+  packet shows "Guard denials: N (by guard)" and flight lines carry `denials`. With `denial_breaker=on` in
+  `autopilot.conf`, from the 3rd denial in a row for the same reason (within 10 minutes) or the 20th of a run, the deny
+  reason adds one sentence: stop retrying variants, park the item under Stuck and move on; the Stop hook reminds once.
+  A deny never becomes an allow; a run or task start resets the count. Behaviour change not measured in Arena; off by
+  default (counting and reporting are always on). `/autopilot:doctor` knows the key.
+- A small hidden gift. Ask Claude Code for pull requests and see what happens.
+- `sign=auto|always|never` in autopilot.conf (default `auto`): a commit-signing key that asks for a passphrase, a
+  touch or an approval no longer stalls a run at its first commit. The start (and `/autopilot:doctor`) tries one
+  signature in a temporary repository with stdin closed and a 10-second limit (`scripts/autopilot-sign.sh`); when the
+  key needs a person, the run's commits and tags are made with `-c commit.gpgsign=false -c tag.gpgsign=false` per
+  command, the user's git config is never changed, and the start message, the Stop hook, the review packet and its PR
+  description say the commits are unsigned and how to sign them when merging (#15).
+
 - Opt-in PR delivery (#8): with `deliver=pr` in autopilot.conf a run ends by pushing only its branch `autopilot/<ts>`
   and opening a **draft** pull request with the review packet's PR description (or updating the open one of that
   branch). It checks GitHub, `gh` and the commits first and skips with a reason otherwise; never merges, marks ready,
@@ -282,55 +314,45 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions follo
   such, without advice to publish it. The doctor reads `deliver=` as delivery does and its ok line no longer
   promises a pull request. The push sends the exact commit that was checked.
 
+- Watchdog for a dead or silent run (#48). When a run's session dies without a word (the computer restarts, the
+  terminal is closed), its flag stays on and, until now, nothing told the user: hours later a new session in the same
+  project still found autopilot "on". `scripts/autopilot-watchdog.sh <project>` says `off`, `alive`, `silent` (quiet,
+  but in a wait the run recorded: the 5-hour-limit pause, or a task waiting for its user) or `dead`, with the owner
+  session, the age of its last activity and the way back: `claude --resume <id>` in the project folder to continue it,
+  or `/autopilot:stop` to end it. It uses the rule the stop skill, the doctor and the start already apply
+  (`stale_minutes`, default 30) and never deletes, resumes or stops anything. Shown where the user looks: the status
+  line of any other session in the project ("⚠ autopilot: left on", cached for a minute), `/autopilot:status`, the
+  doctor's orphaned-flag fix, the phone server's new `watch` field, the flag guard's denial in another session, and the
+  start (taking over a dead run is now said, and a refusal names the resume command). Reporting only: nothing a live
+  run is told or allowed changes, so it is on by default.
+- Review packet: a "Processes still running" section (#57). `scripts/autopilot-procs.sh` records at every start the
+  run's start time and the Claude Code process it runs under (`.claude/autopilot/procs`), and at the end lists the
+  processes the run started through a tool's shell that are still alive (dev servers, watchers, test runners): PID,
+  start time, the command line masked and cut, and a command that stops only that PID while its start time matches.
+  List only: nothing is ever stopped, and never by name. "None" when nothing is left, "Not checked" when it cannot
+  tell. Linux, macOS (`ps`) and Windows Git Bash (PowerShell CIM, bounded by a timeout); detached processes are
+  found on Linux only. Reporting only, so on by default; not measured in Arena (it changes no run behaviour).
+- Guard probe (#42): `scripts/autopilot-guard-probe.sh` fires every PreToolUse guard (flag guard, taint guard, task
+  gate) once with a known-bad input, in a temporary home and project with fake state (nothing is executed), and checks
+  that it stops it; it also checks their registration in `hooks/hooks.json` (and, when a probe fails, the bash on PATH). The start runs it
+  before every start of a plugin install and refuses, with the reason and the fix, while a guard cannot run, crashes,
+  prints invalid JSON or lets its probe through; `/autopilot:doctor` and the self-test report the same. On by default:
+  it changes the start only when a guard is broken (about 0.3 s per start on Windows Git Bash). Not measured in Arena.
+- In-turn loop detector (#56): a PostToolUse hook for every tool (`scripts/autopilot-loop.sh`, bash builtins only)
+  keeps hashes of the run's last 20 tool calls in `.claude/autopilot/.loop` (reset at every start) and counts repeats
+  of the same call with the same input, which the Stop hook cannot see inside one long turn. The review packet shows
+  "Repeated tool calls: max K× (tool)", the loops (8+ identical calls in 20) and the notes sent. With the new key
+  `loop_nudge=on` the model is told at 8 identical calls to step back (re-read the error, change the approach or park
+  the item), and once more at 16. Polling (`gh run view`, `gh pr checks`, `git status`, `tail`, `sleep`, Monitor,
+  background-task output, MCP `wait`/`status` tools) is exempt. The nudge is not measured in Arena; off by default.
+  Cost on Windows Git Bash: about 2 ms over bash start-up without a run, 10-20 ms with one.
+
+### Fixed
+
 - Stopping processes by name could kill the user's other programs: in the Arena an autopilot reviewer cleaned up with
   `taskkill /IM python.exe` and killed every Python process on the machine. While autopilot is on, the PreToolUse guard
   now denies kills by image name or pattern (`taskkill /IM`, `pkill`, `killall`, `Stop-Process -Name` or from
   `Get-Process`, `wmic process … delete`) and says to stop one's own processes by PID; every agent says the same (#19).
-- The process guard denied commands that only quoted a kill: a CHANGELOG line written through `cat <<EOF`, a commit
-  message naming the WMI form. Heredoc bodies are data for it now, as for the flag guard, and the WMI form counts
-  only at a command position, like the other forms.
-- `autopilot-receipt.py gate` joined a multi-argument command with spaces, losing its quoting: `-- bash -c 'bash
-  tests/run.sh'` ran an empty `bash` (exit 0, no output) and was recorded as a passing gate. Arguments are now quoted
-  one by one, and a gate that prints nothing is flagged on stderr and recorded with `bytes=0`.
-- The Stop hook's wait for a background agent ended too early: an interim notice ("waiting on its own background
-  work") counted as the agent's end, and an agent resumed through SendMessage was not waited for, so the stops of a
-  session whose agents were still working were counted as spinning. The transcript is now read in order and the last
-  event per agent decides.
-- "Turn off autopilot" / «выключи автопилот» now switches the run off at the next stop by itself; before, the Stop
-  hook waited for the model to write a stop file, so a model that kept working kept the run going. Only an exact
-  switch-off does this (the whole message is "turn off autopilot", «выключи автопилот» or a like phrase,
-  `/autopilot:stop`, `/autopilot stop|off`): its record says `kind=exact`. A loose match, an ordinary message that
-  names autopilot with an off word ("autopilot: don't stop until all tests pass", "make autopilot stop when tests
-  pass", "autopilot, stop asking me questions"), is recorded as `kind=loose` and, as before, only lets the model stop
-  the run; in an earlier build of this change each of those switched the run off. A record without `kind` (written
-  by an older prompt hook) counts as loose.
-- A pacing pause ended headless runs (`claude -p`, the Agent SDK): the hook blocked once with "PAUSES until HH:MM" and
-  let the next stop through, the process exited, and the CronCreate wake-up died with it. Headless, pacing now never
-  pauses: far ahead of pace the run gets the economy note only (no `.pace`), and an existing `.pace` does not hold.
-- Limit data stamped more than 5 minutes in the future (a clock change or a foreign file) counted as fresh forever in
-  the Stop hook; it is now reported as stale, as `/autopilot:doctor` already did.
-- The doctor without Python 3 now decides from what is registered, as the start does: a hand-set status line (or fresh
-  limit data) plus a block cap gives no FAIL; a missing block cap alone is a warning; only an unregistered status line
-  with no limit data is a FAIL. The fix text no longer reads "fix: fix:", and the status-line fix without Python no
-  longer says "enable autopilot" (which cannot edit settings without it). `doctor --family` with Python 3.0-3.8 warns
-  only for remote, fresh-web and arms (they need 3.9; the start works), and shows `py -3` instead of `py`.
-- `install.sh --uninstall` and `install.ps1 --uninstall` of `autopilot` now apply the guarded status-line rule of
-  `references/uninstall.md`: autopilot's `statusLine` is restored from `hooks/autopilot-statusline-orig.sh` or removed
-  (only when its command runs `autopilot-statusline.sh`; `CLAUDE_CONFIG_DIR` honoured; `--dry-run` only reports; without
-  Python 3 the exact steps are printed). Uninstalling `autopilot-remote` also stops the running phone server through its
-  own `--stop`. The dry run says "Would remove" for the login autostart, and that message is now translated (ru, de, uk).
-  `install/README.md` lists exactly what uninstall changes.
-- `remote/launcher/autopilot-remote` also probes `py -3`, like the start and the doctor.
-- The guides' manual uninstall step 3 restores or removes the status line only when the current command is autopilot's;
-  the `uninstall.md` one-liner says "no statusLine" when there is none.
-- Uninstall now also removes the phone server's login autostart (autopilot-remote: the Windows `HKCU\...\Run` value
-  `VobankAutopilotRemote`, the macOS LaunchAgent, the Linux systemd user unit and XDG entry), so it no longer points into the
-  deleted plugin cache. `install.sh --uninstall`, `install.ps1` and `uninstall.cmd` remove only entries that run
-  `autopilot_remote.py`; other entries are left alone and a missing entry is not an error.
-- The manual uninstall steps in the English and Russian guides now match `uninstall.md`: they turn off the autostart and
-  delete `statusLine` only when it is Autopilot's own, instead of whenever the `-orig` backup is missing.
-- Headless runs (`claude -p`, the Agent SDK) no longer end early while a background agent runs: the Stop hook blocks
-  such a stop (collect the agent in the foreground, counted toward the spin limit) instead of letting it through (#24).
 
 - Flag guard (found by the new fuzz tests, `tests/guard-probe.sh`): a PowerShell assignment in front of the removal
   (`$null = Remove-Item .claude\autopilot\on`, `$r=ri ...`) and quoted parts glued into one word (`.clau""de`) hid a
@@ -339,10 +361,6 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions follo
 
 ### Changed
 
-- `autopilot-start.sh` without a working Python 3 still starts but now says plainly that the subscription limits are not
-  enforced and the block cap is not raised (the README lists Python 3 as a requirement).
-- `autopilot-doctor.sh` checks for Python 3 (a problem when there is also no limit data) and reads the numbers in
-  `autopilot.conf` exactly as the Stop hook does (`70%`, `070`, `7 0`, empty), reporting the value the hook will use.
 - The flag guard fails closed (#42): `hooks/hooks.json` sets `"onFailure": "block"` on it (documented for Claude Code
   2.1.295+), so a flag guard that cannot start, crashes, times out or prints invalid JSON blocks the Bash or PowerShell
   call instead of letting it through. The taint guard and the task gate keep the default: their matchers cover Write,
@@ -371,6 +389,12 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions follo
   `git switch <yours>` · `git merge autopilot/…`, `git branch -d`), and Rollback offers going back to that branch
   before the `git reset --hard` (now marked as the last resort). With a "State before autopilot" snapshot it says how
   to bring those uncommitted changes back.
+
+- CI: ShellCheck 0.11 is pinned and lints `tests/run.sh` without its data-flow analysis, which needed about 9.5 GB
+  there and got the runner shut down (#73); the Windows test job may take 60 minutes; GitHub Actions updated
+  (checkout 7, setup-node 7, setup-java 6, setup-android 4, setup-gradle 6, upload-artifact 7, download-artifact 8).
+- Tests: results reported from subshells are counted, and every case refreshes its clock, so a suite running over an
+  hour no longer ages its fixtures (#22).
 
 ## [2.3.2] — 2026-12-08
 
@@ -1151,7 +1175,9 @@ First version (distributed privately as a bare skill; never tagged on GitHub).
 - "How much is left" estimates corrected by actual pace; `autopilot-start-…` git tag as a rollback point.
 - Settings in `~/.claude/autopilot.conf`; tests on Linux, macOS and Windows (Git Bash); ShellCheck.
 
-[Unreleased]: https://github.com/Vobank/claude-code-autopilot/compare/v2.3.1...HEAD
+[Unreleased]: https://github.com/Vobank/claude-code-autopilot/compare/v2.4.0...HEAD
+[2.4.0]: https://github.com/Vobank/claude-code-autopilot/releases/tag/v2.4.0
+[2.3.2]: https://github.com/Vobank/claude-code-autopilot/releases/tag/v2.3.2
 [2.3.1]: https://github.com/Vobank/claude-code-autopilot/releases/tag/v2.3.1
 [2.3.0]: https://github.com/Vobank/claude-code-autopilot/releases/tag/v2.3.0
 [2.2.1]: https://github.com/Vobank/claude-code-autopilot/releases/tag/v2.2.1

@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# claude-code-autopilot v2.3.2 — commit signing check: does the user's signing work without a person at the keyboard?
+# claude-code-autopilot v2.4.0 — commit signing check: does the user's signing work without a person at the keyboard?
 # https://github.com/Vobank/claude-code-autopilot
 #
 # Usage:  bash autopilot-sign.sh [--setting auto|always|never] <project dir>

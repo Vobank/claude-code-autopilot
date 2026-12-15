@@ -56,7 +56,7 @@ Task mode (`/autopilot:task`) is not available standalone: it needs the plugin's
 <!-- begin: scripts/autopilot-stop.sh -->
 ```bash
 #!/usr/bin/env bash
-# claude-code-autopilot v2.3.2 — Stop hook: keeps Claude Code working while .claude/autopilot/on exists.
+# claude-code-autopilot v2.4.0 — Stop hook: keeps Claude Code working while .claude/autopilot/on exists.
 # https://github.com/Vobank/claude-code-autopilot
 #
 # Input:  Stop-hook JSON on stdin (session_id, transcript_path, cwd, ...). Missing or invalid stdin is tolerated.
@@ -1732,7 +1732,7 @@ block "$R"
 <!-- begin: scripts/autopilot-statusline.sh -->
 ```bash
 #!/usr/bin/env bash
-# claude-code-autopilot v2.3.2 — status line: saves subscription-limit percentages for the autopilot hook
+# claude-code-autopilot v2.4.0 — status line: saves subscription-limit percentages for the autopilot hook
 # and shows the user's previous status line (if any) or the percentages, with "● autopilot: on" in front while it runs
 # (with "verified X/Y · claimed Z/Y" from .claude/autopilot/bar-status once the bar's checks have been run).
 # In any other session in that project it shows "⚠ autopilot: left on" while the run's own session is gone (dead, by
@@ -1992,7 +1992,7 @@ fi
 <!-- begin: scripts/autopilot-settle.sh -->
 ```bash
 #!/usr/bin/env bash
-# claude-code-autopilot v2.3.2 — settle the run's identity file before the autopilot flag is deleted.
+# claude-code-autopilot v2.4.0 — settle the run's identity file before the autopilot flag is deleted.
 # https://github.com/Vobank/claude-code-autopilot
 #
 # Usage:  bash autopilot-settle.sh <project root>     (absolute path: the shell may be inside the run's worktree)
@@ -2081,7 +2081,7 @@ exit 0
 <!-- begin: scripts/autopilot-selftest.sh -->
 ```bash
 #!/usr/bin/env bash
-# claude-code-autopilot v2.3.2 — self-test: runs the Stop hook and the status-line script in a temporary home; in a
+# claude-code-autopilot v2.4.0 — self-test: runs the Stop hook and the status-line script in a temporary home; in a
 # plugin install (hooks/hooks.json above the scripts folder) also the guard probe (autopilot-guard-probe.sh).
 # Usage:  bash autopilot-selftest.sh [scripts folder]   (default: the folder this script is in)
 # Output: one line, "selftest ok: ..." (exit 0) or "selftest FAIL: ..." (exit 1). Writes only in a temporary

@@ -30,10 +30,10 @@ Autopilot is on. To pause: Esc, then "stop". To switch off: "turn off autopilot"
 
 ## Ce que ça fait
 
-- **Travaille jusqu'à ce que vous l'arrêtiez.** Un hook Stop renvoie Claude au travail. L'exécution se termine sur votre ordre, à une échéance, à une limite d'utilisation, ou quand deux revues indépendantes d'affilée ne trouvent que des détails.
+- **Travaille jusqu'à ce que vous l'arrêtiez.** Un hook Stop renvoie Claude au travail. L'exécution se termine sur votre ordre, à une échéance, à une limite d'utilisation, ou quand deux revues indépendantes d'affilée ne trouvent que des détails. Si sa session meurt (plantage, redémarrage), la ligne d'état le signale et indique comment la reprendre.
 - **Planifie avant de construire.** D'abord l'architecture et un cahier des charges écrit de critères vérifiables, puis des tranches verticales vérifiées.
 - **Prouve son travail.** Vos contrôles qualité à chaque changement, un relecteur indépendant et un reçu de ce qui a réellement été exécuté.
-- **Protège votre code.** Sa propre branche avec un tag de retour arrière, des commits locaux uniquement, jamais de push. Sauf si vous activez `deliver=pr` : il pousse alors seulement cette branche et ouvre une pull request en brouillon à relire. Une clé de signature qui demande une phrase secrète ou un contact ne le bloque pas : avec `sign=auto` (par défaut), les commits de l'exécution sont alors faits sans signature, votre configuration git reste intacte, et il vous dit comment les signer lors de la fusion.
+- **Protège votre code.** Sa propre branche avec un tag de retour arrière, des commits locaux uniquement, jamais de push. Sauf si vous activez `deliver=pr` : il pousse alors seulement cette branche et ouvre une pull request en brouillon à relire. Une clé de signature qui demande une phrase secrète ou un contact ne le bloque pas : avec `sign=auto` (par défaut), les commits de l'exécution sont alors faits sans signature, votre configuration git reste intacte, et il vous dit comment les signer lors de la fusion. Chaque démarrage vérifie d'abord que ses protections fonctionnent.
 - **Respecte vos limites.** S'arrête aux seuils des 5 heures et de la semaine que vous fixez (70 % par défaut ; le seuil hebdomadaire ne s'applique pas le dimanche par défaut ni dans les 24 heures avant la remise à zéro hebdomadaire), ou à un chiffre que vous indiquez pour une exécution ; il répartit aussi sa consommation pour qu'une fenêtre ne s'épuise pas bien avant sa remise à zéro (le message "use it all" lève cela pour la fenêtre en cours).
 
 ## Installation

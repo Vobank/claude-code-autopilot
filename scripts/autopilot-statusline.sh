@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# claude-code-autopilot v2.3.2 — status line: saves subscription-limit percentages for the autopilot hook
+# claude-code-autopilot v2.4.0 — status line: saves subscription-limit percentages for the autopilot hook
 # and shows the user's previous status line (if any) or the percentages, with "● autopilot: on" in front while it runs
 # (with "verified X/Y · claimed Z/Y" from .claude/autopilot/bar-status once the bar's checks have been run).
 # In any other session in that project it shows "⚠ autopilot: left on" while the run's own session is gone (dead, by

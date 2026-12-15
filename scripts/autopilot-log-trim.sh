@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# claude-code-autopilot v2.3.2 — keep the run's log short: move what no step reads any more to archive.md.
+# claude-code-autopilot v2.4.0 — keep the run's log short: move what no step reads any more to archive.md.
 # https://github.com/Vobank/claude-code-autopilot
 #
 # Usage:  bash autopilot-log-trim.sh [project root] [--keep N]

@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# claude-code-autopilot v2.3.2 — doctor: checks the installation and prints a short report with a fix for each problem.
+# claude-code-autopilot v2.4.0 — doctor: checks the installation and prints a short report with a fix for each problem.
 # https://github.com/Vobank/claude-code-autopilot
 #
 # Usage:  bash autopilot-doctor.sh [--family] [project dir]   (default: $CLAUDE_PROJECT_DIR, else the current directory)
@@ -29,7 +29,7 @@
 #         <config> = $CLAUDE_CONFIG_DIR or ~/.claude.
 # Compat: bash 3.2+ (macOS), GNU and BSD userlands, Git Bash on Windows.
 
-version=2.3.2
+version=2.4.0
 tab=$'\t'; cr=$'\r'; nl=$'\n'; bom=$'\xef\xbb\xbf'
 cfgdir="${CLAUDE_CONFIG_DIR:-$HOME/.claude}"
 family=0; arg1=""
