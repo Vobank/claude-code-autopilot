@@ -536,6 +536,19 @@ fi
 if [ "$lim5" -gt 0 ] && [ -n "$fp" ] && [ "$now" -lt "$fr" ] && [ "$fp" -ge "$lim5" ]; then
   refuse "5-hour limit at the threshold (${fp}% of ${lim5}%), resets $(hm "$fr")" "The 5-hour limit is ${fp}% used (threshold ${lim5}%) and resets $(hm "$fr"); autopilot does not start now. I do the task in normal mode instead."
 fi
+# --unlocked needs the user's own "yes-yes-yes" (#47): the prompt hook's record of this session in
+# <config>/autopilot-unlockreq/<session id>, at most 30 minutes old (the model's word alone unlocked the week before).
+ulr=""
+if [ "$unlocked" = 1 ]; then
+  ud="$cfg/autopilot-unlockreq"; uat=""
+  if [ -n "$sid" ] && [ ! -L "$ud" ] && [ -f "$ud/$sid" ] && [ ! -L "$ud/$sid" ]; then
+    uat="$(sed -n 's/^at=//p' "$ud/$sid" 2>/dev/null | head -n 1)"; digits "$uat"; uat="$R"
+  fi
+  if [ -n "$uat" ] && [ "$uat" -le $((now + 60)) ] && [ $((now - uat)) -le 1800 ]; then ulr="$ud/$sid"
+  else
+    refuse "--unlocked without the user's own yes-yes-yes" "Unlocking the weekly limit needs your own reply \"yes-yes-yes\" (or «да-да-да») as a whole message in this session, at most 30 minutes before the start. Reply with it and I start again; anything else keeps the weekly limit."
+  fi
+fi
 if [ "$limw" -gt 0 ] && [ -n "$wp" ] && [ "$now" -lt "$wr" ] && [ "$wp" -ge "$limw" ] && [ "$unlocked" = 0 ] \
    && { [ "$wexplicit" = 1 ] || [ $((wr - now)) -gt 86400 ]; }; then
   fd=" $free_days "; [ "$wexplicit" = 1 ] && fd=" "
@@ -1176,7 +1189,13 @@ fi
 for f in .stamp .idle .progress .paused .pace .bgwait .anchored api-error stop .denials .denials-trip .denials-told; do rm -f "$d/$f"; done
 # The loop detector's ring (autopilot-loop.sh, PostToolUse): every start begins it afresh, with loop_nudge= of now
 rm -f "$d/.loop"; printf 'loop1 %s 0 - 0 0\n' "$loopn" > "$d/.loop" 2>/dev/null
-[ "$unlocked" = 1 ] && { rm -f "$d/unlocked"; : > "$d/unlocked"; } || rm -f "$d/unlocked"
+# The unlock: the project marker, and the user's record turned into this run's (run.<nonce>), which the Stop hook requires
+# under the plugin; run records older than 8 days are pruned
+rm -f "$d/unlocked"
+if [ "$unlocked" = 1 ] && [ -n "$ulr" ]; then
+  find "$cfg/autopilot-unlockreq" -maxdepth 1 -type f -name 'run.*' -mtime +8 -exec rm -f {} + 2>/dev/null
+  mv -f "$ulr" "$cfg/autopilot-unlockreq/run.$nonce" 2>/dev/null && : > "$d/unlocked"
+fi
 flag6="${nonce: -6}"
 rm -f "$flag"
 if [ -n "$tag" ]; then

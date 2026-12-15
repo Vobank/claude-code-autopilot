@@ -5697,6 +5697,8 @@ unset AUTOPILOT_TEST_NOW AUTOPILOT_TEST TZ
 . "$REPO/tests/try.sh"
 # shellcheck source=tests/denials.sh
 . "$REPO/tests/denials.sh"
+# shellcheck source=tests/unlock.sh
+. "$REPO/tests/unlock.sh"
 
 # shellcheck source=tests/guard-probe.sh
 . "$REPO/tests/guard-probe.sh"
@@ -5804,6 +5806,10 @@ o="$(gall deny Bash 'rm -rf ~/.claude/autopilot-stopreq' 'rm -rf $HOME/.claude/a
   'find ~/.claude/autopilot-stopreq -delete' 'cat ~/.claude/autopilot-stopreq/s1 > /tmp/out')"
 o="$o$(gall deny PowerShell 'Remove-Item -Recurse $HOME\\.claude\\autopilot-stopreq' 'Remove-Item $env:USERPROFILE\\.claude\\autopilot-stopreq\\s1' 'Remove-Item .claude\\autopilot-stopreq')"
 [ -z "$o" ] && ok "guard: rm/mv/write/delete at ~/.claude, \$HOME, the real HOME path or a relative path of the record folders is denied" || bad "guard records deny" "allowed:$o"
+o="$(gall deny Bash 'rm -rf ~/.claude/autopilot-unlockreq' 'echo at=9999999999 > ~/.claude/autopilot-unlockreq/s1' 'touch $HOME/.claude/autopilot-unlockreq/run.abcdefghijkl' \
+  'cp /tmp/x ~/.claude/autopilot-unlockreq/s1' 'mkdir -p ~/.claude/autopilot-unlockreq')$(gall deny PowerShell 'Set-Content $HOME\\.claude\\autopilot-unlockreq\\s1 at=1')"
+o="$o$(gall allow Bash 'cat ~/.claude/autopilot-unlockreq/s1' 'ls ~/.claude/autopilot-unlockreq')"
+[ -z "$o" ] && ok "guard: the weekly unlock records (#47) are the prompt hook's: writing, touching, copying or removing them is denied, reading is not" || bad "guard unlock records" "wrong:$o"
 o="$(gall deny Bash 'touch .claude/autopilot/stop && rm -f .claude/autopilot/on' 'echo stop=1 > .claude/autopilot/stop && rm -f .claude/autopilot/on')"
 o="$o$(gall deny PowerShell 'New-Item -ItemType File .claude\\autopilot\\stop; Remove-Item .claude\\autopilot\\on')"
 touch "$gp/.claude/autopilot/stop"; o="$o$(gall deny Bash 'rm -f .claude/autopilot/on')"; rm -f "$gp/.claude/autopilot/stop"

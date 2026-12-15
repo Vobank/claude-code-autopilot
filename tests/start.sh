@@ -273,8 +273,17 @@ scase; grepo; printf 'five_pct=10\nfive_reset=%s\nweek_pct=90\nweek_reset=%s\nup
 want "weekly limit at the threshold, no unlock: REFUSED" 2 REFUSED
 okif "...asks for yes-yes-yes" 'printf "%s" "$SOUT" | grep -q "yes-yes-yes"'
 st --unlocked
-want "weekly limit with --unlocked: STARTED" 0 STARTED
+want "weekly limit, --unlocked without the user's own yes-yes-yes (no prompt hook record): REFUSED (#47)" 2 REFUSED
+okif "...says the unlock needs the user's own yes-yes-yes, no unlocked file" 'printf "%s" "$SOUT" | grep -q "your own reply" && [ ! -e "$A/unlocked" ]'
+UR="$CF/autopilot-unlockreq"; mkdir -p "$UR"
+printf 'session=%s\nat=%s\n' "$SID" $((NOW - 2000)) > "$UR/$SID"; st --unlocked
+want "weekly limit, --unlocked with a record older than 30 minutes: REFUSED" 2 REFUSED
+rm -f "$UR/$SID"; printf 'session=other\nat=%s\n' "$NOW" > "$UR/other-sess"; st --unlocked
+want "weekly limit, --unlocked with another session's record: REFUSED" 2 REFUSED
+printf 'session=%s\nat=%s\n' "$SID" "$NOW" > "$UR/$SID"; st --unlocked
+want "weekly limit with --unlocked and the user's fresh yes-yes-yes record: STARTED" 0 STARTED
 okif "...unlocked file created" '[ -f "$A/unlocked" ]'
+okif "...the session's record is used up and becomes the run's record (run.<nonce>)" '[ ! -e "$UR/$SID" ] && [ -f "$UR/run.$NONCE1" ]'
 # the user's weekly stop from the start command: read from the prompt hook's record of this session only
 wsrec() { mkdir -p "$CF/autopilot-pending"; printf 'weekstop=%s\nat=%s\n' "$1" "$2" > "$CF/autopilot-pending/${3:-$SID}.weekstop"; }
 wsuse() { printf 'five_pct=10\nfive_reset=%s\nweek_pct=%s\nweek_reset=%s\nupdated=%s\n' $((NOW + 3600)) "$1" $((NOW + 400000)) "$NOW" > "$CF/autopilot-usage"; }

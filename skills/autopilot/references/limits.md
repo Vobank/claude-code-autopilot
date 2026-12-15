@@ -71,7 +71,10 @@ parse: do not start autopilot (the hook would switch it off at once), tell the u
   To start anyway, reply "yes-yes-yes"." (In Russian: «да-да-да».)
   - Reply "yes-yes-yes" / «да-да-да» (case, spaces and hyphens do not matter) — start autopilot and
     create `.claude/autopilot/unlocked` together with the flag. The unlock is valid for this run only:
-    after it stops the hook deletes it.
+    after it stops the hook deletes it. With the plugin this is enforced: the prompt hook records the user's own
+    whole-message reply, `autopilot-start.sh --unlocked` refuses without a record of this session from the last
+    30 minutes, and the Stop hook honours `unlocked` only with the run's record. Your own reading of a reply never
+    unlocks.
   - Any other reply, even "yes", — do not start autopilot. Work in normal mode: do the current task
     and stop.
 - **Threshold crossed during work** — the hook switches autopilot off and says why. Do not start new
