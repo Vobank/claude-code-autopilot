@@ -10,7 +10,8 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions follo
   run is on, a launch is denied when the session already has `agents_inflight` agents in flight (default 12) or when an
   agent at `agent_depth` would launch another (default 2: main → agent → agent; depth from Claude Code's
   `subagents/agent-<id>.meta.json`, else only the in-flight cap); 0 switches a cap off. A tripwire against runaway
-  fan-out with generous defaults, not measured in Arena; it fails open. Records in `<config>/autopilot-agents/`.
+  fan-out with generous defaults, not measured in Arena; it fails open. Records in `<config>/autopilot-agents/`. It
+  also denies a run's agent launched with a Fable or Mythos model (SKILL.md section 3; rules audit #47).
 - New, not yet measured in Arena (#44, #53): `autopilot-receipt.py failfirst` runs a new test on a temporary detached
   checkout of the base (expects a failure), then on the current tree (expects a pass) and records a `failfirst` receipt
   (timeout, 1 MB output cap, worktree removed on error; "does not fail first" is a note, not a block); the quality gates

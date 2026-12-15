@@ -25,6 +25,8 @@
 #         under a lock (a file created with noclobber; one older than 5 s is broken; after 2 s without it the guard goes
 #         on unlocked rather than deny), so parallel launches are counted one by one. Over 600 lines the file is
 #         rewritten with what still counts. Files of sessions idle for 2 days are pruned when a new one is made.
+# Model:  a launch whose "model" is Fable or Mythos (any case, any id containing the name) is denied: SKILL.md section 3
+#         keeps them out of a run's agents (rules audit, #47).
 # Scope:  only while a run is on (<project>/.claude/autopilot/on, not a link); otherwise silent, records nothing, except
 #         the end of an agent in a session that already has a record (a run may end while its agents still work).
 # Output: nothing (allow) or a PreToolUse deny with the reason; start and stop print nothing. Every part exits 0.
@@ -99,6 +101,17 @@ deny() {
   printf '{"hookSpecificOutput":{"hookEventName":"PreToolUse","permissionDecision":"deny","permissionDecisionReason":"%s"}}\n' "$1"
   exit 0
 }
+
+# ---- the model: never Fable or Mythos for a run's agents (SKILL.md section 3; rules audit #47). The "model" key is
+# matched in its structural form: inside the prompt string every quote is escaped, so text there cannot fake it.
+re='"model"[[:space:]]*:[[:space:]]*"([^"\\]{1,64})"'
+if [[ $input =~ $re ]]; then
+  m="${BASH_REMATCH[1]}"; shopt -s nocasematch
+  case "$m" in *fable*|*mythos*) shopt -u nocasematch
+    deny "Autopilot agent guard: model $m is not for a run's agents (SKILL.md section 3: never Fable or Mythos for subagents). Launch it with model haiku, sonnet or opus - the cheapest that copes." ;;
+  esac
+  shopt -u nocasematch
+fi
 
 # The session's folder: the transcript sits beside it (<folder>.jsonl), or inside it for an agent's own transcript.
 tp=""; re='"transcript_path"[[:space:]]*:[[:space:]]*"([^"]+)"'

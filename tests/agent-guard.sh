@@ -141,6 +141,14 @@ printf '%s\n' "$agpreh" | grep -B2 'autopilot-agent-guard.sh\\""' | grep -q '"ma
   && sed -n '/"SubagentStart"/,/\]/p' "$REPO/hooks/hooks.json" | grep -q 'autopilot-agent-guard.sh\\" start"' \
   && sed -n '/"SubagentStop"/,/\]/p' "$REPO/hooks/hooks.json" | grep -q 'autopilot-agent-guard.sh\\" stop"' \
   && ok "hooks.json: PreToolUse on Agent and Task (fails open), SubagentStart start, SubagentStop stop" || bad "hooks.json agent guard" "$(grep -n 'agent-guard\|Subagent' "$REPO/hooks/hooks.json")"
+# the model: never Fable or Mythos for a run's agents (rules audit #47); a "model" inside the prompt text is data
+agmod() { agrun "{\"session_id\":\"s1\",\"transcript_path\":\"$AGT\",\"cwd\":\"$AGP\",\"hook_event_name\":\"PreToolUse\",\"tool_name\":\"Agent\",\"tool_input\":{\"description\":\"lane\",\"prompt\":\"${2:-work}\"$1}}"; }
+o=""; for m in fable claude-fable-5-2 Mythos 'claude-mythos[1m]'; do agcase; agmod ",\"model\":\"$m\""; agdeny && agjson || o="$o [$m]"; done
+[ -z "$o" ] && ok "agent guard: model fable, claude-fable-5-2, Mythos, claude-mythos[1m] is denied for a run's agent" || bad "agent guard model deny" "allowed:$o $AGO"
+o=""; for m in haiku sonnet opus claude-opus-5-5; do agcase; agmod ",\"model\":\"$m\""; agdeny && o="$o [$m]"; done
+agcase; agmod "" 'use \\\"model\\\": \\\"fable\\\" here'; agdeny && o="$o [in prompt]"
+agcase; rm -f "$AGP/.claude/autopilot/on"; agmod ',\"model\":\"fable\"'; agdeny && o="$o [no run]"
+[ -z "$o" ] && ok "agent guard: haiku, sonnet, opus, a model named only in the prompt text, and any model with no run on are let through" || bad "agent guard model allow" "denied:$o $AGO"
 grep -q '^agents_inflight=12$' "$REPO/docs/guide.md" && grep -q '^agent_depth=2$' "$REPO/docs/guide.ru.md" && grep -q '^| `scripts/autopilot-agent-guard.sh` |' "$REPO/docs/architecture.md" \
   && grep -q 'agents_inflight' "$REPO/skills/autopilot/references/parallel.md" && grep -q 'autopilot-agent-guard' "$REPO/CHANGELOG.md" \
   && ok "docs: guide config blocks, architecture, parallel reference, changelog" || bad "agent guard docs" "missing"
