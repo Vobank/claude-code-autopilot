@@ -196,7 +196,7 @@ if mklink "$C/other/.claude/autopilot" "$A"; then
   okif "...the linked state is neither read into the message nor changed" '[ "$(cat "$C/other/.claude/autopilot/log.md")" = theirs ] && [ ! -e "$C/other/.claude/autopilot/on" ] && ! printf "%s" "$SOUT" | grep -q theirs'
 else ok "v1 linked state folder (skipped: no symbolic links here)"; fi
 scase; grepo; mkdir -p "$C/elsewhere" "$P/.claude"
-if mklink "$C/elsewhere" "$A"; then st; okif "a link to a non-autopilot folder: generic advice, no v1 claim" 'case "$SOUT" in *"remove only the link"*) ! printf "%s" "$SOUT" | grep -q "v1" ;; *) false ;; esac'
+if mklink "$C/elsewhere" "$A"; then st; okif "a link to a non-autopilot folder: generic advice, no v1 claim" 'case "$SOUT" in *"remove only the link"*) ! printf "%s" "$SOUT" | grep -q "old v1 install" ;; *) false ;; esac'
 else ok "generic linked state folder (skipped: no symbolic links here)"; fi
 scase; grepo; mkdir -p "$A"; printf 'planted
 ' > "$A/log.md"; g add -f .claude/autopilot/log.md && g commit -q -m planted; st
