@@ -101,6 +101,15 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions follo
 
 ### Fixed
 
+- The tripwire now also stops publishing past the local repository while a run is on: `gh pr merge`, `gh release`
+  create/upload/edit/delete, `gh repo delete`/`archive`, and package or image publishes (`npm`, `pnpm`, `yarn`,
+  `poetry`, `flit`, `uv`, `vsce publish`, also through `npx`; `cargo publish`, `twine upload`, `gem push`, `docker` and
+  `podman push`, `dotnet nuget push`), except `--dry-run`. The skill already said "nothing irreversible", but only
+  `git push` was checked (rules audit, #47). Reads, builds, draft PRs and text that only names such a command pass.
+  It also denies a sweeping stage, `git add -A`/`--all`/`.`/`:/` and `git commit -a`: "commit only your files" was
+  prose only, and such a commit takes the user's untracked or unrelated work into the run's branch. Staging by name,
+  `-u`, `-p` and `-n` pass.
+
 - The pacing word was heard only as an exact short phrase, and the length check counted bytes, so a Cyrillic
   sentence of 82 letters was "too long". A short lead-in ("ok,", «хорошо, главное») and a purpose clause (", so we
   don't waste it", «, чтобы не терять время») around it are now accepted, with phrasings like «используй лимит до

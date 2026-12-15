@@ -6025,6 +6025,23 @@ case "$(grun Bash 'git push origin main')" in *"Waiting for you"*) ;; *) o="$o [
 case "$(grun Bash 'git reset --hard')" in *"git stash"*) ;; *) o="$o [reset]" ;; esac
 case "$(grun Bash 'rm -rf .')" in *"by name"*) ;; *) o="$o [rm]" ;; esac
 [ -z "$o" ] && ok "tripwire: each deny gives the reason and the safe way (Waiting for you, git stash, remove by name)" || bad "tripwire reasons" "missing:$o"
+# publishing past the local repository (rules audit #47): PR merges, releases, package and image uploads
+o="$(gall deny Bash 'gh pr merge 12 --squash --delete-branch' 'gh -R o/r pr merge 3' 'gh release create v1.0.0 dist/*' 'gh release upload v1 a.zip' 'gh repo delete o/r --yes' \
+  'npm publish' 'npm publish --access public' 'pnpm publish -r' 'yarn npm publish' 'cargo publish' 'twine upload dist/*' 'python -m build && twine upload -r pypi dist/*' \
+  'gem push x.gem' 'docker push ghcr.io/o/i:1' 'docker image push o/i' 'dotnet nuget push p.nupkg' 'uv publish' 'poetry publish --build' 'cd web && npx vsce publish' 'npx -y @vscode/vsce@3 publish')$(gall deny PowerShell 'gh pr merge 5 --merge' 'npm.exe publish')"
+[ -z "$o" ] && ok "tripwire: gh pr merge, gh release create/upload, gh repo delete and package or image publishes are denied while a run is on" || bad "tripwire publish deny" "allowed:$o"
+o="$(gall allow Bash 'gh pr view 12' 'gh pr create --draft --title x --body y' 'gh release view v1' 'gh pr list' 'npm publish --dry-run' 'cargo publish --dry-run' \
+  'npm install' 'npm run build' 'docker build -t x .' 'docker pull o/i' 'uv run pytest' 'git commit -m \"docs: how to npm publish and gh pr merge\"' 'echo gh pr merge later' \
+  'cat > notes.md <<EOF\ngh release create v2\nEOF' 'gh repo view' 'poetry build' 'dotnet nuget list source' 'npx vsce package' 'npx eslint .')"
+[ -z "$o" ] && ok "tripwire: reads, builds, a --dry-run, a draft PR and text that only names a publish (echo, a commit message, a heredoc) are allowed" || bad "tripwire publish allow" "denied:$o"
+# sweeping stages (rules audit #47): the skill says commit only your files, by name
+o="$(gall deny Bash 'git add -A' 'git add --all' 'git add .' 'git add :/' 'git commit -am fix' 'git commit -a -m x' 'git commit --all -m x' 'git -C sub add -A' 'git add -A && git commit -m wip')"
+[ -z "$o" ] && ok "tripwire: git add -A / --all / . / :/ and git commit -a are denied while a run is on" || bad "tripwire add deny" "allowed:$o"
+o="$(gall allow Bash 'git add src/a.py tests/t.py' 'git add -u' 'git add -p src' 'git add -n .' 'git commit -m x' 'git commit -F msg.txt' 'git add docs' \
+  'git commit -m \"docs: never git add -A\"' 'git commit -m \"fix: add -A guard\" src/x.sh')"
+[ -z "$o" ] && ok "tripwire: staging by name, -u, -p, a dry run and commit -m/-F (even naming add -A in the message) are allowed" || bad "tripwire add allow" "denied:$o"
+case "$(grun Bash 'git add -A')" in *"by name"*) ok "tripwire: the sweeping-add deny says to stage by name" ;; *) bad "tripwire add reason" "$(grun Bash 'git add -A')" ;; esac
+case "$(grun Bash 'gh pr merge 1')" in *"Waiting for you"*) ok "tripwire: the publish deny says it is the user's step (Waiting for you)" ;; *) bad "tripwire publish reason" "$(grun Bash 'gh pr merge 1')" ;; esac
 rm -f "$gp/.claude/autopilot/on"
 o="$(gall allow Bash 'git push --force' 'git reset --hard' 'rm -rf .' 'git clean -fdx' 'git checkout .')$(gall allow PowerShell 'Remove-Item -Recurse -Force .')"
 [ -z "$o" ] && ok "tripwire: silent when no run is on" || bad "tripwire off" "denied:$o"

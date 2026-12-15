@@ -11,6 +11,10 @@
 # Also, while the flag exists, a tripwire (issue #32) for commands that destroy work or publish it: any git push (but
 # --dry-run), git reset --hard, git checkout/restore of the whole tree, git clean -f with no pathspec, and a recursive
 # rm / Remove-Item of the project root, a folder holding it, its .git, the home folder or a drive root (see twcheck).
+# Publishing past the local repository is the user's step too (rules audit, #47; twpub): gh pr merge, gh release
+# create/upload/edit/delete, gh repo delete/archive, and a package or image publish (npm/pnpm/yarn/poetry/flit/uv/vsce
+# publish, cargo publish, twine upload, gem push, docker/podman push, dotnet nuget push), except a --dry-run. And a
+# sweeping stage: git add -A / --all / . / :/ and git commit -a (commit only the run's files, by name).
 # Denied, while the flag exists: a simple command (the text split on ; & && || | ( ) and newlines, PowerShell also on
 # { }; the script of bash/sh -c, powershell -Command and cmd /c is split the same way) that is rm, unlink, rmdir, rd,
 # del, erase, ri, Remove-Item (any argument), mv (its sources), move, mi, Move-Item, Rename-Item, ren, rni (the source),
@@ -42,7 +46,7 @@
 # (cut back to its last whole line) is parsed; a text without ".claude" or find (with the shell outside .claude), or
 # without a removal verb, exits before any parsing. Bounded: 4000 quotes, escapes and #, 200 commands, 512 words per
 # command and 1000 paths are examined; what lies beyond is never denied.
-# Denials: each deny (keys unread, too-long, kill-by-name, user-records, stop-write, tripwire-push, tripwire-git,
+# Denials: each deny (keys unread, too-long, kill-by-name, user-records, stop-write, tripwire-push, tripwire-publish, tripwire-add, tripwire-git,
 # tripwire-rm, flag-off) is counted in .claude/autopilot/.denials by autopilot-denials.sh, sourced on the deny path
 # only; with denial_breaker=on its breaker adds one sentence to the reason.
 # Compat: bash 3.2+ (macOS: read -N only behind a version check; no ${x,,}, mapfile or associative arrays), Git Bash on
@@ -154,11 +158,14 @@ if [ "$pkdeny" = 1 ]; then
 fi
 # tw: the text may hold a tripwire command (git push/reset/checkout/restore/clean, or rm/Remove-Item with a recursive
 # option); recm: it names a record folder. Both on the heredoc-stripped text (heredoc bodies are data).
-tw=0; recm=0; re='(^|[^a-z0-9_.-])git([^a-z0-9_-]|$)'; t='(push|reset|checkout|restore|clean)'
+tw=0; recm=0; re='(^|[^a-z0-9_.-])git([^a-z0-9_-]|$)'; t='(push|reset|checkout|restore|clean|add|commit)'
 if [[ $lcmd =~ $re ]] && [[ $lcmd =~ $t ]]; then tw=1; else
   re='(^|[^a-z0-9_.-])(rm|ri|remove-item|del|erase|rd|rmdir)([^a-z0-9_-]|$)'; t='[[:space:]]-[a-z-]*r'
   [[ $lcmd =~ $re ]] && [[ $lcmd =~ $t ]] && tw=1
 fi
+re='(^|[^a-z0-9_.-])(gh|npx|pnpx|bunx|npm|pnpm|yarn|cargo|poetry|flit|uv|vsce|twine|gem|docker|podman|dotnet)([^a-z0-9_-]|$)'
+t='(merge|release|repo|publish|upload|push)'
+[ "$tw" = 1 ] || { [[ $lcmd =~ $re ]] && [[ $lcmd =~ $t ]] && tw=1; }
 case "$lcmd" in *autopilot-stopreq*|*autopilot-pace-override*) recm=1 ;; esac
 t=""
 # Fast path: only a command text naming .claude or running find (or a shell inside .claude), a tripwire command or a
@@ -224,7 +231,7 @@ fi
 shopt -u nocasematch
 shopt -s nocasematch
 re='(^|[^A-Za-z0-9_.-])(rm|unlink|rmdir|rd|del|erase|ri|remove-item|mv|move|mi|move-item|rename-item|ren|rni|find|git)([^A-Za-z0-9_-]|$)'
-[[ $cmd =~ $re ]] || [ "$recm" = 1 ] || exit 0
+[[ $cmd =~ $re ]] || [ "$recm" = 1 ] || [ "$tw" = 1 ] || exit 0
 
 scan() {   # scan <text> -> J: quoted text replaced by M<n>M (Mc<n>M when it names .claude; QS[n] holds it), comments
   local t="$1" e c st="" qa="" esc=0 pv="" i=0   # dropped. An escape (\ bash, ` PowerShell) works outside '...' only.
@@ -365,7 +372,7 @@ psv='^\$[A-Za-z_][A-Za-z0-9_:]*([-+*/]?=)?(.*)$'; pseq='^[-+*/]?=$'   # a PowerS
 cdre='(^|[[:space:]])(cd|chdir|pushd|popd|sl|set-location|push-location|pop-location)([[:space:]]|$)'
 resub="\\\$\\(\\([^()]*\\)\\)|\\\$\\([^()]*\\)|[!@+*?]\\([^()]*\\)"   # $(( )), $( ), extglob !( ) @( ) +( ) *( ) ?( )
 rebt="${bt}[^${bt}]*$bt"; renet='::([A-Za-z]+)\('; sep='[|&;()]'; brc='[{}]'; dl='$_'
-twre='(^|[^A-Za-z0-9_.-])(git|rm|ri|remove-item|del|erase|rd|rmdir)([^A-Za-z0-9_-]|$)'
+twre='(^|[^A-Za-z0-9_.-])(git|rm|ri|remove-item|del|erase|rd|rmdir|gh|npx|pnpx|bunx|npm|pnpm|yarn|cargo|poetry|flit|uv|vsce|twine|gem|docker|podman|dotnet)([^A-Za-z0-9_-]|$)'
 recpart() {   # recpart <mode>: the record folders in this simple command (W, RT), see the note at recword
   local w x s vb="" mut=0 i
   local -a rw=()
@@ -410,6 +417,8 @@ recpart() {   # recpart <mode>: the record folders in this simple command (W, RT
 twpush="Autopilot tripwire: no git push while a run is on. Pushing is the user's step: list it in the report under 'Waiting for you' (branch and remote) and keep committing locally. git push --dry-run is allowed."
 twforce="Autopilot tripwire: a force or deleting push (--force, -f, --force-with-lease, +refspec, --delete, --mirror) rewrites the remote's history, and no push happens while a run is on. Pushing is the user's step: list it in the report under 'Waiting for you'."
 twgitm="Autopilot tripwire: this throws away uncommitted work, yours and the user's (git reset --hard, checkout or restore of the whole tree, git clean -f). Use git stash (git stash pop brings it back), or revert one file: git restore <file> or git checkout -- <file>; for untracked files run git clean -n and remove the named paths."
+twpubm="Autopilot tripwire: this publishes or merges beyond the local repository (a PR merge, a release, a package or image upload), and nothing is published while a run is on. It is the user's step: list it in the log under 'Waiting for you' (what and where) and go on locally. A --dry-run is allowed."
+twaddm="Autopilot tripwire: this stages every change in the tree (git add -A / --all / . / :/, git commit -a), and that sweeps in files that are not this run's: the user's untracked or unrelated work. Stage what you changed by name (git add <paths>), then commit."
 twrmm="Autopilot tripwire: this recursive removal would delete the project root (or a folder holding it), its .git, the home folder or a drive root. Remove only what you mean by name (build output, node_modules, a scratch or temp folder); to undo changes use git stash or git restore <file>."
 twroot() {   # twroot <path>: it names the project root, a folder holding it, or (x/*, *, .*) the contents of one
   local t="$1" i
@@ -439,6 +448,28 @@ twdel() {   # twdel <word>: removing it recursively takes the root (or above), t
   i=0; while [ "$i" -lt "$rn" ]; do [[ ${NC[i]} == "${RC[i]}" ]] || return 1; i=$((i + 1)); done
   return 0
 }
+twpub() {   # twpub: W[j] is gh or a package tool; its first two words that are not options decide
+  local k=$((j + 1)) a w1="" w2="" v="$v"
+  case "$v" in npx|pnpx|bunx)   # npx vsce publish: the tool is the first word that is not an option
+    while [ "$k" -lt "$n" ]; do unq "${W[k]}"; k=$((k + 1)); case "$U" in -*) ;; *) v="${U##*/}"; v="${v%%@*}"; break ;; esac; done ;;   # @scope/tool@1 is tool
+  esac
+  while [ "$k" -lt "$n" ]; do
+    unq "${W[k]}"; a="$U"; k=$((k + 1))
+    case "$a" in
+      --dry-run|-n) [ "$v" = gh ] || return 0 ;;
+      -R|--repo|-C|--cwd|--manifest-path|--registry|-r|--repository|--repository-url|-H|--host|--context) k=$((k + 1)) ;;
+      -*) ;;
+      *) if [ -z "$w1" ]; then w1="$a"; elif [ -z "$w2" ]; then w2="$a"; fi ;;
+    esac
+  done
+  case "$v:$w1:$w2" in
+    gh:pr:merge|gh:release:create|gh:release:upload|gh:release:edit|gh:release:delete|gh:repo:delete|gh:repo:archive) ;;
+    npm:publish:*|pnpm:publish:*|yarn:publish:*|yarn:npm:publish|poetry:publish:*|flit:publish:*|uv:publish:*|vsce:publish:*) ;;
+    cargo:publish:*|twine:upload:*|gem:push:*|docker:push:*|podman:push:*|docker:image:push|dotnet:nuget:push) ;;
+    *) return 0 ;;
+  esac
+  gdeny "$twpubm" tripwire-publish
+}
 twgit() {   # twgit: W[j] is git
   local k sub="" a force=0 dry=0 stg=0 wt=0 pos=0 whole=0 eo=0 i
   k=$((j + 1))
@@ -446,7 +477,7 @@ twgit() {   # twgit: W[j] is git
     unq "${W[k]}"; k=$((k + 1))
     case "$U" in -C|-c|--git-dir|--work-tree|--namespace|--super-prefix|--config-env|--exec-path) k=$((k + 1)) ;; -*) ;; *) sub="$U"; break ;; esac
   done
-  case "$sub" in push|reset|checkout|restore|clean) ;; *) return 0 ;; esac
+  case "$sub" in push|reset|checkout|restore|clean|add|commit) ;; *) return 0 ;; esac
   while [ "$k" -lt "$n" ]; do
     unq "${W[k]}"; a="$U"; k=$((k + 1))
     if [ "$eo" = 0 ]; then
@@ -456,6 +487,9 @@ twgit() {   # twgit: W[j] is git
         push:--force|push:--force=*|push:--force-with-lease|push:--force-with-lease=*|push:--force-if-includes|push:--mirror|push:--delete|clean:--force) force=1; continue ;;
         push:-o|push:--push-option|push:--repo|push:--receive-pack|push:--exec|clean:--exclude|checkout:--orphan|checkout:-b|restore:--source) k=$((k + 1)); continue ;;
         reset:--hard) gdeny "$twgitm" tripwire-git ;;
+        add:--all|add:-A|commit:--all) gdeny "$twaddm" tripwire-add ;;   # sweeping stages (rules audit #47)
+        add:--dry-run|add:-n) return 0 ;;
+        commit:-m|commit:-F|commit:-c|commit:-C|commit:--file|commit:--author|commit:--date|commit:--fixup|commit:--squash|commit:--cleanup|commit:-t|commit:--template|commit:--trailer) k=$((k + 1)); continue ;;
         restore:--staged) stg=1; continue ;;
         restore:--worktree) wt=1; continue ;;
         *:--*) continue ;;
@@ -466,6 +500,8 @@ twgit() {   # twgit: W[j] is git
               clean) [ "${a:i:1}" = n ] && dry=1; [ "${a:i:1}" = f ] && force=1; [ "${a:i:1}" = e ] && [ "$i" = $(( ${#a} - 1 )) ] && k=$((k + 1)) ;;
               restore) [ "${a:i:1}" = S ] && stg=1; [ "${a:i:1}" = W ] && wt=1; [ "${a:i:1}" = s ] && [ "$i" = $(( ${#a} - 1 )) ] && k=$((k + 1)) ;;
               checkout) case "${a:i:1}" in b|B) [ "$i" = $(( ${#a} - 1 )) ] && k=$((k + 1)) ;; esac ;;
+              add) [ "${a:i:1}" = A ] && gdeny "$twaddm" tripwire-add; [ "${a:i:1}" = n ] && return 0 ;;
+              commit) case "${a:i:1}" in a) gdeny "$twaddm" tripwire-add ;; m|F|c|C|t) [ "$i" = $(( ${#a} - 1 )) ] && k=$((k + 1)); break ;; esac ;;
             esac
             i=$((i + 1))
           done
@@ -478,6 +514,7 @@ twgit() {   # twgit: W[j] is git
   case "$sub" in
     push) [ "$dry" = 1 ] && return 0; [ "$force" = 1 ] && gdeny "$twforce" tripwire-push; gdeny "$twpush" tripwire-push ;;
     checkout) [ "$whole" = 1 ] && gdeny "$twgitm" tripwire-git ;;
+    add) [ "$whole" = 1 ] && gdeny "$twaddm" tripwire-add ;;   # git add . (or :/, *) at the root: the whole tree
     restore) [ "$whole" = 1 ] && { [ "$stg" = 0 ] || [ "$wt" = 1 ]; } && gdeny "$twgitm" tripwire-git ;;
     clean) [ "$force" = 1 ] && [ "$dry" = 0 ] && { [ "$pos" = 0 ] || [ "$whole" = 1 ]; } && gdeny "$twgitm" tripwire-git ;;
   esac
@@ -634,6 +671,7 @@ check() {   # check <text> <mode: b bash, p PowerShell, c cmd> <depth>: every si
     if [ "$tw" = 1 ]; then   # the tripwire (issue #32)
       case "$v" in
         git) twgit ;;
+        gh|npx|pnpx|bunx|npm|pnpm|yarn|cargo|poetry|flit|uv|vsce|twine|gem|docker|podman|dotnet) twpub ;;
         rm) [ "$2" = c ] || twrm "$ps" ;;
         ri|remove-item|del|erase|rd|rmdir) [ "$2" = p ] && twrm 1 ;;
       esac
