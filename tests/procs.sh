@@ -85,8 +85,8 @@ s0="$(cat "$FO/shell0" 2>/dev/null)"; s1="$(cat "$FO/shell1" 2>/dev/null)"; s2="
 w1="$(wpid "$k1")"; wdv="$(wpid "$dv")"; ws1="$(wpid "$s1")"
 grep -q "^anchor=$(cat "$FO/anchor") " "$PT/p2/.claude/autopilot/procs" && ok "procs record: the Claude Code process found through CLAUDE_PID" || bad "procs record anchor" "$(cat "$PT/p2/.claude/autopilot/procs")"
 case "$L" in *"PID \`$w1\`"*"sleep"*"307"*) ok "procs list: a dev server started by a tool shell during the run is listed by PID" ;; *) bad "procs list kid1 ($w1)" "$L" ;; esac
-case "$L" in *306*) bad "procs list: before the run" "$L" ;; *) ok "procs list: a process started before the run is not listed" ;; esac
-case "$L" in *"sleep 308"*|*"sleep.exe 308"*) bad "procs list: direct child" "$L" ;; *) ok "procs list: a child Claude Code started without a shell (MCP server, helper) is not listed" ;; esac
+case "$L" in *"sleep 306"*|*'sleep.exe" 306'*|*"sleep.exe 306"*) bad "procs list: before the run" "$L" ;; *) ok "procs list: a process started before the run is not listed" ;; esac
+case "$L" in *"sleep 308"*|*'sleep.exe" 308'*|*"sleep.exe 308"*) bad "procs list: direct child" "$L" ;; *) ok "procs list: a child Claude Code started without a shell (MCP server, helper) is not listed" ;; esac
 case "$L" in *"PID \`$ws1\`"*) bad "procs list: wrapper shell" "$L" ;; *) ok "procs list: the shell that only waits for a listed process is not listed" ;; esac
 case "$L" in *"PID \`$wdv\`"*"devserver"*"(1 more process(es) below it)"*) ok "procs list: a non-shell program is listed, the processes below it counted" ;; *) bad "procs list devserver ($wdv)" "$L" ;; esac
 case "$L" in *hunter2*|*SECRETVALUE*|*ghp_abc*) bad "procs list: secret leaked" "$L" ;; *) ok "procs list: --password value, key=value and token-like values never shown" ;; esac
