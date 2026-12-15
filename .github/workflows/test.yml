@@ -14,14 +14,21 @@ concurrency:
 
 jobs:
   test:
-    name: Tests (${{ matrix.os }})
+    name: Tests (${{ matrix.os }}${{ matrix.part && format(' part {0}', matrix.part) || '' }})
     strategy:
       fail-fast: false
       matrix:
-        # macOS runs the hooks with its own /bin/bash 3.2 (TEST_BASH), the shell Claude Code finds there
-        os: [ubuntu-latest, windows-latest, macos-latest]
+        # macOS runs the hooks with its own /bin/bash 3.2 (TEST_BASH), the shell Claude Code finds there.
+        # Windows runs the suite in two parallel jobs (TEST_PART, see tests/run.sh): whole, it took ~54 of 60 minutes.
+        # Part b is the slow files (start, signing, PR delivery, installer), part a everything else; run.sh checks
+        # that the two parts together are the whole suite.
+        include:
+          - os: ubuntu-latest
+          - os: macos-latest
+          - { os: windows-latest, part: a }
+          - { os: windows-latest, part: b }
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 60   # the whole suite takes about 45 minutes on Windows (PR delivery tests ~12), 15 on macOS
+    timeout-minutes: 60   # about 11 minutes on Linux, 18 on macOS, 25-30 per Windows part
     defaults:
       run:
         shell: bash
@@ -31,7 +38,9 @@ jobs:
         run: bash tests/run.sh
         env:
           TEST_BASH: ${{ matrix.os == 'macos-latest' && '/bin/bash' || '' }}
+          TEST_PART: ${{ matrix.part }}
       - name: Phone app server tests (autopilot-remote)
+        if: matrix.part != 'a'   # once per system
         run: |
           py="$(command -v python3 || command -v python)"
           "$py" -m unittest discover -s remote/tests -v
