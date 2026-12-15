@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # shellcheck disable=SC1003,SC2016,SC2059  # literal backslashes and ${CLAUDE_PLUGIN_ROOT} in patterns; printf builds bytes
-# claude-code-autopilot v2.3.2 — gate for task mode: PreToolUse (no argument) and PostToolUse (argument "post").
+# claude-code-autopilot v2.4.0 — gate for task mode: PreToolUse (no argument) and PostToolUse (argument "post").
 # Input:  hook JSON on stdin (session_id, tool_name, tool_input, tool_response). Output: nothing (allow, silent) or
 #         {"hookSpecificOutput":{"hookEventName":"PreToolUse","permissionDecision":"deny","permissionDecisionReason":"..."}}.
 #         Always exits 0. No task on: anything is allowed, unreadable input too. A task on: unreadable input (no tool

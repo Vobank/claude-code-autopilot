@@ -4,6 +4,14 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions follo
 
 ## [Unreleased]
 
+## [2.4.0] — 2026-12-15
+
+Safer and more transparent unattended runs: every guard is probed at the start, a dead run is detected and named with
+its resume command, guard denials and repeated tool calls are counted, leftover processes are listed, a signing key
+that needs a person no longer stalls a run, and a run can end as a draft pull request (`deliver=pr`). autopilot-panel
+0.3.3 and autopilot-remote 0.3.2 come with it. Behaviour changes not yet measured in Arena (`denial_breaker`,
+`loop_nudge`) are off by default.
+
 ### Added
 
 - Denial counter and breaker (#55, after Anthropic's auto mode, which stops after 3 denials in a row or 20 in all):
@@ -152,6 +160,12 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions follo
   `git switch <yours>` · `git merge autopilot/…`, `git branch -d`), and Rollback offers going back to that branch
   before the `git reset --hard` (now marked as the last resort). With a "State before autopilot" snapshot it says how
   to bring those uncommitted changes back.
+
+- CI: ShellCheck 0.11 is pinned and lints `tests/run.sh` without its data-flow analysis, which needed about 9.5 GB
+  there and got the runner shut down (#73); the Windows test job may take 60 minutes; GitHub Actions updated
+  (checkout 7, setup-node 7, setup-java 6, setup-android 4, setup-gradle 6, upload-artifact 7, download-artifact 8).
+- Tests: results reported from subshells are counted, and every case refreshes its clock, so a suite running over an
+  hour no longer ages its fixtures (#22).
 
 ## [2.3.2] — 2026-12-08
 
@@ -932,7 +946,9 @@ First version (distributed privately as a bare skill; never tagged on GitHub).
 - "How much is left" estimates corrected by actual pace; `autopilot-start-…` git tag as a rollback point.
 - Settings in `~/.claude/autopilot.conf`; tests on Linux, macOS and Windows (Git Bash); ShellCheck.
 
-[Unreleased]: https://github.com/Vobank/claude-code-autopilot/compare/v2.3.1...HEAD
+[Unreleased]: https://github.com/Vobank/claude-code-autopilot/compare/v2.4.0...HEAD
+[2.4.0]: https://github.com/Vobank/claude-code-autopilot/releases/tag/v2.4.0
+[2.3.2]: https://github.com/Vobank/claude-code-autopilot/releases/tag/v2.3.2
 [2.3.1]: https://github.com/Vobank/claude-code-autopilot/releases/tag/v2.3.1
 [2.3.0]: https://github.com/Vobank/claude-code-autopilot/releases/tag/v2.3.0
 [2.2.1]: https://github.com/Vobank/claude-code-autopilot/releases/tag/v2.2.1
