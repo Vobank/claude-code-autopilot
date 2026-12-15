@@ -85,6 +85,24 @@ sid="${CLAUDE_CODE_SESSION_ID:-${CLAUDE_SESSION_ID:-}}"
 case "$sid" in *[!A-Za-z0-9_-]*) sid="" ;; esac
 
 cfg="${CLAUDE_CONFIG_DIR:-$HOME/.claude}"; cfg="${cfg%/}"; winpath "$cfg"; cfg="$R"
+# --takeover of a live session's run needs a message of the user's own after the take-over question (#47): the refusal
+# leaves takeover.<session>.ask (at=) in <config>/autopilot-unlockreq/, the prompt hook answers any later message of the
+# user's with takeover.<session>.ok. No session id: nothing to check (as before).
+takeask() {
+  [ -n "$sid" ] || return 0
+  local ud="$cfg/autopilot-unlockreq"; [ -L "$ud" ] && return 0
+  mkdir -p "$ud" 2>/dev/null || return 0
+  rm -f "$ud/takeover.$sid.ok" 2>/dev/null; printf 'at=%s\n' "$now" > "$ud/takeover.$sid.ask" 2>/dev/null
+  return 0
+}
+takeok() {
+  [ -n "$sid" ] || return 0
+  local ud="$cfg/autopilot-unlockreq" a="" o=""
+  { [ ! -L "$ud" ] && [ -f "$ud/takeover.$sid.ask" ] && [ ! -L "$ud/takeover.$sid.ask" ] && [ -f "$ud/takeover.$sid.ok" ] && [ ! -L "$ud/takeover.$sid.ok" ]; } || return 1
+  a="$(sed -n 's/^at=//p' "$ud/takeover.$sid.ask" 2>/dev/null | head -n 1)"; digits "$a"; a="$R"
+  o="$(sed -n 's/^at=//p' "$ud/takeover.$sid.ok" 2>/dev/null | head -n 1)"; digits "$o"; o="$R"
+  [ -n "$a" ] && [ -n "$o" ] && [ "$o" -ge "$a" ] && [ "$o" -le $((now + 60)) ] && [ $((now - a)) -le 3600 ]
+}
 # confcat: the effective autopilot.conf, one setting per line: autopilot.conf itself (a link is followed, as before),
 # then the [autopilot] section of the family profile <config>/vobank.conf as key=value lines for the known keys
 # autopilot.conf does not set. autopilot.conf wins in meaning too: the profile's schedule counts only when autopilot.conf
@@ -433,8 +451,14 @@ if [ -f "$flag" ]; then
     fi
     resume=""; [ -n "$osid" ] && resume=" To continue it in its own session instead: claude --resume $osid (run in $root)."
     if [ "$alive" = 1 ] && [ "$takeover" = 0 ]; then
+      takeask
       refuse "another session is running autopilot in this project" "Another session is running autopilot here (its files are not touched). If that session is closed (crashed, terminal closed), tell me and I will take the run over; otherwise stop it there first.$resume"
     fi
+    if [ "$alive" = 1 ] && [ "$takeover" = 1 ] && ! takeok; then
+      takeask
+      refuse "--takeover without the user's reply to the take-over question" "Another session is running autopilot here. If that session is closed (crashed, terminal closed), tell me so in a message of your own and I will take the run over; I may not decide that myself.$resume"
+    fi
+    [ "$alive" = 1 ] && rm -f "$cfg/autopilot-unlockreq/takeover.$sid.ask" "$cfg/autopilot-unlockreq/takeover.$sid.ok" 2>/dev/null
     # Taken over: say so, never silently (the other session wrote nothing for over stale_minutes: crashed, closed, rebooted)
     if [ "$alive" = 0 ] && [ -n "$osid" ]; then
       tell "the run of session $osid had been silent for over $stale min (crashed, closed or the computer restarted); this session takes it over."
@@ -535,6 +559,19 @@ EOF
 fi
 if [ "$lim5" -gt 0 ] && [ -n "$fp" ] && [ "$now" -lt "$fr" ] && [ "$fp" -ge "$lim5" ]; then
   refuse "5-hour limit at the threshold (${fp}% of ${lim5}%), resets $(hm "$fr")" "The 5-hour limit is ${fp}% used (threshold ${lim5}%) and resets $(hm "$fr"); autopilot does not start now. I do the task in normal mode instead."
+fi
+# --unlocked needs the user's own "yes-yes-yes" (#47): the prompt hook's record of this session in
+# <config>/autopilot-unlockreq/<session id>, at most 30 minutes old (the model's word alone unlocked the week before).
+ulr=""
+if [ "$unlocked" = 1 ]; then
+  ud="$cfg/autopilot-unlockreq"; uat=""
+  if [ -n "$sid" ] && [ ! -L "$ud" ] && [ -f "$ud/$sid" ] && [ ! -L "$ud/$sid" ]; then
+    uat="$(sed -n 's/^at=//p' "$ud/$sid" 2>/dev/null | head -n 1)"; digits "$uat"; uat="$R"
+  fi
+  if [ -n "$uat" ] && [ "$uat" -le $((now + 60)) ] && [ $((now - uat)) -le 1800 ]; then ulr="$ud/$sid"
+  else
+    refuse "--unlocked without the user's own yes-yes-yes" "Unlocking the weekly limit needs your own reply \"yes-yes-yes\" (or «да-да-да») as a whole message in this session, at most 30 minutes before the start. Reply with it and I start again; anything else keeps the weekly limit."
+  fi
 fi
 if [ "$limw" -gt 0 ] && [ -n "$wp" ] && [ "$now" -lt "$wr" ] && [ "$wp" -ge "$limw" ] && [ "$unlocked" = 0 ] \
    && { [ "$wexplicit" = 1 ] || [ $((wr - now)) -gt 86400 ]; }; then
@@ -1176,7 +1213,13 @@ fi
 for f in .stamp .idle .progress .paused .pace .bgwait .anchored api-error stop .denials .denials-trip .denials-told; do rm -f "$d/$f"; done
 # The loop detector's ring (autopilot-loop.sh, PostToolUse): every start begins it afresh, with loop_nudge= of now
 rm -f "$d/.loop"; printf 'loop1 %s 0 - 0 0\n' "$loopn" > "$d/.loop" 2>/dev/null
-[ "$unlocked" = 1 ] && { rm -f "$d/unlocked"; : > "$d/unlocked"; } || rm -f "$d/unlocked"
+# The unlock: the project marker, and the user's record turned into this run's (run.<nonce>), which the Stop hook requires
+# under the plugin; run records older than 8 days are pruned
+rm -f "$d/unlocked"
+if [ "$unlocked" = 1 ] && [ -n "$ulr" ]; then
+  find "$cfg/autopilot-unlockreq" -maxdepth 1 -type f -name 'run.*' -mtime +8 -exec rm -f {} + 2>/dev/null
+  mv -f "$ulr" "$cfg/autopilot-unlockreq/run.$nonce" 2>/dev/null && : > "$d/unlocked"
+fi
 flag6="${nonce: -6}"
 rm -f "$flag"
 if [ -n "$tag" ]; then

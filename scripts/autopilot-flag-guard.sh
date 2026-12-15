@@ -168,7 +168,7 @@ fi
 re='(^|[^a-z0-9_.-])(terraform|tofu|kubectl|helm|vercel|netlify|fly|flyctl|firebase|gh|npx|pnpx|bunx|bun|python|python3|py|npm|pnpm|yarn|cargo|poetry|flit|uv|vsce|twine|gem|docker|podman|dotnet)([^a-z0-9_-]|$)'
 t='(merge|release|repo|publish|upload|push|apply|destroy|delete|create|replace|patch|scale|rollout|install|upgrade|uninstall|rollback|deploy|prod)'
 [ "$tw" = 1 ] || { [[ $lcmd =~ $re ]] && [[ $lcmd =~ $t ]] && tw=1; }
-case "$lcmd" in *autopilot-stopreq*|*autopilot-pace-override*) recm=1 ;; esac
+case "$lcmd" in *autopilot-stopreq*|*autopilot-pace-override*|*autopilot-unlockreq*) recm=1 ;; esac
 t=""
 # Fast path: only a command text naming .claude or running find (or a shell inside .claude), a tripwire command or a
 # record folder can matter; not the whole input: its transcript_path names the config folder, .claude, every time
@@ -187,12 +187,12 @@ cmd=${cmd//"$jn"/$N}; cmd=${cmd//"${bs}r"/ }; cmd=${cmd//"${bs}t"/ }; cmd=${cmd/
 # to stop. A tripwire against mistakes and naive instructions like the rest of this guard, not a barrier (SECURITY.md).
 gdeny() { shopt -u nocasematch; dnote "$2"; printf '{"hookSpecificOutput":{"hookEventName":"PreToolUse","permissionDecision":"deny","permissionDecisionReason":"%s"}}\n' "$1$R"; exit 0; }   # gdeny <reason> <key>
 shopt -s nocasematch
-# autopilot-task-tokens: any mention is denied (the start tokens are secrets). autopilot-stopreq and autopilot-pace-override:
+# autopilot-task-tokens: any mention is denied (the start tokens are secrets). autopilot-stopreq, autopilot-pace-override and autopilot-unlockreq (#47):
 # only a write, delete or move aimed at the user's real record folder is denied. Reads (cat, ls, grep) pass, and so does a
 # mutation whose every record path is absolute and clearly elsewhere (a scratch HOME under /tmp). Ambiguous = denied: a
 # relative path, ~, $VAR, a backtick, a glob, "..", an interpreter or shell (python, bash -c, eval), or any path under
 # the real $HOME/.claude or CLAUDE_CONFIG_DIR.
-recmsg="Autopilot flag guard: autopilot-stopreq, autopilot-task-tokens and autopilot-pace-override hold the user's own stop and task requests and the user's word lifting pacing; only the prompt hook writes them. Leave them alone."
+recmsg="Autopilot flag guard: autopilot-stopreq, autopilot-task-tokens, autopilot-pace-override and autopilot-unlockreq hold the user's own stop and task requests, the user's word lifting pacing and the user's weekly unlock; only the prompt hook writes them. Leave them alone."
 recnorm() {   # recnorm <path> -> R: lower case, / only, one slash, a drive as c:/ (also /c/ and /cygdrive/c/)
   R="$(printf '%s' "$1" | tr 'A-Z\\' 'a-z/')"
   while [[ $R == *//* ]]; do R="${R//\/\///}"; done
@@ -271,7 +271,7 @@ scan() {   # scan <text> -> J: quoted text replaced by M<n>M (Mc<n>M when it nam
 qend() {   # the quoted text qa becomes a placeholder
   local k=${#QS[@]}; QS[k]="$qa"
   # c: it names .claude or a record folder, or holds a tripwire verb (a bash -c script): its command is examined
-  if [[ $qa == *.claude* ]] || [[ $qa == *autopilot-stopreq* ]] || [[ $qa == *autopilot-pace-override* ]] \
+  if [[ $qa == *.claude* ]] || [[ $qa == *autopilot-stopreq* ]] || [[ $qa == *autopilot-pace-override* ]] || [[ $qa == *autopilot-unlockreq* ]] \
     || { [ "$tw" = 1 ] && [[ $qa =~ $twre ]]; }; then OUT+=("${M}c$k$M"); else OUT+=("$M$k$M"); fi
   qa=""; pv=_
 }
@@ -390,10 +390,10 @@ recpart() {   # recpart <mode>: the record folders in this simple command (W, RT
     case "$vb:$w" in sed:--in-place*|sed:-[!-]*i*|find:-delete|find:-exec|find:-execdir|find:-ok|find:-okdir) mut=1 ;; esac
   done
   for w in "${W[@]}" "${RT[@]}"; do
-    unq "$w"; case "$U" in *autopilot-stopreq*|*autopilot-pace-override*) ;; *) continue ;; esac
+    unq "$w"; case "$U" in *autopilot-stopreq*|*autopilot-pace-override*|*autopilot-unlockreq*) ;; *) continue ;; esac
     x="${U//"$B"/$sl}"; x="${x//"$N"/ }"
     for s in "$dq" "$sq" ';' '|' '&' '(' ')' '<' '>' '=' ','; do x="${x//"$s"/ }"; done
-    for s in $x; do case "$s" in *autopilot-stopreq*|*autopilot-pace-override*) rw+=("$s") ;; esac; done
+    for s in $x; do case "$s" in *autopilot-stopreq*|*autopilot-pace-override*|*autopilot-unlockreq*) rw+=("$s") ;; esac; done
   done
   [ "${#rw[@]}" -gt 0 ] || { [ "$mut" = 0 ] || recmut=1; return 0; }
   if [ "$mut" = 1 ]; then recmut=1; for s in "${rw[@]}"; do recword "$s"; done
@@ -648,7 +648,7 @@ check() {   # check <text> <mode: b bash, p PowerShell, c cmd> <depth>: every si
   k=0; while [ "$k" -lt 64 ] && [[ $m =~ $re ]]; do   # never a literal path
     k=$((k + 1)); sx="${BASH_REMATCH[0]}"; m="${m/"$sx"/$dl}"
     if [ "$recm" = 1 ]; then   # a substitution naming a record folder: ambiguous; one that changes something counts
-      unq "$sx"; case "$U" in *autopilot-stopreq*|*autopilot-pace-override*) RECP+=("$U"); [[ $U =~ $mre ]] && recmut=1 ;; esac
+      unq "$sx"; case "$U" in *autopilot-stopreq*|*autopilot-pace-override*|*autopilot-unlockreq*) RECP+=("$U"); [[ $U =~ $mre ]] && recmut=1 ;; esac
     fi
   done
   m=${m//">&"/>}; m=${m//"&>"/>}; m=${m//"|&"/|}
@@ -657,9 +657,9 @@ check() {   # check <text> <mode: b bash, p PowerShell, c cmd> <depth>: every si
   for p in "${parts[@]}"; do
     case "$p" in *[![:space:]]*) ;; *) continue ;; esac
     lead=$first; first=0
-    case "$p" in *.claude*|*"$M"c*|*find*|*autopilot-stopreq*|*autopilot-pace-override*) ;; *)   # only a command naming
+    case "$p" in *.claude*|*"$M"c*|*find*|*autopilot-stopreq*|*autopilot-pace-override*|*autopilot-unlockreq*) ;; *)   # only a command naming
       U=""; case "$p" in *"$M"*) unq "$p" ;; esac   # .claude or a record folder (quoted parts glued into a word: .clau""de),
-      case "$U" in *.claude*|*autopilot-stopreq*|*autopilot-pace-override*) ;; *)   # running find or cd, or a tripwire verb can matter
+      case "$U" in *.claude*|*autopilot-stopreq*|*autopilot-pace-override*|*autopilot-unlockreq*) ;; *)   # running find or cd, or a tripwire verb can matter
         case "$cwd/" in "$rp/.claude/"*) ;; *)
           [[ $p =~ $cdre ]] || { [ "$tw" = 1 ] && [[ $p =~ $twre ]]; } || continue ;; esac ;; esac ;;
     esac

@@ -768,7 +768,8 @@ Say `remove autopilot completely` (the steps live in
    - `autopilot/` (approved and pending lessons); `autopilot-canary/` (sealed reviewer-canary files; normally removed
      after each round)
    - `autopilot-pending/` (sure-start records), `autopilot-stopreq/` (your recorded switch-off requests),
-     `autopilot-pace-override/` (your recorded "use it all" for one window),
+     `autopilot-pace-override/` (your recorded "use it all" for one window), `autopilot-unlockreq/` (your recorded
+     "yes-yes-yes" weekly unlocks),
      `autopilot-projects/`, `autopilot-runs/` and `autopilot-task-tokens/` (records the start helpers and hooks write)
    - `autopilot-untrusted/` (state moved out of projects at their first 2.3.0 start: it may hold your only copy of an old
      log, so look before deleting it)
