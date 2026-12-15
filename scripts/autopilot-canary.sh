@@ -596,7 +596,7 @@ if [ "$cmd" = score ]; then
     esac
   done <<< "$res"
   if [ "$S_mode" = clean ]; then planted=0; fi
-  recall=$((planted > 0 ? found * 100 / planted : 0))
+  recall=0; [ "$planted" -gt 0 ] && recall=$((found * 100 / planted))   # no ?: here: bash 3.2 divides in both branches
   if [ "$omax" -le 1 ]; then verdict="nits-only"; else sevname "$omax"; verdict="$R"; fi
   if [ "$S_mode" = clean ]; then counts=no; why="a clean round plants nothing, so it proves no recall; it uses one of the 2 canary rounds"
   elif [ "$found" = "$planted" ] && [ "$verdict" = nits-only ]; then counts=yes; why="every canary reported and the rest is nits"

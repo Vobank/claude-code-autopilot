@@ -673,8 +673,9 @@ tmp="$(mktemp "$d/.report.XXXXXX" 2>/dev/null)" || die "cannot create a file in 
   [ -n "$evid" ] && printf '\n## %s\n\n%s\n' "$H_evid" "$evid"
   if [ "$can_n" -gt 0 ]; then
     printf '\n## %s\n\n' "$H_canary"
+    can_r=0; [ "$can_p" -gt 0 ] && can_r=$((can_f * 100 / can_p))   # no ?: here: bash 3.2 divides in both branches
     # shellcheck disable=SC2059  # the formats are label strings above
-    printf "$T_canary\n\n" "$can_n" "$can_p" "$can_f" "$(( can_p > 0 ? can_f * 100 / can_p : 0 ))" "$can_y"
+    printf "$T_canary\n\n" "$can_n" "$can_p" "$can_f" "$can_r" "$can_y"
     printf '%s' "$can_rows" | tail -n 5 | while IFS="$tab" read -r c_id c_f c_p c_v c_y c_k c_fp; do
       if [ "$c_k" = clean ] && [ "$c_fp" != - ]; then
         # shellcheck disable=SC2059
