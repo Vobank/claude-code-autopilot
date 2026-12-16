@@ -5783,10 +5783,10 @@ gdeny Bash "rm -f '$gpu/.claude/autopilot/on'" && ok "guard: an absolute quoted 
 gdeny PowerShell "Remove-Item '$gpw"'\\.claude\\autopilot\\on'"'" && ok "guard: PowerShell Remove-Item of the root's flag with backslashes (C:\\...) is denied" || bad "guard ps" "allowed"
 gdeny Bash 'mv .claude/autopilot/on /tmp/x' && ok "guard: mv of the flag is denied" || bad "guard mv" "allowed"
 gdeny Bash 'RM -F .claude/autopilot/on' && ok "guard: verb case does not matter" || bad "guard case" "allowed"
-gallow Bash 'rm -f .claude/autopilot/on && printf session=s1 > .claude/autopilot/on' \
-  && ok "guard: start/take-over (rm then write the flag) is allowed" || bad "guard start" "denied"
-gallow Bash "rm -f '$gpu/.claude/autopilot/on' && printf x > '$gpu/.claude/autopilot/on'" \
-  && ok "guard: take-over with an absolute quoted path containing a space is allowed" || bad "guard start space" "denied"
+gdeny Bash 'rm -f .claude/autopilot/on && printf session=s1 > .claude/autopilot/on' \
+  && ok "guard: rm then a new write of the live flag is denied (#85: the start script writes it)" || bad "guard start" "allowed"
+gdeny Bash "rm -f '$gpu/.claude/autopilot/on' && printf x > '$gpu/.claude/autopilot/on'" \
+  && ok "guard: the same with an absolute quoted path containing a space is denied" || bad "guard start space" "allowed"
 gdeny Bash 'echo hi\nrm -f .claude/autopilot/on' && ok "guard: a multi-line command (JSON \\n) is denied" || bad "guard multiline" "allowed"
 gdeny PowerShell 'Write-Host a\r\nRemove-Item .claude\\autopilot\\on' && ok "guard: PowerShell multi-line (\\r\\n) is denied" || bad "guard ps multiline" "allowed"
 gdeny Bash 'rm -rf .claude/autopilot' && ok "guard: removing the state folder is denied" || bad "guard folder" "allowed"
@@ -5912,9 +5912,10 @@ gone="$(awk '/Another session.s task, gone/ {f=1} f && /end your turn/ {print; e
 case "$gone" in *"touch '<project root>/.claude/autopilot/stop' && rm -f '<project root>/.claude/autopilot/on'"*) ok "stop skill: clearing a gone session's task records the stop before deleting the flag" ;; *) bad "stop skill gone task" "no touch of the stop file" ;; esac
 # MED5: absolute paths outside this project are never guarded; mv only by its sources
 o="$(gall allow Bash 'rm -rf /tmp/autopilot-test/.claude' 'rm -f \"/c/Users/x/proj/.claude/autopilot/on\"' 'rm -rf ~/.claude' \
-  'mv tmp.flag .claude/autopilot/on' 'mv /tmp/new.md .claude/autopilot/' 'mv -t .claude/autopilot /tmp/new.md')"
+  'mv /tmp/new.md .claude/autopilot/' 'mv -t .claude/autopilot /tmp/new.md')"
+gdeny Bash 'mv tmp.flag .claude/autopilot/on' && ok "guard: a move ONTO the flag is a write of it (#85): denied" || bad "guard mv onto flag" "allowed"
 o="$o$(gall allow PowerShell 'Remove-Item -Recurse C:\\Users\\x\\proj\\.claude' 'Move-Item -Path x.md -Destination .claude\\autopilot')"
-[ -z "$o" ] && ok "guard: another project's .claude (temp test projects), ~/.claude and moves INTO the folder are allowed" || bad "guard outside/into" "denied:$o"
+[ -z "$o" ] && ok "guard: another project's .claude (temp test projects), ~/.claude and moves INTO the folder (not onto the flag) are allowed" || bad "guard outside/into" "denied:$o"
 gdeny Bash 'mv -t /tmp .claude/autopilot/on' && gdeny PowerShell 'Move-Item -Destination x -Path .claude\\autopilot\\on' \
   && ok "guard: a move whose source is the flag is denied (mv -t, Move-Item -Path)" || bad "guard mv source" "allowed"
 # LOW6, LOW7: end-of-word characters and line continuation
@@ -5978,7 +5979,7 @@ o="$(gall deny Bash 'printf x > .claude/autopilot/on; rm -f .claude/autopilot/on
   'echo hi > .claude/autopilot/on.tmp; rm -f .claude/autopilot/on')"
 [ -z "$o" ] && gdeny Bash 'echo stop=1 >> .claude/autopilot/on' \
   && ok "guard: a write before the removal (or in a comment) is no take-over; appending stop=1 without the user's stop is denied" || bad "guard write order" "$o"
-gallow Bash 'echo weekstop=14 >> .claude/autopilot/on' && gdeny Bash 'printf x\\nstop=1 >> .claude/autopilot/on' \
+gallow Bash 'echo weekstop=14 >> .claude/autopilot/notes' && gdeny Bash 'printf x\\nstop=1 >> .claude/autopilot/notes' \
   && ok "guard: weekstop=14 is not mistaken for the panel's stop=1 (stop=1 on its own line still denied)" || bad "guard weekstop" "weekstop=14 denied or stop=1 allowed"
 # LOW10: bounded input: 0.9 MB commands finish well under a second, the flag removal in front is still found
 gbig() {   # gbig <before> <after> [sed script]: a JSON input with 900000 x (or what sed makes of them) between -> $ROOT/gbig.json
@@ -6029,7 +6030,10 @@ out="$(grun Bash 'rm -f .claude/autopilot/on')"
 printf '%s' "$out" | "$PY" -c 'import json,sys; d=json.load(sys.stdin)["hookSpecificOutput"]; r=d["permissionDecisionReason"]; assert d["hookEventName"]=="PreToolUse" and "Convergence" in r and "does not count" in r and "/stop" not in r' "$gpm" \
   && ok "guard: the deny is valid JSON naming the way back (Convergence, the user's stop) and never suggests writing the stop file" || bad "guard json" "$out"
 grep -q 'autopilot-flag-guard.sh' hooks/hooks.json && grep -q '"\^(Bash|PowerShell)\$"' hooks/hooks.json \
-  && ok "hooks.json registers the flag guard for Bash and PowerShell" || bad "hooks.json guard" "missing"
+  && grep -q '"\^(Write|Edit|MultiEdit|NotebookEdit)\$"' hooks/hooks.json \
+  && ok "hooks.json registers the flag guard for Bash and PowerShell, and for the file tools (#85)" || bad "hooks.json guard" "missing"
+# shellcheck source=tests/start-record.sh
+. "$REPO/tests/start-record.sh"
 grep -q "touch '<project root>/.claude/autopilot/stop'" "$STOPM" && ok "skill: stopping records the user's request first" || bad "skill stop file" "missing"
 # LOW12: docs
 gone="$(awk '/Another session.s run, gone/ {f=1} f && /^2\. / {exit} f' skills/stop/SKILL.md)"

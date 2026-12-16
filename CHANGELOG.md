@@ -106,6 +106,9 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions follo
   claiming "verified", "fully tested", "production-ready", "all tests pass"…; code is never touched; `claims_dropped`
   in `judge.json`); judging with the run's own model family is warned about and recorded (`same_model`); `judge
   --repeat N` keeps the median, every score and their spread.
+- Arena ablations (#65): `run --ablate HOOK` switches single hooks off in a `with` run's copy of the plugin
+  (`start-intent`, `session-start`, `loop`, `agent-guard`, `stop-failure`, `taint`, `task-confirm`; not the probed
+  guards or the Stop hook), recorded in `run.json`, to measure what each hook is worth.
 - Arena leak audit (#64): `score` records in `score.json` the tool calls that name the hidden tests, the reference
   solution, a harness result file or the ledger, and how many of the hidden tests' distinctive lines (canary lines,
   taken from the tests themselves, so no task changed) appear in the transcript or the workspace; `report` lists
@@ -301,6 +304,19 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions follo
   such a stop (collect the agent in the foreground, counted toward the spin limit) instead of letting it through (#24).
 
 ### Changed
+
+- Writes to the run flag are guarded, and a plugin run is held only on the user's word (#85, found by the #43 audit).
+  While a run is on, the flag guard denies writing `.claude/autopilot/on`: redirections (`>`, `>>`, `>|`, `: >`), `tee`,
+  `truncate`, `cp`/`install`/`ln`/`mv` onto it, `dd of=`, `sed -i`, `perl -i`, the PowerShell content cmdlets, a
+  `python`/`node` script's write, and now also the Write, Edit, MultiEdit and NotebookEdit tools (a second PreToolUse
+  entry, without `onFailure: block`); a rewrite without `session=` released the run and an appended `until=` or `stop=`
+  switched it off. The removal-then-rewrite exception of the manual start is gone (the plugin starts through the
+  script). The file tools are also denied `stop=1` into the stop file without the user's stop, and the user's record
+  folders. And the prompt hook records the user's word: a prompt of the user's own naming autopilot writes
+  `<config>/autopilot-startreq/<session id>`, which the Stop hook binds to the run's nonce at its first stop; without
+  it (or with one older than 12 hours) a plugin run is not held and the user gets one note, so a flag the model writes
+  on its own while autopilot is off no longer starts a run. `start_record=off` in `autopilot.conf` restores the old
+  behaviour; standalone installs (no prompt hook) are unchanged.
 
 - Tests: `tests/ralph-audit.sh` turns the Ralph-loop bug catalogue of neighbouring loop tools into regression tests of
   autopilot's scripts (#43): 08/09 in every state file, the conf and the clock (08:09 local), writer/reader round trips

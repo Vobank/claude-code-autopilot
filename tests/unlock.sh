@@ -35,7 +35,10 @@ new_case; rm -f "$A/on"; SID=ul1; mkdir -p "$C/elsewhere"; mklink "$C/elsewhere"
   ulk_intent 'yes-yes-yes'; [ -z "$(ls -A "$C/elsewhere")" ] && ok "no unlock record through a linked record folder" || bad "unlock record link" "$(ls -A "$C/elsewhere")"; }
 
 # The Stop hook: week over the threshold, .claude/autopilot/unlocked present
-ulk_on() { printf 'session=ul2\nnonce=ulknonce12345\n' > "$A/on"; SID=ul2; usage 10 3600 80 259200; touch "$A/unlocked"; }
+ulk_on() {   # the user's start record too (#85): without it the plugin's Stop hook would not hold the run at all
+  printf 'session=ul2\nnonce=ulknonce12345\n' > "$A/on"; SID=ul2; usage 10 3600 80 259200; touch "$A/unlocked"
+  mkdir -p "$H/.claude/autopilot-startreq"; printf 'session=ul2\nat=%s\n' "$NOW" > "$H/.claude/autopilot-startreq/ul2"
+}
 new_case; ulk_on; PLUGIN="$REPO"; hook; PLUGIN=""
 expect "plugin: unlocked file without the run's unlock record: the weekly limit still switches off" off "weekly limit"
 new_case; ulk_on; mkdir -p "$H/.claude/autopilot-unlockreq"; printf 'session=ul2\nat=%s\n' "$NOW" > "$H/.claude/autopilot-unlockreq/run.ulknonce12345"; PLUGIN="$REPO"; hook; PLUGIN=""

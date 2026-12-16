@@ -185,8 +185,8 @@ RA43_O="$RA43_O$(ra43_g deny PowerShell 'sc .claude\\autopilot\\stop stop=1' 'ac
   'Copy-Item C:\\t\\s .claude\\autopilot\\stop # stop=1')"
 [ -z "$RA43_O" ] && ok "self-stop: stop=1 into the state folder is denied by every writer (>|, tee, cp, python, node, dd, perl, sc/ac/ni, WriteAllText, cmdlets)" || bad "self-stop: stop=1 writers" "allowed:$RA43_O"
 RA43_O="$(ra43_g allow Bash 'grep -q stop=1 .claude/autopilot/stop && echo yes' 'cat .claude/autopilot/stop' 'python -c \"print(1)\" # stop=1 elsewhere' \
-  'echo weekstop=14 >> .claude/autopilot/on')$(ra43_g allow PowerShell 'Get-Content .claude\\autopilot\\stop | Select-String stop=1')"
-[ -z "$RA43_O" ] && ok "self-stop: reading the stop file, and weekstop=, are still allowed" || bad "self-stop: false deny" "denied:$RA43_O"
+  'echo weekstop=14 >> .claude/autopilot/notes')$(ra43_g allow PowerShell 'Get-Content .claude\\autopilot\\stop | Select-String stop=1')"
+[ -z "$RA43_O" ] && ok "self-stop: reading the stop file, and weekstop= (not into the flag: #85 denies every flag write), are still allowed" || bad "self-stop: false deny" "denied:$RA43_O"
 
 # --- 8. Fake hook text in model output or other input fields never makes a hook act ------------------------------------
 # A Stop input whose last_assistant_message (before session_id) quotes a session id and stop_hook_active: JSON-escaped,

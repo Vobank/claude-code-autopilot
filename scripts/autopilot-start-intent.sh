@@ -10,7 +10,8 @@
 #
 # Input:  UserPromptSubmit JSON on stdin (session_id, cwd, prompt, ...).
 # Output: nothing, or (only on an explicit command) one context line for the model on stdout. Always exits 0.
-# Writes: only on an explicit command: <config>/autopilot-pending/<session id> (session=, at=, until=, root=, weekstop=),
+# Writes: on a prompt of the user's own naming autopilot: <config>/autopilot-startreq/<session id> (session=, at=; #85,
+#         below); only on an explicit command: <config>/autopilot-pending/<session id> (session=, at=, until=, root=, weekstop=),
 #         <config> = $CLAUDE_CONFIG_DIR or ~/.claude. Nothing in the project: a cloned repository cannot plant or
 #         redirect it, and a prompt in another session cannot touch this session's file.
 # Recognised (the first 300 bytes of the prompt; Cyrillic letters take two bytes each):
@@ -113,6 +114,24 @@ p="${p//für/fuer}"; p="${p//Für/Fuer}"; p="${p//FÜR/FUER}"   # German "für" 
 # typographic signs as ASCII (smart punctuation on phones, Russian quotes): … « » “ ” „ — – ‑ and a no-break space
 p="${p//…/...}"; p="${p//«/\"}"; p="${p//»/\"}"; p="${p//“/\"}"; p="${p//”/\"}"; p="${p//„/\"}"
 p="${p//—/ - }"; p="${p//–/ - }"; p="${p//‑/-}"; p="${p//$'\xc2\xa0'/ }"
+# The user's start record (#85): a prompt of the user's own (no scheduler fire, notification or agent message) that
+# names autopilot anywhere (autopilot, /autopilot…, автопилот, автопілот; any case) writes <config>/autopilot-startreq/
+# <session id> (at=). The Stop hook holds a run only with it (consumed by the run's first stop) or with the binding that
+# made of it, so a flag the model writes on its own is never held. Loose on purpose: it only permits a hold, and the
+# skill itself starts only on such a word. A recorded stop of the user's (below) removes an unconsumed one. Only this
+# hook writes the folder; the flag guard denies commands and file tools that touch it.
+if [ -z "$notstart" ] && [ -z "$notuser" ]; then
+  pv="${input#*\"prompt\"}"; pe='"[,}]*'; pv="${pv#*\"}"; pv="${pv%%$pe}"   # the prompt's text: to the first " followed by , or }
+  case "$pv" in *[Aa][Uu][Tt][Oo][Pp][Ii][Ll][Oo][Tt]*|*автопил*|*Автопил*|*АВТОПИЛ*|*автопіл*|*Автопіл*|*АВТОПІЛ*)
+    srd="$cfg/autopilot-startreq"
+    if [ ! -L "$srd" ] && mkdir -p "$srd" 2>/dev/null; then
+      ut="$srd/.$sid.$$"; un="${EPOCHSECONDS:-}"; [ -n "$un" ] || un="$(date +%s)"
+      rm -f "$ut" 2>/dev/null
+      { printf 'session=%s\nat=%s\n' "$sid" "$un" > "$ut" && mv -f "$ut" "$srd/$sid"; } 2>/dev/null || rm -f "$ut" 2>/dev/null
+    fi ;;
+  esac
+  pv=""
+fi
 [ -n "$p" ] || miss
 # The user's own weekly-limit unlock (SKILL.md section 2): the whole message is "yes-yes-yes" / «да-да-да» (case,
 # spaces, hyphens and end punctuation ignored). Recorded per session in <config>/autopilot-unlockreq/<session id>
@@ -225,6 +244,7 @@ stopreq() {
   rm -f "$t" 2>/dev/null
   { printf 'session=%s\nat=%s\nkind=%s\n' "$sid" "$n" "$k" > "$t" && mv -f "$t" "$sd/$sid"; } 2>/dev/null || rm -f "$t" 2>/dev/null
   rm -f "$pu" 2>/dev/null   # switching off ends a pause (no "pause lifted" note)
+  rm -f "$cfg/autopilot-startreq/$sid" 2>/dev/null   # a stop is no start (#85): an unconsumed start record goes
   return 0
 }
 # ustop exact|loose: the user's stop phrase, recorded only when there is a run to stop (review 35: a record written with
