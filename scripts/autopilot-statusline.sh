@@ -121,7 +121,7 @@ if [ -n "$fp$wp" ]; then
   fi
 fi
 
-lang=""; sched=""   # one read of the conf serves both: lang= (first line wins) and the schedule= lines
+lang=""; sched=""; spon=""   # one read of the conf serves all: lang= (first line wins), the schedule= lines, a spend cap
 if [ -f "$cfgdir/autopilot.conf" ] || [ -f "$cfgdir/vobank.conf" ]; then
   langset=0
   while IFS= read -r ln || [ -n "$ln" ]; do
@@ -131,8 +131,29 @@ if [ -f "$cfgdir/autopilot.conf" ] || [ -f "$cfgdir/vobank.conf" ]; then
     case "$k" in
       lang)     if [ "$langset" = 0 ]; then langset=1; lang="${v//[[:space:]]/}"; fi ;;
       schedule) v="${v//$cr/}"; v="${v#"${v%%[![:space:]]*}"}"; if [ -n "$v" ]; then sched="$sched$v$nl"; fi ;;
+      spend_limit_usd|spend_per_hour_usd) case "${v//[[:space:]]/}" in *[1-9]*) spon=1 ;; esac ;;
     esac
   done < <(confcat)
+fi
+# The session's cost for the Stop hook's spend cap (#87): only while spend_limit_usd or spend_per_hour_usd is set, from
+# cost.total_cost_usd, in <config>/autopilot-spend/<session id> (cost=, at=), when it changes and at least once a minute.
+if [ -n "$spon" ]; then
+  str session_id; ssid="$R"; win cost; scost=""
+  re='"total_cost_usd"[[:space:]]*:[[:space:]]*([0-9]+(\.[0-9]+)?)([eE]([-+]?)([0-9]+))?'
+  if [[ $R =~ $re ]]; then   # JavaScript writes a tiny cost as 1e-7: a negative exponent is under a cent, a positive one is refused
+    scost="${BASH_REMATCH[1]}"; case "${BASH_REMATCH[3]}:${BASH_REMATCH[4]}" in :*) ;; *:-) scost=0 ;; *) scost="" ;; esac
+  fi
+  case "$ssid" in ''|*[!A-Za-z0-9_-]*) scost="" ;; esac
+  sdir="$cfgdir/autopilot-spend"
+  if [ -n "$scost" ] && [ ! -L "$sdir" ] && { [ -d "$sdir" ] || mkdir -p "$sdir" 2>/dev/null; }; then
+    sf="$sdir/$ssid"; snow="${EPOCHSECONDS:-}"; [ -n "$snow" ] || snow="$(date +%s)"; sold=""; sat=""
+    if [ -f "$sf" ] && [ ! -L "$sf" ]; then
+      while IFS= read -r ln || [ -n "$ln" ]; do case "$ln" in cost=*) sold="${ln#cost=}" ;; at=*) sat="${ln#at=}"; sat="${sat%%[!0-9]*}" ;; esac; done < "$sf"
+    fi
+    if [ "$sold" != "$scost" ] || [ -z "$sat" ] || [ $((snow - 10#${sat:0:12})) -ge 60 ]; then
+      [ -L "$sf" ] || { printf 'cost=%s\nat=%s\n' "$scost" "$snow" > "$sf.$$" && mv -f "$sf.$$" "$sf" || rm -f "$sf.$$"; } 2>/dev/null
+    fi
+  fi
 fi
 case "$lang" in ru|RU|Ru|rU) lang=ru ;; esac   # the panel matches case-insensitively too
 if [ "$lang" = ru ]; then l5="5ч"; lw="неделя"; else l5="5h"; lw="week"; fi
