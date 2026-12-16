@@ -139,9 +139,9 @@ fi
 # cost.total_cost_usd, in <config>/autopilot-spend/<session id> (cost=, at=), when it changes and at least once a minute.
 if [ -n "$spon" ]; then
   str session_id; ssid="$R"; win cost; scost=""
-  re='"total_cost_usd"[[:space:]]*:[[:space:]]*([0-9]+(\.[0-9]+)?)([eE]([-+]?)([0-9]+))?'
+  re='"total_cost_usd"[[:space:]]*:[[:space:]]*([0-9]+(\.[0-9]+)?)((e|E)(-|\+)?([0-9]+))?'
   if [[ $R =~ $re ]]; then   # JavaScript writes a tiny cost as 1e-7: a negative exponent is under a cent, a positive one is refused
-    scost="${BASH_REMATCH[1]}"; case "${BASH_REMATCH[3]}:${BASH_REMATCH[4]}" in :*) ;; *:-) scost=0 ;; *) scost="" ;; esac
+    scost="${BASH_REMATCH[1]}"; case "${BASH_REMATCH[3]}:${BASH_REMATCH[5]}" in :*) ;; *:-) scost=0 ;; *) scost="" ;; esac
   fi
   case "$ssid" in ''|*[!A-Za-z0-9_-]*) scost="" ;; esac
   sdir="$cfgdir/autopilot-spend"
