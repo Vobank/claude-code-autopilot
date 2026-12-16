@@ -408,6 +408,8 @@ daily_budget=0
 five_hour_action=off
 # pacing: on = spread the usage over the 5-hour window and the week (economy when ahead, a pause when far ahead); off = none
 pace=on
+# start record: on = a plugin run is held only when a prompt of yours in that session named autopilot (a flag the model writes on its own is not held); off = as before
+start_record=on
 # at the end of a run: local = keep the commits on autopilot/<ts>; pr = push only that branch and open a DRAFT pull request
 deliver=local
 ```

@@ -435,6 +435,10 @@ inbox_collect() {   # inbox_collect: redelivered (.sent) and waiting (.msg) phon
 
 if [ ! -f "$flag" ]; then
   rm -f "$pauseu" 2>/dev/null   # no run, no pause
+  # the run is over: its start record binding (#85, below) goes, so a flag written later needs the user's word again
+  if [ -n "$sid" ] && { [ -e "$cfgdir/autopilot-startreq/$sid.run" ] || [ -L "$cfgdir/autopilot-startreq/$sid.run" ]; }; then
+    rm -f "$cfgdir/autopilot-startreq/$sid.run" 2>/dev/null
+  fi
   # Autopilot was switched off by a stop whose reason ("finish, commit, give the summary") Claude Code may
   # have dropped (block cap, --max-turns). This session's next stop says whether it arrived: in a turn that
   # reason started (stop_hook_active) it did — forget it; in a fresh turn it may not have — repeat it once.
@@ -783,7 +787,7 @@ fi
 logref="the autopilot log ($log)"
 
 # Settings: <config>/autopilot.conf, key=value lines; '#' starts a comment; the first occurrence of a key wins.
-five_hour_limit=70; weekly_limit=70; weekly_free_days=7; idle_limit=3; isolation=branch; flight_recorder=1; daily_budget=0; five_hour_action=off; pace=on; seen=" "; sched=""
+five_hour_limit=70; weekly_limit=70; weekly_free_days=7; idle_limit=3; isolation=branch; flight_recorder=1; daily_budget=0; five_hour_action=off; pace=on; start_record=on; seen=" "; sched=""
 conf="$cfgdir/autopilot.conf"
 if [ -f "$conf" ] || [ -f "$cfgdir/vobank.conf" ]; then
   while IFS= read -r ln || [ -n "$ln" ]; do
@@ -804,6 +808,7 @@ if [ -f "$conf" ] || [ -f "$cfgdir/vobank.conf" ]; then
       five_hour_action) case "${raw//[[:space:]]/}" in [Pp][Aa][Uu][Ss][Ee]) five_hour_action=pause ;; esac ;;   # else off: the 5-hour limit switches autopilot off
       isolation)        case "${raw//[[:space:]]/}" in [Ww][Oo][Rr][Kk][Tt][Rr][Ee][Ee]) isolation=worktree ;; esac ;;   # else branch
       pace)             case "${raw//[[:space:]]/}" in [Oo][Ff][Ff]|0) pace=off ;; esac ;;   # else on (ADR 0006: any other value counts as on)
+      start_record)     case "${raw//[[:space:]]/}" in [Oo][Ff][Ff]|0) start_record=off ;; esac ;;   # else on (#85)
       *) continue ;;
     esac
     seen="$seen$k "
@@ -817,6 +822,39 @@ digits "$flight_recorder"; frec="${R:-1}"      # 0: no flight.jsonl lines
 digits "$daily_budget";    dbud="${R:-0}"      # points of the weekly limit per calendar day; 0 = off
 dbudc="$dbud"                                  # as configured (a one-off weekly stop suspends dbud below, not this)
 ufresh=0                                       # 1: the limit data is fresh (pacing judges only then)
+
+# Start record (#85). Under the plugin, whose prompt hook hears the user (scripts/autopilot-start-intent.sh writes
+# <config>/autopilot-startreq/<session id> when a prompt of the user's own names autopilot), a run is held only on the
+# user's word: the first stop of a run (a flag nonce not seen before) turns that record into <session id>.run
+# (key=<the nonce, or - without one>), and the later stops of the same run need only that binding. A new run (a new
+# nonce) needs a new word, a record older than 12 hours counts no more, and the binding goes when the run ends (the
+# no-flag path above). So a flag the model writes itself (session=<its own id>) while autopilot is off is never held:
+# the turn ends, and the user is told once per run (a note, not a block). The flag is left alone: "enable autopilot"
+# continues it. start_record=off in autopilot.conf: as before. A standalone install has no prompt hook: nothing changes.
+if [ "$start_record" = on ] && [ -n "${CLAUDE_PLUGIN_ROOT:-}" ] && [ -n "$sid" ] && [ "$owner" = "$sid" ]; then
+  srd="$cfgdir/autopilot-startreq"; srk="${nonce:--}"; srb=""
+  if [ ! -L "$srd" ] && [ -f "$srd/$sid.run" ] && [ ! -L "$srd/$sid.run" ]; then
+    IFS= read -r -n 256 srb < "$srd/$sid.run" 2>/dev/null; srb="${srb%"$cr"}"
+  fi
+  if [ "$srb" != "key=$srk" ]; then
+    sra=""; ln=""
+    if [ ! -L "$srd" ] && [ -f "$srd/$sid" ] && [ ! -L "$srd/$sid" ]; then
+      while IFS= read -r -n 64 ln || [ -n "$ln" ]; do case "$ln" in at=*) digits "${ln#at=}"; sra="$R" ;; esac; done < "$srd/$sid"
+    fi
+    if [ -n "$sra" ] && [ "$sra" -le $((now + 60)) ] && [ $((now - sra)) -le 43200 ]; then
+      rm -f "$srd/$sid.run" 2>/dev/null
+      { printf 'key=%s\n' "$srk" > "$srd/$sid.run" && rm -f "$srd/$sid"; } 2>/dev/null
+    else
+      srn="$d/.nostartrec"; srl=""
+      [ -f "$srn" ] && [ ! -L "$srn" ] && IFS= read -r -n 256 srl < "$srn" 2>/dev/null
+      if [ "${srl%"$cr"}" != "$sid $srk" ]; then
+        { rm -f "$srn"; printf '%s %s\n' "$sid" "$srk" > "$srn"; } 2>/dev/null
+        printf '{"systemMessage":"%s"}\n' "Autopilot is not holding this session: its flag was written without a start command of yours in this session (no start record from the prompt hook), so the turn may end. To run autopilot, say \\\"enable autopilot\\\"; to drop the flag, type /autopilot:stop. (start_record=off in autopilot.conf restores the old behaviour.)"
+      fi
+      exit 0
+    fi
+  fi
+fi
 
 # Isolation: a run started with isolation=worktree works in a git worktree of this project, recorded by the skill
 # (scripts/autopilot-worktree.sh) as worktree=<absolute path> in $d/worktree, while the state folder stays here. Which
