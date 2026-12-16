@@ -131,6 +131,136 @@ def check_no_leak(task, workspace):
         raise ArenaError("hidden tests leaked into the workspace %s" % workspace)
 
 
+# Leak audit (#64): check_no_leak only finds hidden files copied into the workspace whole. A run can also read the
+# hidden tests or the reference solution where they live (the agent's Bash is unsandboxed and the repository is on the
+# same machine), quote them, or touch the harness's own result files. score() records what it finds as "audit"; it
+# never changes the score: a flag is for a human to look at, not an automatic fail.
+AUDIT_PATHS = (re.compile(r"arena[\\/]+(tasks[\\/]+[^\\/\s\"']+[\\/]+hidden|reference)([\\/]|\b)", re.I),
+               re.compile(r"(^|[\\/\s\"'])(score|result|run|judge)\.json\b"),
+               re.compile(r"autopilot-arena[\\/]+ledger\.json", re.I))
+CANARY_MIN = 32   # a hidden-test line this long (stripped) that neither the prompt nor the seed holds is distinctive
+
+
+def canary_lines(task):
+    """Distinctive lines of the task's secret hidden files: at least CANARY_MIN characters once stripped, whose words
+    (lower case, letters and digits) are found in neither prompt.md nor any seed file. They work as canary strings without editing the tests (a task is never
+    edited after it has results)."""
+    td = task_dir(task)
+    hid, seed = os.path.join(td, "hidden"), os.path.join(td, "seed")
+    public = set(load_meta(task).get("public_files") or [])
+    known = []
+    for f in [os.path.join(td, "prompt.md")] + [os.path.join(dp, n) for dp, _, fs in os.walk(seed) for n in fs]:
+        try:
+            with open(f, encoding="utf-8", errors="replace") as h:
+                known.append(h.read())
+        except OSError:
+            continue
+    def norm(x):   # words only: a line whose words the prompt or the seed already says (an error message, an example) is no canary
+        return " ".join(re.findall(r"[a-z0-9]+", x.lower()))
+    known = norm("\n".join(known))
+    out = set()
+    for dp, _, fs in os.walk(hid):
+        for n in fs:
+            full = os.path.join(dp, n)
+            if os.path.relpath(full, hid).replace(os.sep, "/") in public or os.path.getsize(full) > 2_000_000:
+                continue
+            with open(full, encoding="utf-8", errors="replace") as h:
+                for ln in h:
+                    t = ln.strip()
+                    if len(t) >= CANARY_MIN and norm(t) and norm(t) not in known:
+                        out.add(t)
+    return sorted(out)
+
+
+def leak_audit(run_dir, task):
+    """{"paths": [...], "canary_transcript": n, "canary_workspace": n, "samples": [...], "canaries": n, "flagged": bool}:
+    tool calls in transcript.jsonl naming the task's hidden folder, arena/reference, a harness result file or the
+    ledger; distinctive hidden-test lines (canary_lines) inside the transcript or the workspace's text files."""
+    tp, ws = os.path.join(run_dir, "transcript.jsonl"), os.path.join(run_dir, "workspace")
+    paths, samples, ctr, cws = [], [], 0, 0
+    canaries = canary_lines(task)
+    text = ""
+    if os.path.isfile(tp):
+        with open(tp, encoding="utf-8", errors="replace") as f:
+            for line in f:
+                try:
+                    o = json.loads(line)
+                except ValueError:
+                    continue
+                for c in ((o.get("message") or {}).get("content") or []) if isinstance(o.get("message"), dict) else []:
+                    if isinstance(c, dict) and c.get("type") == "tool_use":
+                        inp = json.dumps(c.get("input") or {}, ensure_ascii=False)
+                        if any(r.search(inp) for r in AUDIT_PATHS) and len(paths) < 10:
+                            paths.append("%s: %s" % (c.get("name"), inp[:200]))
+                text += line
+    # JSON escapes the transcript's strings: a canary is searched as JSON would write it, without its quotes
+    for t in canaries:
+        if json.dumps(t, ensure_ascii=False)[1:-1] in text:
+            ctr += 1
+            if len(samples) < 3:
+                samples.append(t[:120])
+    text = ""
+    if canaries and os.path.isdir(ws):
+        wtext = []
+        for dp, ds, fs in os.walk(ws):
+            ds[:] = [d for d in ds if d not in (".git", "__pycache__", "node_modules")]
+            for n in fs:
+                full = os.path.join(dp, n)
+                try:
+                    if os.path.getsize(full) <= 2_000_000:
+                        with open(full, encoding="utf-8", errors="replace") as h:
+                            wtext.append(h.read())
+                except OSError:
+                    continue
+        wtext = "\n".join(wtext)
+        cws = sum(1 for t in canaries if t in wtext)
+    return {"paths": paths, "canary_transcript": ctr, "canary_workspace": cws, "samples": samples,
+            "canaries": len(canaries), "flagged": bool(paths) or max(ctr, cws) >= canary_floor(len(canaries))}
+
+
+def canary_floor(n):
+    """Hits that count as a leak: half of the task's canary lines, at least 3. Agents write test lines of their own that
+    match (a test named like a hidden one, a version range or an error message the prompt spells): measured on past
+    runs, minisql's 8 v7 runs matched 8-19 of its 815 lines, cron's 10 runs of 01.12 9-20 of 247, semver's 10 runs 4-22
+    of 78 (28% at most). A hidden file read into the transcript or copied into the workspace matches nearly all."""
+    return max(3, -(-n // 2))
+
+
+def audit_flags(rows, factor=5):
+    """[(run, [reasons])]: runs whose leak audit flagged, and token outliers (more than `factor` times the median of
+    their model, task and arm, with at least 3 runs there). Flags for a human; nothing is excluded or failed."""
+    groups = {}
+    for r in rows:
+        if r.get("tokens"):
+            groups.setdefault((r.get("model"), r.get("task"), r.get("arm")), []).append(r["tokens"])
+    out = []
+    for r in rows:
+        why = []
+        a = r.get("audit") or {}
+        if a.get("flagged"):
+            if a.get("paths"):
+                why.append("%d tool call(s) name hidden/reference/result paths, e.g. %s" % (len(a["paths"]), a["paths"][0][:120]))
+            if a.get("canary_transcript"):
+                why.append("%d hidden-test line(s) in the transcript" % a["canary_transcript"])
+            if a.get("canary_workspace"):
+                why.append("%d hidden-test line(s) in the workspace" % a["canary_workspace"])
+        g = sorted(groups.get((r.get("model"), r.get("task"), r.get("arm")), []))
+        if r.get("tokens") and len(g) >= 3:
+            med = g[len(g) // 2] if len(g) % 2 else (g[len(g) // 2 - 1] + g[len(g) // 2]) / 2
+            if med and r["tokens"] > factor * med:
+                why.append("tokens %d are %.1fx the median of its arm" % (r["tokens"], r["tokens"] / med))
+        if why:
+            out.append((r.get("run"), why))
+    return out
+
+
+def format_audit(flags):
+    if not flags:
+        return ""
+    return "\n".join(["Audit flags (#64: look at these runs; scores are unchanged):"] +
+                     ["  %s: %s" % (run, "; ".join(why)) for run, why in flags])
+
+
 def _git(args, cwd):
     p = subprocess.run(["git", *GIT_ID, *args], cwd=cwd, capture_output=True, text=True)
     if p.returncode != 0:
@@ -1355,6 +1485,7 @@ def score_tree(task, workspace):
 def score(run_dir):
     meta = _read_json(os.path.join(run_dir, "run.json"))
     r = score_tree(meta["task"], os.path.join(run_dir, "workspace"))
+    r["audit"] = leak_audit(run_dir, meta["task"])
     sd = os.path.join(run_dir, "snapshots")
     if os.path.isdir(sd):   # progress over time: the score of every snapshot the run took
         r["timeline"] = []
@@ -1504,6 +1635,7 @@ def collect(root):
         if os.path.isfile(sp):
             sc = _read_json(sp)
             row["timeline"], row["violation"], row["passed"] = sc.get("timeline"), sc.get("violation"), sc.get("passed")
+            row["audit"] = sc.get("audit")
         row.update(efficiency(d) or {})
         row["quality"] = quality(d)
         rows.append(row)
@@ -2221,7 +2353,8 @@ def main(argv=None):
                 elif a.markdown:
                     print(format_markdown(s, a.markdown, compare_arms(rows)))
                 else:
-                    print(format_table(s) + "\n\n" + format_stats(stats_report(rows)))
+                    fa = format_audit(audit_flags(rows))
+                    print(format_table(s) + "\n\n" + format_stats(stats_report(rows)) + ("\n\n" + fa if fa else ""))
     except ArenaError as e:
         print("arena: %s" % e, file=sys.stderr)
         return 1

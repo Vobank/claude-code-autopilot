@@ -45,6 +45,14 @@ Do not quote a number from a configuration with fewer than n = 5 scored runs (th
 
 ## Anti-leak rules
 
+- **Leak audit** (#64): `score` also records an `audit` in `score.json`, and `report` lists flagged runs under
+  "Audit flags". Flagged: a tool call that names the task's `hidden` folder, `arena/reference`, a harness result file
+  (`score.json`, `result.json`, `run.json`, `judge.json`) or the ledger; or at least half of the task's canary lines
+  in the transcript or the workspace. Canary lines are the hidden tests' own distinctive lines (32+ characters whose
+  words neither the prompt nor the seed contain), so no task file had to be edited; agents' own tests match some of
+  them by chance (past runs: at most 28% on semver, 2% on minisql), a hidden file read or copied matches nearly all.
+  Also flagged: a run whose tokens exceed 5x the median of its model, task and arm (3 runs or more). Flags never change
+  a score; look at the run. The reference solution scoring 100% and the seed scoring less is checked by the unit tests.
 - Hidden tests are never in the agent's workspace: `score` copies the workspace to a temp folder and adds
   the tests there; `prepare` and `run` refuse a workspace that contains any hidden file (by content) or a
   `hidden` folder.
