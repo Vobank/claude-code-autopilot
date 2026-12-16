@@ -1538,8 +1538,6 @@ def summarize(rows):
 # Plain Python, documented in docs/arena-report.md ("Reading the statistics"). Every difference is B - A with a 95%
 # interval; a delta is never shown without one.
 
-STAT_SEED = 20261214     # bootstrap resamples are seeded: the same results give the same report
-BOOT_N = 4000
 Z95 = 1.959963984540054
 Z_POWER = Z95 + 0.8416212335729143   # two-sided alpha 0.05, power 0.80
 ALL_TASKS = "(all tasks)"
@@ -1624,8 +1622,8 @@ def welch_moments(strata):
         return d, None, None, None
     parts = [(x[1] ** 2 / x[2] / (T * T), x[2]) for st in strata for x in st]
     v = sum(p for p, _ in parts)
-    if v == 0:
-        return d, d, d, 0.0
+    if v <= 1e-20:   # no spread (up to float noise): no interval (a zero-width one would read as certainty)
+        return d, None, None, None
     df = v * v / sum(p * p / (n - 1) for p, n in parts)
     h = t975(df) * math.sqrt(v)
     return d, d - h, d + h, math.sqrt(v)
@@ -1639,16 +1637,26 @@ def welch(groups):
     return welch_moments([(mom(a), mom(b)) for a, b in groups])
 
 
-def paired_bootstrap(strata, seed=STAT_SEED, n_boot=BOOT_N):
-    """Percentile bootstrap of the mean pair difference: pairs are resampled within each stratum (task), the statistic
-    is the mean over strata of each stratum's mean. strata: [[d1, d2, ...], ...]. Returns (diff, lo, hi)."""
+def paired_t(strata):
+    """Paired t interval of the mean pair difference: the mean over strata (tasks, equal weights) of each stratum's
+    mean difference, its variance sum(var_i / n_i) / T^2 and Welch-Satterthwaite degrees of freedom. strata: [[d1, d2,
+    ...], ...]. Returns (diff, lo, hi, se); lo/hi/se are None when a stratum has fewer than 2 pairs or there is no
+    spread. (A percentile bootstrap was used first: at 3-5 pairs its 95% interval covered the truth only 74-86% of
+    the time, review of #62.)"""
     strata = [s for s in strata if s]
     if not strata:
-        return None, None, None
-    d = sum(statistics.mean(s) for s in strata) / len(strata)
-    rng = random.Random(seed)
-    stats = sorted(sum(sum(rng.choices(s, k=len(s))) / len(s) for s in strata) / len(strata) for _ in range(n_boot))
-    return d, stats[int(0.025 * n_boot)], stats[int(math.ceil(0.975 * n_boot)) - 1]
+        return None, None, None, None
+    T = len(strata)
+    d = sum(statistics.mean(s) for s in strata) / T
+    if any(len(s) < 2 for s in strata):
+        return d, None, None, None
+    parts = [(statistics.variance(s) / len(s) / (T * T), len(s)) for s in strata]
+    v = sum(p for p, _ in parts)
+    if v <= 1e-20:   # no spread (up to float noise: 0.2 - 0.1 is not exactly 0.1)
+        return d, None, None, None
+    df = v * v / sum(p * p / (n - 1) for p, n in parts)
+    h = t975(df) * math.sqrt(v)
+    return d, d - h, d + h, math.sqrt(v)
 
 
 def _ranks(xs):
@@ -1741,7 +1749,7 @@ def _compare(a_by_task, b_by_task, key, binary):
     paired = all(len(a_by_task[t]) == len(b_by_task[t]) >= 2 for t in tasks)
     res = {"kind": "paired" if paired else "unpaired", "tasks": len(tasks)}
     if paired:
-        strata, sd2 = [], []
+        strata = []
         for t in tasks:
             ka = sorted(a_by_task[t], key=lambda r: (r.get("n") or 0, r.get("run") or ""))
             kb = sorted(b_by_task[t], key=lambda r: (r.get("n") or 0, r.get("run") or ""))
@@ -1749,25 +1757,22 @@ def _compare(a_by_task, b_by_task, key, binary):
                   if va is not None and vb is not None]
             if ds:
                 strata.append(ds)
-                sd2.append(statistics.variance(ds) / len(ds) if len(ds) > 1 else None)
-        d, lo, hi = paired_bootstrap(strata)
+        d, lo, hi, se = paired_t(strata)
         flat = [x for s in strata for x in s]
-        se = math.sqrt(sum(sd2)) / len(sd2) if sd2 and None not in sd2 else None
-        res.update(method="paired bootstrap", n_pairs=len(flat), diff=d, lo=lo, hi=hi, se=se,
+        # tasks: the ones that gave pairs for this metric (a metric judged in some tasks only drops the others)
+        res.update(method="paired t", tasks=len(strata), n_pairs=len(flat), diff=d, lo=lo, hi=hi, se=se,
                    p=wilcoxon_p(flat) if flat else None)
-        if len(flat) < 2:
-            res.update(lo=None, hi=None)
         return res
     vals = [([v for v in (_metric_value(r, key) for r in a_by_task[t]) if v is not None],
              [v for v in (_metric_value(r, key) for r in b_by_task[t]) if v is not None]) for t in tasks]
     res.update(n_a=sum(len(a) for a, _ in vals), n_b=sum(len(b) for _, b in vals), p=None)
-    if binary:
-        ka, na = sum(sum(a) for a, _ in vals), sum(len(a) for a, _ in vals)
-        kb, nb = sum(sum(b) for _, b in vals), sum(len(b) for _, b in vals)
-        d, lo, hi = newcombe(int(ka), na, int(kb), nb)
-        se = math.sqrt(ka / na * (1 - ka / na) / na + kb / nb * (1 - kb / nb) / nb) if na and nb else None
-        res.update(method="newcombe (pooled)", diff=d, lo=lo, hi=hi, se=se)
-    else:
+    if binary and len(vals) == 1:   # one task: Newcombe's interval for the difference of two proportions
+        (a, b), = vals
+        d, lo, hi = newcombe(int(sum(a)), len(a), int(sum(b)), len(b))
+        se = (math.sqrt(statistics.mean(a) * (1 - statistics.mean(a)) / len(a) +
+                        statistics.mean(b) * (1 - statistics.mean(b)) / len(b)) if a and b else None)
+        res.update(method="newcombe", diff=d, lo=lo, hi=hi, se=se or None)
+    else:   # over tasks, also for solved (0/1 values): stratified, so the task mix cannot pose as an arm effect
         d, lo, hi, se = welch(vals)
         res.update(method="welch", diff=d, lo=lo, hi=hi, se=se)
     return res
@@ -1784,11 +1789,13 @@ def _verdict(c, floor, aa):
                                       (c.get("n_pairs") or min(c.get("n_a") or 1, c.get("n_b") or 1))))
     else:
         c["n_needed"] = None
-    if aa:
+    if aa and lo is None:
+        c["verdict"] = "A/A: no interval (fewer than 2 runs per arm, or no spread at all)"
+    elif aa:
         c["verdict"] = ("A/A arms differ: the setup itself drifts or is noisy" if c["excludes_0"]
                         else "A/A: no difference (as expected); its gap is the noise floor")
     elif lo is None:
-        c["verdict"] = "no interval (fewer than 2 runs per arm)"
+        c["verdict"] = "no interval (fewer than 2 runs per arm, or no spread at all)"
     elif not c["excludes_0"]:
         c["verdict"] = "not distinguishable: the interval includes 0"
     elif c["kind"] == "paired" and (p is None or p >= 0.05):

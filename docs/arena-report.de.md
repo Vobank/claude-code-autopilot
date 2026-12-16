@@ -32,12 +32,13 @@ So liest man die Tabelle:
   Intervalle sind Student-t-Intervalle, auf den Wertebereich der Kennzahl begrenzt. `solved` ist ein Anteil von
   Läufen und nutzt das Wilson-Intervall.
 - **Je Vergleich** `B - A` (etwa `with - without`): der Unterschied mit seinem 95-%-Intervall. Ein Unterschied wird
-  nie ohne Intervall gedruckt („[no interval]“, wenn ein Arm weniger als 2 Läufe hat).
+  nie ohne Intervall gedruckt („[no interval]“, wenn ein Arm weniger als 2 Läufe hat oder die Werte gar nicht streuen).
   - **Gepaart**, wenn beide Arme bei jeder verglichenen Aufgabe gleich viele bewertete Läufe haben (2 oder mehr).
-    Läufe werden nach Aufgabe und Wiederholungsnummer zugeordnet. Das Intervall ist ein Perzentil-Bootstrap des
-    mittleren Paarunterschieds (4000 Ziehungen innerhalb jeder Aufgabe, fester Seed: gleiche Ergebnisse geben den
-    gleichen Bericht). `p` ist der exakte zweiseitige p-Wert des Wilcoxon-Vorzeichen-Rang-Tests.
-  - **Ungepaart** sonst: ein Welch-t-Intervall (für `solved` das Newcombe-Intervall), ohne `p`.
+    Läufe werden nach Aufgabe und Wiederholungsnummer zugeordnet. Das Intervall ist ein gepaartes t-Intervall des
+    mittleren Paarunterschieds (je Aufgabe, dann über die Aufgaben gemittelt, Welch-Satterthwaite-Freiheitsgrade).
+    Läufe mit gleicher Wiederholungsnummer haben nichts gemeinsam; die Paarung blockt nur nach Aufgabe. `p` ist der exakte zweiseitige p-Wert des Wilcoxon-Vorzeichen-Rang-Tests.
+  - **Ungepaart** sonst: ein Welch-t-Intervall, ohne `p`; für `solved` bei einer Aufgabe das Newcombe-Intervall, über
+    mehrere Aufgaben Welch auf den 0/1-Werten je Aufgabe (gepoolte Zählungen ließen den Aufgabenmix als Armeffekt erscheinen).
   - Über alle Aufgaben ist der Unterschied das Mittel der Unterschiede je Aufgabe.
 - **excl. 0:** ob das Intervall die 0 ausschließt.
 - **A/A floor:** lief dieselbe Konfiguration zweimal (ein A/A-Arm: `prepare TASK --arm with2`, siehe
@@ -51,7 +52,8 @@ So liest man die Tabelle:
 - **verdict:** `distinguishable` nur, wenn das Intervall die 0 ausschließt, ein gepaarter Vergleich p < 0,05 hat und
   das Intervall das A/A-Niveau übersteigt, falls es eines gibt. Bei 3 Paaren ist das kleinstmögliche Wilcoxon-p 0,25
   (5 Paare: 0,0625; 6 Paare: 0,031): 3 Läufe je Arm können nie einen Unterschied zeigen, so groß er auch aussieht.
-  Ein Bootstrap-Intervall über weniger als etwa 10 Paare ist zu schmal; darum verlangt das Urteil auch p.
+  (Zuerst wurde ein Perzentil-Bootstrap versucht: bei 3-5 Paaren deckte sein 95-%-Intervall den wahren Wert nur in
+  74-86 % der Fälle.)
 
 Ergebnisordner von vor dieser Statistik (`run.json` ohne `arm_base`) werden genauso ausgewertet.
 

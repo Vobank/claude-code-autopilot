@@ -1320,14 +1320,31 @@ class StatsMathTests(unittest.TestCase):
         self.assertIsNone(arena.wilcoxon_p([0, 0]))
         self.assertEqual(arena.wilcoxon_p([1, -1]), 1.0)
 
-    def test_paired_bootstrap_is_seeded(self):
-        self.assertEqual(arena.paired_bootstrap([[0.1, 0.1, 0.1]])[0], 0.1)
-        self.assertAlmostEqual(arena.paired_bootstrap([[0.1, 0.1, 0.1]])[1], 0.1)
-        a = arena.paired_bootstrap([[0.1, 0.3, 0.2, 0.5]])
-        self.assertEqual(a, arena.paired_bootstrap([[0.1, 0.3, 0.2, 0.5]]))
-        self.assertTrue(0.1 <= a[1] < a[0] < a[2] <= 0.5)
+    def test_paired_t(self):
+        d, lo, hi, se = arena.paired_t([[0.1, 0.2, 0.3]])   # review of #62: the bootstrap gave [0.1, 0.3] here
+        self.assertAlmostEqual(d, 0.2)
+        self.assertAlmostEqual(lo, -0.0484, places=3)
+        self.assertAlmostEqual(hi, 0.4484, places=3)
+        self.assertEqual(arena.paired_t([[0.1, 0.1, 0.1]])[1:], (None, None, None))   # no spread: no interval
+        self.assertEqual(arena.paired_t([[0.1, 0.2], [0.3]])[1:], (None, None, None))  # a one-pair task: no interval
         # strata: the mean of the task means, not of the pooled pairs
-        self.assertAlmostEqual(arena.paired_bootstrap([[1, 1], [0, 0, 0, 0]])[0], 0.5)
+        self.assertAlmostEqual(arena.paired_t([[1, 1], [0, 0, 0, 0]])[0], 0.5)
+
+    def test_solved_over_tasks_is_stratified(self):
+        # review of #62 (Simpson's paradox): pooled counts gave +50 pts [+1.8, +75.2] where every task differs by 0
+        rows = ([stat_row("without", i, 1.0, "easy") for i in (1, 2)] + [stat_row("with", i, 1.0, "easy") for i in range(1, 7)] +
+                [stat_row("without", i, 0.2, "hard") for i in range(1, 7)] + [stat_row("with", i, 0.2, "hard") for i in (1, 2)])
+        (c,) = [c for c in arena.compare_arms(rows) if c["task"] == "(all tasks)"]
+        m = c["metrics"]["solved"]
+        self.assertEqual(m["diff"], 0)
+        self.assertNotEqual(m["verdict"], "distinguishable")
+
+    def test_zero_spread_gives_no_interval(self):
+        rows = [stat_row("without", i, 1.0) for i in (1, 2)] + [stat_row("with", i, 0.8) for i in (1, 2, 3)]
+        (c,) = arena.compare_arms(rows)
+        m = c["metrics"]["score"]
+        self.assertEqual((m["lo"], m["hi"]), (None, None))
+        self.assertIn("no interval", m["verdict"])
 
     def test_power_note(self):
         self.assertAlmostEqual(arena.mde80(0.1), 0.2802, places=4)       # (1.96 + 0.84) x se
@@ -1351,21 +1368,22 @@ class ComparisonTests(unittest.TestCase):
         self.assertEqual((c["a"], c["b"], c["aa"], m["kind"], m["n_pairs"], m["p"]),
                          ("without", "with", False, "paired", 3, 0.25))
         self.assertAlmostEqual(m["diff"], 0.5 / 3)
-        self.assertIn("Wilcoxon p=0.25", m["verdict"])                 # bootstrap excludes 0, p cannot
+        self.assertIn("not distinguishable", m["verdict"])
         (c,) = arena.compare_arms(wo + w + [stat_row("with", 4, 0.7)])
         m = c["metrics"]["score"]
         self.assertEqual((m["kind"], m["method"], m["n_a"], m["n_b"], m["p"]), ("unpaired", "welch", 3, 4, None))
         lo, hi = arena.welch([([0.5, 0.6, 0.7], [0.6, 0.8, 0.9, 0.7])])[1:3]
         self.assertEqual((m["lo"], m["hi"]), (lo, hi))
-        self.assertEqual(c["metrics"]["solved"]["method"], "newcombe (pooled)")
+        self.assertEqual(c["metrics"]["solved"]["method"], "newcombe")
 
     def test_pairs_follow_the_repeat_index_not_the_row_order(self):
         wo = [stat_row("without", i, s) for i, s in ((2, 0.9), (1, 0.1), (3, 0.5))]
         w = [stat_row("with", i, s) for i, s in ((1, 0.2), (3, 0.6), (2, 1.0))]
         (c,) = arena.compare_arms(wo + w)
         m = c["metrics"]["score"]
-        self.assertAlmostEqual((m["lo"], m["hi"])[0], 0.1)      # every pair differs by exactly +0.1
-        self.assertAlmostEqual(m["hi"], 0.1)
+        self.assertAlmostEqual(m["diff"], 0.1)
+        self.assertEqual(m["p"], 0.25)     # every pair differs by exactly +0.1 (by row order the signs would mix)
+        self.assertIsNone(m["lo"])         # and with no spread there is no interval
 
     def test_all_tasks_comparison_and_old_rows_without_arm_base(self):
         rows = []
@@ -1387,18 +1405,18 @@ class ComparisonTests(unittest.TestCase):
         self.assertEqual((m["excludes_0"], m["p"], m["noise_floor"]), (True, 0.03125, None))
         self.assertEqual(m["verdict"], "distinguishable (no A/A arm: noise floor unknown)")
         # a second `with` arm that lands 0.2 higher: the same configuration, so 0.2 is noise
-        rows += [stat_row("with2", i, s + 0.30 + 0.001 * i) for i, s in enumerate(base, 1)]
+        rows += [stat_row("with2", i, s + 0.30 + 0.003 * i) for i, s in enumerate(base, 1)]
         cs = {(c["a"], c["b"]): c for c in arena.compare_arms(rows)}
         self.assertEqual(sorted(cs), [("with", "with2"), ("without", "with")])   # with2 is never compared to without
         self.assertTrue(cs[("with", "with2")]["aa"])
         self.assertIn("A/A arms differ", cs[("with", "with2")]["metrics"]["score"]["verdict"])
         m = cs[("without", "with")]["metrics"]["score"]
-        self.assertAlmostEqual(m["noise_floor"], 0.2)
+        self.assertAlmostEqual(m["noise_floor"], 0.207)
         self.assertEqual((m["excludes_0"], m["beyond_noise"]), (True, False))
         self.assertEqual(m["verdict"], "not distinguishable: within the A/A noise floor")
         text = arena.format_stats(arena.stats_report(rows))
         self.assertIn("with2 - with  [A/A: noise floor] (paired by repeat index, 6 pairs)", text)
-        self.assertIn("20.0 pts: within", text)
+        self.assertIn("20.7 pts: within", text)
         self.assertIn("with2 (n=6)", text)
 
     def test_aa_arm_given_by_label_and_kind(self):
@@ -1415,7 +1433,7 @@ class ComparisonTests(unittest.TestCase):
     def test_no_bare_delta_and_no_interval_said_aloud(self):
         rows = [stat_row("without", 1, 0.5), stat_row("with", 1, 0.8)]
         (c,) = arena.compare_arms(rows)
-        self.assertEqual(c["metrics"]["score"]["verdict"], "no interval (fewer than 2 runs per arm)")
+        self.assertEqual(c["metrics"]["score"]["verdict"], "no interval (fewer than 2 runs per arm, or no spread at all)")
         text = arena.format_stats(arena.stats_report(rows))
         self.assertIn("+30.0 pts [no interval]", text)
         md = arena.format_markdown(arena.summarize(rows), "en", arena.compare_arms(rows))
@@ -1506,7 +1524,7 @@ class OldResultFolderTests(unittest.TestCase):
         self.assertIn("not publishable", out)
         self.assertIn("== sonnet / commonmark ==", out)
         self.assertIn("with - without (paired by repeat index, 3 pairs)", out)
-        self.assertIn("$/run   +1.060 [+1.060, +1.060]", out)
+        self.assertIn("$/run   +1.060 [no interval]", out)
         self.assertIn("verdict", out)
 
     def test_json_markdown_and_stats_json(self):

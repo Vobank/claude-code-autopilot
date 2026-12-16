@@ -30,12 +30,14 @@ How to read it:
   passed every hidden test), `judge` (quality, overall / 10), `$/run`, `tokens` and `wall s`. The intervals are
   Student t intervals, clipped to the metric's range. `solved` is a proportion of runs and uses the Wilson interval.
 - **Per comparison** `B - A` (for example `with - without`): the difference with its 95% interval. A difference is
-  never printed without one ("[no interval]" when an arm has fewer than 2 runs).
+  never printed without one ("[no interval]" when an arm has fewer than 2 runs, or the values do not vary at all).
   - **Paired** when both arms have the same number of scored runs (2 or more) of every task compared. Runs are matched
-    by task and repeat index. The interval is a percentile bootstrap of the mean pair difference (4,000 resamples
-    within each task, fixed seed, so the same results give the same report). `p` is the exact two-sided Wilcoxon
+    by task and repeat index. The interval is a paired t interval of the mean pair difference (per task, then
+    averaged over tasks with Welch-Satterthwaite degrees of freedom). Runs with the same repeat index share nothing,
+    so the pairing only blocks by task. `p` is the exact two-sided Wilcoxon
     signed-rank p-value.
-  - **Unpaired** otherwise: a Welch t interval (Newcombe's interval for `solved`), and no `p`.
+  - **Unpaired** otherwise: a Welch t interval, and no `p`; for `solved` on one task Newcombe's interval, over
+    several tasks Welch on the 0/1 values per task (pooled counts let the task mix pose as an arm effect).
   - Over all tasks the difference is the mean of the task differences.
 - **excl. 0:** whether the interval excludes 0.
 - **A/A floor:** when the same configuration ran twice (an A/A arm: `prepare TASK --arm with2`, see
@@ -49,8 +51,8 @@ How to read it:
   observed gap.
 - **verdict:** `distinguishable` only when the interval excludes 0, a paired comparison has p < 0.05, and the
   interval clears the A/A floor when there is one. With 3 pairs the smallest possible Wilcoxon p is 0.25 (5 pairs:
-  0.0625; 6 pairs: 0.031), so 3 runs per arm can never show a difference, however large it looks. A bootstrap
-  interval over fewer than about 10 pairs is too narrow; that is why the verdict also asks for p.
+  0.0625; 6 pairs: 0.031), so 3 runs per arm can never show a difference, however large it looks. (A percentile
+  bootstrap was tried first: at 3-5 pairs its 95% interval covered the truth only 74-86% of the time.)
 
 Result folders written before these statistics existed (`run.json` without `arm_base`) report the same way.
 

@@ -87,8 +87,9 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions follo
   New; to be measured in Arena (#32).
 - Arena statistics (#62): `report` adds per arm a 95% interval for score, solved, judge, cost, tokens and wall time
   (Student t; Wilson for the share of runs solved), and per comparison the difference with its 95% interval: paired by
-  task and repeat index when both arms ran each task equally often (seeded percentile bootstrap, exact Wilcoxon
-  signed-rank p), Welch (Newcombe for proportions) otherwise; whether it excludes 0, whether it clears the A/A noise
+  task and repeat index when both arms ran each task equally often (paired t interval stratified by task, exact
+  Wilcoxon signed-rank p), Welch otherwise (Newcombe for `solved` on one task, Welch on 0/1 values per task over
+  several); no interval when the values do not vary; whether it excludes 0, whether it clears the A/A noise
   floor, the smallest difference detectable at 80% power, and a verdict. `report --stats [--json]` prints only these;
   the markdown table's difference now carries its interval. Plain Python, no new dependency; v8 result folders report
   unchanged.
