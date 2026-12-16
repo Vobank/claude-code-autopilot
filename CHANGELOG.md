@@ -85,6 +85,19 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions follo
   project root (or a folder holding it), its `.git`, the home folder or a drive root are denied with the reason and
   the safe way. Quoted text, commit messages and heredoc bodies are data; build and temp folders are never denied.
   New; to be measured in Arena (#32).
+- Arena statistics (#62): `report` adds per arm a 95% interval for score, solved, judge, cost, tokens and wall time
+  (Student t; Wilson for the share of runs solved), and per comparison the difference with its 95% interval: paired by
+  task and repeat index when both arms ran each task equally often (paired t interval stratified by task, exact
+  Wilcoxon signed-rank p), Welch otherwise (Newcombe for `solved` on one task, Welch on 0/1 values per task over
+  several); no interval when the values do not vary; whether it excludes 0, whether it clears the A/A noise
+  floor, the smallest difference detectable at 80% power, and a verdict. `report --stats [--json]` prints only these;
+  the markdown table's difference now carries its interval. Plain Python, no new dependency; v8 result folders report
+  unchanged.
+- Arena A/A arms: `prepare --arm with2` (any arm plus a number or `-suffix`) or `--arm-label NAME` runs the same
+  configuration again; its gap to the first arm is the noise floor. `run.json` records `arm_base`.
+- Arena equal-budget baseline `without-budget`: plain Claude Code given the median `with` run's cost (or
+  `--match-budget-usd`), resumed until it has spent it (`run --budget-loop`, `--max-rounds`). Untested with the real
+  model: only the unit tests' fake agent has driven it.
 - A bar ledger (`.claude/autopilot/bar-ledger`, kept by `scripts/autopilot-verify-bar.sh`): each criterion's text and
   check commands as the run first saw them. A criterion later removed, reworded or given other checks is reported (new
   `removed=`, `changed=`, `reworded=` lines in `bar-status`, `bar changed: N` in `--status`, a "Bar changes during
