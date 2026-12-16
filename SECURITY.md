@@ -20,8 +20,8 @@ supported; fixes ship as a new release with a note in CHANGELOG.md.
   `~/.claude/autopilot-unlockreq/<session id>` (`at=`) the same way. `autopilot-start.sh --unlocked` refuses without
   that record (this session's, at most 30 minutes old) and renames it to `run.<nonce>`; under the plugin the Stop hook
   lifts the weekly threshold only when `.claude/autopilot/unlocked` and that run record both exist, so the model cannot
-  unlock the week on its own reading of a reply (#47). As for the other records, only Bash and PowerShell commands are
-  guarded: the Write and Edit tools could still forge one. A tripwire against the model's honest misreading of a
+  unlock the week on its own reading of a reply (#47). Bash and PowerShell commands that touch a record folder are
+  guarded, and (#85) so are the Write, Edit, MultiEdit and NotebookEdit tools when their path is in one. A tripwire against the model's honest misreading of a
   reply, not a barrier against a model set on raising its own limit. Likewise `--takeover` of a run whose session is still alive: the
   refusal leaves `takeover.<session id>.ask` there, your next own message in the session is recorded as
   `takeover.<session id>.ok`, and only then does the take-over pass. The flag guard denies commands that touch the folder.
@@ -29,8 +29,19 @@ supported; fixes ship as a new release with a note in CHANGELOG.md.
   it writes `~/.claude/autopilot-pace-override/<session id>` (window, that window's reset time, time written) through
   a temporary file and a rename, never through a link or into a linked folder. The Stop hook then stops pacing that
   window until it resets (ADR 0006); every limit threshold still applies. The flag guard denies a command that writes,
-  deletes or moves the record, but, as for `autopilot-stopreq`, the Write and Edit tools are not guarded. A forged record would only
+  deletes or moves the record, and the file tools aimed at it (#85). A forged record would only
   stop the usage from being spread out within your thresholds; it cannot raise or remove a threshold.
+- **Start record (#85, plugin installs).** When a prompt of your own (not a scheduler fire, a notification or an agent's
+  message) names autopilot (autopilot, /autopilot…, автопилот, автопілот), the prompt hook writes
+  `~/.claude/autopilot-startreq/<session id>` (`at=`) through a temporary file and a rename, never through a link; your
+  recorded stop removes an unconsumed one. The Stop hook holds a run only with it: the run's first stop binds it to the
+  flag's nonce (`<session id>.run`, `key=`), a record older than 12 hours or dated ahead counts no more, a new flag needs
+  a new word, and the binding goes when the flag does. So a flag the model writes on its own while autopilot is off is
+  not held (you get one note per run). `start_record=off` in `autopilot.conf` turns the check off. While a run is on,
+  the flag guard also denies writing the flag (redirections, `tee`, `cp`/`mv`/`ln` onto it, `sed -i`, the PowerShell
+  content cmdlets, a script's `open(…, 'w')`, and the Write/Edit tools): a rewrite without `session=` released the run
+  and an appended `until=` or `stop=` switched it off. Like the rest of the guard, a tripwire against mistakes, not a
+  barrier against a model set on it.
 - The **Stop hook** (`scripts/autopilot-stop.sh`) runs on every attempt of Claude to end a turn. It
   reads `<project>/.claude/autopilot/*`, `~/.claude/autopilot-usage`, `~/.claude/autopilot.conf` and
   `~/.claude/settings.json` plus the project's `.claude/settings.json` and `.claude/settings.local.json`

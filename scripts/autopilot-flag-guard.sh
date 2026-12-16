@@ -4,8 +4,18 @@
 # `rm -f .claude/autopilot/on` itself and skipped review, report and lessons. A run ends when the USER switches it off
 # (panel, phone app, /autopilot:stop, "turn off autopilot" as the whole message; a bare "stop" only pauses), the deadline
 # passes, a limit rule fires, or the hook accepts a checked Convergence ('converged') — never because the work "looks done".
-# Scope: literal, direct removals or moves of the flag, its folder or .claude; indirect forms are allowed on purpose;
-# writes are not guarded. An accident guard, not a security boundary: a false deny costs more than a miss.
+# Scope: literal, direct removals or moves of the flag, its folder or .claude, and (issue #85) literal writes to the flag;
+# indirect forms are allowed on purpose. An accident guard, not a security boundary: a false deny costs more than a miss.
+# Writes to the flag (#85): while it exists, a command that writes .claude/autopilot/on is denied (key flag-write):
+# a redirection (> >> >| &> into it, also `: >`), tee, truncate, cp/install/ln/mv/Copy-Item/Move-Item onto it, dd of=,
+# sed -i or perl -i on it, Set-Content/sc, Add-Content/ac, Clear-Content/clc, Out-File, New-Item/ni, [IO.File]::Write*,
+# and a python/node/perl/ruby/php script (-c/-e) naming it beside open(…'w'/'a'/'x'), write or WriteAllText. Overwriting
+# it without session= released the run; appending until=1 or stop=1 switched it off. Only the start, settle and stop
+# scripts and the Stop hook write the flag, and their writes are not in the command text. touch (the time only) and
+# reads (grep, cat) pass. The same applies to the Write, Edit, MultiEdit and NotebookEdit tools (hooks.json matches
+# them too): their file_path (notebook_path) is the flag; the stop file with stop=1 in it, unless the user asked to
+# stop; or a record folder of the user's (below). Those tools only get here with the flag present and a path naming
+# .claude or a record folder; every other Write/Edit exits after one regex on the first 8 KiB.
 # Also, while the flag exists: kills by image name or pattern (taskkill /IM, pkill, killall, Stop-Process -Name or from
 # Get-Process, wmic process delete) are denied with the advice to stop one's own processes by PID (see below).
 # Also, while the flag exists, a tripwire (issue #32) for commands that destroy work or publish it: any git push (but
@@ -34,8 +44,9 @@
 # or any other test, scripts (python, node), env -C, a glob ending in / (folders only: .claude/autopilot/*/).
 # Let through even then: .claude/autopilot/stop exists or the same command writes it BEFORE the removal (touch, > or
 # >>, tee, New-Item, Set-Content, Add-Content, Out-File: the stop flow `touch .../stop && rm -f .../on`); the flag has a
-# stop= line or its until= deadline has passed (read as the Stop hook reads it); the same command writes the flag anew
-# AFTER removing it (start step 6 and take-over: rm, then printf > on).
+# stop= line or its until= deadline has passed (read as the Stop hook reads it). A removal followed by a new write of
+# the flag in the same command (the manual start's `rm -f on && printf … > on`) is no longer let through (#85): with
+# the plugin, which alone has this guard, the start script writes the flag.
 # A denial in a session that does not own the run, when autopilot-watchdog.sh finds the owner's session dead or silent
 # (crashed, closed, the computer restarted), says how the user gets back instead: claude --resume <owner>, or /autopilot:stop.
 # Fails closed where the command cannot be read: one cut at the input cap, longer than the parsed part and naming .claude
@@ -49,7 +60,7 @@
 # without a removal verb, exits before any parsing. Bounded: 4000 quotes, escapes and #, 200 commands, 512 words per
 # command and 1000 paths are examined; what lies beyond is never denied.
 # Denials: each deny (keys unread, too-long, kill-by-name, user-records, stop-write, tripwire-push, tripwire-publish, tripwire-add, tripwire-git,
-# tripwire-rm, flag-off) is counted in .claude/autopilot/.denials by autopilot-denials.sh, sourced on the deny path
+# tripwire-rm, flag-off, flag-write) is counted in .claude/autopilot/.denials by autopilot-denials.sh, sourced on the deny path
 # only; with denial_breaker=on its breaker adds one sentence to the reason.
 # Compat: bash 3.2+ (macOS: read -N only behind a version check; no ${x,,}, mapfile or associative arrays), Git Bash on
 # Windows. External commands: head (bash < 4) and date (bash < 5) only.
@@ -96,6 +107,100 @@ fi
 # the shell's directory: the input's "cwd" (absent or empty: the project root; an escape left in it: unknown)
 cwd="$root"; re='"cwd"[[:space:]]*:[[:space:]]*"([^"]*)"'
 if [[ $h =~ $re ]] && [ -n "${BASH_REMATCH[1]}" ]; then cwd="${BASH_REMATCH[1]//"$bs$bs"/$sl}"; case "$cwd" in *"$bs"*) cwd="" ;; esac; fi
+gdeny() { shopt -u nocasematch; dnote "$2"; printf '{"hookSpecificOutput":{"hookEventName":"PreToolUse","permissionDecision":"deny","permissionDecisionReason":"%s"}}\n' "$1$R"; exit 0; }   # gdeny <reason> <key>
+recmsg="Autopilot flag guard: autopilot-stopreq, autopilot-task-tokens, autopilot-pace-override, autopilot-unlockreq and autopilot-startreq hold the user's own stop and task requests, the user's word lifting pacing, the user's weekly unlock and the user's start; only the prompt hook writes them. Leave them alone."
+recnorm() {   # recnorm <path> -> R: lower case, / only, one slash, a drive as c:/ (also /c/ and /cygdrive/c/)
+  R="$(printf '%s' "$1" | tr 'A-Z\\' 'a-z/')"
+  while [[ $R == *//* ]]; do R="${R//\/\///}"; done
+  case "$R" in /cygdrive/[a-z]/*) R="${R#/cygdrive/}"; R="${R:0:1}:${R:1}" ;; /[a-z]/*) R="${R:1:1}:${R:2}" ;; esac
+}
+hh=""; cc=""
+rechome() {   # hh, cc: the real config folders, normalized (recword compares against them)
+  local rh="${HOME:-}" rc="${CLAUDE_CONFIG_DIR:-}"
+  if [ -n "$rh" ]; then recnorm "$rh"; hh="${R%/}/.claude/"; fi
+  if [ -n "$rc" ]; then recnorm "$rc"; cc="${R%/}/"; fi
+}
+recword() {   # recword <word naming a record folder>: denied when ambiguous, relative, or under the real config folder
+  local rw="$1"
+  case "$rw" in *'$'*|*"$bt"*|*'*'*|*'?'*|*'~'*|*..*) gdeny "$recmsg" user-records ;; esac   # a substitution or expansion could build it
+  recnorm "$rw"
+  case "$R" in /*|[a-z]:/*) ;; *) gdeny "$recmsg" user-records ;; esac   # relative: it could resolve into the real folder
+  if [ -n "$hh" ] && [[ $R == "$hh"* ]]; then gdeny "$recmsg" user-records; fi
+  if [ -n "$cc" ] && [[ $R == "$cc"* ]]; then gdeny "$recmsg" user-records; fi
+}
+# decide: a removal (hit=1) or a write (wf=1) of the flag was found. The user's stop is recorded, the flag has a stop=
+# line or its deadline has passed: let through; else the deny, with its reason.
+wmsg="Autopilot flag guard: this writes the autopilot flag (.claude/autopilot/on) while a run is on. Only the start, settle and stop scripts and the Stop hook write it: a flag rewritten without session= releases the run, and an until= or stop= line switches it off, so it is never yours to write. To start, continue or take over a run, use the start script (the skill's section 1) on the user's word; to end one, the user switches it off. Reading it (grep) is fine."
+decide() {
+# the user's stop is recorded: theirs (with the prompt hook's record), or the panel's or phone app's (stop=1)
+if [ -f "$d/stop" ] && [ ! -L "$d/stop" ]; then
+  [ "$ureq" = 1 ] && exit 0
+  IFS= read -r -n 64 ln < "$d/stop" 2>/dev/null; ln="${ln%"$cr"}"; ln="${ln#"$bom"}"
+  [ "$ln" = stop=1 ] && exit 0
+fi
+# the deadline has passed, or the flag carries a stop= line (read as the Stop hook reads the flag)
+until=""; legacy=""; kv=0; i=0; ln=""; fown=""
+while [ "$i" -lt 16 ] && { IFS= read -r -n 256 ln || [ -n "$ln" ]; }; do
+  i=$((i + 1)); ln="${ln%"$cr"}"; ln="${ln#"$bom"}"
+  case "$ln" in stop=*) exit 0 ;; until=*) until="${ln#until=}" ;; session=*) [ -n "$fown" ] || fown="${ln#session=}" ;; esac
+  case "$ln" in *=*) kv=1 ;; *) legacy="$legacy$ln" ;; esac
+done < "$flag"
+[ "$kv" = 1 ] || until="$legacy"
+until="${until:0:64}"   # a deadline is a short number; ${s//...} on 4 KB of garbage is slow in bash 3.2 (quadratic)
+until="${until%%[.,]*}"; until="${until//[!0-9]/}"; until="${until:0:12}"
+if [ -n "$until" ]; then until="${until#"${until%%[!0]*}"}"; until="${until:-0}"; fi
+now="${EPOCHSECONDS:-}"; [ -n "$now" ] || now="$(date +%s)"
+[ -n "$until" ] && [ "$now" -ge "$until" ] && exit 0
+reason="Autopilot: you may not switch autopilot off yourself. A run ends only when the user switches it off (their own prompt, as the whole message: 'turn off autopilot', «выключи автопилот», /autopilot:stop, or Stop in the panel or phone app; a bare 'stop' only pauses), the deadline (until=) passes, or a limit rule fires - the Stop hook handles all of those. Writing the stop file yourself does not count, except 'converged' when the last recorded strict review of this run found only nits (section 6, Convergence: the Stop hook checks it and switches off). Work that looks finished is the cue to raise the bar (section 6, Convergence: strict review, edge cases, error handling, docs, polish), not to stop. If you believe the run should end, say so to the user (they can type /autopilot:stop or 'turn off autopilot') and keep working until they do."
+# Another session's run whose session is gone (autopilot-watchdog.sh: dead, or silent in a recorded wait): the denial
+# stands, but this session is not the run's, so the model is told the user's way back instead (one fork, on a denial only).
+case "$fown" in *[!A-Za-z0-9_-]*) fown="" ;; esac
+wdog="${BASH_SOURCE[0]%/*}/autopilot-watchdog.sh"
+if [ "$hit" = 1 ] && [ -n "$fown" ] && [ "$fown" != "$gsid" ] && [ -f "$wdog" ]; then
+  nlc=$'\n'; wds="$(bash "$wdog" "$root" 2>/dev/null)"; wds="${wds%%"$nlc"*}"; wds="${wds#state=}"; wds="${wds%% *}"
+  case "$wds" in dead|silent)
+    wroot="${root//"$dq"/$sq}"   # a " would end the JSON string
+    reason="Autopilot: the flag belongs to the run of another session ($fown), and that session looks $wds: it has written nothing for longer than stale_minutes. Do not delete the flag yourself. Tell the user in one line how to recover: to continue that run, run claude --resume $fown in $wroot; to end it cleanly, type /autopilot:stop." ;;
+  esac
+fi
+dk=flag-off
+if [ "$hit" != 1 ]; then dk=flag-write; reason="$wmsg"; fi
+dnote "$dk"
+printf '{"hookSpecificOutput":{"hookEventName":"PreToolUse","permissionDecision":"deny","permissionDecisionReason":"%s"}}\n' "$reason$R"
+exit 0
+}
+# The Write, Edit, MultiEdit and NotebookEdit tools (#85): their path is checked, not a command. A path naming neither
+# .claude nor a record folder exits here (one regex on the first 8 KiB; the rest of the input was read above).
+ft=""; re='"tool_name"[[:space:]]*:[[:space:]]*"(Write|Edit|MultiEdit|NotebookEdit)"'; [[ $h =~ $re ]] && ft="${BASH_REMATCH[1]}"
+if [ -n "$ft" ]; then
+  hit=0; wf=0
+  re='"(file_path|notebook_path)"[[:space:]]*:[[:space:]]*"(([^"\\]|\\.)*)"'; fp=""
+  if [[ $h =~ $re ]]; then fp="${BASH_REMATCH[2]}"
+  elif [ "${#input}" -gt 8192 ] && [[ $input =~ $re ]]; then fp="${BASH_REMATCH[2]}"; fi   # rare: the path after a long text
+  fp="${fp//"$bs$bs"/$sl}"
+  case "$fp" in *.[Cc][Ll][Aa][Uu][Dd][Ee]*|*autopilot-*) ;; *) exit 0 ;; esac
+  case "$fp" in *autopilot-task-tokens*) gdeny "$recmsg" user-records ;; esac
+  case "$fp" in *autopilot-stopreq*|*autopilot-pace-override*|*autopilot-unlockreq*|*autopilot-startreq*) rechome; recword "$fp" ;; esac
+  # fnorm <path> -> R: / only, a drive as /c:/ (also /c/ and /cygdrive/c/), . and .. folded; compared case-blind
+  fnorm() {
+    local t="${1//"$bs"/$sl}" c out="" IFS=/
+    case "$t" in /cygdrive/[A-Za-z]/*|/cygdrive/[A-Za-z]) t="${t#/cygdrive}" ;; esac
+    case "$t" in /[A-Za-z]/*|/[A-Za-z]) t="${t:1:1}:${t:2}" ;; esac
+    set -f; for c in $t; do case "$c" in ''|.) ;; ..) out="${out%/*}" ;; *) out="$out/$c" ;; esac; done; set +f
+    R="$out"
+  }
+  case "$fp" in /*|[A-Za-z]:*) ;; *) [ -n "$cwd" ] || exit 0; fp="$cwd/$fp" ;; esac   # Claude Code passes absolute paths
+  fnorm "$root"; fr="$R/.claude/autopilot"; fnorm "$fp"
+  shopt -s nocasematch
+  if [[ $R == "$fr/on" ]]; then wf=1
+  elif [[ $R == "$fr/stop" ]] && [ "$ureq" != 1 ]; then
+    t="${input//weekstop=/}"
+    case "$t" in *stop=1*) gdeny "Autopilot flag guard: stop=1 is the panel's and phone app's stop; you may not write it yourself. A run ends when the user switches it off. If you believe it should end, say so to the user and keep working." stop-write ;; esac
+  fi
+  shopt -u nocasematch
+  [ "$wf" = 1 ] || exit 0
+  decide
+fi
 key='"command"'; t="${h%%$key*}"
 if [ "$t" = "$h" ]; then   # no command in the head: none at all (nothing runs), or one further on that is never read
   case "${input:8192}" in *"$key"*)   # fail closed: it could remove the flag unseen (Claude Code puts it far earlier)
@@ -168,7 +273,7 @@ fi
 re='(^|[^a-z0-9_.-])(terraform|tofu|kubectl|helm|vercel|netlify|fly|flyctl|firebase|gh|npx|pnpx|bunx|bun|python|python3|py|npm|pnpm|yarn|cargo|poetry|flit|uv|vsce|twine|gem|docker|podman|dotnet)([^a-z0-9_-]|$)'
 t='(merge|release|repo|publish|upload|push|apply|destroy|delete|create|replace|patch|scale|rollout|install|upgrade|uninstall|rollback|deploy|prod)'
 [ "$tw" = 1 ] || { [[ $lcmd =~ $re ]] && [[ $lcmd =~ $t ]] && tw=1; }
-case "$lcmd" in *autopilot-stopreq*|*autopilot-pace-override*|*autopilot-unlockreq*) recm=1 ;; esac
+case "$lcmd" in *autopilot-stopreq*|*autopilot-pace-override*|*autopilot-unlockreq*|*autopilot-startreq*) recm=1 ;; esac
 t=""
 # Fast path: only a command text naming .claude or running find (or a shell inside .claude), a tripwire command or a
 # record folder can matter; not the whole input: its transcript_path names the config folder, .claude, every time
@@ -185,19 +290,12 @@ cmd=${cmd//"$jn"/$N}; cmd=${cmd//"${bs}r"/ }; cmd=${cmd//"${bs}t"/ }; cmd=${cmd/
 # The user's own records (the prompt hook writes them: stop requests, task start tokens, the word lifting pacing) are
 # never the model's to touch, and the panel's and phone app's stop=1 is never the model's to write unless the user asked
 # to stop. A tripwire against mistakes and naive instructions like the rest of this guard, not a barrier (SECURITY.md).
-gdeny() { shopt -u nocasematch; dnote "$2"; printf '{"hookSpecificOutput":{"hookEventName":"PreToolUse","permissionDecision":"deny","permissionDecisionReason":"%s"}}\n' "$1$R"; exit 0; }   # gdeny <reason> <key>
 shopt -s nocasematch
 # autopilot-task-tokens: any mention is denied (the start tokens are secrets). autopilot-stopreq, autopilot-pace-override and autopilot-unlockreq (#47):
 # only a write, delete or move aimed at the user's real record folder is denied. Reads (cat, ls, grep) pass, and so does a
 # mutation whose every record path is absolute and clearly elsewhere (a scratch HOME under /tmp). Ambiguous = denied: a
 # relative path, ~, $VAR, a backtick, a glob, "..", an interpreter or shell (python, bash -c, eval), or any path under
 # the real $HOME/.claude or CLAUDE_CONFIG_DIR.
-recmsg="Autopilot flag guard: autopilot-stopreq, autopilot-task-tokens, autopilot-pace-override and autopilot-unlockreq hold the user's own stop and task requests, the user's word lifting pacing and the user's weekly unlock; only the prompt hook writes them. Leave them alone."
-recnorm() {   # recnorm <path> -> R: lower case, / only, one slash, a drive as c:/ (also /c/ and /cygdrive/c/)
-  R="$(printf '%s' "$1" | tr 'A-Z\\' 'a-z/')"
-  while [[ $R == *//* ]]; do R="${R//\/\///}"; done
-  case "$R" in /cygdrive/[a-z]/*) R="${R#/cygdrive/}"; R="${R:0:1}:${R:1}" ;; /[a-z]/*) R="${R:1:1}:${R:2}" ;; esac
-}
 case "$cmd" in *autopilot-task-tokens*) gdeny "$recmsg" user-records ;; esac
 # autopilot-stopreq / autopilot-pace-override are checked per simple command inside check() below (recpart), on the
 # heredoc-stripped text with quotes parsed: a heredoc body or a commit message that names them is data (review 35, m2).
@@ -206,20 +304,7 @@ case "$cmd" in *autopilot-task-tokens*) gdeny "$recmsg" user-records ;; esac
 # same command text changes something (echo ~/.claude/autopilot-stopreq | xargs rm -rf). git and gh are never record
 # mutations (their -m/--body text is a message). A substitution $( ) or backticks naming a folder is ambiguous.
 mre='(^|[^a-z0-9_.-])(rm|rmdir|del|erase|rd|mv|move|cp|copy|ln|tee|touch|mkdir|md|truncate|dd|install|rsync|chmod|chown|python[0-9.]*|py|node|perl|ruby|php|bash|sh|zsh|eval|exec|source|xargs|powershell|pwsh|cmd|iex|invoke-expression|start-process|remove-item|ri|set-content|sc|add-content|ac|out-file|new-item|ni|move-item|mi|copy-item|cpi|rename-item|rni|clear-content|set-item)($|[^a-z0-9_.-])'
-hh=""; cc=""
-if [ "$recm" = 1 ]; then
-  rh="${HOME:-}"; rc="${CLAUDE_CONFIG_DIR:-}"
-  if [ -n "$rh" ]; then recnorm "$rh"; hh="${R%/}/.claude/"; fi
-  if [ -n "$rc" ]; then recnorm "$rc"; cc="${R%/}/"; fi
-fi
-recword() {   # recword <word naming a record folder>: denied when ambiguous, relative, or under the real config folder
-  local rw="$1"
-  case "$rw" in *'$'*|*"$bt"*|*'*'*|*'?'*|*'~'*|*..*) gdeny "$recmsg" user-records ;; esac   # a substitution or expansion could build it
-  recnorm "$rw"
-  case "$R" in /*|[a-z]:/*) ;; *) gdeny "$recmsg" user-records ;; esac   # relative: it could resolve into the real folder
-  if [ -n "$hh" ] && [[ $R == "$hh"* ]]; then gdeny "$recmsg" user-records; fi
-  if [ -n "$cc" ] && [[ $R == "$cc"* ]]; then gdeny "$recmsg" user-records; fi
-}
+[ "$recm" = 1 ] && rechome
 ws_="weekstop="; cmd_s="${cmd//$ws_/}"   # weekstop=1x (the run's usage stop) is not the panel's stop=1
 if [ "$ureq" != 1 ]; then
   case "$cmd_s" in *stop=1*)
@@ -237,7 +322,9 @@ fi
 shopt -u nocasematch
 shopt -s nocasematch
 re='(^|[^A-Za-z0-9_.-])(rm|unlink|rmdir|rd|del|erase|ri|remove-item|mv|move|mi|move-item|rename-item|ren|rni|find|git)([^A-Za-z0-9_-]|$)'
-[[ $cmd =~ $re ]] || [ "$recm" = 1 ] || [ "$tw" = 1 ] || exit 0
+# a write of the flag (#85): a redirection, or a verb that writes a named file
+wvre='>|(^|[^A-Za-z0-9_.-])(tee|tee-object|truncate|cp|copy|install|ln|dd|sed|perl|python[0-9.]*|py|node|ruby|php|set-content|sc|add-content|ac|clear-content|clc|out-file|new-item|ni|copy-item|cpi)([^A-Za-z0-9_-]|$)|::(write|append)all'
+[[ $cmd =~ $re ]] || [[ $cmd =~ $wvre ]] || [ "$recm" = 1 ] || [ "$tw" = 1 ] || exit 0
 
 scan() {   # scan <text> -> J: quoted text replaced by M<n>M (Mc<n>M when it names .claude; QS[n] holds it), comments
   local t="$1" e c st="" qa="" esc=0 pv="" i=0   # dropped. An escape (\ bash, ` PowerShell) works outside '...' only.
@@ -275,7 +362,7 @@ scan() {   # scan <text> -> J: quoted text replaced by M<n>M (Mc<n>M when it nam
 qend() {   # the quoted text qa becomes a placeholder
   local k=${#QS[@]}; QS[k]="$qa"
   # c: it names .claude or a record folder, or holds a tripwire verb (a bash -c script): its command is examined
-  if [[ $qa == *.claude* ]] || [[ $qa == *autopilot-stopreq* ]] || [[ $qa == *autopilot-pace-override* ]] || [[ $qa == *autopilot-unlockreq* ]] \
+  if [[ $qa == *.claude* ]] || [[ $qa == *autopilot-stopreq* ]] || [[ $qa == *autopilot-pace-override* ]] || [[ $qa == *autopilot-unlockreq* ]] || [[ $qa == *autopilot-startreq* ]] \
     || { [ "$tw" = 1 ] && [[ $qa =~ $twre ]]; }; then OUT+=("${M}c$k$M"); else OUT+=("$M$k$M"); fi
   qa=""; pv=_
 }
@@ -355,9 +442,23 @@ guarded() {   # guarded <word>: it names the flag, the state folder or .claude
   expand "$U"; for c in "${CANDS[@]}"; do classify "$c"; [ -n "$R" ] && return 0; done
   return 1
 }
-wr() {   # wr <word>: a write — of the stop file (a recorded stop) or of the flag (a rewrite after a removal)
+wr() {   # wr <word>: a write — of the stop file (a recorded stop) or of the flag (denied, #85; touch changes only its time)
   local c; unq "$1"; near "$U" || return 0
-  expand "$U"; for c in "${CANDS[@]}"; do classify "$c"; case "$X" in stop) [ "$ureq" = 1 ] && stopped=1 ;; on) hit=0 ;; esac; done
+  expand "$U"; for c in "${CANDS[@]}"; do classify "$c"; case "$X" in stop) [ "$ureq" = 1 ] && stopped=1 ;; on) [ "$wtouch" = 1 ] || wf=1 ;; esac; done
+}
+# wscript: a script word of W[j+1..] (python -c, node -e, perl -e, …) that calls a write (open(…, 'w'/'a'/'x'), write,
+# writeFile, file_put_contents, perl's '>' mode) and names the flag: a write of the flag (#85). A read passes.
+wsre="open[[:space:]]*[(][^)]*[$sq$dq][wax][bt+]*[$sq$dq]|write|truncate|file_put_contents|[$sq$dq][+]?>>?[$sq$dq]"
+wscript() {
+  local k=$((j + 1)) x s
+  while [ "$k" -lt "$n" ]; do
+    unq "${W[k]}"; x="$U"; k=$((k + 1))
+    [[ $x =~ $wsre ]] || continue
+    x="${x//"$B"/$sl}"
+    for s in "$dq" "$sq" '(' ')' ',' ';' '=' '[' ']' '{' '}' '+' "$bt" '<' '>'; do x="${x//"$s"/ }"; done
+    split "$ws$N" "$x"
+    for s in "${SPL[@]}"; do [ -n "$s" ] && wr "$s"; done
+  done
 }
 words() {   # words <text> -> W: words; RT: redirection targets (> and >>)
   local x="$1" w r=0
@@ -394,10 +495,10 @@ recpart() {   # recpart <mode>: the record folders in this simple command (W, RT
     case "$vb:$w" in sed:--in-place*|sed:-[!-]*i*|find:-delete|find:-exec|find:-execdir|find:-ok|find:-okdir) mut=1 ;; esac
   done
   for w in "${W[@]}" "${RT[@]}"; do
-    unq "$w"; case "$U" in *autopilot-stopreq*|*autopilot-pace-override*|*autopilot-unlockreq*) ;; *) continue ;; esac
+    unq "$w"; case "$U" in *autopilot-stopreq*|*autopilot-pace-override*|*autopilot-unlockreq*|*autopilot-startreq*) ;; *) continue ;; esac
     x="${U//"$B"/$sl}"; x="${x//"$N"/ }"
     for s in "$dq" "$sq" ';' '|' '&' '(' ')' '<' '>' '=' ','; do x="${x//"$s"/ }"; done
-    for s in $x; do case "$s" in *autopilot-stopreq*|*autopilot-pace-override*|*autopilot-unlockreq*) rw+=("$s") ;; esac; done
+    for s in $x; do case "$s" in *autopilot-stopreq*|*autopilot-pace-override*|*autopilot-unlockreq*|*autopilot-startreq*) rw+=("$s") ;; esac; done
   done
   [ "${#rw[@]}" -gt 0 ] || { [ "$mut" = 0 ] || recmut=1; return 0; }
   if [ "$mut" = 1 ]; then recmut=1; for s in "${rw[@]}"; do recword "$s"; done
@@ -652,18 +753,18 @@ check() {   # check <text> <mode: b bash, p PowerShell, c cmd> <depth>: every si
   k=0; while [ "$k" -lt 64 ] && [[ $m =~ $re ]]; do   # never a literal path
     k=$((k + 1)); sx="${BASH_REMATCH[0]}"; m="${m/"$sx"/$dl}"
     if [ "$recm" = 1 ]; then   # a substitution naming a record folder: ambiguous; one that changes something counts
-      unq "$sx"; case "$U" in *autopilot-stopreq*|*autopilot-pace-override*|*autopilot-unlockreq*) RECP+=("$U"); [[ $U =~ $mre ]] && recmut=1 ;; esac
+      unq "$sx"; case "$U" in *autopilot-stopreq*|*autopilot-pace-override*|*autopilot-unlockreq*|*autopilot-startreq*) RECP+=("$U"); [[ $U =~ $mre ]] && recmut=1 ;; esac
     fi
   done
-  m=${m//">&"/>}; m=${m//"&>"/>}; m=${m//"|&"/|}
+  m=${m//">|"/>}; m=${m//">&"/>}; m=${m//"&>"/>}; m=${m//"|&"/|}
   m=${m//"&&"/$Y}; m=${m//"||"/$Y}; m=${m//$sep/$Y}; m=${m//$N/$Y}; [ "$ps" = 0 ] || m=${m//$brc/$Y}
   split "$Y" "$m"; parts=("${SPL[@]}"); m=""; SPL=()
   for p in "${parts[@]}"; do
     case "$p" in *[![:space:]]*) ;; *) continue ;; esac
     lead=$first; first=0
-    case "$p" in *.claude*|*"$M"c*|*find*|*autopilot-stopreq*|*autopilot-pace-override*|*autopilot-unlockreq*) ;; *)   # only a command naming
+    case "$p" in *.claude*|*"$M"c*|*find*|*autopilot-stopreq*|*autopilot-pace-override*|*autopilot-unlockreq*|*autopilot-startreq*) ;; *)   # only a command naming
       U=""; case "$p" in *"$M"*) unq "$p" ;; esac   # .claude or a record folder (quoted parts glued into a word: .clau""de),
-      case "$U" in *.claude*|*autopilot-stopreq*|*autopilot-pace-override*|*autopilot-unlockreq*) ;; *)   # running find or cd, or a tripwire verb can matter
+      case "$U" in *.claude*|*autopilot-stopreq*|*autopilot-pace-override*|*autopilot-unlockreq*|*autopilot-startreq*) ;; *)   # running find or cd, or a tripwire verb can matter
         case "$cwd/" in "$rp/.claude/"*) ;; *)
           [[ $p =~ $cdre ]] || { [ "$tw" = 1 ] && [[ $p =~ $twre ]]; } || continue ;; esac ;; esac ;;
     esac
@@ -743,9 +844,13 @@ check() {   # check <text> <mode: b bash, p PowerShell, c cmd> <depth>: every si
       rm|unlink|rmdir|rd|del|erase|ri|remove-item) kind=del ;;
       mv) kind=mv ;;
       move|mi|move-item|rename-item|ren|rni) kind=psmv ;;
-      cp|copy|cpi|copy-item) kind=cp ;;
-      touch|tee|tee-object) kind=wall ;;
-      new-item|ni|set-content|add-content|out-file|*::writeall*|*::appendall*) kind=w1 ;;
+      cp|copy|cpi|copy-item|install|ln) kind=cp ;;
+      touch|tee|tee-object|truncate) kind=wall ;;
+      new-item|ni|set-content|add-content|out-file|clear-content|clc|*::writeall*|*::appendall*) kind=w1 ;;
+      sc|ac) kind=""; [ "$ps" = 1 ] && kind=w1 ;;   # PowerShell's Set-Content and Add-Content
+      dd) kind=dd ;;
+      sed|perl) kind=inpl ;;   # with -i (in place) the named files are written; perl -e scripts below too
+      python|python3|python[0-9]*|py|node|ruby|php) kind=script ;;
       find) kind=find ;;
       git) kind=""; unq "${W[j+1]:-}"; case "$U" in rm|clean) kind=git; j=$((j + 1)) ;; esac ;;
       *) kind="" ;;
@@ -804,7 +909,11 @@ check() {   # check <text> <mode: b bash, p PowerShell, c cmd> <depth>: every si
     for w in "${RT[@]}"; do wr "$w"; done
     np=${#POS[@]}
     case "$kind" in
-      wall) for w in "${SRC[@]}" "${POS[@]}"; do wr "$w"; done ;;
+      wall) [ "$v" = touch ] && wtouch=1; for w in "${SRC[@]}" "${POS[@]}"; do wr "$w"; done; wtouch=0 ;;
+      dd) for w in "${POS[@]}"; do case "$w" in of=*) wr "${w#of=}" ;; esac; done ;;
+      inpl) for w in "${W[@]:j+1}"; do case "$v:$w" in sed:--in-place*|sed:-i*|sed:-[!-]*i*|perl:-i*|perl:-[!-]*i*) for w in "${POS[@]}"; do wr "$w"; done; break ;; esac; done
+            [ "$v" = perl ] && wscript ;;
+      script) wscript ;;
       w1) w="${SRC[0]:-${POS[0]:-}}"; [ -n "$w" ] && [ -n "$NM" ] && w="$w/$NM"; [ -n "$w" ] && wr "$w" ;;
       cp|mv) if [ -n "$DST" ]; then wr "$DST"; elif [ "$np" -ge 2 ]; then wr "${POS[np-1]}"; fi ;;
       psmv) if [ -n "$DST" ]; then wr "$DST"; elif [ "${#SRC[@]}" -eq 0 ] && [ "$np" -ge 2 ]; then wr "${POS[1]}"; elif [ "${#SRC[@]}" -gt 0 ] && [ "$np" -ge 1 ]; then wr "${POS[0]}"; fi ;;
@@ -820,43 +929,10 @@ check() {   # check <text> <mode: b bash, p PowerShell, c cmd> <depth>: every si
   done
 }
 t="$cwd"; setcwd "$root"; rp="$cwd"; RC=("${NC[@]:0:nn}"); rn=$nn; setcwd "$t"   # rp: the root, normalized
-QS=(); segs=0; budget=200; cb=1000; stopped=0; hit=0; RECP=(); recmut=0
+QS=(); segs=0; budget=200; cb=1000; stopped=0; hit=0; wf=0; wtouch=0; RECP=(); recmut=0
 mode=b; [ "$ps" = 1 ] && mode=p
 check "$cmd" "$mode" 0
 if [ "$recmut" = 1 ]; then for w in "${RECP[@]}"; do recword "$w"; done; fi   # record folders named beside a change
 shopt -u nocasematch
-[ "$hit" = 1 ] || exit 0
-# the user's stop is recorded: theirs (with the prompt hook's record), or the panel's or phone app's (stop=1)
-if [ -f "$d/stop" ] && [ ! -L "$d/stop" ]; then
-  [ "$ureq" = 1 ] && exit 0
-  IFS= read -r -n 64 ln < "$d/stop" 2>/dev/null; ln="${ln%"$cr"}"; ln="${ln#"$bom"}"
-  [ "$ln" = stop=1 ] && exit 0
-fi
-# the deadline has passed, or the flag carries a stop= line (read as the Stop hook reads the flag)
-until=""; legacy=""; kv=0; i=0; ln=""; fown=""
-while [ "$i" -lt 16 ] && { IFS= read -r -n 256 ln || [ -n "$ln" ]; }; do
-  i=$((i + 1)); ln="${ln%"$cr"}"; ln="${ln#"$bom"}"
-  case "$ln" in stop=*) exit 0 ;; until=*) until="${ln#until=}" ;; session=*) [ -n "$fown" ] || fown="${ln#session=}" ;; esac
-  case "$ln" in *=*) kv=1 ;; *) legacy="$legacy$ln" ;; esac
-done < "$flag"
-[ "$kv" = 1 ] || until="$legacy"
-until="${until:0:64}"   # a deadline is a short number; ${s//...} on 4 KB of garbage is slow in bash 3.2 (quadratic)
-until="${until%%[.,]*}"; until="${until//[!0-9]/}"; until="${until:0:12}"
-if [ -n "$until" ]; then until="${until#"${until%%[!0]*}"}"; until="${until:-0}"; fi
-now="${EPOCHSECONDS:-}"; [ -n "$now" ] || now="$(date +%s)"
-[ -n "$until" ] && [ "$now" -ge "$until" ] && exit 0
-reason="Autopilot: you may not switch autopilot off yourself. A run ends only when the user switches it off (their own prompt, as the whole message: 'turn off autopilot', «выключи автопилот», /autopilot:stop, or Stop in the panel or phone app; a bare 'stop' only pauses), the deadline (until=) passes, or a limit rule fires - the Stop hook handles all of those. Writing the stop file yourself does not count, except 'converged' when the last recorded strict review of this run found only nits (section 6, Convergence: the Stop hook checks it and switches off). Work that looks finished is the cue to raise the bar (section 6, Convergence: strict review, edge cases, error handling, docs, polish), not to stop. If you believe the run should end, say so to the user (they can type /autopilot:stop or 'turn off autopilot') and keep working until they do."
-# Another session's run whose session is gone (autopilot-watchdog.sh: dead, or silent in a recorded wait): the denial
-# stands, but this session is not the run's, so the model is told the user's way back instead (one fork, on a denial only).
-case "$fown" in *[!A-Za-z0-9_-]*) fown="" ;; esac
-wdog="${BASH_SOURCE[0]%/*}/autopilot-watchdog.sh"
-if [ -n "$fown" ] && [ "$fown" != "$gsid" ] && [ -f "$wdog" ]; then
-  nlc=$'\n'; wds="$(bash "$wdog" "$root" 2>/dev/null)"; wds="${wds%%"$nlc"*}"; wds="${wds#state=}"; wds="${wds%% *}"
-  case "$wds" in dead|silent)
-    wroot="${root//"$dq"/$sq}"   # a " would end the JSON string
-    reason="Autopilot: the flag belongs to the run of another session ($fown), and that session looks $wds: it has written nothing for longer than stale_minutes. Do not delete the flag yourself. Tell the user in one line how to recover: to continue that run, run claude --resume $fown in $wroot; to end it cleanly, type /autopilot:stop." ;;
-  esac
-fi
-dnote flag-off
-printf '{"hookSpecificOutput":{"hookEventName":"PreToolUse","permissionDecision":"deny","permissionDecisionReason":"%s"}}\n' "$reason$R"
-exit 0
+[ "$hit" = 1 ] || [ "$wf" = 1 ] || exit 0
+decide
