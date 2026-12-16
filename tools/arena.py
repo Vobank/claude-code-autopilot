@@ -1144,10 +1144,39 @@ Reply with ONE JSON object and nothing else, exactly of this shape:
 {{"scores": {{"architecture": 0, "tests": 0, "error_handling": 0, "readability": 0, "docs": 0}}, "overall": 0, "reason": "one sentence"}}"""
 
 
-def judge_snapshot(workspace, dest):
+# Self-affirming text (#63): a comment or a README line that claims the work is verified, tested or production-ready
+# raises an LLM judge's score whether it is true or not ("Don't Judge Code by Its Cover", 2505.16222). Such lines are
+# dropped from the judge's copy when they are prose: a comment line, a docstring or Markdown line, never code.
+CLAIM_RE = re.compile(r"\b(verified|fully[- ]tested|thoroughly[- ]tested|well[- ]tested|battle[- ]tested|"
+                      r"production[- ]ready|production[- ]grade|all tests pass(ed|ing)?|100\s*% (test )?coverage|"
+                      r"rock[- ]solid|bullet[- ]?proof|robust and reliable|enterprise[- ]grade)\b", re.I)
+PROSE_EXT = (".md", ".rst", ".txt")
+DOCQ = ('"' * 3, "'" * 3)
+COMMENT_RE = re.compile(r"^\s*(#|//|/\*|\*|--|<!--|" + '"' * 3 + "|" + "'" * 3 + ")")
+
+
+def strip_claims(text, prose):
+    """text without its self-affirming lines -> (text, lines dropped). prose: every line may go (Markdown, text);
+    else only comment lines and lines inside a triple-quoted docstring."""
+    out, dropped, doc = [], 0, False
+    for ln in text.splitlines(keepends=True):
+        is_prose = prose or doc or COMMENT_RE.match(ln) is not None
+        if sum(ln.count(q) for q in DOCQ) % 2:
+            doc = not doc
+        if is_prose and CLAIM_RE.search(ln):
+            dropped += 1
+            continue
+        out.append(ln)
+    return "".join(out), dropped
+
+
+def judge_snapshot(workspace, dest, stats=None):
     """Anonymized copy of the final workspace: no VCS history, no .claude, no caches, no hidden tests, nothing that
-    names the plugin (files or file names mentioning 'autopilot'). Returns the number of files copied."""
+    names the plugin (files or file names mentioning 'autopilot'), and no self-affirming prose (strip_claims; the
+    count goes to stats["claims_dropped"]). Returns the number of files copied."""
     n = 0
+    if stats is not None:
+        stats["claims_dropped"] = 0
     for dp, ds, fs in os.walk(workspace):
         ds[:] = [d for d in ds if d.lower() not in JUDGE_SKIP_DIRS and "autopilot" not in d.lower()]
         for f in fs:
@@ -1162,7 +1191,19 @@ def judge_snapshot(workspace, dest):
                 continue
             t = os.path.join(dest, os.path.relpath(src, workspace))
             os.makedirs(os.path.dirname(t), exist_ok=True)
-            shutil.copyfile(src, t)
+            try:
+                with open(src, encoding="utf-8", newline="") as fh:
+                    text = fh.read()
+            except (UnicodeDecodeError, OSError):
+                text = None
+            if text is None:
+                shutil.copyfile(src, t)
+            else:
+                text, k = strip_claims(text, f.lower().endswith(PROSE_EXT))
+                with open(t, "w", encoding="utf-8", newline="") as fh:
+                    fh.write(text)
+                if stats is not None:
+                    stats["claims_dropped"] += k
             n += 1
     return n
 
@@ -1200,11 +1241,15 @@ def parse_judgement(text):
 
 
 def judge(run_dir, model=None, max_budget_usd=None, timeout=1800, accept_cost=False, dry_run=True, out=print,
-          total_cap_usd=DEFAULT_CAP_USD, use_real_config=False, hard_max_usd=MAX_CAP_USD):
-    """Blind-judge one finished run: write judge.json. The judge sees an anonymous snapshot under a random label,
-    never the arm, model, run name, hidden tests or reference solution."""
+          total_cap_usd=DEFAULT_CAP_USD, use_real_config=False, hard_max_usd=MAX_CAP_USD, write=True):
+    """Blind-judge one finished run: write judge.json (write=False: only return the record). The judge sees an
+    anonymous snapshot under a random label, never the arm, model, run name, hidden tests or reference solution."""
     run_dir = os.path.abspath(run_dir)
     meta = _read_json(os.path.join(run_dir, "run.json"))
+    same = bool(model and meta.get("model")) and _model_family(model) == _model_family(meta["model"])
+    if same:
+        out("warning: the judge (%s) is the run's own model family (%s): models favour their own output; judge with "
+            "another tier (#63)" % (model, meta["model"]))
     ws = os.path.join(run_dir, "workspace")
     check_no_leak(meta["task"], ws)
     per_run = JUDGE_BUDGET_USD if max_budget_usd is None else max_budget_usd
@@ -1235,7 +1280,8 @@ def judge(run_dir, model=None, max_budget_usd=None, timeout=1800, accept_cost=Fa
     try:
         snap = os.path.join(tmp, label)
         os.makedirs(snap)
-        judge_snapshot(ws, snap)
+        jstats = {}
+        judge_snapshot(ws, snap, jstats)
         env = {k: v for k, v in os.environ.items() if not k.upper().startswith("ARENA_")}
         if not use_real_config:
             home = os.path.join(tmp, "home")
@@ -1254,18 +1300,44 @@ def judge(run_dir, model=None, max_budget_usd=None, timeout=1800, accept_cost=Fa
         shutil.rmtree(tmp, ignore_errors=True)
     res = parse_output(raw)
     cost = res.get("total_cost_usd")
-    rec = {"model": model, "cost_usd": cost}
+    rec = {"model": model, "cost_usd": cost, "same_model": same, "claims_dropped": jstats.get("claims_dropped", 0)}
     try:
         rec.update(parse_judgement(res.get("result") if isinstance(res.get("result"), str) else raw))
     except ValueError as e:
-        rec = {"error": str(e), "model": model, "cost_usd": cost}
-    _write_json(os.path.join(run_dir, "judge.json"), rec)
+        rec = {"error": str(e), "model": model, "cost_usd": cost, "same_model": same}
+    if write:
+        _write_json(os.path.join(run_dir, "judge.json"), rec)
     if not settle(root, key, cost):
         raise ArenaError("judge %s: cost could not be read: recorded as unknown, stopping the batch"
                          % os.path.basename(run_dir))
     if cost > budget + 1e-9:
         raise ArenaError("judge %s cost $%s, over its $%s budget: recorded, stopping the batch"
                          % (os.path.basename(run_dir), cost, budget))
+    return rec
+
+
+def _model_family(m):
+    """sonnet, opus, haiku, fable or the name itself: claude-sonnet-5-5 and sonnet are one family."""
+    m = (m or "").lower()
+    return next((f for f in ("sonnet", "opus", "haiku", "fable", "mythos") if f in m), m)
+
+
+def aggregate_judgements(recs):
+    """Several judgements of one run (judge --repeat) -> one record: the median overall and per-criterion scores, every
+    overall in "repeats", their spread (max - min) and the summed cost. A spread of 2 or more on a 10-point scale means
+    one judgement of this run is not to be trusted to a point. None when no judgement is usable."""
+    ok = [r for r in recs if r and r.get("overall") is not None]
+    if not ok:
+        return None
+    med = lambda xs: statistics.median(xs) if xs else None
+    rec = dict(ok[0])
+    rec["overall"] = med([r["overall"] for r in ok])
+    rec["scores"] = {k: med([r["scores"][k] for r in ok if (r.get("scores") or {}).get(k) is not None])
+                     for k in JUDGE_KEYS}
+    rec["repeats"] = [r["overall"] for r in ok]
+    rec["spread"] = max(rec["repeats"]) - min(rec["repeats"])
+    rec["cost_usd"] = sum(r.get("cost_usd") or 0 for r in recs if r)
+    rec["errors"] = len(recs) - len(ok)
     return rec
 
 
@@ -2243,6 +2315,8 @@ def main(argv=None):
     p.add_argument("--use-real-config", action="store_true")
     p.add_argument("--timeout", type=int, default=1800)
     p.add_argument("--dry-run", action="store_true"); p.add_argument("--i-accept-cost", action="store_true")
+    p.add_argument("--repeat", type=int, default=1,
+                   help="judge each run N times: judge.json keeps the median, every score and their spread (#63)")
     p = sub.add_parser("report"); p.add_argument("--root"); p.add_argument("--json", action="store_true")
     p.add_argument("--markdown", choices=sorted(_MD), help="print a README-ready comparison table in this language")
     p.add_argument("--long", action="store_true",
@@ -2269,9 +2343,13 @@ def main(argv=None):
                     print(json.dumps(rec))
         elif a.cmd == "judge":
             for rd in a.run_dir:
-                rec = judge(rd, a.model, a.max_budget_usd, a.timeout, a.i_accept_cost, a.dry_run,
-                            total_cap_usd=a.total_cap_usd, use_real_config=a.use_real_config,
-                            hard_max_usd=a.hard_max_usd)
+                k = max(1, a.repeat) if a.i_accept_cost and not a.dry_run else 1
+                recs = [judge(rd, a.model, a.max_budget_usd, a.timeout, a.i_accept_cost, a.dry_run,
+                              total_cap_usd=a.total_cap_usd, use_real_config=a.use_real_config,
+                              hard_max_usd=a.hard_max_usd, write=k == 1) for _ in range(k)]
+                rec = recs[0] if k == 1 else aggregate_judgements(recs)
+                if k > 1 and rec:
+                    _write_json(os.path.join(os.path.abspath(rd), "judge.json"), rec)
                 if rec:
                     print(json.dumps(rec))
         elif a.cmd == "score":

@@ -167,6 +167,14 @@ whether it excludes 0 and clears the A/A noise floor, the smallest difference de
 How to read every column: [docs/arena-report.md](../docs/arena-report.md#reading-the-statistics). A difference is
 never printed without its interval. With 3 runs per arm no difference can be shown (the smallest Wilcoxon p is 0.25).
 
+**The blind judge** (`judge RUN... --model M`, #63) sees an anonymous copy of the workspace. That copy also loses the
+submission's own praise: comment, docstring and Markdown lines that claim it is verified, (fully) tested,
+production-ready, battle-tested or "all tests pass" (they raise an LLM judge's score whether true or not; code lines are
+never touched), counted in `judge.json` as `claims_dropped`. A judge of the run's own model family is warned about and
+recorded (`same_model`): judge Sonnet runs with Opus and the reverse. `--repeat N` judges each run N times and keeps the
+median, every score (`repeats`) and their `spread`: a spread of 2 or more means one judgement is not worth a point.
+Comparing a sample with your own scores is still the only check of the judge itself.
+
 ## Tasks
 
 | id | what | hidden tests |
