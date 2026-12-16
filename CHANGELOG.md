@@ -102,6 +102,10 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions follo
   floor, the smallest difference detectable at 80% power, and a verdict. `report --stats [--json]` prints only these;
   the markdown table's difference now carries its interval. Plain Python, no new dependency; v8 result folders report
   unchanged.
+- Arena judge hardening (#63): the judge's copy drops self-affirming prose (comment, docstring and Markdown lines
+  claiming "verified", "fully tested", "production-ready", "all tests pass"…; code is never touched; `claims_dropped`
+  in `judge.json`); judging with the run's own model family is warned about and recorded (`same_model`); `judge
+  --repeat N` keeps the median, every score and their spread.
 - Arena ablations (#65): `run --ablate HOOK` switches single hooks off in a `with` run's copy of the plugin
   (`start-intent`, `session-start`, `loop`, `agent-guard`, `stop-failure`, `taint`, `task-confirm`; not the probed
   guards or the Stop hook), recorded in `run.json`, to measure what each hook is worth.

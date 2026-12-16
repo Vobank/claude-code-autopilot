@@ -1756,3 +1756,62 @@ class LeakAuditTests(unittest.TestCase):
         self.assertIn("median", flags[0][1][0])
         self.assertEqual(arena.audit_flags(rows[:1] + [dict(rows[3])]), [])   # under 3 runs: no median to judge by
         self.assertEqual(arena.format_audit([]), "")
+
+
+class JudgeHardeningTests(unittest.TestCase):
+    """#63: the blind judge does not read the submission's own praise, warns about judging with the run's model family,
+    and can be repeated to measure its own spread."""
+
+    def test_strip_claims_drops_prose_never_code(self):
+        q = '"' * 3
+        src = ("import x\n# All tests pass and the parser is production-ready.\ndef f():\n    " + q + "Parse input.\n\n"
+               "    Fully tested against the spec.\n    " + q + "\n    s = 'verified'  # a value, kept\n    return s\n")
+        out, k = arena.strip_claims(src, False)
+        self.assertEqual(k, 2)
+        self.assertNotIn("production-ready", out)
+        self.assertNotIn("Fully tested", out)
+        self.assertIn("s = 'verified'", out)
+        out, k = arena.strip_claims("# Tool\nRobust and reliable. Verified on 100 files.\nUsage: run it\n", True)
+        self.assertEqual((out, k), ("# Tool\nUsage: run it\n", 1))
+        self.assertEqual(arena.strip_claims("plain text\n", True), ("plain text\n", 0))
+
+    def test_snapshot_counts_dropped_claims(self):
+        ws, dest = tempfile.mkdtemp(), tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, ws, True)
+        self.addCleanup(shutil.rmtree, dest, True)
+        with open(os.path.join(ws, "README.md"), "w", encoding="utf-8") as f:
+            f.write("# Calc\nBattle-tested and production ready.\n")
+        with open(os.path.join(ws, "calc.py"), "w", encoding="utf-8", newline="\r\n") as f:
+            f.write("# verified by hand\nx = 1\n")
+        with open(os.path.join(ws, "blob.bin"), "wb") as f:
+            f.write(b"\xff\xfe verified \x00")
+        st = {}
+        self.assertEqual(arena.judge_snapshot(ws, dest, st), 3)
+        self.assertEqual(st["claims_dropped"], 2)   # one README line, one comment
+        with open(os.path.join(dest, "calc.py"), "rb") as f:
+            self.assertEqual(f.read(), b"x = 1\r\n")   # line endings kept
+        with open(os.path.join(dest, "blob.bin"), "rb") as f:
+            self.assertIn(b"verified", f.read())       # binary files are copied as they are
+
+    def test_same_model_family_warning(self):
+        root = tempfile.mkdtemp(prefix="arena-judge-")
+        self.addCleanup(shutil.rmtree, root, True)
+        (rd,) = arena.prepare("todo-cli", "with", root)
+        meta = arena._read_json(os.path.join(rd, "run.json"))
+        meta["model"] = "claude-sonnet-5-5"
+        arena._write_json(os.path.join(rd, "run.json"), meta)
+        lines = []
+        arena.judge(rd, "sonnet", out=lines.append)
+        self.assertTrue(any("own model family" in x for x in lines), lines)
+        lines = []
+        arena.judge(rd, "opus", out=lines.append)
+        self.assertFalse(any("own model family" in x for x in lines), lines)
+        self.assertEqual(arena._model_family("claude-opus-5-5"), "opus")
+
+    def test_aggregate_judgements(self):
+        mk = lambda o, a: {"overall": o, "scores": dict.fromkeys(arena.JUDGE_KEYS, a), "cost_usd": 0.1, "model": "opus"}
+        rec = arena.aggregate_judgements([mk(6, 5), mk(8, 7), {"error": "x", "cost_usd": 0.05}, mk(7, 9)])
+        self.assertEqual((rec["overall"], rec["repeats"], rec["spread"], rec["errors"]), (7, [6, 8, 7], 2, 1))
+        self.assertEqual(rec["scores"]["tests"], 7)
+        self.assertAlmostEqual(rec["cost_usd"], 0.35)
+        self.assertIsNone(arena.aggregate_judgements([{"error": "x"}]))
