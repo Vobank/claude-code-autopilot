@@ -294,13 +294,69 @@ def _turns_all(raw):
     return sum(int(r.get("num_turns") or 0) for r in _results(raw))
 
 
-def copy_plugin(dest):
-    """Copy only the plugin's own files into dest (never arena/, tests/, tools/, docs/ ...)."""
+# Ablations (#65): a `with` run may switch single hooks off in its own copy of the plugin, to measure what each one is
+# worth (run --ablate start-intent). A name is a hook script without "autopilot-" and ".sh" (start-intent,
+# session-start, loop, agent-guard, stop-failure, taint, task-confirm). The PreToolUse guards that the start's guard
+# probe fires (flag-guard, the taint check, task-gate) cannot be ablated: without them the start refuses on purpose.
+# The Stop hook neither: without it there is no autopilot to measure.
+NOT_ABLATABLE = ("stop", "flag-guard", "task-gate")
+_HOOK_RE = re.compile(r"scripts/autopilot-([a-z-]+)\.sh")
+
+
+def ablatable():
+    """The hook names of hooks/hooks.json that run --ablate accepts."""
+    with open(os.path.join(REPO, "hooks", "hooks.json"), encoding="utf-8") as f:
+        names = set(_HOOK_RE.findall(f.read()))
+    return sorted(n for n in names if n not in NOT_ABLATABLE)
+
+
+def check_ablate(names):
+    ok = ablatable()
+    bad = [n for n in names or () if n not in ok]
+    if bad:
+        raise ArenaError("cannot ablate %s: ablatable hooks are %s (the probed guards and the Stop hook are not)"
+                         % (", ".join(bad), ", ".join(ok)))
+
+
+def ablate_hooks(hooks_json, names):
+    """Remove from a hooks.json every command running scripts/autopilot-<name>.sh for each name (the taint guard's
+    PreToolUse `check` stays: the start probes it); groups and events left empty go too. Returns the removed count."""
+    with open(hooks_json, encoding="utf-8") as f:
+        data = json.load(f)
+    removed = 0
+    for ev in list(data.get("hooks", {})):
+        groups = []
+        for g in data["hooks"][ev]:
+            keep = []
+            for h in g.get("hooks", []):
+                m = _HOOK_RE.search(h.get("command", ""))
+                probed = ev == "PreToolUse" and m and m.group(1) == "taint"
+                if m and m.group(1) in names and not probed:
+                    removed += 1
+                else:
+                    keep.append(h)
+            if keep:
+                groups.append(dict(g, hooks=keep))
+        if groups:
+            data["hooks"][ev] = groups
+        else:
+            del data["hooks"][ev]
+    with open(hooks_json, "w", encoding="utf-8") as f:
+        json.dump(data, f, indent=2)
+    return removed
+
+
+def copy_plugin(dest, ablate=None):
+    """Copy only the plugin's own files into dest (never arena/, tests/, tools/, docs/ ...); ablate: hook names to
+    switch off in the copy (ablate_hooks)."""
     os.makedirs(dest, exist_ok=True)
     for part in PLUGIN_PARTS:
         src = os.path.join(REPO, part)
         if os.path.isdir(src):
             shutil.copytree(src, os.path.join(dest, part), ignore=shutil.ignore_patterns("__pycache__"))
+    if ablate:
+        check_ablate(ablate)
+        ablate_hooks(os.path.join(dest, "hooks", "hooks.json"), set(ablate))
     return dest
 
 
@@ -832,7 +888,7 @@ def run(run_dir, model=None, max_turns=None, max_budget_usd=None, timeout=3 * 36
         accept_cost=False, dry_run=True, out=print, total_cap_usd=DEFAULT_CAP_USD, use_real_config=False,
         hard_max_usd=MAX_CAP_USD, minutes=DEFAULT_AUTOPILOT_MINUTES, conf=None, snapshot_minutes=None,
         stop_week_pct=None, usage_file=None, allow_inherited=False, budget_loop=False, match_budget_usd=None,
-        max_rounds=DEFAULT_MAX_ROUNDS):
+        max_rounds=DEFAULT_MAX_ROUNDS, ablate=None):
     """One run. snapshot_minutes: copy the workspace to snapshots/NNNm every so many minutes (scored later, so a
     long run shows its progress). stop_week_pct: stop the run, and write the root's ARENA-STOP so no other run starts
     or keeps going, once the account's seven-day usage reaches this percentage, read from the run's own
@@ -840,6 +896,7 @@ def run(run_dir, model=None, max_turns=None, max_budget_usd=None, timeout=3 * 36
     A without-budget run (needs budget_loop; untested live) gets match_budget_usd, or the median cost of the root's
     `with` runs of the same task and model, as its budget, and spends it through budget_rounds."""
     run_dir = os.path.abspath(run_dir)
+    check_ablate(ablate)   # a typo fails at once, before any dry run or budget
     if stop_week_pct is not None and not (_finite(stop_week_pct) and 0 < stop_week_pct <= 100):
         raise ArenaError("--stop-week-pct must be between 0 and 100")
     if snapshot_minutes is not None and not (isinstance(snapshot_minutes, int) and snapshot_minutes > 0):
@@ -912,13 +969,17 @@ def run(run_dir, model=None, max_turns=None, max_budget_usd=None, timeout=3 * 36
                 os.makedirs(os.path.join(home, ".claude"), exist_ok=True)
                 with open(os.path.join(home, ".claude", "autopilot.conf"), "w", encoding="utf-8") as f:
                     f.write("".join(c + "\n" for c in conf))
-        plugin = copy_plugin(os.path.join(tmp, "plugin")) if kind == "with" else None
+        if ablate and kind != "with":
+            raise ArenaError("--ablate switches hooks of the plugin off: only a `with` run has the plugin")
+        plugin = copy_plugin(os.path.join(tmp, "plugin"), ablate) if kind == "with" else None
         if plugin:  # the skill raises the block cap only for NEW sessions; an arena run is always the first one
             env["CLAUDE_CODE_STOP_HOOK_BLOCK_CAP"] = "1000"
         cmd = build_command(prompt, kind, model, max_turns, budget, plugin, exe, minutes=minutes)
         meta["model"] = model
         if conf:
             meta["conf"] = conf
+        if ablate:
+            meta["ablate"] = sorted(set(ablate))
         _write_json(os.path.join(run_dir, "run.json"), meta)
         t0 = time.time()
         seen = {"week_max": None, "next_snap": t0 + 60 * snapshot_minutes if snapshot_minutes else None,
@@ -2084,6 +2145,8 @@ def main(argv=None):
     p.add_argument("--timeout", type=int, default=3 * 3600)
     p.add_argument("--minutes", type=int, default=DEFAULT_AUTOPILOT_MINUTES,
                    help="the 'with' arm's autopilot deadline in minutes (default %(default)s)")
+    p.add_argument("--ablate", action="append", metavar="HOOK",
+                   help="switch one hook off in the run's copy of the plugin (repeatable; #65): " + ", ".join(ablatable()))
     p.add_argument("--conf", action="append", metavar="KEY=VALUE",
                    help="a line for the run's own autopilot.conf, e.g. lanes=3 (repeatable; temporary config only)")
     p.add_argument("--snapshot-minutes", type=int,
@@ -2132,7 +2195,7 @@ def main(argv=None):
                           hard_max_usd=a.hard_max_usd, minutes=a.minutes, conf=a.conf,
                           snapshot_minutes=a.snapshot_minutes, stop_week_pct=a.stop_week_pct,
                           allow_inherited=a.allow_inherited_instructions, budget_loop=a.budget_loop,
-                          match_budget_usd=a.match_budget_usd, max_rounds=a.max_rounds)
+                          match_budget_usd=a.match_budget_usd, max_rounds=a.max_rounds, ablate=a.ablate)
                 if rec:
                     print(json.dumps(rec))
         elif a.cmd == "judge":

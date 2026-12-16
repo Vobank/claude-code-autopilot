@@ -93,6 +93,9 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions follo
   floor, the smallest difference detectable at 80% power, and a verdict. `report --stats [--json]` prints only these;
   the markdown table's difference now carries its interval. Plain Python, no new dependency; v8 result folders report
   unchanged.
+- Arena ablations (#65): `run --ablate HOOK` switches single hooks off in a `with` run's copy of the plugin
+  (`start-intent`, `session-start`, `loop`, `agent-guard`, `stop-failure`, `taint`, `task-confirm`; not the probed
+  guards or the Stop hook), recorded in `run.json`, to measure what each hook is worth.
 - Arena A/A arms: `prepare --arm with2` (any arm plus a number or `-suffix`) or `--arm-label NAME` runs the same
   configuration again; its gap to the first arm is the noise floor. `run.json` records `arm_base`.
 - Arena equal-budget baseline `without-budget`: plain Claude Code given the median `with` run's cost (or

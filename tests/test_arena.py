@@ -1640,3 +1640,41 @@ class BudgetArmTests(unittest.TestCase):
         self.assertEqual({r["arm_base"] for r in rows}, {"with", "without-budget"})
         (c,) = arena.compare_arms(rows)
         self.assertEqual((c["a"], c["b"], c["aa"]), ("without-budget", "with", False))
+
+
+class AblationTests(unittest.TestCase):
+    """#65: run --ablate switches single hooks off in the run's copy of the plugin."""
+
+    def setUp(self):
+        self.root = tempfile.mkdtemp(prefix="arena-ablate-")
+        self.addCleanup(shutil.rmtree, self.root, True)
+
+    def hooks(self, d):
+        with open(os.path.join(d, "hooks", "hooks.json"), encoding="utf-8") as f:
+            return f.read()
+
+    def test_ablatable_names(self):
+        names = arena.ablatable()
+        self.assertIn("start-intent", names)
+        self.assertIn("session-start", names)
+        for n in arena.NOT_ABLATABLE:
+            self.assertNotIn(n, names)
+
+    def test_copy_plugin_drops_only_the_named_hooks(self):
+        full = arena.copy_plugin(os.path.join(self.root, "full"))
+        cut = arena.copy_plugin(os.path.join(self.root, "cut"), ["start-intent", "taint"])
+        self.assertIn("autopilot-start-intent.sh", self.hooks(full))
+        self.assertNotIn("autopilot-start-intent.sh", self.hooks(cut))
+        self.assertEqual(self.hooks(cut).count("autopilot-taint.sh"), 1)   # the probed PreToolUse check stays
+        self.assertIn('autopilot-taint.sh\\" check', self.hooks(cut))
+        for kept in ("autopilot-stop.sh", "autopilot-flag-guard.sh", "autopilot-task-gate.sh", "autopilot-loop.sh"):
+            self.assertIn(kept, self.hooks(cut))
+        json.loads(self.hooks(cut))
+        self.assertTrue(os.path.isfile(os.path.join(cut, "scripts", "autopilot-start-intent.sh")))   # scripts stay
+
+    def test_unknown_or_probed_hooks_are_refused_before_anything_runs(self):
+        (rd,) = arena.prepare("todo-cli", "with", self.root)
+        for bad in (["flag-guard"], ["stop"], ["nope"]):
+            with self.assertRaises(arena.ArenaError):
+                arena.run(rd, ablate=bad, out=lambda *_: None)
+        self.assertIsNone(arena.run(rd, ablate=["loop"], out=lambda *_: None))   # a dry run with a valid name

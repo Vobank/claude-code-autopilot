@@ -108,6 +108,11 @@ can read the token.
 - `--conf KEY=VALUE` (repeatable) writes that line into the run's own temporary `autopilot.conf`, e.g. `--conf lanes=1`
   against `--conf lanes=3` to compare sequential work with parallel helper agents; recorded in `run.json` as `conf`;
   refused with `--use-real-config` (the Arena never writes into your real config).
+- `--ablate HOOK` (repeatable, `with` runs only; #65) switches one hook off in the run's copy of the plugin, to measure
+  what it is worth: `start-intent` (sure start and the start record), `session-start` (re-anchoring after a compaction),
+  `loop`, `agent-guard`, `stop-failure`, `taint` (its PreToolUse check stays), `task-confirm`. The guards the start
+  probes (`flag-guard`, the taint check, `task-gate`) and the Stop hook cannot be ablated. Recorded in `run.json` as
+  `ablate`; give the ablated runs their own `--arm-label` so `report` compares them with the full plugin.
 
 ## Cost control (hard stop)
 
