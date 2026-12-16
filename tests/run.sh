@@ -5732,6 +5732,8 @@ part installer && . "$REPO/tests/installer.sh"
 . "$REPO/tests/agent-guard.sh"
 # shellcheck source=tests/unlock.sh
 . "$REPO/tests/unlock.sh"
+# shellcheck source=tests/spend.sh
+. "$REPO/tests/spend.sh"
 
 # shellcheck source=tests/guard-probe.sh
 . "$REPO/tests/guard-probe.sh"

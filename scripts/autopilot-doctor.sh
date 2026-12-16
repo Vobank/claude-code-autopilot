@@ -237,7 +237,7 @@ if [ -f "$u" ]; then
 else
   why="the autopilot status line writes it on its first refresh in a claude.ai Pro/Max session"
   [ "$slok" = 1 ] || why="nothing writes it until the status line above is fixed"
-  warn "no limit data yet ($u is missing): the 5-hour and weekly thresholds are not enforced" "$why; API-key sessions get no limit data at all"
+  warn "no limit data yet ($u is missing): the 5-hour and weekly thresholds are not enforced" "$why; API-key sessions get no limit data at all: there, set spend_limit_usd= (and spend_per_hour_usd=) in autopilot.conf to cap a run's spend"
 fi
 
 # --- block cap ------------------------------------------------------------------------------------------------------
@@ -442,8 +442,12 @@ confcheck() {
         elif [ "$HN" != "$v" ]; then warn "$lbl $lw $i: $k=$v is read as $HN$([ "$HN" = 0 ] && echo " (0 switches the cap off)")" "write a whole number"; fi ;;
       start_record)   # the Stop hook's rule (#85): off or 0 switches the start record check off, any other value counts as on
         case "${v//[[:space:]]/}" in [Oo][Ff][Ff]|0) warn "$lbl $lw $i: start_record=off: a run is held without the user's start record" "start_record=on (the default) holds a plugin run only when a prompt of the user's own in that session named autopilot, so a flag the model writes on its own is not held" ;; esac ;;
+      spend_limit_usd|spend_per_hour_usd)   # read by the Stop hook as dollars and cents (#87); 0 = off
+        case "${v//[[:space:]]/}" in
+          ''|*[!0-9.,\$]*|*[.,]*[.,]*) warn "$lbl $lw $i: $k=\"$v\" is not an amount in dollars, so the cap is off" "write dollars, e.g. $k=20 or $k=7.50 (0 = off)" ;;
+        esac ;;
       block_cap_set_by_autopilot) ;;
-      *) warn "$lbl $lw $i: unknown key \"$k\" is ignored (a typo?)" "known keys: five_hour_limit weekly_limit weekly_free_days idle_limit stale_minutes lang isolation flight_recorder daily_budget five_hour_action schedule taint lanes sign pace deliver denial_breaker loop_nudge agents_inflight agent_depth start_record" ;;
+      *) warn "$lbl $lw $i: unknown key \"$k\" is ignored (a typo?)" "known keys: five_hour_limit weekly_limit weekly_free_days idle_limit stale_minutes lang isolation flight_recorder daily_budget five_hour_action schedule taint lanes sign pace deliver denial_breaker loop_nudge agents_inflight agent_depth spend_limit_usd spend_per_hour_usd start_record" ;;
     esac
   done
   if [ -n "$sched" ]; then

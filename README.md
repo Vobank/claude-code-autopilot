@@ -89,6 +89,11 @@ It tries a different approach and reverts whatever did not help. After 3 failed 
 - [How it works](docs/how-it-works.md) · [Architecture](docs/architecture.md) · [Task mode](docs/task-mode.md)
 - [Security](SECURITY.md) · [Changelog](CHANGELOG.md) · [Contributing](CONTRIBUTING.md)
 
+## Related projects
+
+- [claude-code-hooks](https://github.com/Vobank/claude-code-hooks): tiny single-file hooks to copy into `settings.json`, among them a
+  guard for destructive commands and the same kind of Stop hook that keeps Claude working until every box in `TODO.md` is ticked.
+
 ## License
 
 [MIT](LICENSE)

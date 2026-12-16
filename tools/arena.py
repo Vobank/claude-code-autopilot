@@ -2,13 +2,13 @@
 """Autopilot Arena runner: prepare / run / score / report. Python standard library only.
 
     arena.py list
-    arena.py prepare TASK --arm with|without [--repeat N] [--root DIR]
+    arena.py prepare TASK --arm with|without|without-budget|with2... [--arm-label L] [--repeat N] [--root DIR]
     arena.py run RUN_DIR... [--model M] [--max-turns N] [--timeout S]     # dry-run by default
     arena.py run RUN_DIR... --model M --i-accept-cost [--max-budget-usd X] [--total-cap-usd 20]
                                                                           # real, paid sessions
     arena.py score RUN_DIR
     arena.py judge RUN_DIR... [--model sonnet] [--max-budget-usd 0.5] [--i-accept-cost] [--dry-run]
-    arena.py report [--root DIR] [--json]
+    arena.py report [--root DIR] [--json] [--stats] [--markdown en|de|ru] [--long]
 
 Layout of a run directory (only workspace/ is ever shown to the agent):
     run.json  prompt.md  workspace/  result.json (run)  score.json (score)
@@ -21,14 +21,25 @@ random label; it never sees the arm, the model or the run name. quality = overal
 Effectiveness (column `eff`) = (mean_score x mean_quality) / mean_solve_s, shown relative to the `without` row of
 the same model and task (without = x1.0). Reading guide (owner rule): x3 tokens (x$) must buy x5 effectiveness,
 x5 tokens must buy x10; otherwise the plugin is not worth its price.
+
+Statistics (report; report --stats): per arm a 95% interval of every metric, per comparison B - A the difference with
+its 95% interval (paired by task and repeat index when possible, with an exact Wilcoxon p), the A/A noise floor when
+the same configuration ran twice (--arm with2), and the smallest difference detectable at 80% power. A difference is
+never printed without its interval. See "Reading the statistics" in docs/arena-report.md.
 """
-import argparse, ast, contextlib, hashlib, json, math, os, re, shutil, statistics, subprocess, sys, tempfile, threading, time
+import argparse, ast, contextlib, functools, hashlib, json, math, os, random, re, shutil, statistics, subprocess, sys, tempfile, threading, time
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 REPO = os.path.dirname(HERE)
 ARENA = os.path.join(REPO, "arena")
 TASKS = os.path.join(ARENA, "tasks")
-ARMS = ("with", "without")
+# Arm kinds. `without-budget` is plain Claude Code given the median `with` run's cost as its budget, spent through a
+# continue loop (--budget-loop; untested live). A run's arm is a label: a kind itself, or a kind followed by a number
+# or a -suffix (with2, without-aa) for a second arm of the same configuration (an A/A arm: its spread is the noise
+# floor), or any label given with --arm-label. run.json keeps both: "arm" (the label) and "arm_base" (the kind).
+ARMS = ("with", "without", "without-budget")
+BUDGET_ARM = "without-budget"
+_ARM_LABEL = re.compile(r"[a-z0-9][a-z0-9_-]{0,39}")
 MIN_N = 5
 DEFAULT_CAP_USD = 20.0
 MAX_CAP_USD = 30.0
@@ -126,10 +137,41 @@ def _git(args, cwd):
         raise ArenaError("git %s failed: %s" % (" ".join(args), p.stderr.strip()))
 
 
-def prepare(task, arm, root=None, repeat=1):
-    """Create `repeat` run directories; return their paths."""
-    if arm not in ARMS:
-        raise ArenaError("arm must be one of %s" % (ARMS,))
+def arm_base(label):
+    """The arm kind of a label: `with2` -> with, `without-aa` -> without, `without-budget` -> without-budget; None when
+    the label names no kind (an --arm-label run keeps its kind in run.json as arm_base)."""
+    if not isinstance(label, str):
+        return None
+    for b in sorted(ARMS, key=len, reverse=True):
+        if label == b or (label.startswith(b) and re.fullmatch(r"[0-9]+|[-_][a-z0-9_-]+", label[len(b):])):
+            return b
+    return None
+
+
+def run_arm_base(meta):
+    """The kind of a run from its run.json (or a report row): arm_base when recorded, else read from the label, so
+    result folders written before labels existed (arm is with or without) still report."""
+    return meta.get("arm_base") or arm_base(meta.get("arm"))
+
+
+def prepare(task, arm, root=None, repeat=1, label=None):
+    """Create `repeat` run directories; return their paths. arm is a kind (with, without, without-budget) or a label
+    built from one (with2); label, when given, names the arm of kind `arm` freely (an A/A arm: --arm with --arm-label aa)."""
+    if label is None:
+        base = arm_base(arm)
+        if base is None:
+            raise ArenaError("arm must be one of %s, or one of them followed by a number or a -suffix (with2: a second "
+                             "arm of the same configuration, for an A/A comparison)" % (ARMS,))
+        label = arm
+    else:
+        if arm not in ARMS:
+            raise ArenaError("with --arm-label, --arm must be one of %s" % (ARMS,))
+        if not _ARM_LABEL.fullmatch(label):
+            raise ArenaError("--arm-label must be 1-40 lower-case letters, digits, - or _")
+        if arm_base(label) not in (None, arm):
+            raise ArenaError("--arm-label %r reads as the %s arm, not %s" % (label, arm_base(label), arm))
+        base = arm
+    arm = label
     td = task_dir(task)
     root = root or default_root()
     os.makedirs(root, exist_ok=True)
@@ -147,7 +189,8 @@ def prepare(task, arm, root=None, repeat=1):
         _git(["add", "-A"], ws)
         _git(["commit", "-q", "-m", "seed"], ws)
         check_no_leak(task, ws)
-        _write_json(os.path.join(rd, "run.json"), {"task": task, "arm": arm, "n": k, "created": int(time.time())})
+        _write_json(os.path.join(rd, "run.json"), {"task": task, "arm": arm, "arm_base": base, "n": k,
+                                                     "created": int(time.time())})
         runs.append(rd)
     return runs
 
@@ -163,12 +206,19 @@ def with_prompt(prompt, minutes=DEFAULT_AUTOPILOT_MINUTES):
 
 
 def build_command(prompt, arm, model=None, max_turns=None, max_budget_usd=None, plugin_dir=None, exe="claude",
-                  minutes=DEFAULT_AUTOPILOT_MINUTES):
+                  minutes=DEFAULT_AUTOPILOT_MINUTES, resume=None):
     """The `claude -p` argv for one run. With autopilot: the plugin is loaded and the skill invoked with a deadline.
-    The output is stream-json so the whole transcript is kept (transcript.jsonl): engagement can be checked."""
+    The output is stream-json so the whole transcript is kept (transcript.jsonl): engagement can be checked.
+    arm may be a label (with2); its kind decides. resume: a session id to go on with (--resume), or True (--continue):
+    the later rounds of the equal-budget arm."""
+    arm = arm_base(arm) or arm
     cmd = [exe, "-p", with_prompt(prompt, minutes) if arm == "with" else prompt,
            "--output-format", "stream-json", "--verbose", "--permission-mode", "acceptEdits",
            "--allowedTools", "Bash,Read,Write,Edit,Glob,Grep"]
+    if resume is True:
+        cmd += ["--continue"]
+    elif resume:
+        cmd += ["--resume", str(resume)]
     if arm == "with":
         if not plugin_dir:
             raise ArenaError("the 'with' arm needs a plugin copy (plugin_dir); never pass the repository")
@@ -704,14 +754,91 @@ def check_conf(conf, use_real_config):
     return conf
 
 
+BUDGET_FILL = 0.9          # the equal-budget arm stops once it has spent this share of its target
+BUDGET_MIN_ROUND_USD = 0.05
+DEFAULT_MAX_ROUNDS = 8
+CONTINUE_PROMPT = ("Continue with the same task. Check your work against the original request, test it, and improve "
+                   "whatever falls short. The original request:\n\n%s")
+
+
+def with_median_cost(root, task, model=None):
+    """The equal-budget arm's target: the median cost (and tokens) of the finished `with`-kind runs of this task in
+    root (of this model when given). Returns (median_usd or None, n, median_tokens or None)."""
+    costs, toks = [], []
+    for name in sorted(os.listdir(root)) if os.path.isdir(root) else []:
+        d = os.path.join(root, name)
+        try:
+            meta = _read_json(os.path.join(d, "run.json"))
+            res = _read_json(os.path.join(d, "result.json"))
+        except (OSError, ValueError):
+            continue
+        if meta.get("task") != task or run_arm_base(meta) != "with":
+            continue
+        if model and (meta.get("model") or res.get("model")) != model:
+            continue
+        if valid_cost(res.get("cost_usd")):
+            costs.append(res["cost_usd"])
+            if _finite(res.get("tokens")):
+                toks.append(res["tokens"])
+    return (round(statistics.median(costs), 4) if costs else None, len(costs),
+            int(statistics.median(toks)) if toks else None)
+
+
+def _append(src, dest):
+    """Append a round's file to the run's file, ending it with a newline (rounds stay separate lines)."""
+    with open(src, encoding="utf-8", errors="replace") as f:
+        text = f.read()
+    with open(dest, "a", encoding="utf-8", newline="\n") as g:
+        g.write(text if not text or text.endswith("\n") else text + "\n")
+    os.unlink(src)
+
+
+def budget_rounds(cmd_for, ws, env, timeout, run_dir, watch, budget, max_rounds=DEFAULT_MAX_ROUNDS):
+    """The equal-budget arm: run `claude -p`, then go on in the same session (--resume) until BUDGET_FILL of the
+    budget is spent, a round fails, stops or times out, or max_rounds ran. cmd_for(remaining_usd, session_id) builds a
+    round's argv; each round gets the remaining budget as its --max-budget-usd. Round costs are summed: if a resumed
+    session reports a cumulative cost, the sum overcounts and the loop stops early (it never overspends).
+    UNTESTED LIVE: only the fake agent has driven it. Returns (raw, rc, timed_out, stopped, cost or None, rounds)."""
+    tp, ep = os.path.join(run_dir, "transcript.jsonl"), os.path.join(run_dir, "stderr.log")
+    for p in (tp, ep):
+        open(p, "w").close()
+    raws, rounds, spent, sid = [], [], 0.0, None
+    rc, timed_out, stopped = None, False, None
+    t_end = time.time() + timeout
+    for k in range(1, max_rounds + 1):
+        remaining = round(budget - spent, 4)
+        if remaining < BUDGET_MIN_ROUND_USD:
+            break
+        out_k, err_k = os.path.join(run_dir, "transcript.round%d.jsonl" % k), os.path.join(run_dir, "stderr.round%d.log" % k)
+        raw, rc, timed_out, stopped = _run_watched(cmd_for(remaining, sid), ws, env, max(1.0, t_end - time.time()),
+                                                   out_k, err_k, watch)
+        _append(out_k, tp)
+        if os.path.isfile(err_k):
+            _append(err_k, ep)
+        raws.append(raw if not raw or raw.endswith("\n") else raw + "\n")
+        res = parse_output(raw)
+        c = res.get("total_cost_usd")
+        rounds.append({"round": k, "cost_usd": c, "exit_code": rc, "session_id": res.get("session_id")})
+        if not valid_cost(c):
+            return "".join(raws), rc, timed_out, stopped, None, rounds
+        spent += c
+        sid = res.get("session_id") or sid or True
+        if timed_out or stopped or rc != 0 or time.time() >= t_end or spent >= BUDGET_FILL * budget:
+            break
+    return "".join(raws), rc, timed_out, stopped, round(spent, 6), rounds
+
+
 def run(run_dir, model=None, max_turns=None, max_budget_usd=None, timeout=3 * 3600,
         accept_cost=False, dry_run=True, out=print, total_cap_usd=DEFAULT_CAP_USD, use_real_config=False,
         hard_max_usd=MAX_CAP_USD, minutes=DEFAULT_AUTOPILOT_MINUTES, conf=None, snapshot_minutes=None,
-        stop_week_pct=None, usage_file=None, allow_inherited=False):
+        stop_week_pct=None, usage_file=None, allow_inherited=False, budget_loop=False, match_budget_usd=None,
+        max_rounds=DEFAULT_MAX_ROUNDS):
     """One run. snapshot_minutes: copy the workspace to snapshots/NNNm every so many minutes (scored later, so a
     long run shows its progress). stop_week_pct: stop the run, and write the root's ARENA-STOP so no other run starts
     or keeps going, once the account's seven-day usage reaches this percentage, read from the run's own
-    rate_limit_event lines and from usage_file (the user's autopilot-usage, when fresh)."""
+    rate_limit_event lines and from usage_file (the user's autopilot-usage, when fresh).
+    A without-budget run (needs budget_loop; untested live) gets match_budget_usd, or the median cost of the root's
+    `with` runs of the same task and model, as its budget, and spends it through budget_rounds."""
     run_dir = os.path.abspath(run_dir)
     if stop_week_pct is not None and not (_finite(stop_week_pct) and 0 < stop_week_pct <= 100):
         raise ArenaError("--stop-week-pct must be between 0 and 100")
@@ -723,15 +850,36 @@ def run(run_dir, model=None, max_turns=None, max_budget_usd=None, timeout=3 * 36
     check_no_leak(meta["task"], ws)
     with open(os.path.join(run_dir, "prompt.md"), encoding="utf-8") as f:
         prompt = f.read().strip()
+    kind = run_arm_base(meta)
+    if kind is None:
+        raise ArenaError("run %s: arm %r names no arm kind %s" % (os.path.basename(run_dir), meta.get("arm"), (ARMS,)))
     per_run = DEFAULT_RUN_BUDGET_USD if max_budget_usd is None else max_budget_usd
+    target = None
+    if kind == BUDGET_ARM:
+        if match_budget_usd is not None:
+            target, source = match_budget_usd, "--match-budget-usd"
+        else:
+            target, nw, _ = with_median_cost(os.path.dirname(run_dir), meta["task"], model)
+            source = "median cost of %d with run(s) of %s in this root" % (nw, meta["task"])
+        if not _finite(target) or target <= 0:
+            raise ArenaError("the %s arm needs a budget: no finished with run of %s%s in this root has a cost; run "
+                             "the with arm first or pass --match-budget-usd" % (BUDGET_ARM, meta["task"],
+                                                                                 " (model %s)" % model if model else ""))
+        per_run = target
     check_caps(total_cap_usd, per_run, hard_max_usd)
     if dry_run or not accept_cost:
-        cmd = build_command(prompt, meta["arm"], model, max_turns, min(per_run, total_cap_usd),
-                            "<temporary plugin copy>" if meta["arm"] == "with" else None, minutes=minutes)
+        cmd = build_command(prompt, kind, model, max_turns, min(per_run, total_cap_usd),
+                            "<temporary plugin copy>" if kind == "with" else None, minutes=minutes)
         out("DRY RUN (nothing executed; a real, paid run needs --i-accept-cost)")
         out("cwd: " + ws)
         out(" ".join(_q(c) for c in cmd))
+        if target is not None:
+            out("%s: budget $%s (%s), spent through up to %d rounds of --resume; needs --budget-loop (untested live)"
+                % (BUDGET_ARM, target, source, max_rounds))
         return None
+    if kind == BUDGET_ARM and not budget_loop:
+        raise ArenaError("the %s arm's continue loop is untested with the real model: pass --budget-loop to run it "
+                         "(and check its transcript)" % BUDGET_ARM)
     if not model:
         raise ArenaError("--model is required for paid runs (results are grouped by model)")
     if not use_real_config and not any(os.environ.get(k) for k in
@@ -764,10 +912,10 @@ def run(run_dir, model=None, max_turns=None, max_budget_usd=None, timeout=3 * 36
                 os.makedirs(os.path.join(home, ".claude"), exist_ok=True)
                 with open(os.path.join(home, ".claude", "autopilot.conf"), "w", encoding="utf-8") as f:
                     f.write("".join(c + "\n" for c in conf))
-        plugin = copy_plugin(os.path.join(tmp, "plugin")) if meta["arm"] == "with" else None
+        plugin = copy_plugin(os.path.join(tmp, "plugin")) if kind == "with" else None
         if plugin:  # the skill raises the block cap only for NEW sessions; an arena run is always the first one
             env["CLAUDE_CODE_STOP_HOOK_BLOCK_CAP"] = "1000"
-        cmd = build_command(prompt, meta["arm"], model, max_turns, budget, plugin, exe, minutes=minutes)
+        cmd = build_command(prompt, kind, model, max_turns, budget, plugin, exe, minutes=minutes)
         meta["model"] = model
         if conf:
             meta["conf"] = conf
@@ -801,9 +949,17 @@ def run(run_dir, model=None, max_turns=None, max_budget_usd=None, timeout=3 * 36
                                                                                      os.path.basename(run_dir)))
             return None
 
+        rounds = None
         try:
-            raw, rc, timed_out, stopped = _run_watched(cmd, ws, env, timeout, os.path.join(run_dir, "transcript.jsonl"),
-                                                       os.path.join(run_dir, "stderr.log"), watch)
+            if kind == BUDGET_ARM:
+                cmd_for = lambda usd, sid: build_command(prompt if sid is None else CONTINUE_PROMPT % prompt, kind,
+                                                         model, max_turns, usd, None, exe, resume=sid)
+                raw, rc, timed_out, stopped, loop_cost, rounds = budget_rounds(cmd_for, ws, env, timeout, run_dir,
+                                                                               watch, budget, max_rounds)
+            else:
+                raw, rc, timed_out, stopped = _run_watched(cmd, ws, env, timeout,
+                                                           os.path.join(run_dir, "transcript.jsonl"),
+                                                           os.path.join(run_dir, "stderr.log"), watch)
         except BaseException:
             try:
                 settle(root, key, None)  # unknown: it may have spent money
@@ -814,16 +970,18 @@ def run(run_dir, model=None, max_turns=None, max_budget_usd=None, timeout=3 * 36
     finally:
         shutil.rmtree(tmp, ignore_errors=True)
     res = parse_output(raw)
-    cost = res.get("total_cost_usd")
+    cost = res.get("total_cost_usd") if rounds is None else loop_cost
     claims = done_claims(os.path.join(run_dir, "transcript.jsonl"))
     rec = {"wall_s": round(wall, 1), "exit_code": rc, "timed_out": timed_out, "model": model,
            "budget_usd": budget, "tokens": _tokens_all(raw) or _tokens(res), "cost_usd": cost,
            "num_turns": _turns_all(raw) or res.get("num_turns"),
-           "engaged": engaged(ws) if meta["arm"] == "with" else None,
+           "engaged": engaged(ws) if kind == "with" else None,
            "started": round(t0, 1), "stopped_by": stopped, "inherited_instructions": inherited, "week_utilization_max": seen["week_max"],
            "snapshots": seen["snaps"], "done_claims": len(claims),
            "first_done_s": round(claims[0][0] - t0, 1) if claims else None,
            "first_done_text": claims[0][1] if claims else None}
+    if rounds is not None:
+        rec.update(rounds=rounds, budget_target_usd=target, budget_source=source)
     _write_json(os.path.join(run_dir, "result.json"), rec)
     if not settle(root, key, cost):
         raise ArenaError("run %s: cost could not be read from the result: recorded as unknown, stopping the "
@@ -1262,6 +1420,7 @@ def collect(root):
         row = dict(meta, run=name, score=None, score_error=None, has_result=False, wall_s=None, tokens=None,
                    cost_usd=None)
         row["model"] = meta.get("model") or "unknown"
+        row["arm_base"] = run_arm_base(meta)
         if os.path.isfile(sp):
             sc = _read_json(sp)
             row["score"], row["score_error"] = sc.get("score"), sc.get("error")
@@ -1363,7 +1522,7 @@ def summarize(rows):
                     "mean_tokens": _mean([r.get("tokens_total") or r["tokens"] for r in scored]),
                     "cost_total_usd": round(sum(costs), 4), "cost_per_run_usd": _mean(costs),
                     "unknown_costs": sum(1 for r in rs if r.get("has_result") and not valid_cost(r.get("cost_usd"))),
-                    "not_engaged": sum(1 for r in rs if arm == "with" and r.get("engaged") is False),
+                    "not_engaged": sum(1 for r in rs if run_arm_base(r) == "with" and r.get("engaged") is False),
                     "mean_calls": _mean([r.get("calls") for r in scored]),
                     "mean_start_context": _mean([r.get("start_context") for r in scored]),
                     "mean_solve_s": _mean([r.get("solve_s") for r in scored]),
@@ -1373,6 +1532,392 @@ def summarize(rows):
                     "mean_opus_share": _mean([r.get("opus_share") for r in scored]),
                     "enough_runs": len(scored) >= MIN_N})
     return out
+
+
+# ---- statistics: intervals, paired comparisons, the A/A noise floor, power -------------------------------------
+# Plain Python, documented in docs/arena-report.md ("Reading the statistics"). Every difference is B - A with a 95%
+# interval; a delta is never shown without one.
+
+Z95 = 1.959963984540054
+Z_POWER = Z95 + 0.8416212335729143   # two-sided alpha 0.05, power 0.80
+ALL_TASKS = "(all tasks)"
+# key, label, binary (Wilson / Newcombe), value format, difference format, difference unit, display scale.
+# score = share of hidden tests passed; solved = the run passed all of them; judge = quality (overall / 10).
+STAT_METRICS = (("score", "score", False, "%.1f%%", "%+.1f", " pts", 100.0),
+                ("solved", "solved", True, "%.0f%%", "%+.0f", " pts", 100.0),
+                ("quality", "judge", False, "%.2f", "%+.2f", "", 1.0),
+                ("cost_usd", "$/run", False, "%.3f", "%+.3f", "", 1.0),
+                ("tokens", "tokens", False, "%.0f", "%+.0f", "", 1.0),
+                ("wall_s", "wall s", False, "%.0f", "%+.0f", "", 1.0))
+# A per-arm t interval is clipped to the metric's range (a score above 100% or a negative time is impossible).
+_BOUNDS = {"score": (0.0, 1.0), "quality": (0.0, 1.0), "cost_usd": (0.0, None), "tokens": (0.0, None),
+           "wall_s": (0.0, None)}
+
+
+@functools.lru_cache(maxsize=256)
+def _t975(df):
+    pdf = lambda x: math.exp(math.lgamma((df + 1) / 2) - math.lgamma(df / 2)) / math.sqrt(df * math.pi) * \
+        (1 + x * x / df) ** (-(df + 1) / 2)
+
+    def cdf(t, n=600):   # Simpson's rule from 0 to t; the density is smooth, 600 steps give 4+ correct digits
+        h = t / n
+        return 0.5 + h / 3 * (pdf(0) + pdf(t) + sum((4 if i % 2 else 2) * pdf(i * h) for i in range(1, n)))
+    lo, hi = Z95, 13.0 if df >= 1 else 64.0
+    for _ in range(40):
+        mid = (lo + hi) / 2
+        lo, hi = (mid, hi) if cdf(mid) < 0.975 else (lo, mid)
+    return (lo + hi) / 2
+
+
+def t975(df):
+    """Student t quantile t(0.975, df) for any real df > 0 (Welch gives fractional df), found by bisection on the
+    t distribution function integrated numerically; the normal quantile beyond df 1000."""
+    if df is None or df <= 0:
+        return None
+    return Z95 if df > 1000 else _t975(round(float(df), 3))
+
+
+def t_interval(xs):
+    """Mean and its 95% Student t interval: (mean, lo, hi); lo/hi None below 2 values."""
+    n = len(xs)
+    if not n:
+        return None, None, None
+    m = statistics.mean(xs)
+    if n < 2:
+        return m, None, None
+    h = t975(n - 1) * statistics.stdev(xs) / math.sqrt(n)
+    return m, m - h, m + h
+
+
+def wilson(k, n, z=Z95):
+    """Wilson score interval for k successes of n: (p, lo, hi)."""
+    if not n:
+        return None, None, None
+    p = k / n
+    den = 1 + z * z / n
+    c = (p + z * z / (2 * n)) / den
+    h = z / den * math.sqrt(p * (1 - p) / n + z * z / (4 * n * n))
+    return p, max(0.0, c - h), min(1.0, c + h)
+
+
+def newcombe(ka, na, kb, nb):
+    """Newcombe's hybrid score interval (his method 10) for pB - pA, from the two Wilson intervals."""
+    pa, la, ua = wilson(ka, na)
+    pb, lb, ub = wilson(kb, nb)
+    if pa is None or pb is None:
+        return None, None, None
+    d = pb - pa
+    return d, d - math.sqrt((pb - lb) ** 2 + (ua - pa) ** 2), d + math.sqrt((ub - pb) ** 2 + (pa - la) ** 2)
+
+
+def welch_moments(strata):
+    """Difference mean over strata i (tasks, equal weights) of mean(B_i) - mean(A_i), with a Welch-Satterthwaite t
+    interval. strata: [((mean_a, sd_a, n_a), (mean_b, sd_b, n_b))]. Returns (diff, lo, hi, se); lo/hi/se are None when
+    a side has fewer than 2 values."""
+    if not strata:
+        return None, None, None, None
+    T = len(strata)
+    d = sum(b[0] - a[0] for a, b in strata) / T
+    if any(x[2] < 2 or x[1] is None for st in strata for x in st):
+        return d, None, None, None
+    parts = [(x[1] ** 2 / x[2] / (T * T), x[2]) for st in strata for x in st]
+    v = sum(p for p, _ in parts)
+    if v <= 1e-20:   # no spread (up to float noise): no interval (a zero-width one would read as certainty)
+        return d, None, None, None
+    df = v * v / sum(p * p / (n - 1) for p, n in parts)
+    h = t975(df) * math.sqrt(v)
+    return d, d - h, d + h, math.sqrt(v)
+
+
+def welch(groups):
+    """welch_moments from raw values: groups = [(a_values, b_values)] per stratum."""
+    if not groups or any(not a or not b for a, b in groups):
+        return None, None, None, None
+    mom = lambda xs: (statistics.mean(xs), statistics.stdev(xs) if len(xs) > 1 else None, len(xs))
+    return welch_moments([(mom(a), mom(b)) for a, b in groups])
+
+
+def paired_t(strata):
+    """Paired t interval of the mean pair difference: the mean over strata (tasks, equal weights) of each stratum's
+    mean difference, its variance sum(var_i / n_i) / T^2 and Welch-Satterthwaite degrees of freedom. strata: [[d1, d2,
+    ...], ...]. Returns (diff, lo, hi, se); lo/hi/se are None when a stratum has fewer than 2 pairs or there is no
+    spread. (A percentile bootstrap was used first: at 3-5 pairs its 95% interval covered the truth only 74-86% of
+    the time, review of #62.)"""
+    strata = [s for s in strata if s]
+    if not strata:
+        return None, None, None, None
+    T = len(strata)
+    d = sum(statistics.mean(s) for s in strata) / T
+    if any(len(s) < 2 for s in strata):
+        return d, None, None, None
+    parts = [(statistics.variance(s) / len(s) / (T * T), len(s)) for s in strata]
+    v = sum(p for p, _ in parts)
+    if v <= 1e-20:   # no spread (up to float noise: 0.2 - 0.1 is not exactly 0.1)
+        return d, None, None, None
+    df = v * v / sum(p * p / (n - 1) for p, n in parts)
+    h = t975(df) * math.sqrt(v)
+    return d, d - h, d + h, math.sqrt(v)
+
+
+def _ranks(xs):
+    order = sorted(range(len(xs)), key=lambda i: xs[i])
+    r, i = [0.0] * len(xs), 0
+    while i < len(order):
+        j = i
+        while j + 1 < len(order) and xs[order[j + 1]] == xs[order[i]]:
+            j += 1
+        for k in range(i, j + 1):
+            r[order[k]] = (i + j) / 2 + 1
+        i = j + 1
+    return r
+
+
+def wilcoxon_p(diffs):
+    """Two-sided exact Wilcoxon signed-rank p-value: zero differences dropped, ties get average ranks, and the null
+    distribution of the positive rank sum over all 2^n sign flips is counted exactly (a subset-sum count on doubled
+    ranks, so ties stay exact). None without a nonzero difference. With n pairs the smallest possible p is 2 / 2^n:
+    0.25 for 3 pairs, 0.0625 for 5, 0.03125 for 6."""
+    d = [x for x in diffs if x != 0]
+    if not d:
+        return None
+    r2 = [int(round(2 * rk)) for rk in _ranks([abs(x) for x in d])]
+    total = sum(r2)
+    obs = abs(2 * sum(v for v, x in zip(r2, d) if x > 0) - total)
+    dist = {0: 1}
+    for v in r2:
+        nxt = dict(dist)
+        for s, c in dist.items():
+            nxt[s + v] = nxt.get(s + v, 0) + c
+        dist = nxt
+    return sum(c for s, c in dist.items() if abs(2 * s - total) >= obs) / (1 << len(d))
+
+
+def mde80(se):
+    """Smallest true difference detectable with 80% power at two-sided alpha 0.05 (normal approximation)."""
+    return Z_POWER * se if se and se > 1e-12 else None   # no observed spread: nothing to estimate from
+
+
+def _metric_value(r, m):
+    if m == "solved":
+        v = r.get("score")
+        return None if not _finite(v) else (1.0 if v >= 1 - 1e-9 else 0.0)
+    if m == "cost_usd":
+        v = r.get("cost_usd")
+        return v if valid_cost(v) else None
+    v = r.get("tokens_total") or r.get("tokens") if m == "tokens" else r.get(m)
+    return v if _finite(v) else None
+
+
+def _arm_order(label, base):
+    return ({"without": 0, BUDGET_ARM: 1, "with": 2}.get(base, 3), label != base, label)
+
+
+def _scored(rows):
+    return [r for r in rows if r.get("score") is not None and r.get("has_result")]
+
+
+def arm_stats(rows):
+    """Per (model, task, arm label) and metric: n, mean, sd and the 95% interval (Student t; Wilson for `solved`)."""
+    groups = {}
+    for r in _scored(rows):
+        groups.setdefault((r.get("model") or "unknown", r["task"], r["arm"]), []).append(r)
+    out = []
+    for (model, task, arm), rs in sorted(groups.items()):
+        ms = {}
+        for key, _, binary, *_ in STAT_METRICS:
+            xs = [v for v in (_metric_value(r, key) for r in rs) if v is not None]
+            if binary:
+                mean, lo, hi = wilson(int(sum(xs)), len(xs))
+                method = "wilson"
+            else:
+                mean, lo, hi = t_interval(xs)
+                method = "t"
+                bmin, bmax = _BOUNDS.get(key, (None, None))
+                if lo is not None:
+                    lo, hi = max(lo, bmin), hi if bmax is None else min(hi, bmax)
+            ms[key] = {"n": len(xs), "mean": mean, "lo": lo, "hi": hi, "method": method,
+                       "sd": statistics.stdev(xs) if len(xs) > 1 else None}
+        out.append({"model": model, "task": task, "arm": arm, "arm_base": run_arm_base(rs[0]), "n": len(rs),
+                    "metrics": ms})
+    return out
+
+
+def _compare(a_by_task, b_by_task, key, binary):
+    """One metric, arms A and B over one or more tasks. a_by_task: {task: [rows]}. Paired when every task has the same
+    number of scored runs in both arms (2 or more): pairs are (task, repeat index), matched in index order."""
+    tasks = sorted(set(a_by_task) & set(b_by_task))
+    paired = all(len(a_by_task[t]) == len(b_by_task[t]) >= 2 for t in tasks)
+    res = {"kind": "paired" if paired else "unpaired", "tasks": len(tasks)}
+    if paired:
+        strata = []
+        for t in tasks:
+            ka = sorted(a_by_task[t], key=lambda r: (r.get("n") or 0, r.get("run") or ""))
+            kb = sorted(b_by_task[t], key=lambda r: (r.get("n") or 0, r.get("run") or ""))
+            ds = [vb - va for va, vb in ((_metric_value(x, key), _metric_value(y, key)) for x, y in zip(ka, kb))
+                  if va is not None and vb is not None]
+            if ds:
+                strata.append(ds)
+        d, lo, hi, se = paired_t(strata)
+        flat = [x for s in strata for x in s]
+        # tasks: the ones that gave pairs for this metric (a metric judged in some tasks only drops the others)
+        res.update(method="paired t", tasks=len(strata), n_pairs=len(flat), diff=d, lo=lo, hi=hi, se=se,
+                   p=wilcoxon_p(flat) if flat else None)
+        return res
+    vals = [([v for v in (_metric_value(r, key) for r in a_by_task[t]) if v is not None],
+             [v for v in (_metric_value(r, key) for r in b_by_task[t]) if v is not None]) for t in tasks]
+    res.update(n_a=sum(len(a) for a, _ in vals), n_b=sum(len(b) for _, b in vals), p=None)
+    if binary and len(vals) == 1:   # one task: Newcombe's interval for the difference of two proportions
+        (a, b), = vals
+        d, lo, hi = newcombe(int(sum(a)), len(a), int(sum(b)), len(b))
+        se = (math.sqrt(statistics.mean(a) * (1 - statistics.mean(a)) / len(a) +
+                        statistics.mean(b) * (1 - statistics.mean(b)) / len(b)) if a and b else None)
+        res.update(method="newcombe", diff=d, lo=lo, hi=hi, se=se or None)
+    else:   # over tasks, also for solved (0/1 values): stratified, so the task mix cannot pose as an arm effect
+        d, lo, hi, se = welch(vals)
+        res.update(method="welch", diff=d, lo=lo, hi=hi, se=se)
+    return res
+
+
+def _verdict(c, floor, aa):
+    lo, hi, p = c.get("lo"), c.get("hi"), c.get("p")
+    c["excludes_0"] = None if lo is None else (lo > 0 or hi < 0)
+    c["noise_floor"] = floor
+    c["beyond_noise"] = None if floor is None or lo is None else (lo > floor or hi < -floor)
+    c["mde80"] = mde80(c.get("se"))
+    if c.get("diff") is not None and c["mde80"] and c["diff"]:
+        c["n_needed"] = int(math.ceil((Z_POWER * c["se"] / abs(c["diff"])) ** 2 *
+                                      (c.get("n_pairs") or min(c.get("n_a") or 1, c.get("n_b") or 1))))
+    else:
+        c["n_needed"] = None
+    if aa and lo is None:
+        c["verdict"] = "A/A: no interval (fewer than 2 runs per arm, or no spread at all)"
+    elif aa:
+        c["verdict"] = ("A/A arms differ: the setup itself drifts or is noisy" if c["excludes_0"]
+                        else "A/A: no difference (as expected); its gap is the noise floor")
+    elif lo is None:
+        c["verdict"] = "no interval (fewer than 2 runs per arm, or no spread at all)"
+    elif not c["excludes_0"]:
+        c["verdict"] = "not distinguishable: the interval includes 0"
+    elif c["kind"] == "paired" and (p is None or p >= 0.05):
+        c["verdict"] = "not distinguishable: Wilcoxon p=%s >= 0.05" % ("-" if p is None else "%.3g" % p)
+    elif c["beyond_noise"] is False:
+        c["verdict"] = "not distinguishable: within the A/A noise floor"
+    else:
+        c["verdict"] = "distinguishable" + ("" if floor is not None else " (no A/A arm: noise floor unknown)")
+    return c
+
+
+def compare_arms(rows):
+    """Every comparison B - A per model, per task and over all tasks. An arm whose kind already has its primary arm
+    (with2 next to with) is compared with that arm only: an A/A comparison, whose gap |B - A| is the noise floor of
+    the same model and task (the largest gap when there are several). Other arms are compared pairwise in the order
+    without < without-budget < with."""
+    by = {}
+    for r in _scored(rows):
+        by.setdefault(r.get("model") or "unknown", {}).setdefault(r["arm"], {}).setdefault(r["task"], []).append(r)
+    out = []
+    for model in sorted(by):
+        arms = by[model]
+        base = {a: run_arm_base(next(iter(arms[a].values()))[0]) for a in arms}
+        labels = sorted(arms, key=lambda a: _arm_order(a, base[a]))
+        replica = {a for a in labels if base[a] and a != base[a] and base[a] in arms}
+        pairs = [(base[a], a, True) for a in labels if a in replica]
+        main = [a for a in labels if a not in replica]
+        pairs += [(x, y, base[x] is not None and base[x] == base[y]) for i, x in enumerate(main) for y in main[i + 1:]]
+        tasks = sorted({t for a in arms for t in arms[a]})
+        for scope in tasks + [ALL_TASKS]:
+            comps = []
+            for a, b, aa in pairs:
+                ta = arms[a] if scope == ALL_TASKS else {scope: arms[a][scope]} if scope in arms[a] else {}
+                tb = arms[b] if scope == ALL_TASKS else {scope: arms[b][scope]} if scope in arms[b] else {}
+                common = set(ta) & set(tb)
+                if not common or (scope == ALL_TASKS and len(common) < 2):
+                    continue
+                comps.append({"model": model, "task": scope, "a": a, "b": b, "aa": aa,
+                              "metrics": {k: _compare({t: ta[t] for t in common}, {t: tb[t] for t in common}, k, bi)
+                                          for k, _, bi, *_ in STAT_METRICS}})
+            for c in comps:
+                for k in c["metrics"]:
+                    gaps = [abs(x["metrics"][k]["diff"]) for x in comps if x["aa"] and x["metrics"][k]["diff"] is not None]
+                    _verdict(c["metrics"][k], None if c["aa"] or not gaps else max(gaps), c["aa"])
+            out += comps
+    return out
+
+
+def stats_report(rows):
+    return {"arms": arm_stats(rows), "comparisons": compare_arms(rows)}
+
+
+def _fmt(fmtstr, x, scale):
+    return "-" if x is None else fmtstr % (x * scale)
+
+
+def _interval(fmtstr, lo, hi, scale):
+    return "[no interval]" if lo is None else "[%s, %s]" % (fmtstr % (lo * scale), fmtstr % (hi * scale))
+
+
+def format_diff(m, fd, unit, scale):
+    """'+12.0 pts [+4.0, +20.0]': a difference is always shown with its interval (or says it has none)."""
+    if m.get("diff") is None:
+        return "-"
+    return "%s%s %s" % (fd % (m["diff"] * scale), unit, _interval(fd, m.get("lo"), m.get("hi"), scale))
+
+
+def format_stats(st):
+    """The text statistics section: per arm mean [95% interval], then every comparison B - A with its interval,
+    p-value (paired), whether it excludes 0 and the A/A noise floor, the smallest difference detectable at 80% power,
+    and a verdict per metric."""
+    lines = ["Statistics: mean [95% interval]; differences are B - A [95% interval]. See docs/arena-report.md."]
+    arms = {}
+    for a in st["arms"]:
+        arms.setdefault((a["model"], a["task"]), []).append(a)
+    comps = {}
+    for c in st["comparisons"]:
+        comps.setdefault((c["model"], c["task"]), []).append(c)
+    keys = sorted(set(arms) | set(comps), key=lambda k: (k[0], k[1] == ALL_TASKS, k[1]))
+    for key in keys:
+        lines += ["", "== %s / %s ==" % key]
+        al = sorted(arms.get(key, []), key=lambda a: _arm_order(a["arm"], a["arm_base"]))
+        if al:
+            rows = [["metric"] + ["%s (n=%d)" % (a["arm"], a["n"]) for a in al]]
+            for k, label, binary, fv, _, _, sc in STAT_METRICS:
+                cells = [label]
+                for a in al:
+                    m = a["metrics"][k]
+                    cells.append("-" if m["mean"] is None else "%s %s" % (fv % (m["mean"] * sc),
+                                                                         _interval(fv, m["lo"], m["hi"], sc)))
+                rows.append(cells)
+            lines += _columns(rows)
+        for c in comps.get(key, []):
+            any_m = c["metrics"]["score"]
+            how = ("paired by repeat index, %d pairs" % any_m["n_pairs"] if any_m["kind"] == "paired"
+                   else "unpaired, n=%d / %d" % (any_m["n_a"], any_m["n_b"]))
+            if key[1] == ALL_TASKS:
+                how += ", %d tasks" % any_m["tasks"]
+            lines += ["", "%s - %s%s (%s)" % (c["b"], c["a"], "  [A/A: noise floor]" if c["aa"] else "", how)]
+            rows = [["metric", "difference [95% interval]", "p", "excl. 0", "A/A floor", "80% power: detectable",
+                     "verdict"]]
+            for k, label, binary, _, fd, unit, sc in STAT_METRICS:
+                m = c["metrics"][k]
+                if m.get("diff") is None:
+                    continue
+                fl, fa = m.get("noise_floor"), fd.replace("+", "")
+                rows.append([label, format_diff(m, fd, unit, sc), "-" if m.get("p") is None else "%.3g" % m["p"],
+                             "-" if m["excludes_0"] is None else "yes" if m["excludes_0"] else "no",
+                             "-" if fl is None else "%s%s: %s" % (fa % (fl * sc), unit,
+                                                                 "beyond" if m["beyond_noise"] else "within"),
+                             "-" if m["mde80"] is None else "|d| >= %s%s" % (fa % (m["mde80"] * sc), unit),
+                             m["verdict"] + ("" if not m.get("n_needed") or m["excludes_0"] or c["aa"]
+                                             else "; ~%d per arm to detect this gap" % m["n_needed"])])
+            lines += _columns(rows)
+    if not keys:
+        lines.append("(no scored runs)")
+    return "\n".join(lines)
+
+
+def _columns(rows):
+    w = [max(len(r[i]) for r in rows) for i in range(len(rows[0]))]
+    return ["  " + "  ".join(c.ljust(w[i]) for i, c in enumerate(r)).rstrip() for r in rows]
 
 
 def _eff(s):
@@ -1421,19 +1966,28 @@ _MD = {
            "unit": "of hidden tests passed", "pp": "pts", "few": "fewer than %d runs: not conclusive",
            "model": "Model", "solve": "Time to solve, s (without / with)",
            "tokens": "Tokens per run (without / with)",
-           "qual": "Quality (without / with)", "eff": "Effectiveness ×"},
+           "qual": "Quality (without / with)", "eff": "Effectiveness ×", "noci": "no interval: n<2",
+           "ci": "Difference: with minus without, with its 95% interval in brackets (paired by repeat when both arms "
+                 "ran the task equally often, else Welch). An interval that includes 0 shows no detectable "
+                 "difference. Details, p-values and the A/A noise floor: `arena.py report --stats`."},
     "de": {"task": "Aufgabe", "runs": "Läufe (ohne / mit)", "without": "Ohne Plugin", "with": "Mit Autopilot",
            "delta": "Unterschied", "cost": "$ pro Lauf (ohne / mit)", "all": "**Mittel über alle Aufgaben**",
            "unit": "der verdeckten Tests bestanden", "pp": "Pkt.", "few": "weniger als %d Läufe: nicht aussagekräftig",
            "model": "Modell", "solve": "Zeit bis gelöst, s (ohne / mit)",
            "tokens": "Tokens pro Lauf (ohne / mit)",
-           "qual": "Qualität (ohne / mit)", "eff": "Wirksamkeit ×"},
+           "qual": "Qualität (ohne / mit)", "eff": "Wirksamkeit ×", "noci": "kein Intervall: n<2",
+           "ci": "Unterschied: mit minus ohne, in Klammern sein 95-%-Intervall (gepaart nach Wiederholung, wenn beide "
+                 "Arme die Aufgabe gleich oft liefen, sonst Welch). Enthält das Intervall die 0, ist kein Unterschied "
+                 "nachweisbar. Details, p-Werte und das A/A-Rauschniveau: `arena.py report --stats`."},
     "ru": {"task": "Задача", "runs": "Прогонов (без / с)", "without": "Без плагина", "with": "С autopilot",
            "delta": "Разница", "cost": "$ за прогон (без / с)", "all": "**Среднее по задачам**",
            "unit": "скрытых тестов пройдено", "pp": "п.п.", "few": "меньше %d прогонов: вывод ненадёжен",
            "model": "Модель", "solve": "Время до решения, с (без / с)",
            "tokens": "Токенов за прогон (без / с)",
-           "qual": "Качество (без / с)", "eff": "Эффективность ×"},
+           "qual": "Качество (без / с)", "eff": "Эффективность ×", "noci": "нет интервала: n<2",
+           "ci": "Разница: «с» минус «без», в скобках её 95-процентный интервал (парный по номеру повтора, если обе "
+                 "ветви прошли задачу одинаковое число раз, иначе Уэлч). Если интервал включает 0, разница не "
+                 "обнаружена. Подробности, p-значения и шумовой порог A/A: `arena.py report --stats`."},
 }
 
 
@@ -1441,10 +1995,27 @@ def _pct(x):
     return "-" if x is None else "%.0f%%" % (100 * x)
 
 
-def format_markdown(summary, lang="en"):
+def _md_diff(c, a, b, t):
+    """'+30 pts [+15, +45]' from a comparison c (compare_arms, paired when possible), else Welch from the two summaries'
+    mean, sd and n; a difference is never printed without its interval."""
+    if c is None:
+        mom = lambda s: (s["mean_score"], s.get("stdev_score"), s["n"])
+        d, lo, hi, _ = welch_moments([(mom(x), mom(y)) for x, y in zip(a, b)])
+    else:
+        d, lo, hi = c["diff"], c["lo"], c["hi"]
+    if d is None:
+        return "-"
+    ci = "[%s]" % t["noci"] if lo is None else "[%+.0f, %+.0f]" % (100 * lo, 100 * hi)
+    return "%+.0f %s %s" % (100 * d, t["pp"], ci)
+
+
+def format_markdown(summary, lang="en", comparisons=None):
     """README-ready comparison table: one block per model, one row per task, plus the average over tasks.
-    Scores are the share of hidden acceptance tests passed (mean ± stdev over runs)."""
+    Scores are the share of hidden acceptance tests passed (mean ± stdev over runs); the difference carries its 95%
+    interval, from comparisons (compare_arms) when given, else from the summaries (Welch)."""
     t = _MD.get(lang, _MD["en"])
+    cmp = {(c["model"], c["task"]): c["metrics"]["score"] for c in comparisons or []
+           if (c["a"], c["b"]) == ("without", "with")}
     by = {}
     for s in summary:
         by.setdefault(s["model"], {}).setdefault(s["task"], {})[s["arm"]] = s
@@ -1457,6 +2028,7 @@ def format_markdown(summary, lang="en"):
             t["qual"], t["eff"]))
         out.append("|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|")
         means = {"without": [], "with": []}
+        both = []
         few = False
         for task in sorted(by[model]):
             a, b = by[model][task].get("without"), by[model][task].get("with")
@@ -1464,8 +2036,9 @@ def format_markdown(summary, lang="en"):
                 _pct(s["mean_score"]), _pct(s["stdev_score"] or 0.0).rstrip("%") + " " + t["pp"])
             d = "-"
             if a and b and a["mean_score"] is not None and b["mean_score"] is not None:
-                d = "%+.0f %s" % (100 * (b["mean_score"] - a["mean_score"]), t["pp"])
+                d = _md_diff(cmp.get((model, task)) if comparisons is not None else None, [a], [b], t)
                 means["without"].append(a["mean_score"]); means["with"].append(b["mean_score"])
+                both.append((task, a, b))
             few = few or any(x and not x["enough_runs"] for x in (a, b))
             pair = lambda k, fmt: "%s / %s" % tuple("-" if not x or x.get(k) is None else fmt % x[k] for x in (a, b))
             out.append("| %s | %s | %s | %s | %s / %s | %s | %s | %s | %s | %s |" % (
@@ -1474,7 +2047,13 @@ def format_markdown(summary, lang="en"):
                 pair("mean_quality", "%.2f"), (_eff_rel(b, a) or "-") if a and b else "-"))
         if means["without"]:
             mw, mb = _mean(means["without"]), _mean(means["with"])
-            out.append("| %s | %s | %s | %s | | | | | | |" % (t["all"], _pct(mw), _pct(mb), "%+.0f %s" % (100 * (mb - mw), t["pp"])))
+            scope = ALL_TASKS if len(both) > 1 else both[0][0]
+            avg = _md_diff(cmp.get((model, scope)) if comparisons is not None else None,
+                           [x for _, x, _ in both], [y for _, _, y in both], t)
+            out.append("| %s | %s | %s | %s | | | | | | |" % (t["all"], _pct(mw), _pct(mb), avg))
+        if means["without"]:
+            out.append("")
+            out.append("_%s_" % t["ci"])
         if few:
             out.append("")
             out.append("_%s_" % (t["few"] % MIN_N))
@@ -1487,7 +2066,10 @@ def main(argv=None):
     sub = ap.add_subparsers(dest="cmd", required=True)
     sub.add_parser("list")
     p = sub.add_parser("prepare")
-    p.add_argument("task"); p.add_argument("--arm", required=True, choices=ARMS)
+    p.add_argument("task")
+    p.add_argument("--arm", required=True, help="with, without, without-budget, or one of them followed by a number "
+                                                "or -suffix (with2: a second arm of the same configuration, A/A)")
+    p.add_argument("--arm-label", help="name this arm freely (its kind is --arm): a second arm for an A/A comparison")
     p.add_argument("--repeat", type=int, default=1); p.add_argument("--root")
     p = sub.add_parser("run")
     p.add_argument("run_dir", nargs="+"); p.add_argument("--model"); p.add_argument("--max-turns", type=int)
@@ -1511,6 +2093,13 @@ def main(argv=None):
                         "<config>/autopilot-usage); writes ARENA-STOP in the run root so no other run goes on")
     p.add_argument("--allow-inherited-instructions", action="store_true",
                    help="run although a folder above the workspace has a CLAUDE.md (recorded in result.json)")
+    p.add_argument("--budget-loop", action="store_true",
+                   help="allow paid without-budget runs: plain claude resumed until it has spent the median with "
+                        "run's cost (UNTESTED with the real model)")
+    p.add_argument("--match-budget-usd", type=float,
+                   help="the without-budget arm's budget (default: median cost of this root's with runs of the task)")
+    p.add_argument("--max-rounds", type=int, default=DEFAULT_MAX_ROUNDS,
+                   help="the without-budget arm's most claude sessions per run (default %(default)s)")
     p.add_argument("--dry-run", action="store_true", help="print the command only (the default without --i-accept-cost)")
     p.add_argument("--i-accept-cost", action="store_true")
     p = sub.add_parser("score"); p.add_argument("run_dir")
@@ -1526,13 +2115,15 @@ def main(argv=None):
     p.add_argument("--markdown", choices=sorted(_MD), help="print a README-ready comparison table in this language")
     p.add_argument("--long", action="store_true",
                    help="one row per run: stop reason, first 'done', score over time (long-horizon tasks)")
+    p.add_argument("--stats", action="store_true",
+                   help="only the statistics: intervals, paired comparisons, A/A noise floor, power (--json: as JSON)")
     a = ap.parse_args(argv)
     try:
         if a.cmd == "list":
             for t in list_tasks():
                 print("%s  %s" % (t, load_meta(t)["title"]))
         elif a.cmd == "prepare":
-            for r in prepare(a.task, a.arm, a.root, a.repeat):
+            for r in prepare(a.task, a.arm, a.root, a.repeat, a.arm_label):
                 print(r)
         elif a.cmd == "run":
             for rd in a.run_dir:  # one failure (cap, unknown cost) stops the whole batch
@@ -1540,7 +2131,8 @@ def main(argv=None):
                           total_cap_usd=a.total_cap_usd, use_real_config=a.use_real_config,
                           hard_max_usd=a.hard_max_usd, minutes=a.minutes, conf=a.conf,
                           snapshot_minutes=a.snapshot_minutes, stop_week_pct=a.stop_week_pct,
-                          allow_inherited=a.allow_inherited_instructions)
+                          allow_inherited=a.allow_inherited_instructions, budget_loop=a.budget_loop,
+                          match_budget_usd=a.match_budget_usd, max_rounds=a.max_rounds)
                 if rec:
                     print(json.dumps(rec))
         elif a.cmd == "judge":
@@ -1556,10 +2148,17 @@ def main(argv=None):
             rows = collect(a.root or default_root())
             if a.long:
                 print(json.dumps(long_rows(rows), indent=2) if a.json else format_long(long_rows(rows)))
+            elif a.stats:
+                st = stats_report(rows)
+                print(json.dumps(st, indent=2) if a.json else format_stats(st))
             else:
                 s = summarize(rows)
-                print(json.dumps(s, indent=2) if a.json else format_markdown(s, a.markdown) if a.markdown
-                      else format_table(s))
+                if a.json:
+                    print(json.dumps(s, indent=2))
+                elif a.markdown:
+                    print(format_markdown(s, a.markdown, compare_arms(rows)))
+                else:
+                    print(format_table(s) + "\n\n" + format_stats(stats_report(rows)))
     except ArenaError as e:
         print("arena: %s" % e, file=sys.stderr)
         return 1

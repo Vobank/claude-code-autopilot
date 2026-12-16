@@ -111,6 +111,14 @@ digits() {   # digits <s> -> R: decimal digits of s, leading zeros dropped (no o
   R="${1//[!0-9]/}"; R="${R:0:12}"
   if [ -n "$R" ]; then R="${R#"${R%%[!0]*}"}"; R="${R:-0}"; fi
 }
+cents() {   # cents <dollars> -> R: whole cents ("12.345" -> 1234, "7,5" -> 750, "3" -> 300); "" when it does not parse
+  local v="${1//[[:space:]]/}" w f; v="${v//,/.}"; v="${v#\$}"; R=""
+  case "$v" in ''|*[!0-9.]*|*.*.*|.) return 0 ;; esac
+  w="${v%%.*}"; f=""; case "$v" in *.*) f="${v#*.}" ;; esac
+  f="${f}00"; f="${f:0:2}"; digits "${w:-0}"; w="${R:-0}"; [ "${#w}" -le 9 ] || { R=""; return 0; }
+  R=$(( w * 100 + 10#$f ))
+}
+usd() { printf -v R '%d.%02d' $(( $1 / 100 )) $(( $1 % 100 )); }   # usd <cents> -> R: "12.34"
 
 cfgdir="${CLAUDE_CONFIG_DIR:-$HOME/.claude}"
 # confcat: the effective autopilot.conf, one setting per line: autopilot.conf itself (a link is followed, as before),
@@ -616,7 +624,7 @@ settle() {
 }
 # --- end settle ---
 # Every switch-off by the hook settles the run file first (as the stop flow does), while the flag still exists.
-off() { settle "$d"; rm -f "$flag" "$stamp" "$idlef" "$progf" "$pausef" "$pacef" "$unl" "$stopf" "$offnote" "$pauseu" "$bgf"; }
+off() { settle "$d"; rm -f "$flag" "$stamp" "$idlef" "$progf" "$pausef" "$pacef" "$unl" "$stopf" "$offnote" "$pauseu" "$bgf" "$d/.spendbase" "$d/.spendrate"; }
 offblock() {   # switch autopilot off, remember the reason until it is known to have arrived, block with it
   # Phone messages still waiting would be deleted at the next stop (autopilot is off): hand over all that fit
   # a generous budget now, and say plainly how many were not delivered.
@@ -787,7 +795,7 @@ fi
 logref="the autopilot log ($log)"
 
 # Settings: <config>/autopilot.conf, key=value lines; '#' starts a comment; the first occurrence of a key wins.
-five_hour_limit=70; weekly_limit=70; weekly_free_days=7; idle_limit=3; isolation=branch; flight_recorder=1; daily_budget=0; five_hour_action=off; pace=on; start_record=on; seen=" "; sched=""
+five_hour_limit=70; weekly_limit=70; weekly_free_days=7; idle_limit=3; isolation=branch; flight_recorder=1; daily_budget=0; five_hour_action=off; pace=on; spend_limit_usd=0; spend_per_hour_usd=0; start_record=on; seen=" "; sched=""
 conf="$cfgdir/autopilot.conf"
 if [ -f "$conf" ] || [ -f "$cfgdir/vobank.conf" ]; then
   while IFS= read -r ln || [ -n "$ln" ]; do
@@ -809,6 +817,7 @@ if [ -f "$conf" ] || [ -f "$cfgdir/vobank.conf" ]; then
       isolation)        case "${raw//[[:space:]]/}" in [Ww][Oo][Rr][Kk][Tt][Rr][Ee][Ee]) isolation=worktree ;; esac ;;   # else branch
       pace)             case "${raw//[[:space:]]/}" in [Oo][Ff][Ff]|0) pace=off ;; esac ;;   # else on (ADR 0006: any other value counts as on)
       start_record)     case "${raw//[[:space:]]/}" in [Oo][Ff][Ff]|0) start_record=off ;; esac ;;   # else on (#85)
+      spend_limit_usd|spend_per_hour_usd) cents "$raw"; [ -n "$R" ] && printf -v "$k" '%s' "$R" ;;   # dollars -> cents (#87)
       *) continue ;;
     esac
     seen="$seen$k "
@@ -1284,6 +1293,59 @@ if [ -n "$deadline" ] && [ "$now" -ge "$deadline" ]; then
   offblock "The autopilot deadline has passed and autopilot is now OFF. Finish the current step, update $logref and follow references/stopping.md of the autopilot skill from step 2 (log, lessons, review packet, delivery) and give the user its summary, in their language."
 fi
 
+# Spend cap (#87, opt-in: both keys 0 = off, the default). A session that pays per token (an API key, a cloud provider)
+# gets no subscription-limit data, so only the deadline and the spin rule bounded a run that kept retrying a failing
+# step (a TabNews report: six hours of retries). The status line saves the session's cost (cost.total_cost_usd) in
+# <config>/autopilot-spend/<session id> (cost=, at=) while a key is set. spend_limit_usd=N: the run's spend in this
+# session (now minus the cost at its start: .spendbase, written by the start script, else at the run's first stop
+# here) at or over N switches autopilot off. spend_per_hour_usd=N: over each window of at least 15 minutes
+# (.spendrate), a rate above N an hour gives one warning, and a second such window in a row switches it off (a heavy but
+# healthy phase is warned first). Data older than 15 minutes, or none (a headless session runs no status line), is
+# not enforced: a note says so. For a subscription session the cost is Claude Code's estimate.
+spendnote=""
+if [ "$spend_limit_usd" -gt 0 ] || [ "$spend_per_hour_usd" -gt 0 ]; then
+  spf="$cfgdir/autopilot-spend/$sid"; spc=""; spat=""; ln=""; i=0
+  if [ -n "$sid" ] && [ -f "$spf" ] && [ ! -L "$spf" ]; then
+    while [ "$i" -lt 8 ] && { IFS= read -r -n 64 ln || [ -n "$ln" ]; }; do
+      i=$((i + 1)); ln="${ln%"$cr"}"
+      case "$ln" in cost=*) cents "${ln#cost=}"; spc="$R" ;; at=*) digits "${ln#at=}"; spat="$R" ;; esac
+    done < "$spf"
+  fi
+  if [ -z "$spc" ] || [ -z "$spat" ] || [ $((now - spat)) -gt 900 ] || [ $((spat - now)) -gt 300 ]; then
+    spendnote=" Note: a spend cap is set in autopilot.conf, but there is no fresh spend data for this session (the autopilot status line saves it while it is visible; a headless session has none), so the cap is not enforced; if this persists, mention it under 'Waiting for you'."
+  else
+    spk="${nonce:--}"; sb=""; sbs=""; sbk=""
+    if [ -f "$d/.spendbase" ] && [ ! -L "$d/.spendbase" ]; then IFS=' ' read -r -n 128 sbs sbk sb < "$d/.spendbase" 2>/dev/null; fi
+    digits "$sb"; sb="$R"
+    if [ "$sbs" != "$sid" ] || [ "$sbk" != "$spk" ] || [ -z "$sb" ] || [ "$sb" -gt "$spc" ]; then   # a new run, session or cost counter
+      sb="$spc"; { rm -f "$d/.spendbase"; printf '%s %s %s\n' "$sid" "$spk" "$sb" > "$d/.spendbase"; } 2>/dev/null
+    fi
+    spent=$((spc - sb))
+    if [ "$spend_limit_usd" -gt 0 ] && [ "$spent" -ge "$spend_limit_usd" ]; then
+      usd "$spent"; a="$R"; usd "$spend_limit_usd"
+      offblock "The spend limit is reached: this run has spent \$$a in this session (spend_limit_usd=$R), and autopilot is now OFF. Start nothing new: bring the current change to a working state or revert it, commit, note in $logref where you stopped (and what kept failing, if something did), and follow references/stopping.md of the autopilot skill from step 2 (log, lessons, review packet, delivery) and give the user its summary, in their language. Tell them how much was spent and that they can raise spend_limit_usd and say 'enable autopilot' again."
+    fi
+    if [ "$spend_per_hour_usd" -gt 0 ]; then
+      srs=""; srt=""; src=""; srw=0
+      if [ -f "$d/.spendrate" ] && [ ! -L "$d/.spendrate" ]; then IFS=' ' read -r -n 128 srs srt src srw < "$d/.spendrate" 2>/dev/null; fi
+      digits "$srt"; srt="$R"; digits "$src"; src="$R"; digits "$srw"; srw="${R:-0}"
+      if [ "$srs" != "$sid" ] || [ -z "$srt" ] || [ -z "$src" ] || [ "$srt" -gt "$now" ] || [ "$src" -gt "$spc" ]; then
+        { rm -f "$d/.spendrate"; printf '%s %s %s 0\n' "$sid" "$now" "$spc" > "$d/.spendrate"; } 2>/dev/null
+      elif [ $((now - srt)) -ge 900 ]; then
+        rate=$(( (spc - src) * 3600 / (now - srt) ))   # cents an hour over this window
+        if [ "$rate" -gt "$spend_per_hour_usd" ]; then
+          usd "$rate"; a="$R"; usd "$spend_per_hour_usd"
+          if [ "$srw" = 1 ]; then
+            offblock "The spend rate stayed above the limit: \$$a an hour over the last $(( (now - srt) / 60 )) minutes after a warning (spend_per_hour_usd=$R), and autopilot is now OFF. Start nothing new: bring the current change to a working state or revert it, commit, note in $logref where you stopped and what was spending so fast (a step retried over and over?), and follow references/stopping.md of the autopilot skill from step 2 (log, lessons, review packet, delivery) and give the user its summary, in their language."
+          fi
+          srw=1; spendnote=" Warning: this session is spending \$$a an hour (spend_per_hour_usd=$R). If a step keeps failing, stop retrying it: park it under Stuck in $logref and move on. If the next 15 minutes run as fast, autopilot switches off."
+        else srw=0; fi
+        { rm -f "$d/.spendrate"; printf '%s %s %s %s\n' "$sid" "$now" "$spc" "$srw" > "$d/.spendrate"; } 2>/dev/null
+      fi
+    fi
+  fi
+fi
+
 # five_hour_action=pause: .paused = "<five_reset> <threshold at pause time>", valid while now < that reset (pvr > 0; pvl = the
 # threshold). A one-field (legacy) or malformed marker is not valid: normal evaluation. A linked marker is never the hook's own.
 pvr=0; pvl=0
@@ -1375,6 +1437,7 @@ else
   limnote=" Note: there is no subscription-limit data ($u is missing; the autopilot status line or panel writes it), so the limit thresholds are not enforced; if this persists, mention it under 'Waiting for you'."
 fi
 [ "$lim5" -gt 0 ] || [ "$limw" -gt 0 ] || [ "$dbud" -gt 0 ] || [ -n "$wson" ] || limnote=""   # all rules disabled: nothing to warn about (the daily budget needs fresh data too)
+limnote="$limnote$spendnote"   # the spend cap's note or warning (#87) rides with the limit notes
 
 # Pacing (docs/adr/0006-pace-usage-over-windows.md): spread the usage over the 5-hour window and the week, so that no
 # window reaches its cap long before its reset. Every threshold and the .paused hold above run first and win; pacing never
@@ -1909,7 +1972,7 @@ if [ -n "$fp$wp" ]; then
   fi
 fi
 
-lang=""; sched=""   # one read of the conf serves both: lang= (first line wins) and the schedule= lines
+lang=""; sched=""; spon=""   # one read of the conf serves all: lang= (first line wins), the schedule= lines, a spend cap
 if [ -f "$cfgdir/autopilot.conf" ] || [ -f "$cfgdir/vobank.conf" ]; then
   langset=0
   while IFS= read -r ln || [ -n "$ln" ]; do
@@ -1919,8 +1982,29 @@ if [ -f "$cfgdir/autopilot.conf" ] || [ -f "$cfgdir/vobank.conf" ]; then
     case "$k" in
       lang)     if [ "$langset" = 0 ]; then langset=1; lang="${v//[[:space:]]/}"; fi ;;
       schedule) v="${v//$cr/}"; v="${v#"${v%%[![:space:]]*}"}"; if [ -n "$v" ]; then sched="$sched$v$nl"; fi ;;
+      spend_limit_usd|spend_per_hour_usd) case "${v//[[:space:]]/}" in *[1-9]*) spon=1 ;; esac ;;
     esac
   done < <(confcat)
+fi
+# The session's cost for the Stop hook's spend cap (#87): only while spend_limit_usd or spend_per_hour_usd is set, from
+# cost.total_cost_usd, in <config>/autopilot-spend/<session id> (cost=, at=), when it changes and at least once a minute.
+if [ -n "$spon" ]; then
+  str session_id; ssid="$R"; win cost; scost=""
+  re='"total_cost_usd"[[:space:]]*:[[:space:]]*([0-9]+(\.[0-9]+)?)((e|E)(-|\+)?([0-9]+))?'
+  if [[ $R =~ $re ]]; then   # JavaScript writes a tiny cost as 1e-7: a negative exponent is under a cent, a positive one is refused
+    scost="${BASH_REMATCH[1]}"; case "${BASH_REMATCH[3]}:${BASH_REMATCH[5]}" in :*) ;; *:-) scost=0 ;; *) scost="" ;; esac
+  fi
+  case "$ssid" in ''|*[!A-Za-z0-9_-]*) scost="" ;; esac
+  sdir="$cfgdir/autopilot-spend"
+  if [ -n "$scost" ] && [ ! -L "$sdir" ] && { [ -d "$sdir" ] || mkdir -p "$sdir" 2>/dev/null; }; then
+    sf="$sdir/$ssid"; snow="${EPOCHSECONDS:-}"; [ -n "$snow" ] || snow="$(date +%s)"; sold=""; sat=""
+    if [ -f "$sf" ] && [ ! -L "$sf" ]; then
+      while IFS= read -r ln || [ -n "$ln" ]; do case "$ln" in cost=*) sold="${ln#cost=}" ;; at=*) sat="${ln#at=}"; sat="${sat%%[!0-9]*}" ;; esac; done < "$sf"
+    fi
+    if [ "$sold" != "$scost" ] || [ -z "$sat" ] || [ $((snow - 10#${sat:0:12})) -ge 60 ]; then
+      [ -L "$sf" ] || { printf 'cost=%s\nat=%s\n' "$scost" "$snow" > "$sf.$$" && mv -f "$sf.$$" "$sf" || rm -f "$sf.$$"; } 2>/dev/null
+    fi
+  fi
 fi
 case "$lang" in ru|RU|Ru|rU) lang=ru ;; esac   # the panel matches case-insensitively too
 if [ "$lang" = ru ]; then l5="5ч"; lw="неделя"; else l5="5h"; lw="week"; fi

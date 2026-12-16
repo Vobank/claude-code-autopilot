@@ -16,10 +16,46 @@ So liest man die Tabelle:
 
 - **Score** ist der Anteil der versteckten Tests, die ein Lauf bestanden hat, in Prozent. Ein Timeout der Tests zählt als Fehlschlag (Score 0).
 - **±** ist die Standardabweichung über die Läufe derselben Konfiguration.
-- **Differenz** ist `with` minus `without`, in Prozentpunkten (nicht Prozent).
+- **Differenz** ist `with` minus `without`, in Prozentpunkten (nicht Prozent), dahinter in Klammern ihr
+  95-%-Intervall (siehe „Die Statistik lesen“). Enthält das Intervall die 0, wurde kein Unterschied gefunden.
 - **Kosten** sind die Modellkosten pro Lauf, wie `claude -p` sie meldet.
 - Eine Konfiguration mit weniger als 5 bewerteten Läufen ist als „nicht publizierbar“ markiert und sollte nicht zitiert werden.
 
+
+## Die Statistik lesen
+
+`python tools/arena.py report` druckt die Tabelle und danach einen Statistikteil (`report --stats` nur diesen,
+`report --stats --json` als JSON). Er deckt jedes Modell und jede Aufgabe ab, dazu alle Aufgaben zusammen:
+
+- **Je Arm:** Mittel [95-%-Intervall] und n für `score` (Anteil bestandener verdeckter Tests), `solved` (Anteil der
+  Läufe, die alle verdeckten Tests bestanden), `judge` (Qualität, gesamt / 10), `$/run`, `tokens` und `wall s`. Die
+  Intervalle sind Student-t-Intervalle, auf den Wertebereich der Kennzahl begrenzt. `solved` ist ein Anteil von
+  Läufen und nutzt das Wilson-Intervall.
+- **Je Vergleich** `B - A` (etwa `with - without`): der Unterschied mit seinem 95-%-Intervall. Ein Unterschied wird
+  nie ohne Intervall gedruckt („[no interval]“, wenn ein Arm weniger als 2 Läufe hat oder die Werte gar nicht streuen).
+  - **Gepaart**, wenn beide Arme bei jeder verglichenen Aufgabe gleich viele bewertete Läufe haben (2 oder mehr).
+    Läufe werden nach Aufgabe und Wiederholungsnummer zugeordnet. Das Intervall ist ein gepaartes t-Intervall des
+    mittleren Paarunterschieds (je Aufgabe, dann über die Aufgaben gemittelt, Welch-Satterthwaite-Freiheitsgrade).
+    Läufe mit gleicher Wiederholungsnummer haben nichts gemeinsam; die Paarung blockt nur nach Aufgabe. `p` ist der exakte zweiseitige p-Wert des Wilcoxon-Vorzeichen-Rang-Tests.
+  - **Ungepaart** sonst: ein Welch-t-Intervall, ohne `p`; für `solved` bei einer Aufgabe das Newcombe-Intervall, über
+    mehrere Aufgaben Welch auf den 0/1-Werten je Aufgabe (gepoolte Zählungen ließen den Aufgabenmix als Armeffekt erscheinen).
+  - Über alle Aufgaben ist der Unterschied das Mittel der Unterschiede je Aufgabe.
+- **excl. 0:** ob das Intervall die 0 ausschließt.
+- **A/A floor:** lief dieselbe Konfiguration zweimal (ein A/A-Arm: `prepare TASK --arm with2`, siehe
+  [`arena/README.md`](../arena/README.md)), ist der Abstand dieser beiden Arme das Rauschniveau für Modell und Aufgabe.
+  `beyond` heißt, das ganze Intervall liegt außerhalb von ± diesem Niveau; `within` heißt, der Unterschied kann
+  Rauschen des Aufbaus selbst sein. Schließt ein A/A-Vergleich die 0 aus, driftet der Aufbau: erst das beheben.
+- **80% power: detectable:** der kleinste wahre Unterschied, den dieses n bei der beobachteten Streuung mit 80 %
+  Power bei zweiseitigem alpha 0,05 fände (Normalnäherung: 2,80 x Standardfehler). Ist er größer als der Unterschied,
+  der zählt, ist der Lauf zu klein; das Urteil nennt dann auch grob, wie viele Läufe je Arm den beobachteten Abstand
+  fänden.
+- **verdict:** `distinguishable` nur, wenn das Intervall die 0 ausschließt, ein gepaarter Vergleich p < 0,05 hat und
+  das Intervall das A/A-Niveau übersteigt, falls es eines gibt. Bei 3 Paaren ist das kleinstmögliche Wilcoxon-p 0,25
+  (5 Paare: 0,0625; 6 Paare: 0,031): 3 Läufe je Arm können nie einen Unterschied zeigen, so groß er auch aussieht.
+  (Zuerst wurde ein Perzentil-Bootstrap versucht: bei 3-5 Paaren deckte sein 95-%-Intervall den wahren Wert nur in
+  74-86 % der Fälle.)
+
+Ergebnisordner von vor dieser Statistik (`run.json` ohne `arm_base`) werden genauso ausgewertet.
 
 ## Methode
 
@@ -66,6 +102,7 @@ jeder unbekannten Kostenangabe stoppt der Stapel. Maßgeblich ist immer die Abre
   vertikale Scheiben, Reviews); die Arena unterschätzt daher den Nutzen auf langen Zeithorizonten.
 - **Ein Modell.** Die Ergebnisse gelten nur für das oben genannte Modell und können bei anderen abweichen.
 - **Kleines n.** Bei 5 Läufen je Konfiguration ist die Unsicherheit groß; wenige Punkte Unterschied können Zufall sein.
+  Der Statistikteil nennt für jeden Vergleich den kleinsten Unterschied, den er finden könnte.
 - **Nur Funktionalität.** Versteckte Tests messen Verhalten, nicht Codequalität, Dokumentation oder Architektur.
 - **Kosten.** Autopilot leistet pro Aufgabe mehr Arbeit (Planung, Review, Prüfungen), ein Lauf kann also teurer sein.
   Die Tabelle zeigt die tatsächlichen Kosten pro Lauf.

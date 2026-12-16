@@ -86,6 +86,11 @@ git для точки отката, Python 3 (старт использует е
 - [Как это работает](docs/how-it-works.ru.md) · [Архитектура](docs/architecture.md) · [Режим заданий](docs/task-mode.ru.md)
 - [Безопасность](SECURITY.md) · [Изменения](CHANGELOG.md) · [Участие](CONTRIBUTING.md)
 
+## Похожие проекты
+
+- [claude-code-hooks](https://github.com/Vobank/claude-code-hooks): маленькие хуки в один файл, которые копируются в `settings.json`, среди них
+  защита от разрушительных команд и такой же Stop-хук, который не даёт Claude остановиться, пока в `TODO.md` не отмечены все пункты.
+
 ## Лицензия
 
 [MIT](LICENSE)

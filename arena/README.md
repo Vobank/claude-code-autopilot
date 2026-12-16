@@ -22,6 +22,22 @@ Do not quote a number from a configuration with fewer than n = 5 scored runs (th
    stream in `transcript.jsonl`, and `result.json` records `engaged` (the run's log has a `Run-start:` line); the
    report flags every `with` run where autopilot did not engage.
    `without`: same prompt, no plugin. Disable any user-level autopilot install for the `without` arm.
+   **More arms.** An arm is a label: `with`, `without`, `without-budget`, or one of them followed by a number or a
+   `-suffix` (`with2`, `without-aa`); `--arm with --arm-label NAME` names one freely. `run.json` keeps the label
+   (`arm`) and the kind (`arm_base`); folders from before labels (no `arm_base`) read the kind from the label.
+   - **A/A arm** (`--arm with2`): the same configuration a second time. The report compares it only with its first
+     arm, and that gap is the noise floor every other difference of the model and task must clear. Start small: it
+     doubles the paid runs of that arm.
+   - **Equal-budget baseline** (`--arm without-budget`, UNTESTED with the real model): does the plugin beat giving
+     plain Claude Code the same money? The run's budget is the median cost of the root's finished `with` runs of the
+     task and model (or `run --match-budget-usd X`). `run --budget-loop` starts `claude -p` without the plugin, then
+     resumes the same session (`--resume`) with "Continue with the same task. Check your work against the original
+     request, test it, and improve whatever falls short." until 90% of the budget is spent, a round fails, stops or
+     times out, or `--max-rounds` (8) sessions ran; each round gets the remaining budget as `--max-budget-usd`, and
+     `result.json` records `rounds`, `budget_target_usd` and `budget_source`. Round costs are summed: if a resumed
+     session reports a cumulative cost, the sum overcounts and the loop stops early, never overspends. Only the unit
+     tests' fake agent has driven this loop: check the first real transcripts before quoting the arm. Without
+     `--budget-loop` a paid run of this arm is refused; the dry run shows the budget it would get.
 4. **n >= 5 per configuration** (task x arm x model), a fresh workspace each time. Runs vary; report the
    mean and spread, not the best run.
 5. **Scoring.** Primary: fraction of hidden tests passed. Also recorded: wall time and total tokens
@@ -49,10 +65,13 @@ Do not quote a number from a configuration with fewer than n = 5 scored runs (th
 ```bash
 python tools/arena.py list
 python tools/arena.py prepare todo-cli --arm with --repeat 5      # prints run directories
+python tools/arena.py prepare todo-cli --arm with2 --repeat 5     # A/A: the same configuration again (noise floor)
+python tools/arena.py prepare todo-cli --arm without-budget --repeat 5   # after the with runs: same $, plain claude
 python tools/arena.py run <run-dir>                               # dry run: prints the command
 python tools/arena.py run <run-dir>... --model sonnet --i-accept-cost     # real, PAID sessions (cap $20)
 python tools/arena.py score <run-dir>
-python tools/arena.py report [--json]
+python tools/arena.py report [--json]          # table + statistics (intervals, paired tests, A/A floor, power)
+python tools/arena.py report --stats [--json]  # the statistics only
 python tools/arena.py report --markdown en      # README-ready table (en, de or ru): with vs without, per task + average
 ```
 
@@ -132,6 +151,13 @@ applies. Credentials are never copied.
 `report` lists, per model, task and arm: n (runs with both `result.json` and a valid score), errors
 (harness/score crashes, kept apart and never counted as 0 passed), mean, stdev, min, max of the score, mean
 wall time and tokens, total and per-run cost. A hidden-test timeout is a real failure (score 0).
+
+Then the statistics: per arm, mean [95% interval] of score, solved, judge, cost, tokens and wall time; per
+comparison (`with - without`, `with2 - with` as A/A, `with - without-budget`...), the difference with its 95%
+interval (paired by task and repeat index when both arms ran each task equally often, with an exact Wilcoxon p),
+whether it excludes 0 and clears the A/A noise floor, the smallest difference detectable at 80% power, and a verdict.
+How to read every column: [docs/arena-report.md](../docs/arena-report.md#reading-the-statistics). A difference is
+never printed without its interval. With 3 runs per arm no difference can be shown (the smallest Wilcoxon p is 0.25).
 
 ## Tasks
 
