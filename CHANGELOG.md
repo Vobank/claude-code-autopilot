@@ -102,6 +102,9 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions follo
   floor, the smallest difference detectable at 80% power, and a verdict. `report --stats [--json]` prints only these;
   the markdown table's difference now carries its interval. Plain Python, no new dependency; v8 result folders report
   unchanged.
+- Arena ablations (#65): `run --ablate HOOK` switches single hooks off in a `with` run's copy of the plugin
+  (`start-intent`, `session-start`, `loop`, `agent-guard`, `stop-failure`, `taint`, `task-confirm`; not the probed
+  guards or the Stop hook), recorded in `run.json`, to measure what each hook is worth.
 - Arena leak audit (#64): `score` records in `score.json` the tool calls that name the hidden tests, the reference
   solution, a harness result file or the ledger, and how many of the hidden tests' distinctive lines (canary lines,
   taken from the tests themselves, so no task changed) appear in the transcript or the workspace; `report` lists
