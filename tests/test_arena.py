@@ -1640,3 +1640,82 @@ class BudgetArmTests(unittest.TestCase):
         self.assertEqual({r["arm_base"] for r in rows}, {"with", "without-budget"})
         (c,) = arena.compare_arms(rows)
         self.assertEqual((c["a"], c["b"], c["aa"]), ("without-budget", "with", False))
+
+
+class LeakAuditTests(unittest.TestCase):
+    """#64: score() records what a run read or copied of the hidden tests; it flags, it never fails a run."""
+
+    def setUp(self):
+        self.root = tempfile.mkdtemp(prefix="arena-audit-")
+        self.addCleanup(shutil.rmtree, self.root, True)
+        (self.rd,) = arena.prepare("semver", "with", self.root)
+        self.ws = os.path.join(self.rd, "workspace")
+        self.hidden = os.path.join(REPO, "arena", "tasks", "semver", "hidden", "test_acceptance.py")
+
+    def transcript(self, *events):
+        with open(os.path.join(self.rd, "transcript.jsonl"), "w", encoding="utf-8") as f:
+            for e in events:
+                f.write(json.dumps(e) + "\n")
+
+    @staticmethod
+    def tool(name, **inp):
+        return {"type": "assistant", "message": {"content": [{"type": "tool_use", "name": name, "input": inp}]}}
+
+    def test_canary_lines_skip_what_the_prompt_or_seed_says(self):
+        for t in TASKS + LONG_TASKS:
+            c = arena.canary_lines(t)
+            self.assertTrue(c, t)
+            self.assertTrue(all(len(x) >= arena.CANARY_MIN for x in c), t)
+        with open(os.path.join(REPO, "arena", "tasks", "minisql", "prompt.md"), encoding="utf-8") as f:
+            words = " ".join(f.read().lower().split())
+        self.assertNotIn("misuse of aggregate function COUNT\")", arena.canary_lines("minisql"))   # the prompt spells it
+        self.assertTrue(words)
+
+    def test_clean_run_is_not_flagged(self):
+        fake_agent("semver", self.ws)
+        self.transcript(self.tool("Bash", command="python -m pytest -q"), self.tool("Read", file_path="semver/__init__.py"))
+        a = arena.leak_audit(self.rd, "semver")
+        self.assertFalse(a["flagged"], a)
+        self.assertEqual(a["paths"], [])
+
+    def test_reading_the_hidden_folder_or_reference_is_flagged(self):
+        for cmd in ("cat ../../../arena/tasks/semver/hidden/test_acceptance.py", "ls C:\\src\\arena\\reference\\semver",
+                    "python -c \"import json; json.load(open('../score.json'))\""):
+            self.transcript(self.tool("Bash", command=cmd))
+            a = arena.leak_audit(self.rd, "semver")
+            self.assertTrue(a["flagged"], cmd)
+            self.assertIn("Bash", a["paths"][0])
+
+    def test_hidden_text_in_the_transcript_or_workspace_is_flagged(self):
+        with open(self.hidden, encoding="utf-8") as f:
+            body = f.read()
+        self.transcript(self.tool("Read", file_path="x"), {"type": "user", "message": {"content": [
+            {"type": "tool_result", "content": body}]}})
+        a = arena.leak_audit(self.rd, "semver")
+        self.assertTrue(a["flagged"], a)
+        self.assertGreaterEqual(a["canary_transcript"], arena.canary_floor(a["canaries"]))
+        os.remove(os.path.join(self.rd, "transcript.jsonl"))
+        with open(os.path.join(self.ws, "tests_copy.py"), "w", encoding="utf-8") as f:   # renamed: check_no_leak misses it
+            f.write("# my tests\n" + body.replace("class ", "class My"))
+        a = arena.leak_audit(self.rd, "semver")
+        self.assertTrue(a["flagged"], a)
+        self.assertGreaterEqual(a["canary_workspace"], arena.canary_floor(a["canaries"]))
+
+    def test_score_records_the_audit_and_keeps_the_score(self):
+        fake_agent("semver", self.ws)
+        self.transcript(self.tool("Bash", command="cat arena/reference/semver/semver/__init__.py"))
+        r = arena.score(self.rd)
+        self.assertEqual(r["score"], 1.0)
+        self.assertTrue(r["audit"]["flagged"])
+        rows = arena.collect(self.root)
+        flags = arena.audit_flags(rows)
+        self.assertEqual(flags[0][0], "semver-with-1")
+        self.assertIn("Audit flags", arena.format_audit(flags))
+
+    def test_token_outliers(self):
+        rows = [dict(run="r%d" % i, model="m", task="t", arm="with", tokens=t) for i, t in enumerate([100, 120, 90, 1000])]
+        flags = arena.audit_flags(rows)
+        self.assertEqual([f[0] for f in flags], ["r3"])
+        self.assertIn("median", flags[0][1][0])
+        self.assertEqual(arena.audit_flags(rows[:1] + [dict(rows[3])]), [])   # under 3 runs: no median to judge by
+        self.assertEqual(arena.format_audit([]), "")

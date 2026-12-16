@@ -93,6 +93,10 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions follo
   floor, the smallest difference detectable at 80% power, and a verdict. `report --stats [--json]` prints only these;
   the markdown table's difference now carries its interval. Plain Python, no new dependency; v8 result folders report
   unchanged.
+- Arena leak audit (#64): `score` records in `score.json` the tool calls that name the hidden tests, the reference
+  solution, a harness result file or the ledger, and how many of the hidden tests' distinctive lines (canary lines,
+  taken from the tests themselves, so no task changed) appear in the transcript or the workspace; `report` lists
+  flagged runs and token outliers (over 5x their arm's median). Flags only: no score changes.
 - Arena A/A arms: `prepare --arm with2` (any arm plus a number or `-suffix`) or `--arm-label NAME` runs the same
   configuration again; its gap to the first arm is the noise floor. `run.json` records `arm_base`.
 - Arena equal-budget baseline `without-budget`: plain Claude Code given the median `with` run's cost (or
