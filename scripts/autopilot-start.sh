@@ -1279,6 +1279,19 @@ tmpf="$d/.start-on.$$"
   && mv -f "$tmpf" "$flag" || { rm -f "$tmpf"; die "cannot write the flag in '$d'"; }
 
 rm -f "$wpf" 2>/dev/null   # the weekly stop record is used up by this start
+# The spend cap's base (#87): this session's cost (the status line's <config>/autopilot-spend/<session>, saved only while
+# spend_limit_usd or spend_per_hour_usd is set) when the run starts, so the Stop hook counts this run's spend only.
+# No file: the Stop hook takes the base at the run's first stop.
+rm -f "$d/.spendbase" "$d/.spendrate" 2>/dev/null
+spf="$cfg/autopilot-spend/$sid"
+if [ -n "$sid" ] && [ -f "$spf" ] && [ ! -L "$spf" ]; then
+  spv=""; while IFS= read -r ln || [ -n "$ln" ]; do case "$ln" in cost=*) spv="${ln#cost=}"; spv="${spv%$'\r'}" ;; esac; done < "$spf"
+  case "$spv" in ''|*[!0-9.]*|*.*.*) ;; *)
+    spw="${spv%%.*}"; spf2=""; case "$spv" in *.*) spf2="${spv#*.}" ;; esac; spf2="${spf2}00"; spf2="${spf2:0:2}"
+    digits "${spw:-0}"; spw="${R:-0}"
+    [ "${#spw}" -le 9 ] && printf '%s %s %s\n' "$sid" "$nonce" "$(( spw * 100 + 10#$spf2 ))" > "$d/.spendbase" 2>/dev/null ;;
+  esac
+fi
 # A stop request of this session from before this start (the prompt hook's <config>/autopilot-stopreq/<session>) is
 # used up too: the user started again, so a "turn off autopilot" said after the last run ended (or at its end) must
 # not end this one at its first stop (review 35: "enable autopilot again" was not a start command the prompt hook

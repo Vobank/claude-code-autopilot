@@ -6,6 +6,15 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions follo
 
 ### Added
 
+- Spend cap for sessions that pay per token (#87, opt-in; both default to 0 = off, so nothing changes unless set).
+  `spend_limit_usd=N` in `autopilot.conf` switches a run off once it has spent N dollars in its session (the cost when it
+  started, taken by the start script, else at its first stop, is subtracted); `spend_per_hour_usd=N` warns once when a
+  window of at least 15 minutes ran faster than N an hour and switches off after a second such window in a row (the
+  TabNews case: a failing step retried for six hours). The status line saves the session's `cost.total_cost_usd` in
+  `<config>/autopilot-spend/<session id>` only while a key is set; with no fresh data (a headless `claude -p` session
+  runs no status line: use `--max-budget-usd` there) the cap is not enforced and the hold says so. The doctor checks the
+  values and names the keys in its API-key hint. Not measured in Arena.
+
 - The tripwire now also stops publishing past the local repository while a run is on: `gh pr merge`, `gh release`
   create/upload/edit/delete, `gh repo delete`/`archive`, and package or image publishes (`npm`, `pnpm`, `yarn`,
   `poetry`, `flit`, `uv`, `vsce publish`, also through `npx`; `cargo publish`, `twine upload`, `gem push`, `docker` and

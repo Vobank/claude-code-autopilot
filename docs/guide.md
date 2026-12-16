@@ -408,6 +408,10 @@ daily_budget=0
 five_hour_action=off
 # pacing: on = spread the usage over the 5-hour window and the week (economy when ahead, a pause when far ahead); off = none
 pace=on
+# spend cap for sessions that pay per token (API key, cloud provider): the run's spend in dollars at which autopilot switches off; 0 = off
+spend_limit_usd=0
+# spend rate cap, dollars an hour over 15-minute windows: one warning, then off; 0 = off (both need the status line: no data in claude -p)
+spend_per_hour_usd=0
 # at the end of a run: local = keep the commits on autopilot/<ts>; pr = push only that branch and open a DRAFT pull request
 deliver=local
 ```
