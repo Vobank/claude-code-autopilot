@@ -5910,9 +5910,10 @@ gone="$(awk '/Another session.s task, gone/ {f=1} f && /end your turn/ {print; e
 case "$gone" in *"touch '<project root>/.claude/autopilot/stop' && rm -f '<project root>/.claude/autopilot/on'"*) ok "stop skill: clearing a gone session's task records the stop before deleting the flag" ;; *) bad "stop skill gone task" "no touch of the stop file" ;; esac
 # MED5: absolute paths outside this project are never guarded; mv only by its sources
 o="$(gall allow Bash 'rm -rf /tmp/autopilot-test/.claude' 'rm -f \"/c/Users/x/proj/.claude/autopilot/on\"' 'rm -rf ~/.claude' \
-  'mv tmp.flag .claude/autopilot/on' 'mv /tmp/new.md .claude/autopilot/' 'mv -t .claude/autopilot /tmp/new.md')"
+  'mv /tmp/new.md .claude/autopilot/' 'mv -t .claude/autopilot /tmp/new.md')"
+gdeny Bash 'mv tmp.flag .claude/autopilot/on' && ok "guard: a move ONTO the flag is a write of it (#85): denied" || bad "guard mv onto flag" "allowed"
 o="$o$(gall allow PowerShell 'Remove-Item -Recurse C:\\Users\\x\\proj\\.claude' 'Move-Item -Path x.md -Destination .claude\\autopilot')"
-[ -z "$o" ] && ok "guard: another project's .claude (temp test projects), ~/.claude and moves INTO the folder are allowed" || bad "guard outside/into" "denied:$o"
+[ -z "$o" ] && ok "guard: another project's .claude (temp test projects), ~/.claude and moves INTO the folder (not onto the flag) are allowed" || bad "guard outside/into" "denied:$o"
 gdeny Bash 'mv -t /tmp .claude/autopilot/on' && gdeny PowerShell 'Move-Item -Destination x -Path .claude\\autopilot\\on' \
   && ok "guard: a move whose source is the flag is denied (mv -t, Move-Item -Path)" || bad "guard mv source" "allowed"
 # LOW6, LOW7: end-of-word characters and line continuation
