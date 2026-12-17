@@ -6,11 +6,11 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions follo
 
 ### Added
 
-- Phone app: one state word per project (#59). `/api/status` gains `state` (working, waiting, blocked, stopping,
-  finished, off), a one-line `headline`, `finished` and the bar counts from `bar-status`; the card's badge shows the
-  word in all 13 languages, blocked in red, and a finished run as "finished · 7/12 verified". Blocked means the run's
-  session is gone (the watchdog's dead), waiting a pause, a pacing pause or a recorded wait. The app's cache is
-  renewed (v4) so phones load it.
+- Arena counts prompt-cache use (#58): `report --long` shows each run's cache hit share (main thread) and its cold
+  restarts, the calls after a gap of an hour or more that wrote the context to the cache again, with their tokens.
+  This measures what pacing pauses and late wake-ups cost before any change to them. Audited at the same time: every
+  hook injection (Stop block, SessionStart, PostToolUse, UserPromptSubmit) is added once where it happens and puts its
+  fixed text first, so none invalidates the cached prefix.
 
 - Spend cap for sessions that pay per token (#87, opt-in; both default to 0 = off, so nothing changes unless set).
   `spend_limit_usd=N` in `autopilot.conf` switches a run off once it has spent N dollars in its session (the cost when it
@@ -20,6 +20,12 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions follo
   `<config>/autopilot-spend/<session id>` only while a key is set; with no fresh data (a headless `claude -p` session
   runs no status line: use `--max-budget-usd` there) the cap is not enforced and the hold says so. The doctor checks the
   values and names the keys in its API-key hint. Not measured in Arena.
+
+- Phone app: one state word per project (#59). `/api/status` gains `state` (working, waiting, blocked, stopping,
+  finished, off), a one-line `headline`, `finished` and the bar counts from `bar-status`; the card's badge shows the
+  word in all 13 languages, blocked in red, and a finished run as "finished · 7/12 verified". Blocked means the run's
+  session is gone (the watchdog's dead), waiting a pause, a pacing pause or a recorded wait. The app's cache is
+  renewed (v4) so phones load it.
 
 - The tripwire now also stops publishing past the local repository while a run is on: `gh pr merge`, `gh release`
   create/upload/edit/delete, `gh repo delete`/`archive`, and package or image publishes (`npm`, `pnpm`, `yarn`,
