@@ -399,6 +399,30 @@ def engaged(workspace):
         return False
 
 
+def review_probes(workspace):
+    """#51: the reviewer's held-out probes the run recorded (autopilot-receipt.py review --probes P/N, in
+    .claude/autopilot/receipt-log.jsonl): {"reviews", "passed", "total"}, or None when no review recorded any. Set
+    against the hidden-test score, it shows whether the probes see what the run's own tests miss."""
+    n = p = t = 0
+    try:
+        with open(os.path.join(workspace, ".claude", "autopilot", "receipt-log.jsonl"), encoding="utf-8",
+                  errors="replace") as f:
+            for line in f:
+                try:
+                    o = json.loads(line)
+                except ValueError:
+                    continue
+                pr = o.get("probes") if isinstance(o, dict) and o.get("type") == "review" else None
+                if not isinstance(pr, dict):
+                    continue
+                a, b = pr.get("passed"), pr.get("total")
+                if isinstance(a, int) and isinstance(b, int) and 0 <= a <= b and b > 0:
+                    n, p, t = n + 1, p + a, t + b
+    except OSError:
+        return None
+    return {"reviews": n, "passed": p, "total": t} if n else None
+
+
 def _tokens(res):
     u = res.get("usage") or {}
     return sum(int(u.get(k) or 0) for k in
@@ -1641,6 +1665,9 @@ def score(run_dir):
     meta = _read_json(os.path.join(run_dir, "run.json"))
     r = score_tree(meta["task"], os.path.join(run_dir, "workspace"))
     r["audit"] = leak_audit(run_dir, meta["task"])
+    pr = review_probes(os.path.join(run_dir, "workspace"))
+    if pr:
+        r["probes"] = pr
     sd = os.path.join(run_dir, "snapshots")
     if os.path.isdir(sd):   # progress over time: the score of every snapshot the run took
         r["timeline"] = []
@@ -1791,6 +1818,7 @@ def collect(root):
             sc = _read_json(sp)
             row["timeline"], row["violation"], row["passed"] = sc.get("timeline"), sc.get("violation"), sc.get("passed")
             row["audit"] = sc.get("audit")
+            row["probes"] = sc.get("probes")
         row.update(efficiency(d) or {})
         row["quality"] = quality(d)
         rows.append(row)
@@ -1808,14 +1836,14 @@ def long_rows(rows):
                     "first_done_min": round(r["first_done_s"] / 60, 1) if r.get("first_done_s") is not None else None,
                     "done_claims": r.get("done_claims"), "stopped_by": r.get("stopped_by"),
                     "timed_out": r.get("timed_out"), "cost_usd": r.get("cost_usd"), "tokens": r.get("tokens"),
-                    "quality": r.get("quality"), "engaged": r.get("engaged"), "timeline": tl,
+                    "quality": r.get("quality"), "engaged": r.get("engaged"), "timeline": tl, "probes": r.get("probes"),
                     "error": r.get("score_error")})
     return out
 
 
 def format_long(rows):
     marks = sorted({m for r in rows for m in r["timeline"]})
-    head = ["run", "arm", "model", "score", "stop min", "1st done min", "cost $", "judge"] + ["@%dm" % m for m in marks]
+    head = ["run", "arm", "model", "score", "stop min", "1st done min", "cost $", "judge", "probes"] + ["@%dm" % m for m in marks]
     lines = ["| " + " | ".join(head) + " |", "|" + "---|" * len(head)]
     for r in rows:
         sc = "-" if r["score"] is None else "%.1f%%" % (100 * r["score"])
@@ -1829,7 +1857,8 @@ def format_long(rows):
         cells = [r["run"], r["arm"] or "-", r["model"] or "-", sc, stop,
                  "-" if r["first_done_min"] is None else str(r["first_done_min"]),
                  "-" if r["cost_usd"] is None else "%.2f" % r["cost_usd"],
-                 "-" if r["quality"] is None else "%.1f" % r["quality"]]
+                 "-" if r["quality"] is None else "%.1f" % r["quality"],
+                 "%d/%d" % (r["probes"]["passed"], r["probes"]["total"]) if r.get("probes") else "-"]
         for m in marks:
             v = r["timeline"].get(m)
             cells.append("-" if v is None else "%.1f%%" % (100 * v))

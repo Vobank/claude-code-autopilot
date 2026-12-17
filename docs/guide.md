@@ -298,7 +298,7 @@ Method and limitations: [docs/arena-report.md](../docs/arena-report.md).
 Next to `report.md` the report writes `.claude/autopilot/receipt.json`: a hash chain over the run's commits (sha, tree
 sha, the gates and reviewer rounds recorded for each; `hash = sha256(prev_hash + canonical entry JSON)`). Gates and
 reviews get into it only if recorded: `python scripts/autopilot-receipt.py gate -- npm test` runs a gate and stores the
-sha256 of its output in `.claude/autopilot/receipt-log.jsonl`; `... review --round 1 --verdict "nits only"` (or `"has issues"`) stores a verdict (any text is stored; only `nits only` lets the Stop hook accept Convergence). The autopilot records these itself during a run; with `isolation=worktree` it adds
+sha256 of its output in `.claude/autopilot/receipt-log.jsonl`; `... review --round 1 --verdict "nits only"` (or `"has issues"`) stores a verdict (any text is stored; only `nits only` lets the Stop hook accept Convergence). `--probes 3/3` adds the reviewer's held-out probes of that round (passed/run; #51): probes written from the goal and README alone, which the run's tests never saw. A verdict of `nits only` with a failing probe is refused, and `report.md` sets the probe pass rate against the visible gates at the same commits. The autopilot records these itself during a run; with `isolation=worktree` it adds
 `--in <worktree>` (the gate runs there, at the worktree's HEAD; the log stays in the project). That log is the receipt's own append-only file; the Stop hook's `flight.jsonl` is rotated and trimmed, so the receipt
 never reads it.
 

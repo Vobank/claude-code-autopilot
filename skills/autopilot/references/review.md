@@ -31,6 +31,7 @@ scratch directory, follow the README from zero as a new user, and work through t
 > genuinely solid, say so in one line. Finish with the three changes that would most raise the
 > project's quality.
 > A blocker or major needs a runnable repro (a failing command or test, or exact steps with the observed output); without one, list it under "Claimed, unproven". Findings outside the goal or the bar go under "Backlog (out of scope)".
+> Convergence rounds only (see Held-out probes below): before reading the project's tests, write 2-3 held-out probes from the goal, the bar and the README alone, run them, and report them as the "Held-out probes" table.
 > If the packet has a "Not verified yet" section, start there: check each listed gap first, and say which still stand.
 > If the packet has a "Bar changes during the run" section (criteria removed or reworded, or check commands
 > changed since the run's first verification), judge each change: a legitimate correction or a weakening of the bar?
@@ -91,6 +92,14 @@ to a **backlog** list (listed in the summary, not fixed now). An axis marked "no
 The first: diff and spec first (changes against the goal and bar, then run it).
 The second: use the product from outside the repo as a newcomer (scratch copy, README only, source only once
 something fails). Different tiers where allowed (`sonnet`, canary round `opus`). Never drop the second.
+
+**Held-out probes** (#51). The run's tests are the checks it can see; a probe is one it never saw. Both
+convergence reviews get the brief line above: each probe is a concrete input or command and the output the goal implies,
+not covered by an existing test (replace one that is), run against the product, reported as `probe | command | expected |
+observed | pass/fail`. A failing probe is a finding with its repro. Record the round with `--probes <passed>/<run>`; the
+receipt refuses `nits only` with a failure. Keep probes held out: log only the counts and the failures' findings, never
+pass earlier probes to the next reviewer; a fixed failure may become a regression test, and the next round writes new ones.
+`report.md` sets the probe pass rate against the visible gates at the same commits: the gap is what the tests miss.
 
 **Report the evidence.** `report.md` carries the canary recall (`canary.tsv`); the final summary also says how many
 convergence rounds ran "without canary" (a weaker run; no script counts it yet).
