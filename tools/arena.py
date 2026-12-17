@@ -47,6 +47,10 @@ MAX_CAP_USD = 30.0
 # subscription token too), so long-horizon tasks need more room than 200; the raise stays explicit per command.
 HARD_MAX_LIMIT_USD = 500.0
 DEFAULT_RUN_BUDGET_USD = 3.0
+# The owner's Arena budget per calendar month (local time, from the 1st): every paid run and judge call is refused when
+# this month's spend in the ledger plus its reservation would exceed it. ARENA_MONTH_CAP_USD sets another default;
+# --month-cap-usd overrides both, per command. It applies on top of --total-cap-usd and --hard-max-usd.
+DEFAULT_MONTH_CAP_USD = 60.0
 JUDGE_BUDGET_USD = 0.5
 LOCK_TIMEOUT_S = 15.0
 # The plugin's own files; everything else (arena/ with hidden tests and reference answers, tests/, tools/) stays out.
@@ -645,6 +649,71 @@ def committed_usd(root, ledger, ledger_existed=True):
     return sum(max(led.get(i, 0.0), res.get(i, 0.0)) for i in set(led) | set(res))
 
 
+def month_cap(flag=None):
+    """The monthly cap: --month-cap-usd when given, else ARENA_MONTH_CAP_USD, else DEFAULT_MONTH_CAP_USD."""
+    v, src = flag, "--month-cap-usd"
+    if v is None:
+        env = os.environ.get("ARENA_MONTH_CAP_USD")
+        v, src = (env, "ARENA_MONTH_CAP_USD") if env else (DEFAULT_MONTH_CAP_USD, "default")
+        try:
+            v = float(v)
+        except ValueError:
+            raise ArenaError("ARENA_MONTH_CAP_USD=%r is not a number" % env)
+    if not _finite(v) or v <= 0 or v > HARD_MAX_LIMIT_USD:
+        raise ArenaError("%s must be a positive number of at most %s" % (src, HARD_MAX_LIMIT_USD))
+    return float(v)
+
+
+def _entry_time(key, entry):
+    """When a ledger entry was made, in epoch seconds: its `time`, else the time_ns its key ends with
+    (`<run>#<time_ns>`); None when neither is there (a hand-rebuilt `<run>#1`)."""
+    t = entry.get("time") if isinstance(entry, dict) else None
+    if _finite(t) and t > 0:
+        return float(t)
+    tail = key.rsplit("#", 1)[1] if "#" in key else ""
+    return int(tail) / 1e9 if tail.isdigit() and int(tail) > 10 ** 18 else None
+
+
+def month_spend(ledger, now=None):
+    """This local calendar month's spend: done costs plus open reservations whose time falls in the month. An entry
+    with no time counts too (unknown = assume this month). Returns (usd, (year, month), undated entries); an unknown
+    cost in the month raises, like everywhere else."""
+    lt = time.localtime(time.time() if now is None else now)
+    ym = (lt.tm_year, lt.tm_mon)
+    total, undated = 0.0, 0
+    for k, r in ledger["runs"].items():
+        t = _entry_time(k, r)
+        if t is not None:
+            et = time.localtime(t)
+            if (et.tm_year, et.tm_mon) != ym:
+                continue
+        else:
+            undated += 1
+        st = r.get("status") if isinstance(r, dict) else None
+        c = r.get("cost_usd") if st == "done" else r.get("reserved_usd") if st == "reserved" else None
+        if not valid_cost(c):
+            raise ArenaError("run %s has an unknown cost (%s): this month's spend is unknown; fix %s by hand after "
+                             "checking the billing page" % (k, st, _ledger_path()))
+        total += c
+    return total, ym, undated
+
+
+def _month_reset(ym):
+    y, m = ym
+    return "%04d-%02d-01" % (y + (m == 12), 1 if m == 12 else m + 1)
+
+
+def month_line(cap=None, now=None):
+    """One line for prepare and report: 'month: $X of $60 spent (2026-12, resets 2027-01-01)'. Never raises."""
+    try:
+        c = month_cap(cap)
+        spent, ym, undated = month_spend(read_ledger(), now)
+    except ArenaError as e:
+        return "month: spend unknown (%s)" % e
+    return "month: $%.2f of $%g spent (%04d-%02d, resets %s local time%s)" % (
+        spent, c, ym[0], ym[1], _month_reset(ym), "; %d undated ledger entries counted" % undated if undated else "")
+
+
 def check_caps(cap, per_run, hard=MAX_CAP_USD):
     if not _finite(hard) or hard < MAX_CAP_USD or hard > HARD_MAX_LIMIT_USD:
         raise ArenaError("--hard-max-usd must be between %s and %s" % (MAX_CAP_USD, HARD_MAX_LIMIT_USD))
@@ -660,8 +729,10 @@ def check_caps(cap, per_run, hard=MAX_CAP_USD):
                          % (cap, per_run, hard))
 
 
-def reserve_budget(root, key, cap, per_run):
-    """Under the lock: refuse at the cap, otherwise reserve min(per_run, cap - committed) and return it."""
+def reserve_budget(root, key, cap, per_run, month_cap_usd=None):
+    """Under the lock: refuse at the cap, otherwise reserve min(per_run, cap - committed) and return it. Refused too
+    when this month's spend plus the reservation would exceed the monthly cap (month_cap)."""
+    mcap = month_cap(month_cap_usd)
     with _ledger_lock():
         existed = os.path.isfile(_ledger_path())
         if not existed and os.path.isfile(_marker_path()):
@@ -672,6 +743,13 @@ def reserve_budget(root, key, cap, per_run):
         budget = round(min(per_run, cap - spent), 4)
         if spent >= cap or budget <= 0:
             raise ArenaError("total cap reached: $%.4f spent or reserved of $%.2f" % (spent, cap))
+        mspent, ym, undated = month_spend(led)
+        if mspent + budget > mcap + 1e-9:
+            raise ArenaError("monthly cap reached: $%.2f spent or reserved in %04d-%02d of the $%g monthly cap, and this "
+                             "run would reserve $%s more%s. The month resets on %s (local time); raise the cap "
+                             "deliberately with --month-cap-usd" % (mspent, ym[0], ym[1], mcap, budget,
+                                                                    " (%d undated ledger entries counted)" % undated
+                                                                    if undated else "", _month_reset(ym)))
         if root not in led["roots"]:
             led["roots"].append(root)
         _remember_root(root)
@@ -1018,7 +1096,7 @@ def run(run_dir, model=None, max_turns=None, max_budget_usd=None, timeout=3 * 36
         accept_cost=False, dry_run=True, out=print, total_cap_usd=DEFAULT_CAP_USD, use_real_config=False,
         hard_max_usd=MAX_CAP_USD, minutes=DEFAULT_AUTOPILOT_MINUTES, conf=None, snapshot_minutes=None,
         stop_week_pct=None, usage_file=None, allow_inherited=False, budget_loop=False, match_budget_usd=None,
-        max_rounds=DEFAULT_MAX_ROUNDS, ablate=None):
+        max_rounds=DEFAULT_MAX_ROUNDS, ablate=None, month_cap_usd=None):
     """One run. snapshot_minutes: copy the workspace to snapshots/NNNm every so many minutes (scored later, so a
     long run shows its progress). stop_week_pct: stop the run, and write the root's ARENA-STOP so no other run starts
     or keeps going, once the account's seven-day usage reaches this percentage, read from the run's own
@@ -1054,6 +1132,7 @@ def run(run_dir, model=None, max_turns=None, max_budget_usd=None, timeout=3 * 36
                                                                                  " (model %s)" % model if model else ""))
         per_run = target
     check_caps(total_cap_usd, per_run, hard_max_usd)
+    month_cap(month_cap_usd)
     if dry_run or not accept_cost:
         cmd = build_command(prompt, kind, model, max_turns, min(per_run, total_cap_usd),
                             "<temporary plugin copy>" if kind == "with" else None, minutes=minutes)
@@ -1063,6 +1142,7 @@ def run(run_dir, model=None, max_turns=None, max_budget_usd=None, timeout=3 * 36
         if target is not None:
             out("%s: budget $%s (%s), spent through up to %d rounds of --resume; needs --budget-loop (untested live)"
                 % (BUDGET_ARM, target, source, max_rounds))
+        out(month_line(month_cap_usd))
         return None
     if kind == BUDGET_ARM and not budget_loop:
         raise ArenaError("the %s arm's continue loop is untested with the real model: pass --budget-loop to run it "
@@ -1085,7 +1165,7 @@ def run(run_dir, model=None, max_turns=None, max_budget_usd=None, timeout=3 * 36
                                             "autopilot-usage")
     key = "%s#%d" % (os.path.basename(run_dir), time.time_ns())
     exe = find_claude()
-    budget, spent = reserve_budget(root, key, total_cap_usd, per_run)
+    budget, spent = reserve_budget(root, key, total_cap_usd, per_run, month_cap_usd)
     out("ledger %s: $%.4f spent or reserved of $%.2f cap; this run's budget $%s" %
         (_ledger_path(), spent, total_cap_usd, budget))
     tmp = tempfile.mkdtemp(prefix="arena-run-")
@@ -1302,7 +1382,8 @@ def parse_judgement(text):
 
 
 def judge(run_dir, model=None, max_budget_usd=None, timeout=1800, accept_cost=False, dry_run=True, out=print,
-          total_cap_usd=DEFAULT_CAP_USD, use_real_config=False, hard_max_usd=MAX_CAP_USD, write=True):
+          total_cap_usd=DEFAULT_CAP_USD, use_real_config=False, hard_max_usd=MAX_CAP_USD, write=True,
+          month_cap_usd=None):
     """Blind-judge one finished run: write judge.json (write=False: only return the record). The judge sees an
     anonymous snapshot under a random label, never the arm, model, run name, hidden tests or reference solution."""
     run_dir = os.path.abspath(run_dir)
@@ -1315,6 +1396,7 @@ def judge(run_dir, model=None, max_budget_usd=None, timeout=1800, accept_cost=Fa
     check_no_leak(meta["task"], ws)
     per_run = JUDGE_BUDGET_USD if max_budget_usd is None else max_budget_usd
     check_caps(total_cap_usd, per_run, hard_max_usd)
+    month_cap(month_cap_usd)
     label = "sample-" + hashlib.sha256(os.urandom(16)).hexdigest()[:8]
     prompt = JUDGE_RUBRIC.format(label=label)
     cmd = build_judge_command(prompt, model, min(per_run, total_cap_usd))
@@ -1322,6 +1404,7 @@ def judge(run_dir, model=None, max_budget_usd=None, timeout=1800, accept_cost=Fa
         out("DRY RUN (nothing executed; a real, paid judgement needs --i-accept-cost)")
         out("cwd: <anonymous snapshot of %s>" % ws)
         out(" ".join(_q(c) for c in cmd))
+        out(month_line(month_cap_usd))
         return None
     if not model:
         raise ArenaError("--model is required for a paid judgement")
@@ -1332,7 +1415,7 @@ def judge(run_dir, model=None, max_budget_usd=None, timeout=1800, accept_cost=Fa
     key = "judge-%s#%d" % (os.path.basename(run_dir), time.time_ns())
     exe = find_claude()
     check_clean_cwd(root, use_real_config)   # before any budget is reserved
-    budget, spent = reserve_budget(root, key, total_cap_usd, per_run)
+    budget, spent = reserve_budget(root, key, total_cap_usd, per_run, month_cap_usd)
     out("ledger %s: $%.4f spent or reserved of $%.2f cap; this judgement's budget $%s" %
         (_ledger_path(), spent, total_cap_usd, budget))
     # the judge's snapshot sits in the run root, not in %TEMP%: a temp folder under the home folder inherits the user's
@@ -2336,6 +2419,7 @@ def main(argv=None):
                                                 "or -suffix (with2: a second arm of the same configuration, A/A)")
     p.add_argument("--arm-label", help="name this arm freely (its kind is --arm): a second arm for an A/A comparison")
     p.add_argument("--repeat", type=int, default=1); p.add_argument("--root")
+    p.add_argument("--month-cap-usd", type=float, help="the cap shown in the month line (default $%g)" % DEFAULT_MONTH_CAP_USD)
     p = sub.add_parser("run")
     p.add_argument("run_dir", nargs="+"); p.add_argument("--model"); p.add_argument("--max-turns", type=int)
     p.add_argument("--max-budget-usd", type=float, default=DEFAULT_RUN_BUDGET_USD,
@@ -2344,6 +2428,9 @@ def main(argv=None):
                    help="hard stop on summed total_cost_usd (default %(default)s; cap + per-run budget <= the hard maximum)")
     p.add_argument("--hard-max-usd", type=float, default=MAX_CAP_USD,
                    help="the hard maximum for --total-cap-usd (default %%(default)s; raise deliberately, at most %d)" % HARD_MAX_LIMIT_USD)
+    p.add_argument("--month-cap-usd", type=float,
+                   help="this calendar month's Arena budget (default $%g, or ARENA_MONTH_CAP_USD); a run or judgement "
+                        "that would take the month's spend above it is refused" % DEFAULT_MONTH_CAP_USD)
     p.add_argument("--use-real-config", action="store_true",
                    help="use your real ~/.claude (auth) instead of a temporary config dir; runs then have your access")
     p.add_argument("--timeout", type=int, default=3 * 3600)
@@ -2375,6 +2462,9 @@ def main(argv=None):
     p.add_argument("--max-budget-usd", type=float, default=JUDGE_BUDGET_USD)
     p.add_argument("--total-cap-usd", type=float, default=DEFAULT_CAP_USD)
     p.add_argument("--hard-max-usd", type=float, default=MAX_CAP_USD)
+    p.add_argument("--month-cap-usd", type=float,
+                   help="this calendar month's Arena budget (default $%g, or ARENA_MONTH_CAP_USD); a run or judgement "
+                        "that would take the month's spend above it is refused" % DEFAULT_MONTH_CAP_USD)
     p.add_argument("--use-real-config", action="store_true")
     p.add_argument("--timeout", type=int, default=1800)
     p.add_argument("--dry-run", action="store_true"); p.add_argument("--i-accept-cost", action="store_true")
@@ -2384,6 +2474,7 @@ def main(argv=None):
     p.add_argument("--markdown", choices=sorted(_MD), help="print a README-ready comparison table in this language")
     p.add_argument("--long", action="store_true",
                    help="one row per run: stop reason, first 'done', score over time (long-horizon tasks)")
+    p.add_argument("--month-cap-usd", type=float, help="the cap shown in the month line (default $%g)" % DEFAULT_MONTH_CAP_USD)
     p.add_argument("--stats", action="store_true",
                    help="only the statistics: intervals, paired comparisons, A/A noise floor, power (--json: as JSON)")
     a = ap.parse_args(argv)
@@ -2394,6 +2485,7 @@ def main(argv=None):
         elif a.cmd == "prepare":
             for r in prepare(a.task, a.arm, a.root, a.repeat, a.arm_label):
                 print(r)
+            print(month_line(a.month_cap_usd), file=sys.stderr)   # stdout stays the list of run directories
         elif a.cmd == "run":
             for rd in a.run_dir:  # one failure (cap, unknown cost) stops the whole batch
                 rec = run(rd, a.model, a.max_turns, a.max_budget_usd, a.timeout, a.i_accept_cost, a.dry_run,
@@ -2401,7 +2493,8 @@ def main(argv=None):
                           hard_max_usd=a.hard_max_usd, minutes=a.minutes, conf=a.conf,
                           snapshot_minutes=a.snapshot_minutes, stop_week_pct=a.stop_week_pct,
                           allow_inherited=a.allow_inherited_instructions, budget_loop=a.budget_loop,
-                          match_budget_usd=a.match_budget_usd, max_rounds=a.max_rounds, ablate=a.ablate)
+                          match_budget_usd=a.match_budget_usd, max_rounds=a.max_rounds, ablate=a.ablate,
+                          month_cap_usd=a.month_cap_usd)
                 if rec:
                     print(json.dumps(rec))
         elif a.cmd == "judge":
@@ -2409,7 +2502,8 @@ def main(argv=None):
                 k = max(1, a.repeat) if a.i_accept_cost and not a.dry_run else 1
                 recs = [judge(rd, a.model, a.max_budget_usd, a.timeout, a.i_accept_cost, a.dry_run,
                               total_cap_usd=a.total_cap_usd, use_real_config=a.use_real_config,
-                              hard_max_usd=a.hard_max_usd, write=k == 1) for _ in range(k)]
+                              hard_max_usd=a.hard_max_usd, write=k == 1,
+                              month_cap_usd=a.month_cap_usd) for _ in range(k)]
                 rec = recs[0] if k == 1 else aggregate_judgements(recs)
                 if k > 1 and rec:
                     _write_json(os.path.join(os.path.abspath(rd), "judge.json"), rec)
@@ -2418,6 +2512,7 @@ def main(argv=None):
         elif a.cmd == "score":
             print(json.dumps(score(a.run_dir)))
         elif a.cmd == "report":
+            print(month_line(a.month_cap_usd), file=sys.stderr)   # stderr: --json and --markdown stay clean
             rows = collect(a.root or default_root())
             if a.long:
                 print(json.dumps(long_rows(rows), indent=2) if a.json else format_long(long_rows(rows)))
