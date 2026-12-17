@@ -120,6 +120,8 @@ button:disabled { opacity: .5; cursor: default; }
 .badge.on::before { animation: pulse 2s ease-in-out infinite; }
 .badge.paused,
 .badge.stopping { background: var(--warn-soft); color: var(--warn); }
+.badge.blocked { background: var(--danger-soft); color: var(--danger); }
+.badge.finished { background: var(--ok-soft); color: var(--ok); }
 @keyframes pulse { 50% { opacity: .35; } }
 .goal { margin: var(--s2) var(--s2) 0; }
 .offhint { margin: var(--s2) var(--s2) 0; padding: 10px 12px; border-radius: var(--r-m); background: var(--raised); }

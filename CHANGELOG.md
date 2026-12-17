@@ -26,6 +26,12 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions follo
   runs no status line: use `--max-budget-usd` there) the cap is not enforced and the hold says so. The doctor checks the
   values and names the keys in its API-key hint. Not measured in Arena.
 
+- Phone app: one state word per project (#59). `/api/status` gains `state` (working, waiting, blocked, stopping,
+  finished, off), a one-line `headline`, `finished` and the bar counts from `bar-status`; the card's badge shows the
+  word in all 13 languages, blocked in red, and a finished run as "finished · 7/12 verified". Blocked means the run's
+  session is gone (the watchdog's dead), waiting a pause, a pacing pause or a recorded wait. The app's cache is
+  renewed (v4) so phones load it.
+
 - The tripwire now also stops publishing past the local repository while a run is on: `gh pr merge`, `gh release`
   create/upload/edit/delete, `gh repo delete`/`archive`, and package or image publishes (`npm`, `pnpm`, `yarn`,
   `poetry`, `flit`, `uv`, `vsce publish`, also through `npx`; `cargo publish`, `twine upload`, `gem push`, `docker` and
