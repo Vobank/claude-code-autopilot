@@ -6,6 +6,12 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions follo
 
 ### Added
 
+- Arena counts prompt-cache use (#58): `report --long` shows each run's cache hit share (main thread) and its cold
+  restarts, the calls after a gap of an hour or more that wrote the context to the cache again, with their tokens.
+  This measures what pacing pauses and late wake-ups cost before any change to them. Audited at the same time: every
+  hook injection (Stop block, SessionStart, PostToolUse, UserPromptSubmit) is added once where it happens and puts its
+  fixed text first, so none invalidates the cached prefix.
+
 - Arena failure classes (#66): each run is classed as solved, early stop, timeout, limit stop, rule violation, not
   engaged or error (first match wins); `report --long` shows the class per run and the plain `report` a table per
   model and arm with the early-stop share of the unsolved runs. The behaviour-case tasks the issue lists (conflict

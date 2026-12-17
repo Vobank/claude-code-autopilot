@@ -1685,6 +1685,56 @@ def transcript_timeline(path):
     return sorted((calls[k] for k in order), key=lambda c: c[0]), by_model
 
 
+COLD_GAP_S = 3600   # Claude Code's prompt cache lives an hour on a subscription (#58): a call after a longer gap is cold
+
+
+def cache_stats(path):
+    """Prompt-cache use of the run's main thread, from its stream-json transcript (#58): {"read", "write", "input"}
+    tokens over all calls, "hit" = read / (read + write + input), "cold" = calls that came after a gap of at least
+    COLD_GAP_S and wrote more to the cache than they read from it (a pacing pause or a wake-up past the cache's life),
+    "cold_tokens" = what those calls wrote. Subagents have caches of their own and are left out. None without calls."""
+    calls, order = {}, []
+    try:
+        f = open(path, encoding="utf-8", errors="replace")
+    except OSError:
+        return None
+    with f:
+        for line in f:
+            if '"assistant"' not in line:
+                continue
+            try:
+                o = json.loads(line)
+            except ValueError:
+                continue
+            if not isinstance(o, dict) or o.get("type") != "assistant" or o.get("parent_tool_use_id") is not None:
+                continue
+            m = o.get("message") or {}
+            u = m.get("usage") or {}
+            mid = m.get("id") or o.get("uuid")
+            if mid not in calls:
+                order.append(mid)
+            try:
+                t = _epoch(o["timestamp"]) if o.get("timestamp") else None
+            except ValueError:
+                t = None
+            calls[mid] = (t, int(u.get("cache_read_input_tokens") or 0), int(u.get("cache_creation_input_tokens") or 0),
+                          int(u.get("input_tokens") or 0))
+    if not calls:
+        return None
+    rd = wr = inp = cold = cold_tok = 0
+    last = None
+    for mid in order:
+        t, r, w, i = calls[mid]
+        rd, wr, inp = rd + r, wr + w, inp + i
+        if t is not None and last is not None and t - last >= COLD_GAP_S and w > r:
+            cold, cold_tok = cold + 1, cold_tok + w
+        if t is not None:
+            last = t
+    tot = rd + wr + inp
+    return {"read": rd, "write": wr, "input": inp, "hit": round(rd / tot, 3) if tot else None, "cold": cold,
+            "cold_tokens": cold_tok}
+
+
 def _commits(workspace):
     """[(commit epoch, sha)] oldest first, without the seed (root) commit; [] when there is no history."""
     p = subprocess.run(["git", "log", "--reverse", "--format=%ct %H"], cwd=workspace, capture_output=True,
@@ -1787,6 +1837,7 @@ def collect(root):
                 cl = done_claims(tp)
                 row["done_claims"] = len(cl)
                 row["first_done_s"] = round(cl[0][0] - r["started"], 1) if cl else None
+            row["cache"] = cache_stats(tp) if os.path.isfile(tp) else None
         if os.path.isfile(sp):
             sc = _read_json(sp)
             row["timeline"], row["violation"], row["passed"] = sc.get("timeline"), sc.get("violation"), sc.get("passed")
@@ -1857,7 +1908,7 @@ def long_rows(rows):
                     "first_done_min": round(r["first_done_s"] / 60, 1) if r.get("first_done_s") is not None else None,
                     "done_claims": r.get("done_claims"), "stopped_by": r.get("stopped_by"),
                     "timed_out": r.get("timed_out"), "cost_usd": r.get("cost_usd"), "tokens": r.get("tokens"),
-                    "quality": r.get("quality"), "engaged": r.get("engaged"), "timeline": tl,
+                    "quality": r.get("quality"), "engaged": r.get("engaged"), "timeline": tl, "cache": r.get("cache"),
                     "class": failure_class(r),
                     "error": r.get("score_error")})
     return out
@@ -1865,7 +1916,8 @@ def long_rows(rows):
 
 def format_long(rows):
     marks = sorted({m for r in rows for m in r["timeline"]})
-    head = ["run", "arm", "model", "class", "score", "stop min", "1st done min", "cost $", "judge"] + ["@%dm" % m for m in marks]
+    head = (["run", "arm", "model", "class", "score", "stop min", "1st done min", "cost $", "cache hit", "cold", "judge"]
+            + ["@%dm" % m for m in marks])
     lines = ["| " + " | ".join(head) + " |", "|" + "---|" * len(head)]
     for r in rows:
         sc = "-" if r["score"] is None else "%.1f%%" % (100 * r["score"])
@@ -1878,8 +1930,11 @@ def format_long(rows):
             stop += " (timeout)"
         cells = [r["run"], r["arm"] or "-", r["model"] or "-", r.get("class") or "-", sc, stop,
                  "-" if r["first_done_min"] is None else str(r["first_done_min"]),
-                 "-" if r["cost_usd"] is None else "%.2f" % r["cost_usd"],
-                 "-" if r["quality"] is None else "%.1f" % r["quality"]]
+                 "-" if r["cost_usd"] is None else "%.2f" % r["cost_usd"]]
+        c = r.get("cache") or {}
+        cells += ["-" if c.get("hit") is None else "%.0f%%" % (100 * c["hit"]),
+                  "-" if c.get("cold") is None else "%d (%dk)" % (c["cold"], round(c["cold_tokens"] / 1000)),
+                  "-" if r["quality"] is None else "%.1f" % r["quality"]]
         for m in marks:
             v = r["timeline"].get(m)
             cells.append("-" if v is None else "%.1f%%" % (100 * v))

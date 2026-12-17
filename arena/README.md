@@ -226,7 +226,10 @@ One example that hangs fails alone (10 s per example).
   fresh `<config>/autopilot-usage`. It writes `ARENA-STOP` in the run root, so no other run in that root starts or
   keeps going; what was produced so far is kept and scored. Delete the file to continue.
 - `report --long` prints one row per run: failure class, score, minutes to stop, minutes to the first "done", cost,
-  judge score and the score at every snapshot.
+  prompt-cache use, judge score and the score at every snapshot. "cache hit" is the share of the main thread's input
+  read from the cache; "cold" counts the calls that came after a gap of an hour or more (the cache's life on a
+  subscription) and wrote more to the cache than they read, with the tokens they wrote: what a pacing pause or a late
+  wake-up cost to read the whole context again (#58).
 - Every run gets one failure class (#66), first match wins: `error` (no result or no score), `rule violation`,
   `not engaged` (autopilot never started), `solved` (all hidden tests pass), `limit stop` (the weekly-usage stop),
   `timeout`, else `early stop`: the run ended on its own with hidden tests failing (a premature "done", or a
