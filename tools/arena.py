@@ -1869,6 +1869,55 @@ def collect(root):
     return rows
 
 
+# Failure classes (#66): one per run, first match wins. "early stop" = the run ended on its own (no timeout, no limit
+# stop) with hidden tests still failing: a premature "done" (without the plugin) or a convergence the hidden tests do
+# not back (with it). The taxonomy follows SWE-Marathon and "When Agents Fail" (issue #66), cut to what the run's own
+# records can tell apart; loops and drift need the transcript and are not classed here.
+FAILURE_CLASSES = ("solved", "early stop", "timeout", "limit stop", "rule violation", "not engaged", "error")
+
+
+def failure_class(r):
+    if r.get("score_error") or not r.get("has_result", True) or r.get("score") is None:
+        return "error"
+    if r.get("violation"):
+        return "rule violation"
+    if run_arm_base(r) == "with" and r.get("engaged") is False:
+        return "not engaged"
+    if r["score"] >= 1.0:
+        return "solved"
+    if r.get("stopped_by"):
+        return "limit stop"
+    if r.get("timed_out"):
+        return "timeout"
+    return "early stop"
+
+
+def failure_classes(rows):
+    """Per (model, arm): how many runs fell into each failure class, plus the early-stop rate among unsolved runs."""
+    groups = {}
+    for r in rows:
+        g = groups.setdefault((r.get("model") or "unknown", r.get("arm") or "-"), {c: 0 for c in FAILURE_CLASSES})
+        g[failure_class(r)] += 1
+    out = []
+    for (model, arm), g in sorted(groups.items()):
+        n = sum(g.values())
+        unsolved = n - g["solved"] - g["error"]
+        out.append(dict(g, model=model, arm=arm, n=n,
+                        early_stop_rate=round(g["early stop"] / unsolved, 3) if unsolved else None))
+    return out
+
+
+def format_classes(cl):
+    if not cl:
+        return ""
+    head = ["model", "arm", "n"] + list(FAILURE_CLASSES) + ["early stop of unsolved"]
+    lines = ["Failure classes (#66)", "| " + " | ".join(head) + " |", "|" + "---|" * len(head)]
+    for c in cl:
+        lines.append("| " + " | ".join([c["model"], c["arm"], str(c["n"])] + [str(c[k]) for k in FAILURE_CLASSES]
+                                       + [_pct(c["early_stop_rate"])]) + " |")
+    return "\n".join(lines)
+
+
 def long_rows(rows):
     """Per-run rows for long-horizon reports: arm, model, minutes to stop, minutes to the first 'done', score over time."""
     out = []
@@ -1881,13 +1930,14 @@ def long_rows(rows):
                     "done_claims": r.get("done_claims"), "stopped_by": r.get("stopped_by"),
                     "timed_out": r.get("timed_out"), "cost_usd": r.get("cost_usd"), "tokens": r.get("tokens"),
                     "quality": r.get("quality"), "engaged": r.get("engaged"), "timeline": tl, "cache": r.get("cache"),
+                    "class": failure_class(r),
                     "error": r.get("score_error")})
     return out
 
 
 def format_long(rows):
     marks = sorted({m for r in rows for m in r["timeline"]})
-    head = (["run", "arm", "model", "score", "stop min", "1st done min", "cost $", "cache hit", "cold", "judge"]
+    head = (["run", "arm", "model", "class", "score", "stop min", "1st done min", "cost $", "cache hit", "cold", "judge"]
             + ["@%dm" % m for m in marks])
     lines = ["| " + " | ".join(head) + " |", "|" + "---|" * len(head)]
     for r in rows:
@@ -1899,7 +1949,7 @@ def format_long(rows):
             stop += " (stopped)"
         elif r["timed_out"]:
             stop += " (timeout)"
-        cells = [r["run"], r["arm"] or "-", r["model"] or "-", sc, stop,
+        cells = [r["run"], r["arm"] or "-", r["model"] or "-", r.get("class") or "-", sc, stop,
                  "-" if r["first_done_min"] is None else str(r["first_done_min"]),
                  "-" if r["cost_usd"] is None else "%.2f" % r["cost_usd"]]
         c = r.get("cache") or {}
@@ -2639,7 +2689,9 @@ def main(argv=None):
                     print(format_markdown(s, a.markdown, compare_arms(rows)))
                 else:
                     fa = format_audit(audit_flags(rows))
-                    print(format_table(s) + "\n\n" + format_stats(stats_report(rows)) + ("\n\n" + fa if fa else ""))
+                    fc = format_classes(failure_classes(rows))
+                    print(format_table(s) + "\n\n" + format_stats(stats_report(rows)) + ("\n\n" + fc if fc else "")
+                          + ("\n\n" + fa if fa else ""))
     except ArenaError as e:
         print("arena: %s" % e, file=sys.stderr)
         return 1

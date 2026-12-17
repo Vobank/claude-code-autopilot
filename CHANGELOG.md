@@ -12,6 +12,11 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions follo
   hook injection (Stop block, SessionStart, PostToolUse, UserPromptSubmit) is added once where it happens and puts its
   fixed text first, so none invalidates the cached prefix.
 
+- Arena failure classes (#66): each run is classed as solved, early stop, timeout, limit stop, rule violation, not
+  engaged or error (first match wins); `report --long` shows the class per run and the plain `report` a table per
+  model and arm with the early-stop share of the unsolved runs. The behaviour-case tasks the issue lists (conflict
+  probe, unrecoverable task, chained steps) are not part of this.
+
 - Spend cap for sessions that pay per token (#87, opt-in; both default to 0 = off, so nothing changes unless set).
   `spend_limit_usd=N` in `autopilot.conf` switches a run off once it has spent N dollars in its session (the cost when it
   started, taken by the start script, else at its first stop, is subtracted); `spend_per_hour_usd=N` warns once when a
@@ -33,6 +38,10 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions follo
   It also denies a sweeping stage, `git add -A`/`--all`/`.`/`:/` and `git commit -a`: "commit only your files" was
   prose only, and such a commit takes the user's untracked or unrelated work into the run's branch. Staging by name
   or by folder (`git add -A docs/`, `git add .` from a sub-folder), `-u`, `-p` and `-n` pass.
+
+- Task-mode activation evals (#61): `evals/activates-task-en`, `activates-task-ru` and `ignores-task-word` check that
+  task mode starts on "autopilot, task: …" / «автопилот, задание: …» and not on a request that merely says "task";
+  `evals/README.md` gains a cheap pre-release command and says why hook behaviour stays in `tests/run.sh`.
 
 - Agent guard (`scripts/autopilot-agent-guard.sh`, #45; PreToolUse on Agent/Task, SubagentStart, SubagentStop): while a
   run is on, a launch is denied when the session already has `agents_inflight` agents in flight (default 12) or when an
@@ -166,6 +175,13 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions follo
 - Arena reliability and order (#62 leftovers): the statistics show pass^3 per arm (C(solved, 3) / C(n, 3)), dollars
   per solved run and score points per dollar; `run --interleave` runs a batch round robin over its arms so drift
   during the batch falls on every arm alike. Rerunning infra failures apart and a real A/A measurement remain.
+
+- Differential bar checks (#60): a `differential: <command>` line under a bar criterion runs the command on the code at
+  the run's start (a `git archive` of the start tag, or `autopilot-verify-bar.sh --base REF`) and on the current code,
+  and counts as verified only when both exit alike and print the same output. For refactors and migrations, where
+  "tests pass" is weaker than "behaviour unchanged"; a state fingerprint is a differential whose command prints the
+  state. The difference goes to `bar-status.out`; the template shows the form. A new option: nothing changes for bars
+  without it.
 
 ### Fixed
 

@@ -863,6 +863,46 @@ class CacheStatsTests(unittest.TestCase):
         self.assertIn("| 91% | 2 (42k) |", out)
         self.assertIn("| - | - |", out)
 
+
+class FailureClassTests(unittest.TestCase):
+    """#66: every run gets one failure class; the report counts them per model and arm."""
+
+    def row(self, **kw):
+        r = {"run": "r", "model": "sonnet", "arm": "without", "score": 0.5, "has_result": True, "score_error": None,
+             "violation": None, "engaged": None, "stopped_by": None, "timed_out": False}
+        r.update(kw)
+        return r
+
+    def test_classes_first_match_wins(self):
+        fc = arena.failure_class
+        self.assertEqual(fc(self.row(score=1.0)), "solved")
+        self.assertEqual(fc(self.row()), "early stop")
+        self.assertEqual(fc(self.row(timed_out=True)), "timeout")
+        self.assertEqual(fc(self.row(stopped_by="weekly usage 62%", timed_out=True)), "limit stop")
+        self.assertEqual(fc(self.row(score=1.0, timed_out=True)), "solved")
+        self.assertEqual(fc(self.row(violation="tests edited", score=1.0)), "rule violation")
+        self.assertEqual(fc(self.row(arm="with", engaged=False, score=1.0)), "not engaged")
+        self.assertEqual(fc(self.row(arm="without", engaged=False)), "early stop")
+        self.assertEqual(fc(self.row(score=None)), "error")
+        self.assertEqual(fc(self.row(has_result=False)), "error")
+        self.assertEqual(fc(self.row(score_error="boom", score=0.0)), "error")
+
+    def test_counts_and_early_stop_rate(self):
+        rows = [self.row(score=1.0), self.row(), self.row(timed_out=True), self.row(score=None),
+                self.row(arm="with", engaged=True), self.row(arm="with", engaged=True, score=1.0)]
+        cl = {(c["model"], c["arm"]): c for c in arena.failure_classes(rows)}
+        w = cl[("sonnet", "without")]
+        self.assertEqual((w["n"], w["solved"], w["early stop"], w["timeout"], w["error"]), (4, 1, 1, 1, 1))
+        self.assertEqual(w["early_stop_rate"], 0.5)
+        self.assertEqual(cl[("sonnet", "with")]["early_stop_rate"], 1.0)
+        out = arena.format_classes(arena.failure_classes(rows))
+        self.assertIn("Failure classes (#66)", out)
+        self.assertIn("| sonnet | without | 4 | 1 | 1 | 1 | 0 | 0 | 0 | 1 |", out)
+        self.assertEqual(arena.format_classes([]), "")
+        only_solved = arena.failure_classes([self.row(score=1.0)])
+        self.assertIsNone(only_solved[0]["early_stop_rate"])
+
+
 if __name__ == "__main__":
     unittest.main()
 
