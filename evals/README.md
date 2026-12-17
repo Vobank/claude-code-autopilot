@@ -36,6 +36,10 @@ short Haiku turns costs cents):
 claude plugin eval . --tag activation --runs 1 --model haiku --no-publish --max-cost-usd 2
 ```
 
+On native Windows, Claude Code 2.1.352 could not start the with-plugin arm at all (every run failed with
+`ENAMETOOLONG: name too long, uv_spawn` before its first turn; the baseline arm ran normally), so run the suite on
+Linux, macOS or WSL2 until that is fixed upstream.
+
 Hook behaviour (does the Stop hook block, does the flag guard deny a write) is not an eval case on purpose: the hooks
 are deterministic scripts, `tests/run.sh` checks them for free on every push, and in an eval session `.claude/` is a
 protected path that `claude -p` refuses to write with or without the plugin, so a with/without arm would measure
