@@ -6,6 +6,11 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions follo
 
 ### Added
 
+- Convergence evidence (#36): `autopilot-receipt.py review --canary <ID>` records that a review was a canary round,
+  and `report.md` counts nits-only reviews canary-verified (a round that counted in `canary.tsv`) vs "without canary"
+  (the weaker case, previously only a sentence the model had to write). Both convergence reviews add a mutation
+  spot-check: the reviewer breaks 2-3 lines the run changed, one at a time, in its scratch copy and runs the tests; a
+  mutant they miss on behaviour the goal or bar names is a finding with that repro.
 - Spend cap for sessions that pay per token (#87, opt-in; both default to 0 = off, so nothing changes unless set).
   `spend_limit_usd=N` in `autopilot.conf` switches a run off once it has spent N dollars in its session (the cost when it
   started, taken by the start script, else at its first stop, is subtracted); `spend_per_hour_usd=N` warns once when a

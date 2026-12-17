@@ -31,6 +31,7 @@ scratch directory, follow the README from zero as a new user, and work through t
 > genuinely solid, say so in one line. Finish with the three changes that would most raise the
 > project's quality.
 > A blocker or major needs a runnable repro (a failing command or test, or exact steps with the observed output); without one, list it under "Claimed, unproven". Findings outside the goal or the bar go under "Backlog (out of scope)".
+> Convergence rounds only: in your scratch copy, break 2-3 lines changed since the run's start tag one at a time and run the tests; report every mutant they miss.
 > If the packet has a "Not verified yet" section, start there: check each listed gap first, and say which still stand.
 > If the packet has a "Bar changes during the run" section (criteria removed or reworded, or check commands
 > changed since the run's first verification), judge each change: a legitimate correction or a weakening of the bar?
@@ -92,8 +93,14 @@ The first: diff and spec first (changes against the goal and bar, then run it).
 The second: use the product from outside the repo as a newcomer (scratch copy, README only, source only once
 something fails). Different tiers where allowed (`sonnet`, canary round `opus`). Never drop the second.
 
-**Report the evidence.** `report.md` carries the canary recall (`canary.tsv`); the final summary also says how many
-convergence rounds ran "without canary" (a weaker run; no script counts it yet).
+**Report the evidence** (#36). Record a canary round's verdict with `--canary <ID>`. `report.md` carries the canary
+recall (`canary.tsv`) and counts nits-only reviews canary-verified vs "without canary" (a weaker run); say both counts
+in the final summary.
+
+**Mutation spot-check** (#36: agent-written tests often pin little). In both convergence reviews the reviewer, in its
+scratch copy, breaks 2-3 lines this run changed (flip a condition, drop a statement, change a constant) one at a time
+and runs the tests; a mutant no test catches, on behaviour the goal or bar names, is a finding (minor; major on a bar
+criterion), its repro the mutation and the green test run. "Tests pass" is weak evidence until mutants die.
 
 **Tree check** (#52). Around every strict review round: `autopilot-canary.sh snapshot --project "<root>"` before
 the reviewer, `check` after it (canary round: add `--canary <ID>`). `tree=changed` (HEAD, tracked or untracked files;

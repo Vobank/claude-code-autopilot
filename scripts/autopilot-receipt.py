@@ -2,7 +2,7 @@
 """claude-code-autopilot run receipt (python stdlib only).
 
   autopilot-receipt.py gate   [--project DIR] [--in WORKTREE] -- <command...>   run a gate, append its output hash
-  autopilot-receipt.py review [--project DIR] [--in WORKTREE] --round N --verdict TEXT [--commit SHA]
+  autopilot-receipt.py review [--project DIR] [--in WORKTREE] --round N --verdict TEXT [--canary ID] [--commit SHA]
 
 --in (isolation=worktree): the gate runs in WORKTREE and the commit is WORKTREE's HEAD, while the log stays in the
 project's own state folder (<project>/.claude/autopilot), where the review packet reads it.
@@ -12,7 +12,9 @@ project's own state folder (<project>/.claude/autopilot), where the review packe
 The receipt log (<project>/.claude/autopilot/receipt-log.jsonl, append-only, separate from the Stop hook's flight.jsonl,
 which the hook rotates and trims) is one JSON object per line:
   {"type":"gate","commit":SHA,"cmd":TEXT,"exit":N,"output_sha256":HEX}
-  {"type":"review","commit":SHA,"round":N,"verdict":TEXT}
+  {"type":"review","commit":SHA,"round":N,"verdict":TEXT[,"canary":ID]}
+--canary (#36): the review was a canary round with that ID (autopilot-canary.sh); report.md then counts nits-only
+reviews with and without a canary round that counted (canary.tsv), so a convergence measured without one shows.
   {"type":"failfirst","kind":"failfirst","base":SHA,"head":SHA,"cmd":TEXT,"base_exit":N,"head_exit":N,
    "base_output_sha256":HEX,"head_output_sha256":HEX,"result":"ok"|"does not fail first"|"head fails"}
 `failfirst` (a new test must fail on the old code): runs --test on --base (default HEAD~1) in a temporary detached
@@ -26,7 +28,7 @@ first entry is 64 zeros. The receipt proves CONSISTENCY (nothing was edited afte
 the log writes what it says; without a signature it does not prove authorship either. Optional signature:
 AUTOPILOT_RECEIPT_SSH_KEY=<private key> and ssh-keygen -Y sign; if requested but impossible, build says so on stderr.
 """
-import argparse, hashlib, json, os, shlex, shutil, subprocess, sys, tempfile
+import argparse, hashlib, json, os, re, shlex, shutil, subprocess, sys, tempfile
 
 ZERO = "0" * 64
 NOTE = ("This receipt proves consistency (the chain was not edited after it was written), not truth: the gate and "
@@ -126,7 +128,10 @@ def build(repo, base, ref, flight, out):
                     g["dirty"] = True   # the gate ran with uncommitted changes: its output is not of this commit alone
                 gates.append(g)
             else:
-                reviews.append({"round": r.get("round"), "verdict": str(r.get("verdict", ""))})
+                rv = {"round": r.get("round"), "verdict": str(r.get("verdict", ""))}
+                if isinstance(r.get("canary"), str):
+                    rv["canary"] = r["canary"]
+                reviews.append(rv)
         e = {"commit": sha, "tree": git(repo, "rev-parse", sha + "^{tree}"), "gates": gates, "reviews": reviews}
         prev = chain_hash(prev, e)
         entries.append(dict(e, hash=prev))
@@ -269,6 +274,7 @@ def main(argv):
         else:
             p.add_argument("--round", type=int, required=True)
             p.add_argument("--verdict", required=True)
+            p.add_argument("--canary", default="")
     f = sub.add_parser("failfirst")
     f.add_argument("--project", default=os.environ.get("CLAUDE_PROJECT_DIR") or os.getcwd())
     f.add_argument("--in", dest="work", default="")
@@ -300,7 +306,14 @@ def main(argv):
             commit = ""
     if a.op == "review":
         try:
-            append(flight, {"type": "review", "commit": commit, "round": a.round, "verdict": a.verdict})
+            rec = {"type": "review", "commit": commit, "round": a.round, "verdict": a.verdict}
+            if a.canary:
+                if not re.fullmatch(r"[0-9]{8}-[0-9]{6}(-[0-9]{1,3})?", a.canary):
+                    print("review: --canary takes a canary round's ID, e.g. 20261217-101500 (got %r)" % a.canary,
+                          file=sys.stderr)
+                    return 2
+                rec["canary"] = a.canary
+            append(flight, rec)
         except OSError as ex:
             print("receipt: not recorded: %s" % ex, file=sys.stderr)
             return 1
