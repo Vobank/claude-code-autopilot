@@ -413,12 +413,15 @@ mkbase() {
   if ! git -c core.fsmonitor=false --no-optional-locks -C "$root" archive --format=tar "$ref" 2>/dev/null | tar -x -C "$t" 2>/dev/null; then
     rm -rf "$t"; bwhy="git archive $ref failed"; return 1
   fi
-  bdir="$t"; return 0
+  bdir="$(cd "$t" && pwd)" || bdir="$t"; return 0
 }
 # dnorm <file> <folder>: the file's text with the folder's path replaced by <dir> (both spellings on Git Bash)
 dnorm() {
   local x w; x="$(cat "$1" 2>/dev/null; printf .)"; x="${x%.}"
-  for w in "$2" "$(cd "$2" 2>/dev/null && pwd -W 2>/dev/null)"; do [ -n "$w" ] && x="${x//"$w"/<dir>}"; done
+  # the path as given, as pwd prints it (a TMPDIR ending in / gives "//"), with links resolved (macOS /private/var)
+  for w in "$2" "$(cd "$2" 2>/dev/null && pwd)" "$(cd "$2" 2>/dev/null && pwd -P)" "$(cd "$2" 2>/dev/null && pwd -W 2>/dev/null)"; do
+    [ -n "$w" ] && x="${x//"$w"/<dir>}"
+  done
   R="$x"
 }
 
