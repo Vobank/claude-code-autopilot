@@ -641,7 +641,7 @@ fi
 # 18. review round 3
 # fresh git init with v1 leftovers: not part of the snapshot, so a second start is not refused as foreign state
 scase; printf 'print(1)\n' > "$P/a.py"; mkdir -p "$P/.claude"; printf 'old log\n' > "$P/.claude/autopilot-log.md"; printf 'x\n' > "$P/.claude/autopilot.on"; st
-okif "fresh init with v1 leftovers: the snapshot has a.py but nothing under .claude/autopilot*, the log migrated" '[ "$SCODE" = 0 ] && g ls-files | grep -qx a.py && ! g ls-files | grep -q "autopilot" && grep -qx "old log" "$A/log.md" && [ ! -e "$P/.claude/autopilot.on" ]'
+okif "fresh init with v1 leftovers: the snapshot has a.py but nothing under .claude/autopilot*, the log migrated" '[ "$SCODE" = 0 ] && g ls-files | grep -qx a.py && ! g ls-files | grep -q "autopilot" && grep -qx "old log" "$P/.autopilot/log.md" && [ ! -e "$P/.claude/autopilot.on" ]'
 NONCE1="zzzzzzzz9999"; st; NONCE1="abcdefgh1234"
 okif "...a second start is not refused" '[ "$SCODE" = 0 ]'
 

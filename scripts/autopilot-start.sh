@@ -538,7 +538,8 @@ if ! known_project; then
     if [ -d "$q/.autopilot" ]; then   # first, so the next mv does not carry the folder into .claude/autopilot
       sq "$q/.autopilot"; a1="$R"; sq "$ad"; back="${back:+$back && }mkdir -p $R && mv $a1/* $R/ && rmdir $a1"
     fi
-    sq "$q"; a1="$R"; sq "$d"; back="${back:+$back && }mv $a1/* $a1/.[!.]* $R/ 2>/dev/null; ls -A $R"
+    if [ "${#pre[@]}" -gt 0 ]; then sq "$q"; a1="$R"; sq "$d"; back="${back:+$back && }mv $a1/* $a1/.[!.]* $R/ 2>/dev/null; ls -A $R"
+    else sq "$ad"; back="$back; ls -A $R"; fi
     [ -n "$back" ] && back="! $back"
     refuse "autopilot state that this computer's autopilot did not write was found and moved out of the project, unread, to $q" "Autopilot set the old files in .claude/autopilot aside: this computer has no record of a run here (usually a log from autopilot 2.2 or older; also one from another computer or one that came with the project, which autopilot never reads). They are unread in $q. Yours? Put them back with: $back - then say \"enable autopilot\" again and the run continues them. Or just say \"enable autopilot\" to start fresh; the files stay in that folder."
   fi

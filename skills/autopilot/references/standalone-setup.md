@@ -61,7 +61,8 @@ Task mode (`/autopilot:task`) is not available standalone: it needs the plugin's
 #
 # Input:  Stop-hook JSON on stdin (session_id, transcript_path, cwd, ...). Missing or invalid stdin is tolerated.
 # Output: nothing (let Claude stop) or {"decision":"block","reason":"..."} (keep working). Always exits 0.
-# State:  <project>/.claude/autopilot/{on,log.md,.stamp,.idle,.progress,.paused,.pace,.bgwait,unlocked}; the flight recorder appends one
+# State:  <project>/.autopilot/{log.md,stop} (#93; a run started before keeps .claude/autopilot/log.md, and the panel's
+#         stop file stays .claude/autopilot/stop); <project>/.claude/autopilot/{on,.stamp,.idle,.progress,.paused,.pace,.bgwait,unlocked}; the flight recorder appends one
 #         JSON line per stop of a held run to flight.jsonl (counter in .flight; rotated to flight.1.jsonl); limits from
 #         <config>/autopilot-usage; settings from <config>/autopilot.conf, then the [autopilot] section of the family profile
 #         <config>/vobank.conf for keys autopilot.conf does not set (<config> = $CLAUDE_CONFIG_DIR or ~/.claude).
@@ -201,7 +202,13 @@ confcat() {   # confcat [config folder, default $cfgdir] [autopilot.conf path, d
 }
 root="${CLAUDE_PROJECT_DIR:-${cwd:-$PWD}}"
 d="$root/.claude/autopilot"
-flag="$d/on"; log="$d/log.md"; stamp="$d/.stamp"; idlef="$d/.idle"; progf="$d/.progress"; unl="$d/unlocked"; pausef="$d/.paused"
+# The files the model writes (#93): <root>/.autopilot/{log.md,stop}. Claude Code protects everything under .claude/, so
+# a headless acceptEdits run could not write them there. A run started before keeps .claude/autopilot/log.md: read it
+# when .autopilot/log.md does not exist. A linked .autopilot is never used (foreign state).
+ad="$root/.autopilot"; log="$d/log.md"
+if [ ! -L "$ad" ] && [ -f "$ad/log.md" ] && [ ! -L "$ad/log.md" ]; then log="$ad/log.md"
+elif [ ! -L "$ad" ] && [ ! -e "$d/log.md" ]; then log="$ad/log.md"; fi
+flag="$d/on"; stamp="$d/.stamp"; idlef="$d/.idle"; progf="$d/.progress"; unl="$d/unlocked"; pausef="$d/.paused"
 # The weekly unlock (#47): .claude/autopilot/unlocked (a link is not the skill's) and, under the plugin, whose prompt hook
 # records the user's own "yes-yes-yes", the start script's record of this run: <config>/autopilot-unlockreq/run.<nonce>.
 # The model can write the project file, not the record (the flag guard denies commands that touch the folder). A
@@ -214,7 +221,8 @@ unlk() {
 }
 pacef="$d/.pace"   # pacing pause (ADR 0006): "<resume> <five|week|both> <five_reset> <week_reset> <told 0|1>"
 pauseu="$d/paused-user"   # the user paused the answer with a bare "stop" (prompt hook): the turn may end, autopilot stays on
-stopf="$d/stop"   # a stop request: the panel's or phone app's Stop, /autopilot:stop, the skill's section 9
+stopf="$d/stop"   # a stop request: the panel's or phone app's Stop (they write here), /autopilot:stop, the skill's section 9
+stopn="$ad/stop"; [ -L "$ad" ] && stopn="$stopf"   # the model's stop file (#93); never through a linked .autopilot
 bgf="$d/.bgwait"   # a transcript-read agent wait: "<first seen> <stops let through> <newest agent event> <newest notice>"
 
 # A standalone copy (~/.claude/hooks) steps aside when the plugin is enabled anywhere: the plugin's hook does the job.
@@ -471,7 +479,7 @@ if [ ! -f "$flag" ]; then
     if [ "$nsid" = "$sid" ] || [ "$nat" -gt "$now" ] || [ $((now - nat)) -gt 86400 ]; then
       rm -f "$offnote"
       if [ -n "$ntext" ]; then
-        rm -f "$stamp" "$idlef" "$progf" "$pausef" "$pacef" "$unl" "$stopf" 2>/dev/null
+        rm -f "$stamp" "$idlef" "$progf" "$pausef" "$pacef" "$unl" "$stopf" "$stopn" 2>/dev/null
         block "AUTOPILOT IS OFF. Repeated because Claude Code may have dropped this message at the stop that switched autopilot off; if you have already done what it asks, just end your turn. The message was: $ntext"
       fi
     fi
@@ -506,8 +514,8 @@ if [ ! -f "$flag" ]; then
     fi
   fi
   # Clean up only what is there: `rm` is a fork (~30 ms on Windows), and most stops of most sessions get here.
-  for f in "$stamp" "$idlef" "$progf" "$pausef" "$pacef" "$unl" "$stopf" "$bgf"; do
-    if [ -e "$f" ] || [ -L "$f" ]; then rm -f "$stamp" "$idlef" "$progf" "$pausef" "$pacef" "$unl" "$stopf" "$bgf" 2>/dev/null; break; fi
+  for f in "$stamp" "$idlef" "$progf" "$pausef" "$pacef" "$unl" "$stopf" "$stopn" "$bgf"; do
+    if [ -e "$f" ] || [ -L "$f" ]; then rm -f "$stamp" "$idlef" "$progf" "$pausef" "$pacef" "$unl" "$stopf" "$stopn" "$bgf" 2>/dev/null; break; fi
   done
   if [ -n "$sid" ] && [ -d "$ibox" ] && [ ! -L "$ibox" ]; then
     for f in "$ibox"/*.msg "$ibox"/*.sent; do
@@ -624,7 +632,7 @@ settle() {
 }
 # --- end settle ---
 # Every switch-off by the hook settles the run file first (as the stop flow does), while the flag still exists.
-off() { settle "$d"; rm -f "$flag" "$stamp" "$idlef" "$progf" "$pausef" "$pacef" "$unl" "$stopf" "$offnote" "$pauseu" "$bgf" "$d/.spendbase" "$d/.spendrate"; }
+off() { settle "$d"; rm -f "$flag" "$stamp" "$idlef" "$progf" "$pausef" "$pacef" "$unl" "$stopf" "$stopn" "$offnote" "$pauseu" "$bgf" "$d/.spendbase" "$d/.spendrate"; }
 offblock() {   # switch autopilot off, remember the reason until it is known to have arrived, block with it
   # Phone messages still waiting would be deleted at the next stop (autopilot is off): hand over all that fit
   # a generous budget now, and say plainly how many were not delivered.
@@ -1247,15 +1255,20 @@ evidence() {
   [ -n "$o" ] && evnote=" $o The strict review must have been shown this note (the review packet lists it in full); if the deciding review did not see it, say so in your summary."
   return 0
 }
-if [ -z "$stopreq" ] && [ -f "$stopf" ] && [ ! -L "$stopf" ]; then
-  sl=""; { IFS= read -r -n 64 sl < "$stopf"; } 2>/dev/null; sl="${sl%"$cr"}"; sl="${sl#"$bom"}"
-  if [ "$sl" = stop=1 ] || { [ -n "$sid" ] && [ -f "$ureqf" ] && [ ! -L "$ureqf" ]; }; then stopreq=1
+# Both stop files (#93): the model's .autopilot/stop and the legacy .claude/autopilot/stop (panel, phone app, older runs).
+for sf in "$stopn" "$stopf"; do
+  { [ -z "$stopreq" ] && [ -f "$sf" ] && [ ! -L "$sf" ]; } || continue
+  sl=""; { IFS= read -r -n 64 sl < "$sf"; } 2>/dev/null; sl="${sl%"$cr"}"; sl="${sl#"$bom"}"
+  # stop=1 is the panel's and phone app's, and they write only the legacy file (the flag guard keeps the model from
+  # writing it there): in the model's .autopilot/stop it counts for nothing without the user's own stop request.
+  if { [ "$sl" = stop=1 ] && [ "$sf" = "$stopf" ]; } || { [ -n "$sid" ] && [ -f "$ureqf" ] && [ ! -L "$ureqf" ]; }; then stopreq=1
   elif [ "${sl%% *}" = converged ]; then
-    rm -f "$stopf"
+    rm -f "$sf"
+    [ -n "$convnote$convc" ] && continue   # judged once per stop
     evidence
     convok || convnote=" Your 'converged' stop file was NOT accepted and is removed: the last strict review recorded in this run is not exactly 'nits only' at HEAD, a commit of this run (commit nothing after the deciding review) (record the deciding review with autopilot-receipt.py review --verdict \"nits only\" after committing, per section 6, Convergence).$evnote"
-  else rm -f "$stopf"; fi
-fi
+  else rm -f "$sf"; fi
+done
 # The user's own exact stop request (the prompt hook's fresh kind=exact record for this session; the flag guard never
 # lets the model write it) switches off by itself, also when the model kept working and wrote no stop file (review 33).
 # A loose one ("autopilot: don't stop until all tests pass", "make autopilot stop when tests pass") does not: it only
@@ -2075,7 +2088,8 @@ if [ -n "$proj" ] && [ -f "$proj/.claude/autopilot/on" ] && [ ! -L "$proj/.claud
 fi
 # Off: a log from an earlier run, no flag (never for the home directory, where a stray log is not a project's).
 if [ -z "$ind" ] && [ -n "$proj" ] && [ "$proj" != "$HOME" ] && [ ! -e "$proj/.claude/autopilot/on" ] \
-   && [ -f "$proj/.claude/autopilot/log.md" ] && [ ! -L "$proj/.claude/autopilot" ] && [ ! -L "$proj/.claude" ]; then ind="autopilot: off"; fi
+   && { { [ -f "$proj/.claude/autopilot/log.md" ] && [ ! -L "$proj/.claude/autopilot" ] && [ ! -L "$proj/.claude" ]; } \
+        || { [ -f "$proj/.autopilot/log.md" ] && [ ! -L "$proj/.autopilot" ]; }; }; then ind="autopilot: off"; fi   # #93: either log
 # deliver=pr: the run ended as a pull request (autopilot-deliver.sh wrote .claude/autopilot/pr): show its number and state
 if [ "$ind" = "autopilot: off" ] && [ -f "$proj/.claude/autopilot/pr" ] && [ ! -L "$proj/.claude/autopilot/pr" ]; then
   # only the PR of the run the run file names (a later run that did not deliver must not show an earlier run's PR)

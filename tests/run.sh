@@ -2756,8 +2756,12 @@ tpre Write file_path '.claude/autopilot/log.md'; tquiet "tainted: Write to the l
 [ -f "$TD/s1.logmod" ] && grep -q '^when=' "$TD/s1.logmod" && ok "Write to the log is noted" || bad "log note" "$(ls -A "$TD")"
 tcase; tmark WebFetch; tpre Bash command 'echo \"- [ ] plan item\" >> .claude/autopilot/log.md'; tquiet "tainted: appending to the log asks nothing"
 [ -f "$TD/s1.logmod" ] && ok "a Bash append to the log is noted" || bad "log note (bash)" "$(ls -A "$TD")"
+tcase; tmark WebFetch; tpre Write file_path '.autopilot/log.md'; tquiet "tainted: Write to .autopilot/log.md asks nothing (#93)"
+[ -f "$TD/s1.logmod" ] && ok "#93: a Write to .autopilot/log.md is noted like the old log" || bad "log note (.autopilot)" "$(ls -A "$TD")"
+tcase; tmark WebFetch; tpre Bash command 'echo \"- [ ] x\" >> .autopilot/log.md'; tquiet "tainted: appending to .autopilot/log.md asks nothing (#93)"
+[ -f "$TD/s1.logmod" ] && ok "#93: a Bash append to .autopilot/log.md is noted" || bad "log note (.autopilot bash)" "$(ls -A "$TD")"
 tclear
-json_ok "$OUT" && case "$OUT" in *'"hookEventName":"UserPromptSubmit","additionalContext":"Taint guard'*'log.md was modified while this session was tainted'*'re-verify'*) ok "the clear tells the model the log was modified while tainted" ;; *) bad "log clear message" "$OUT" ;; esac
+json_ok "$OUT" && case "$OUT" in *'"hookEventName":"UserPromptSubmit","additionalContext":"Taint guard'*'.autopilot/log.md or .claude/autopilot/log.md) was modified while this session was tainted'*'re-verify'*) ok "the clear tells the model the log was modified while tainted" ;; *) bad "log clear message" "$OUT" ;; esac
 [ ! -e "$TD/s1" ] && [ ! -e "$TD/s1.logmod" ] && ok "the clear removes the record and the note" || bad "log clear files" "$(ls -A "$TD")"
 tclear; tquiet "the second clear is silent"
 tcase; tmark WebFetch s1; tpre Write file_path '.claude/autopilot/log.md' s2; [ ! -e "$TD/s2.logmod" ] && ok "another session's log edit is not noted" || bad "other session" "noted"
