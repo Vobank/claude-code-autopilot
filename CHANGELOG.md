@@ -6,6 +6,12 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions follo
 
 ### Added
 
+- Held-out probes at convergence (#51): both convergence reviews write 2-3 probes from the goal, the bar and the
+  README alone (not covered by an existing test), run them and report a table; a failing probe is a finding with its
+  repro. `autopilot-receipt.py review --probes P/N` records them and refuses `nits only` with a failing probe;
+  `report.md` gains a "Held-out probes" section (probe pass rate against the visible gates at the same commits);
+  `receipt.json` keeps them; Arena `score` stores them in `score.json` and `report --long` shows them, to compare with
+  the hidden-test score.
 - Spend cap for sessions that pay per token (#87, opt-in; both default to 0 = off, so nothing changes unless set).
   `spend_limit_usd=N` in `autopilot.conf` switches a run off once it has spent N dollars in its session (the cost when it
   started, taken by the start script, else at its first stop, is subtracted); `spend_per_hour_usd=N` warns once when a
