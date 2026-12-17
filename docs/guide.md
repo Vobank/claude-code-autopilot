@@ -349,6 +349,14 @@ out, was refused, has not run since it changed, or does not exist. `--status` pr
 anything; `--list` shows what would run. Autopilot runs the script after each item and before the review packet; the
 checks never run from the Stop hook or the status line.
 
+For a refactor or a migration, "the tests pass" is weaker than "nothing changed". A `differential: <command>` line
+under a criterion runs the command twice: on the code at the run's start (a `git archive` of the start tag, or
+`--base REF`, unpacked into a temporary folder) and on the current code. It is met only when both runs exit with the
+same code and print the same output (each side's folder path reads `<dir>`). To compare state rather than output, make
+the command print a fingerprint: a sorted database dump, a listing of the files written, a hash. The old side has only
+committed files, so the command must build what it needs; `AUTOPILOT_DIFF_SIDE` says `base` or `new`. The
+review packet's output file shows the first lines of the difference.
+
 ## Subscription limits
 
 | Situation | Behaviour |

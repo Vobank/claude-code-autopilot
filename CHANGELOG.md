@@ -6,6 +6,13 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions follo
 
 ### Added
 
+- Differential bar checks (#60): a `differential: <command>` line under a bar criterion runs the command on the code at
+  the run's start (a `git archive` of the start tag, or `autopilot-verify-bar.sh --base REF`) and on the current code,
+  and counts as verified only when both exit alike and print the same output. For refactors and migrations, where
+  "tests pass" is weaker than "behaviour unchanged"; a state fingerprint is a differential whose command prints the
+  state. The difference goes to `bar-status.out`; the template shows the form. A new option: nothing changes for bars
+  without it.
+
 - Spend cap for sessions that pay per token (#87, opt-in; both default to 0 = off, so nothing changes unless set).
   `spend_limit_usd=N` in `autopilot.conf` switches a run off once it has spent N dollars in its session (the cost when it
   started, taken by the start script, else at its first stop, is subtracted); `spend_per_hour_usd=N` warns once when a
