@@ -41,7 +41,18 @@ done
 root="${root:-${CLAUDE_PROJECT_DIR:-$PWD}}"
 case "${OSTYPE:-}" in msys*|cygwin*|win*) root="$(printf '%s' "$root" | tr '\\' '/')" ;; esac
 root="${root%/}"; [ -n "$root" ] || root="/"
-d="$root/.claude/autopilot"; flag="$d/on"; log="$d/log.md"
+# --- begin logpath (identical in the scripts that read the run's log; tests/run.sh compares them) ---
+# logpath <project root> -> R: the run's log (#93). <root>/.autopilot/log.md when it exists (Claude Code protects
+# .claude/, so the model writes its log there); else a run's older <root>/.claude/autopilot/log.md when that exists;
+# else <root>/.autopilot/log.md (not there yet). A linked .autopilot is never used. Builtins only.
+logpath() {
+  local a="$1/.autopilot" o="$1/.claude/autopilot/log.md"
+  R="$o"
+  if [ ! -L "$a" ] && [ -f "$a/log.md" ] && [ ! -L "$a/log.md" ]; then R="$a/log.md"
+  elif [ ! -L "$a" ] && [ ! -e "$o" ] && [ ! -L "$o" ]; then R="$a/log.md"; fi
+}
+# --- end logpath ---
+d="$root/.claude/autopilot"; flag="$d/on"; logpath "$root"; log="$R"
 here="${BASH_SOURCE[0]%/*}"; [ "$here" = "${BASH_SOURCE[0]}" ] && here="."
 # confcat: the effective autopilot.conf, one setting per line: autopilot.conf itself (a link is followed, as before),
 # then the [autopilot] section of the family profile <config>/vobank.conf as key=value lines for the known keys

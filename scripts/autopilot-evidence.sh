@@ -114,7 +114,18 @@ rsha="$(git_ rev-parse -q --verify "$ref^{commit}" 2>/dev/null)" && [ -n "$rsha"
 git_ merge-base --is-ancestor "$bsha" "$rsha" 2>/dev/null || exit 0
 
 # --- the log: Done entries (E), declaring lines (D) -------------------------------------------------------------------
-lp=""; log="$d/log.md"
+# --- begin logpath (identical in the scripts that read the run's log; tests/run.sh compares them) ---
+# logpath <project root> -> R: the run's log (#93). <root>/.autopilot/log.md when it exists (Claude Code protects
+# .claude/, so the model writes its log there); else a run's older <root>/.claude/autopilot/log.md when that exists;
+# else <root>/.autopilot/log.md (not there yet). A linked .autopilot is never used. Builtins only.
+logpath() {
+  local a="$1/.autopilot" o="$1/.claude/autopilot/log.md"
+  R="$o"
+  if [ ! -L "$a" ] && [ -f "$a/log.md" ] && [ ! -L "$a/log.md" ]; then R="$a/log.md"
+  elif [ ! -L "$a" ] && [ ! -e "$o" ] && [ ! -L "$o" ]; then R="$a/log.md"; fi
+}
+# --- end logpath ---
+lp=""; logpath "$root"; log="$R"
 if [ -f "$log" ] && [ ! -L "$log" ]; then
   lp="$(head -c 1048576 "$log" | LC_ALL=C awk '
     function w(t, s,   L, c) { L = length(s); c = substr(t, L + 1, 1); return substr(t, 1, L) == s && (c == "" || index(" \t:(,.;-", c) > 0) }

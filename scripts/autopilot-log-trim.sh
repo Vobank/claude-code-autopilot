@@ -47,7 +47,18 @@ case "$keep" in ''|*[!0-9]*) die "--keep wants a whole number, got '$keep'" ;; e
 [ -n "$root" ] || root="${CLAUDE_PROJECT_DIR:-$PWD}"
 [ -d "$root" ] || die "$root is not a directory"
 
-d="$root/.claude/autopilot"; log="$d/log.md"; arch="$d/archive.md"
+# --- begin logpath (identical in the scripts that read the run's log; tests/run.sh compares them) ---
+# logpath <project root> -> R: the run's log (#93). <root>/.autopilot/log.md when it exists (Claude Code protects
+# .claude/, so the model writes its log there); else a run's older <root>/.claude/autopilot/log.md when that exists;
+# else <root>/.autopilot/log.md (not there yet). A linked .autopilot is never used. Builtins only.
+logpath() {
+  local a="$1/.autopilot" o="$1/.claude/autopilot/log.md"
+  R="$o"
+  if [ ! -L "$a" ] && [ -f "$a/log.md" ] && [ ! -L "$a/log.md" ]; then R="$a/log.md"
+  elif [ ! -L "$a" ] && [ ! -e "$o" ] && [ ! -L "$o" ]; then R="$a/log.md"; fi
+}
+# --- end logpath ---
+d="$root/.claude/autopilot"; logpath "$root"; log="$R"; arch="${log%/*}/archive.md"   # the archive sits next to the log
 { [ -L "$root/.claude" ] || [ -L "$d" ]; } && die "$d is reached through a symbolic link: foreign state, not trimmed"
 [ -L "$log" ] && die "$log is a symbolic link: foreign state, not trimmed"
 [ -L "$arch" ] && die "$arch is a symbolic link: foreign state, not trimmed"

@@ -6,7 +6,7 @@ Read this when a message from the user starts with `approve D-n #<fp>`, `veto D-
 phone message (see the Stop hook's "MESSAGE FROM THE USER") that starts with `approve D-n #<fp>`, `veto D-n #<fp>` or
 `explain D-n #<fp>`, maybe followed by `: <the user's note>`. `<fp>` is the 8-hex fingerprint of the entry as the user saw it. Do not compute it yourself: run
 `python -I "${CLAUDE_PLUGIN_ROOT}/scripts/autopilot-decision-fp.py" --check D-n <fp>` in the project root
-(it reads `.claude/autopilot/log.md` with the phone server's own parser; `--log <path>` for another log; without
+(it reads `.autopilot/log.md`, else an earlier run's `.claude/autopilot/log.md`, with the phone server's own parser; `--log <path>` for another log; without
 `--check` it lists `D-n <fp>` for every entry). **Exit 1 means the entry was edited or renumbered after the
 user looked: say so in one line under "Decisions to review" and do nothing else for that message** (no
 revert, no mark). Exit 2 (log or helper unreadable) or 64 (bad usage): say so and do nothing for it either. The fingerprint covers the entry's text as the phone showed it (control characters replaced, clipped to 400 characters). On exit 0 these are the user's own words about your choice; act

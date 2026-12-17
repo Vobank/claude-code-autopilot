@@ -25,7 +25,7 @@
 # Headless: the hook reads only stdin and the project folder, so `claude -p` (CLAUDE_CODE_ENTRYPOINT=sdk-cli) needs no
 #         special case: a long -p run compacts like an interactive one and gets the same text. A -p --resume says
 #         "a resume", which is true there too. The output is JSON on stdout only, nothing on stderr, no prompt, no stall.
-# Reads:  the flag, log.md, run and worktree in <project>/.claude/autopilot (bounded, never through a link), the run's
+# Reads:  the log (<project>/.autopilot/log.md, or a run's older .claude/autopilot/log.md: logpath, #93); the flag, run and worktree in <project>/.claude/autopilot (bounded, never through a link), the run's
 #         worktree's .git and gitdir files (wtvalid), git ls-files for the tracked check, and — only for an unowned
 #         flag — the run record and this session's transcript. Never blocks, always exits 0.
 # Speed:  no fork unless this session owns the run; then one git call (plus awk and grep for an unowned flag). Builtins
@@ -47,7 +47,18 @@ case "$sid" in ''|*[!A-Za-z0-9_-]*) exit 0 ;; esac
 jstr transcript_path; tpath="$R"; jstr cwd; cwd="$R"
 cfgdir="${CLAUDE_CONFIG_DIR:-$HOME/.claude}"
 root="${CLAUDE_PROJECT_DIR:-${cwd:-$PWD}}"
-d="$root/.claude/autopilot"; flag="$d/on"; log="$d/log.md"
+# --- begin logpath (identical in the scripts that read the run's log; tests/run.sh compares them) ---
+# logpath <project root> -> R: the run's log (#93). <root>/.autopilot/log.md when it exists (Claude Code protects
+# .claude/, so the model writes its log there); else a run's older <root>/.claude/autopilot/log.md when that exists;
+# else <root>/.autopilot/log.md (not there yet). A linked .autopilot is never used. Builtins only.
+logpath() {
+  local a="$1/.autopilot" o="$1/.claude/autopilot/log.md"
+  R="$o"
+  if [ ! -L "$a" ] && [ -f "$a/log.md" ] && [ ! -L "$a/log.md" ]; then R="$a/log.md"
+  elif [ ! -L "$a" ] && [ ! -e "$o" ] && [ ! -L "$o" ]; then R="$a/log.md"; fi
+}
+# --- end logpath ---
+d="$root/.claude/autopilot"; flag="$d/on"; logpath "$root"; log="$R"; logrel="${log#"$root"/}"
 { [ -L "$root/.claude" ] || [ -L "$d" ] || [ -L "$flag" ] || [ ! -f "$flag" ]; } && exit 0
 
 # The flag, read as the Stop hook reads it (bounded, CR and BOM stripped; the first session=, the last nonce=).
@@ -82,7 +93,7 @@ fi
 
 # Foreign state: never read a linked log, nor a state folder git tracks (it came with the repository).
 { [ -f "$log" ] && [ ! -L "$log" ]; } || exit 0
-if [ -n "$(git -c core.fsmonitor=false --no-optional-locks -C "$root" ls-files -- .claude/autopilot 2>/dev/null)" ]; then exit 0; fi
+if [ -n "$(git -c core.fsmonitor=false --no-optional-locks -C "$root" ls-files -- .claude/autopilot .autopilot 2>/dev/null)" ]; then exit 0; fi
 
 # Isolation: the run's identity file and worktree record, with the Stop hook's own rules (runid, wtvalid below).
 # --- begin wtvalid (identical in autopilot-stop.sh, autopilot-report.sh, autopilot-doctor.sh, autopilot-worktree.sh, autopilot-session-start.sh; tests/run.sh compares them) ---
@@ -288,7 +299,7 @@ else txt="$txt${nl}Bar: no criteria in the log yet."; fi
 if [ -n "$nxt" ]; then txt="$txt${nl}Next plan item: $nxt"; else txt="$txt${nl}Plan: no open item in the log."; fi
 [ -n "$wtline" ] && txt="$txt$nl$wtline"
 sk="the autopilot skill"; [ -n "${CLAUDE_PLUGIN_ROOT:-}" ] && { sq "${CLAUDE_PLUGIN_ROOT}/skills/autopilot/SKILL.md"; sk="the autopilot skill ($R)"; }
-txt="$txt${nl}Before any new work: re-open $sk, read .claude/autopilot/log.md in full, and run the quality gates of its Quality gates section (baseline check: fix what fails first)."
+txt="$txt${nl}Before any new work: re-open $sk, read $logrel in full, and run the quality gates of its Quality gates section (baseline check: fix what fails first)."
 cut_ "$txt" 2000; txt="$R"
 
 # Delivery marker and flight line (best effort, never through a link; a failed write changes nothing).

@@ -70,7 +70,7 @@ denial_note() {   # denial_note <state dir> <guard> <reason key> <run|task> -> R
   if [ "$m" = task ]; then
     R=" Denial breaker: $why. Do not retry variants of this step: if the task cannot go on without it, set status=waiting in task.md and tell the user what is blocked; otherwise go on with another step."
   else
-    R=" Denial breaker: $why. Do not retry variants of this step: park the item (write it under Stuck in the autopilot log, .claude/autopilot/log.md: what you tried and why the guard refused it) and move on to the next plan item."
+    R=" Denial breaker: $why. Do not retry variants of this step: park the item (write it under Stuck in the autopilot log, .autopilot/log.md (or .claude/autopilot/log.md in a run that started there): what you tried and why the guard refused it) and move on to the next plan item."
   fi
   { [ -e "$dd/.denials-trip" ] || [ -L "$dd/.denials-trip" ] || [ -e "$dd/.denials-told" ] || [ -L "$dd/.denials-told" ]; } \
     || { : > "$dd/.denials-trip"; } 2>/dev/null

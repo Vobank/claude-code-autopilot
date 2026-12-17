@@ -147,7 +147,18 @@ confcat() {   # confcat [config folder, default $cfgdir] [autopilot.conf path, d
 check=0; [ "${1:-}" = --check ] && { check=1; shift; }
 [ $# -le 1 ] || { echo "usage: autopilot-deliver.sh [--check] [project dir]" >&2; exit 2; }
 root="${1:-${CLAUDE_PROJECT_DIR:-$PWD}}"; root="${root%/}"; [ -n "$root" ] || root="/"
-d="$root/.claude/autopilot"; log="$d/log.md"; rep="$d/report.md"; runf="$d/run"; rec="$d/worktree"
+# --- begin logpath (identical in the scripts that read the run's log; tests/run.sh compares them) ---
+# logpath <project root> -> R: the run's log (#93). <root>/.autopilot/log.md when it exists (Claude Code protects
+# .claude/, so the model writes its log there); else a run's older <root>/.claude/autopilot/log.md when that exists;
+# else <root>/.autopilot/log.md (not there yet). A linked .autopilot is never used. Builtins only.
+logpath() {
+  local a="$1/.autopilot" o="$1/.claude/autopilot/log.md"
+  R="$o"
+  if [ ! -L "$a" ] && [ -f "$a/log.md" ] && [ ! -L "$a/log.md" ]; then R="$a/log.md"
+  elif [ ! -L "$a" ] && [ ! -e "$o" ] && [ ! -L "$o" ]; then R="$a/log.md"; fi
+}
+# --- end logpath ---
+d="$root/.claude/autopilot"; logpath "$root"; log="$R"; rep="$d/report.md"; runf="$d/run"; rec="$d/worktree"
 limit="${AUTOPILOT_DELIVER_TIMEOUT:-60}"; case "$limit" in ''|*[!0-9]*|0) limit=60 ;; esac
 [ "$check" = 1 ] && [ -z "${AUTOPILOT_DELIVER_TIMEOUT:-}" ] && limit=15   # the doctor waits for it: a shorter limit
 br=""; kind=repo   # kind: what a --check failure is about (repo: this project; gh: the GitHub CLI or GitHub itself)
