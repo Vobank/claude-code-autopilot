@@ -6,9 +6,11 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions follo
 
 ### Added
 
-- Arena reliability and order (#62 leftovers): the statistics show pass^3 per arm (C(solved, 3) / C(n, 3)), dollars
-  per solved run and score points per dollar; `run --interleave` runs a batch round robin over its arms so drift
-  during the batch falls on every arm alike. Rerunning infra failures apart and a real A/A measurement remain.
+- Arena counts prompt-cache use (#58): `report --long` shows each run's cache hit share (main thread) and its cold
+  restarts, the calls after a gap of an hour or more that wrote the context to the cache again, with their tokens.
+  This measures what pacing pauses and late wake-ups cost before any change to them. Audited at the same time: every
+  hook injection (Stop block, SessionStart, PostToolUse, UserPromptSubmit) is added once where it happens and puts its
+  fixed text first, so none invalidates the cached prefix.
 
 - Spend cap for sessions that pay per token (#87, opt-in; both default to 0 = off, so nothing changes unless set).
   `spend_limit_usd=N` in `autopilot.conf` switches a run off once it has spent N dollars in its session (the cost when it
@@ -160,6 +162,10 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions follo
   `<config>/autopilot-pace-override/<session id>` with that window's reset (the flag guard denies commands that touch
   it; a week override lifts both windows; it ends with its window). The pause names the word, the start says once that
   pacing is on, and `/autopilot:doctor` shows the pacing level per window, a pacing pause and a lifted window.
+
+- Arena reliability and order (#62 leftovers): the statistics show pass^3 per arm (C(solved, 3) / C(n, 3)), dollars
+  per solved run and score points per dollar; `run --interleave` runs a batch round robin over its arms so drift
+  during the batch falls on every arm alike. Rerunning infra failures apart and a real A/A measurement remain.
 
 ### Fixed
 

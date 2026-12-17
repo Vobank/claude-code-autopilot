@@ -821,6 +821,48 @@ class ReliabilityAndOrderTests(unittest.TestCase):
         got = [os.path.basename(d) for d in arena.interleave(dirs)]
         self.assertEqual(got, ["a1", "b1", "missing", "a2", "b2", "a3"])
 
+
+class CacheStatsTests(unittest.TestCase):
+    """#58: cache reads and writes of the main thread, and the calls that came back cold after an hour's gap."""
+
+    def write(self, rows):
+        d = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, d, True)
+        p = os.path.join(d, "transcript.jsonl")
+        with open(p, "w", encoding="utf-8") as f:
+            for mid, ts, r, w, i, sub in rows:
+                o = {"type": "assistant", "timestamp": ts, "parent_tool_use_id": "t1" if sub else None,
+                     "message": {"id": mid, "usage": {"cache_read_input_tokens": r, "cache_creation_input_tokens": w,
+                                                      "input_tokens": i, "output_tokens": 5}}}
+                f.write(json.dumps(o) + "\n")
+            f.write('{"type":"result","total_cost_usd":1}\n')
+        return p
+
+    def test_counts_hits_and_cold_restarts(self):
+        p = self.write([("m1", "2026-12-01T10:00:00Z", 0, 20000, 10, False),
+                        ("m2", "2026-12-01T10:01:00Z", 20000, 500, 10, False),
+                        ("m2", "2026-12-01T10:01:01Z", 20000, 500, 10, False),   # a streamed part: counted once
+                        ("s1", "2026-12-01T10:30:00Z", 0, 9000, 10, True),       # a subagent: its own cache, left out
+                        ("m3", "2026-12-01T11:05:00Z", 0, 21000, 10, False),     # 64 minutes later: cold
+                        ("m4", "2026-12-01T12:00:00Z", 21000, 100, 10, False)])  # 55 minutes later: warm
+        c = arena.cache_stats(p)
+        self.assertEqual((c["read"], c["write"], c["input"]), (41000, 41600, 40))
+        self.assertEqual((c["cold"], c["cold_tokens"]), (1, 21000))
+        self.assertAlmostEqual(c["hit"], round(41000 / 82640, 3))
+
+    def test_no_transcript_or_no_calls(self):
+        self.assertIsNone(arena.cache_stats(os.path.join(tempfile.gettempdir(), "no-such-transcript.jsonl")))
+        self.assertIsNone(arena.cache_stats(self.write([])))
+
+    def test_long_report_shows_the_columns(self):
+        row = {"run": "r1", "arm": "with", "model": "sonnet", "score": 0.5, "violation": None, "minutes": 3.0,
+               "stopped_by": None, "timed_out": False, "first_done_min": None, "cost_usd": 1.0, "quality": None,
+               "timeline": {}, "cache": {"hit": 0.912, "cold": 2, "cold_tokens": 41500}}
+        out = arena.format_long([row, dict(row, cache=None)])
+        self.assertIn("| cache hit | cold |", out)
+        self.assertIn("| 91% | 2 (42k) |", out)
+        self.assertIn("| - | - |", out)
+
 if __name__ == "__main__":
     unittest.main()
 
