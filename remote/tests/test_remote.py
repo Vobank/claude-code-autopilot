@@ -1356,14 +1356,14 @@ class LogLocation(ServerCase):
         self.assertEqual((p["goal"], p["next"], p["waiting"]), ("Ship from the new folder", "[small] New step", ["One thing"]))
         self.assertIsNotNone(p["log_age_s"])
         self.assertIn("Ship from the new folder", self.log())
-        self.assertEqual(self.project.log_path(), self.files / "log.md")
+        self.assertEqual(self.project.log_path(), self.project.files / "log.md")   # resolved (macOS: /var is /private/var)
 
     def test_a_legacy_only_log_is_still_read(self):
         self.turn_on()
         self.assertFalse(self.files.exists())
         self.assertEqual(self.status()["goal"], "Ship the API")
         self.assertIn("Ship the API", self.log())
-        self.assertEqual(self.project.log_path(), self.state / "log.md")
+        self.assertEqual(self.project.log_path(), self.project.state / "log.md")
         self.files.mkdir()   # an empty .autopilot folder changes nothing
         self.assertEqual(self.status()["goal"], "Ship the API")
 
