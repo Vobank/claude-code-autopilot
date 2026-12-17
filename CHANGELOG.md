@@ -163,6 +163,13 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions follo
   it; a week override lifts both windows; it ends with its window). The pause names the word, the start says once that
   pacing is on, and `/autopilot:doctor` shows the pacing level per window, a pacing pause and a lifted window.
 
+- Differential bar checks (#60): a `differential: <command>` line under a bar criterion runs the command on the code at
+  the run's start (a `git archive` of the start tag, or `autopilot-verify-bar.sh --base REF`) and on the current code,
+  and counts as verified only when both exit alike and print the same output. For refactors and migrations, where
+  "tests pass" is weaker than "behaviour unchanged"; a state fingerprint is a differential whose command prints the
+  state. The difference goes to `bar-status.out`; the template shows the form. A new option: nothing changes for bars
+  without it.
+
 ### Fixed
 
 - Bugs found by the Ralph-loop bug-catalogue audit (#43): the canary gate read the 5-hour share only as a whole number,
