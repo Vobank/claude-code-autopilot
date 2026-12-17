@@ -123,7 +123,7 @@ supported; fixes ship as a new release with a note in CHANGELOG.md.
   - *Clear*: UserPromptSubmit deletes the session's record, even with the guard off, but only for the user's own
     prompt. A prompt that carries a `source` field (a scheduler fire: `/loop`, a scheduled wakeup, a cron job, which the
     model can arrange) does not clear it.
-  - *The log*: `.claude/autopilot/log.md` is the plan the skill re-reads, so edits to it are allowed while tainted
+  - *The log*: `.autopilot/log.md` (or a run's older `.claude/autopilot/log.md`) is the plan the skill re-reads, so edits to it are allowed while tainted
     but remembered (`<id>.logmod`). On the next prompt the clear emits `additionalContext`: "the log was modified
     while tainted at <time> - re-verify plan items added then". The autopilot skill marks such items
     `[from web, unverified]` and re-validates them against the user's own instructions.

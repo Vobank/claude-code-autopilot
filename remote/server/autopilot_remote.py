@@ -5,7 +5,7 @@ A small HTTP server that runs on the computer where Claude Code works. It serves
 also wrapped as an Android APK) and a JSON API, every call signed with the pairing token:
 
     GET  /api/status            runs, their current step, readiness, limits
-    GET  /api/log?id=<project>  the run's log.md
+    GET  /api/log?id=<project>  the run's log.md (<project>/.autopilot/log.md, or .claude/autopilot/log.md of an older run)
     POST /api/message           {"id", "text"}: an instruction for the run
     POST /api/stop              {"id"}: ask the run to stop cleanly
     POST /api/pause             {"id", "pause": true|false}: pause the run (it ends its turn and waits) or lift the pause
@@ -24,7 +24,10 @@ Security model (details in docs/security.md):
   stop and renames them to *.sent; it deletes them once that stop's reason is known to have arrived, and
   sends them again (within a day) if Claude Code may have dropped it. A repository can therefore never
   plant an "instruction from the user". Inboxes of sessions inactive for a week are removed here.
-- Stop writes <project>/.claude/autopilot/stop, the file the autopilot panel's Stop button uses.
+- Stop writes <project>/.claude/autopilot/stop, the file the autopilot panel's Stop button uses (an older Stop hook
+  reads only that one). A stop the model asked for itself sits in <project>/.autopilot/stop; either counts.
+- The run's log is <project>/.autopilot/log.md (Claude Code refuses the model's edits under .claude/); a run started
+  by an older plugin keeps <project>/.claude/autopilot/log.md, which is read when the new one is not there.
 - Pause writes <project>/.claude/autopilot/paused-user: the Stop hook then lets the session end its turn
   instead of continuing; resume removes it (a message typed at the computer lifts it too).
 
@@ -863,12 +866,13 @@ def _mtime(path: Optional[Path]) -> Optional[int]:
         return None
 
 
-def watch_state(state: Path, owner: str, mode: str, now: int, stale: int) -> Dict[str, Any]:
+def watch_state(state: Path, owner: str, mode: str, now: int, stale: int, log: Optional[Path] = None) -> Dict[str, Any]:
     """Is a run alive, silent or dead? The rule of scripts/autopilot-watchdog.sh (and of the doctor, the start and the
     stop skill): alive while the heartbeat — the owner's transcript, or the log of a run not claimed yet — is younger than
     stale_minutes (0: always alive); silent when older but the run recorded a wait (a 5-hour-limit pause whose reset is
-    ahead by at most 5 hours, or a task waiting for its user for under 12 hours); dead otherwise. Reporting only."""
-    hb = _mtime(find_transcript(owner)) if owner else _mtime(state / "log.md")
+    ahead by at most 5 hours, or a task waiting for its user for under 12 hours); dead otherwise. Reporting only.
+    *log* is the run's resolved log (Project.log_path); None: no log to judge by."""
+    hb = _mtime(find_transcript(owner)) if owner else _mtime(log)
     age = None if hb is None else max(0, now - hb)
     last = _mtime(state / ".stamp")
     out: Dict[str, Any] = {"state": "alive", "heartbeat": "transcript" if owner else "log", "heartbeat_age_s": age,
@@ -915,6 +919,9 @@ class Project:
         self.root = root.resolve()
         self.id = project_id(self.root)
         self.state = self.root / ".claude" / "autopilot"
+        # What the model itself writes (the log, its archive, a stop it asks for): Claude Code treats .claude/ as a
+        # protected path and refuses those edits in a headless session, so they live here (issue #93).
+        self.files = self.root / ".autopilot"
         self.lock = threading.Lock()
 
     @property
@@ -930,6 +937,43 @@ class Project:
         except OSError:
             return False
 
+    @property
+    def files_ok(self) -> bool:
+        """`.autopilot` is a real folder at the project root, not a link (as state_ok checks `.claude/autopilot`)."""
+        try:
+            if not self.files.is_dir() or _linked(self.files):
+                return False
+            real = os.path.normcase(os.path.realpath(str(self.files)))
+            return real == os.path.normcase(os.path.join(os.path.realpath(str(self.root)), ".autopilot"))
+        except OSError:
+            return False
+
+    def log_path(self) -> Optional[Path]:
+        """The run's log: <project>/.autopilot/log.md when it is a regular file in a real folder; else the legacy
+        .claude/autopilot/log.md (a run started by an older plugin keeps writing it); else None (no log yet). Nothing
+        is read through a link, and nothing at all while the state folder is foreign (a linked .claude)."""
+        if not self.state_ok:
+            return None
+        new = self.files / "log.md"
+        if self.files_ok and _regular(new):
+            return new
+        legacy = self.state / "log.md"
+        return legacy if _regular(legacy) else None
+
+    def _log_head(self, limit: int) -> str:
+        path = self.log_path()
+        return (_read_head(path, limit) or "") if path is not None else ""
+
+    def stop_files(self) -> List[Path]:
+        """Stop requests: .claude/autopilot/stop (the panel, the phone, an older plugin) and .autopilot/stop (the
+        model's own); either counts. Regular files in real folders only."""
+        if not self.state_ok:
+            return []
+        out = [self.state / "stop"] if _regular(self.state / "stop") else []
+        if self.files_ok and _regular(self.files / "stop"):
+            out.append(self.files / "stop")
+        return out
+
     def flag(self) -> Optional[Dict[str, Any]]:
         text = _read_head(self.state / "on", 4096) if self.state_ok else None
         return None if text is None else parse_flag(text)
@@ -938,7 +982,8 @@ class Project:
         out: Dict[str, Any] = {"id": self.id, "name": self.root.name or str(self.root), "on": False}
         if not self.state_ok:
             return out
-        out.update(parse_log(_read_head(self.state / "log.md", MAX_LOG) or ""))
+        log = self.log_path()
+        out.update(parse_log(self._log_head(MAX_LOG)))
         f = self.flag()
         dec = self.decisions(f["owner"] if f else "")
         out["paused"] = _regular(self.state / "paused-user")
@@ -959,22 +1004,17 @@ class Project:
         # reloads an open decisions list only then.
         out["decisions_rev"] = hashlib.sha256(json.dumps(dec, sort_keys=True).encode("utf-8")).hexdigest()[:12]
         if f is not None:
-            out.update(on=True, owner=f["owner"][:8], until=f["until"],
-                       stop_requested=f["stop"] or _regular(self.state / "stop"))
+            stops = self.stop_files()
+            out.update(on=True, owner=f["owner"][:8], until=f["until"], stop_requested=f["stop"] or bool(stops))
             out["inbox_pending"] = len(pending_messages(f["owner"])) if f["owner"] else 0
             # The watchdog: is the run's session still there (alive), quiet in a recorded wait (silent), or gone (dead)?
-            out["watch"] = watch_state(self.state, f["owner"], f["mode"], now, read_stale_minutes())
-            # How long a Stop has waited: the hook acts on it only at the owner session's next stop.
-            out["stop_age_s"] = None
-            if _regular(self.state / "stop"):
-                try:
-                    out["stop_age_s"] = max(0, now - int((self.state / "stop").stat().st_mtime))
-                except OSError:
-                    pass
-        try:
-            out["log_age_s"] = max(0, now - int((self.state / "log.md").stat().st_mtime))
-        except OSError:
-            out["log_age_s"] = None
+            out["watch"] = watch_state(self.state, f["owner"], f["mode"], now, read_stale_minutes(), log)
+            # How long a Stop has waited: the hook acts on it only at the owner session's next stop. Two requests: the
+            # newer one.
+            ages = [now - t for t in (_mtime(p) for p in stops) if t is not None]
+            out["stop_age_s"] = max(0, min(ages)) if ages else None
+        log_mtime = _mtime(log)
+        out["log_age_s"] = None if log_mtime is None else max(0, now - log_mtime)
         return out
 
     def decisions(self, owner: Optional[str] = None) -> List[Dict[str, Any]]:
@@ -984,7 +1024,7 @@ class Project:
         if owner is None:
             f = self.flag()
             owner = f["owner"] if f else ""
-        items = parse_decisions(_read_head(self.state / "log.md", DECISIONS_LOG) or "")[:MAX_DECISIONS]
+        items = parse_decisions(self._log_head(DECISIONS_LOG))[:MAX_DECISIONS]
         requests = decision_requests(owner) if owner else {}
         for d in items:
             r = requests.get(d["id"])
@@ -1005,7 +1045,8 @@ class Project:
         return read_session(path, cursor, f["owner"])
 
     def log(self) -> str:
-        return (_read_tail(self.state / "log.md", MAX_LOG) or "") if self.state_ok else ""
+        path = self.log_path()
+        return (_read_tail(path, MAX_LOG) or "") if path is not None else ""
 
     def _running_owner(self) -> str:
         f = self.flag()
@@ -1078,7 +1119,7 @@ class Project:
             owner = self._running_owner()
             if not owner:
                 raise ApiError(HTTPStatus.CONFLICT, "autopilot is just starting; try again in a minute", "starting")
-            current = {d["id"]: d for d in parse_decisions(_read_head(self.state / "log.md", DECISIONS_LOG) or "")}
+            current = {d["id"]: d for d in parse_decisions(self._log_head(DECISIONS_LOG))}
             if did not in current:
                 raise ApiError(HTTPStatus.NOT_FOUND, f"{did} is not in the log's decisions", "decision_unknown")
             if current[did]["fp"] != fp:

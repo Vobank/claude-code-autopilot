@@ -1,5 +1,5 @@
 <!--
-Illustrative example of .claude/autopilot/log.md about two and a half hours into a run on a small
+Illustrative example of .autopilot/log.md about two and a half hours into a run on a small
 open-source CLI ("csvq": query CSV files with SQL). The project and numbers are made up to show the
 format and the level of thinking autopilot is asked for; a real log is written in the user's language.
 -->

@@ -7,7 +7,7 @@
 表示内容:
 
 - このプロジェクトで autopilot がオンかどうか、どのセッションが実行を所有しているか、期限までの残り時間。
-- 目標、実行が今取り組んでいること、最後に完了したステップ、進捗。`.claude/autopilot/log.md` から読み取ります。
+- 目標、実行が今取り組んでいること、最後に完了したステップ、進捗。`.autopilot/log.md`(古いバージョンのプラグインで開始した実行では `.claude/autopilot/log.md`) から読み取ります。
 - 5時間上限と週次上限のバー。autopilot が停止するしきい値とリセットまでの時間も表示します。
 - しきい値(`five_hour_limit`、`weekly_limit`、`idle_limit`)を変更するボタン。`~/.claude/autopilot.conf` に直接保存されます(コメントとその他の行は保持されます)。
 - **Stop autopilot** ボタン(実行を所有するセッションのみ)。別ファイル `.claude/autopilot/stop`(`stop=1`)を書き込みます。セッションの次の停止時に Stop フックが実行をオフにし、現在のステップを終えてコミットし、要約します。編集の途中で打ち切られることはありません。
@@ -22,7 +22,7 @@ autopilot がオンのプロジェクトでセッションを開始すると、�
 /plugin install autopilot-panel@vobank
 ```
 
-function hook プラグインに対応した Claude Code(2.1.330 以降)が必要です。`autopilot` プラグインまたはスタンドアロンの autopilot と併用できます。プロジェクトの `.claude/autopilot/` のファイルを読み取り、書き込むのは次の3つだけです。しきい値ボタンを押したときの `autopilot.conf`、Stop を押したときの `.claude/autopilot/stop`、そして各ターンの後に、Claude Code がこのセッションについて報告する上限の数値から書き出す `~/.claude/autopilot-usage` です。これにより、ターミナルのステータスラインがない環境(デスクトップアプリ、VS Code、モバイル)でも、フックの上限データが最新に保たれます。ネットワーク呼び出しは行いません。
+function hook プラグインに対応した Claude Code(2.1.330 以降)が必要です。`autopilot` プラグインまたはスタンドアロンの autopilot と併用できます。プロジェクトの `.claude/autopilot/` と `.autopilot/` のファイルを読み取り、書き込むのは次の3つだけです。しきい値ボタンを押したときの `autopilot.conf`、Stop を押したときの `.claude/autopilot/stop`、そして各ターンの後に、Claude Code がこのセッションについて報告する上限の数値から書き出す `~/.claude/autopilot-usage` です。これにより、ターミナルのステータスラインがない環境(デスクトップアプリ、VS Code、モバイル)でも、フックの上限データが最新に保たれます。ネットワーク呼び出しは行いません。
 
 ## 開発
 

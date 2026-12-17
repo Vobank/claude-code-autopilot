@@ -398,6 +398,35 @@ cvcase cv-4 "nits only" at-tag; hook
 expect "converged: a review recorded at the start tag (an earlier run's) does not count" continue "was NOT accepted"
 cvcase cv-5 "nits only"; rm -f "$A/run"; hook
 expect "converged: no run identity, nothing to scope the review to: refused" continue "was NOT accepted"
+# #93: the model writes its stop file in .autopilot/ (Claude Code protects .claude/); the hook reads both places
+cvcase cv-93a "nits only"; mkdir -p "$P/.autopilot"; mv "$A/stop" "$P/.autopilot/stop"; hook
+expect "#93: 'converged' in .autopilot/stop is judged the same way" off "Convergence accepted"
+[ ! -e "$P/.autopilot/stop" ] && ok "#93: ...and .autopilot/stop is cleaned up" || bad "#93 stop cleanup" "left behind"
+cvcase cv-93b "has issues"; mkdir -p "$P/.autopilot"; mv "$A/stop" "$P/.autopilot/stop"; hook
+expect "#93: a refused 'converged' in .autopilot/stop: the run goes on" continue "was NOT accepted"
+[ ! -e "$P/.autopilot/stop" ] && ok "#93: ...and the refused file is removed" || bad "#93 refused stop" "left behind"
+new_case; printf 'session=s93c\n' > "$A/on"; SID=s93c; mkdir -p "$P/.autopilot"; printf 'stop=1\n' > "$P/.autopilot/stop"; hook
+expect "#93: stop=1 in .autopilot/stop is not the panel's stop (the model could write it there): the run goes on" continue "$ON"
+[ ! -e "$P/.autopilot/stop" ] && [ -f "$A/on" ] && ok "#93: ...and that file is removed, the flag stays" || bad "#93 stop=1 model" "$(ls -A "$P/.autopilot" "$A")"
+new_case; printf 'session=s93d\n' > "$A/on"; SID=s93d; printf 'stop=1\n' > "$A/stop"; hook
+expect "#93: the panel's stop=1 in .claude/autopilot/stop still switches off" off "Stop was requested"
+new_case; rm -f "$A/log.md"; mkdir -p "$P/.autopilot"; echo "# log" > "$P/.autopilot/log.md"; hook
+case "$OUT" in *"$P/.autopilot/log.md"*) ok "#93: the reason names .autopilot/log.md when the log is there" ;; *) bad "#93 log path" "$OUT" ;; esac
+new_case; mkdir -p "$P/.autopilot"; echo "# new" > "$P/.autopilot/log.md"; hook
+case "$OUT" in *"$P/.autopilot/log.md"*) ok "#93: both logs: .autopilot/log.md wins" ;; *) bad "#93 both logs" "$OUT" ;; esac
+new_case; hook
+case "$OUT" in *"$A/log.md"*) ok "#93: a run's older .claude/autopilot/log.md is still read" ;; *) bad "#93 legacy log" "$OUT" ;; esac
+if ln -s "$C" "$P/.autopilot" 2>/dev/null && [ -L "$P/.autopilot" ]; then
+  new_case; mkdir -p "$C/elsewhere"; echo "# planted" > "$C/elsewhere/log.md"; ln -s "$C/elsewhere" "$P/.autopilot"; hook
+  case "$OUT" in *"$A/log.md"*) ok "#93: a linked .autopilot is never used" ;; *) bad "#93 linked" "$OUT" ;; esac
+else ok "#93 linked .autopilot (skipped: no symlinks here)"; fi
+# the shared logpath function is the same code in every script that has it
+lp_ref=""; lp_bad=""; lp_n=0
+for f in "$REPO"/scripts/autopilot-*.sh; do
+  b="$(sed -n '/^# --- begin logpath/,/^# --- end logpath ---/p' "$f")"; [ -n "$b" ] || continue
+  lp_n=$((lp_n + 1)); [ -n "$lp_ref" ] || lp_ref="$b"; [ "$b" = "$lp_ref" ] || lp_bad="$lp_bad ${f##*/}"
+done
+[ "$lp_n" -ge 10 ] && [ -z "$lp_bad" ] && ok "#93: $lp_n scripts carry the same logpath code" || bad "#93 logpath copies" "n=$lp_n differ:$lp_bad"
 cvcase cv-6 "nits only"; printf 'done
 ' > "$A/stop"; hook
 expect "a self-written stop file other than converged is still not an exit" continue "$ON"

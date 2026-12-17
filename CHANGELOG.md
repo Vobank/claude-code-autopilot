@@ -4,6 +4,19 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions follo
 
 ## [Unreleased]
 
+### Changed
+
+- The files the model writes moved out of `.claude/` (#93): the log is `.autopilot/log.md` (its archive next to it) and
+  the model's stop file (`converged`) is `.autopilot/stop`. Claude Code protects everything under `.claude/`, so a
+  headless `acceptEdits` run (the Arena, `claude -p`) had its log and stop writes refused as "a sensitive file" and
+  ended by the spin rule or the deadline instead of a clean stop. Nothing breaks for a run already going: every
+  script still reads `.claude/autopilot/log.md` when `.autopilot/log.md` does not exist (one shared `logpath`
+  function), the Stop hook reads both stop files, and the next start moves the old log and archive over. The start
+  adds `.autopilot/` to the repository's exclude file next to `.claude/autopilot/` (refusing a `.gitignore` that
+  re-includes either); a linked or git-tracked `.autopilot/` is foreign state, and one this computer did not write is
+  set aside like the rest. The panel's and phone app's Stop still write `.claude/autopilot/stop`, and `stop=1` counts
+  only there. Arena `score` records `protected_denials` (refused protected-path writes in the transcript) to measure it.
+
 ### Added
 
 - Spend cap for sessions that pay per token (#87, opt-in; both default to 0 = off, so nothing changes unless set).

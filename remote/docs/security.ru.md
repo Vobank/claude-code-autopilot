@@ -6,8 +6,10 @@
 
 ```
  phone ── Wi-Fi / Tailscale ──▶ autopilot-remote server (your PC) ──▶ <project>/.claude/autopilot/
-         every request signed          signature-checked JSON API          log.md, on  (read)
+         every request signed          signature-checked JSON API          on, older runs' log.md (read)
          (the token is never sent)                                         stop        (write)
+                                                                         <project>/.autopilot/
+                                                                           log.md, stop (read)
                                                   │
                                                   ▼  writes
                                   <config>/autopilot-remote/inbox/<session>/*.msg   (outside the project)
@@ -65,7 +67,8 @@
 - **Входящие решения:** «одобрить / вето / объяснить» — такие же файлы сообщений (те же лимиты и доставка).
   Сервер собирает их текст из проверенного действия, номера вида `D-n`, который есть в журнале, и вашего
   комментария — никогда из текста журнала, так что запись в журнале не может стать словами «от пользователя».
-  Текст решений для телефона читается из `log.md` (не больше 256 КБ, 50 пунктов по 400 символов, управляющие
+  Текст решений для телефона читается из `log.md` (`.autopilot/log.md` прогона или `.claude/autopilot/log.md` прогона,
+  начатого старой версией плагина, никогда через ссылку; не больше 256 КБ, 50 пунктов по 400 символов, управляющие
   и bidi-символы заменены), и приложение вставляет его только как текст, никогда как HTML.
 - **Указания — доверенный ввод по замыслу:** кто владеет токеном, тот может сказать Claude что делать, как если
   бы печатал в чате. Относитесь к странице спаривания и `~/.claude/autopilot-remote.json` как к паролю;

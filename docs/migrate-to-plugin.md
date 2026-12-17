@@ -7,7 +7,7 @@ You have the old install if autopilot came as a skill (`autopilot.zip` uploaded 
 scripts it keeps up to date itself. Moving takes about five minutes. `~/.claude` means `$CLAUDE_CONFIG_DIR` if you set it.
 
 1. **Finish or stop the current run.** Say "turn off autopilot" in the session that runs it (or wait until it stops).
-   Your projects' logs stay: `.claude/autopilot/log.md` has the same format, and "enable autopilot" in the plugin
+   Your projects' logs stay: `.claude/autopilot/log.md` has the same format (the next start moves it to `.autopilot/log.md`), and "enable autopilot" in the plugin
    continues from it.
 2. **Back up your settings:** copy `~/.claude/settings.json` to `~/.claude/settings.json.bak-v1`.
 3. **Install the plugin** (in Claude Code):

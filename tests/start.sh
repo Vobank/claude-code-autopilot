@@ -59,11 +59,11 @@ bk="$(printf '%s\n' "$SOUT" | sed -n 's/^tell user:.* with: ! \(.*\) - then say.
 okif "the printed restore command puts the log and the flag back" 'grep -q planted "$A/log.md" && [ -f "$A/on" ]'
 rm -f "$A/on"; st
 want "the user put their log back: STARTED" 0 STARTED
-okif "the user put their log back: the next start continues it" 'grep -q planted "$A/log.md" && printf "%s\n" "$SOUT" | grep -qx "log: continue"'
+okif "the user put their log back: the next start continues it (and moves it to .autopilot/, #93)" 'grep -q planted "$P/.autopilot/log.md" && [ ! -e "$A/log.md" ] && printf "%s\n" "$SOUT" | grep -qx "log: continue"'
 # not put back: the next start begins fresh, nothing is moved twice
 scase; rm -f "$CF/autopilot-projects/known"; mkdir -p "$A"; printf '# Goal\nplanted\n' > "$A/log.md"; st; st
 want "foreign log left where it was moved: the next start STARTS fresh" 0 STARTED
-okif "...with a new log" '! grep -q planted "$A/log.md" && printf "%s\n" "$SOUT" | grep -qx "log: new"'
+okif "...with a new log" '[ -f "$P/.autopilot/log.md" ] && ! grep -q planted "$P/.autopilot/log.md" && printf "%s\n" "$SOUT" | grep -qx "log: new"'
 okif "...and says where the set-aside state still is" 'printf "%s\n" "$SOUT" | grep -q "^tell user: this run starts fresh; the earlier state .* is still in .*autopilot-untrusted/"'
 # the config folder cannot take the run's records: refused before any change (else the next start fails on it)
 scase; grepo; printf 'x\n' > "$C/cfgfile"
@@ -93,8 +93,21 @@ okif "...the log and the flag are moved, the task file stays" 'q="$(ls -d "$CF"/
 scase; rm -f "$CF/autopilot-projects/known"; mkdir -p "$A"; printf '# Goal\nold\n' > "$P/.claude/autopilot-log.md"; st
 okif "legacy autopilot-log.md: moved, and the restore command names it" '[ ! -e "$P/.claude/autopilot-log.md" ] && printf "%s" "$SOUT" | grep -q "mv .*autopilot-log.md.*\.claude/autopilot-log.md"'
 scase; mkdir -p "$A"; printf '# Goal\nmy own earlier log\n' > "$A/log.md"; st
-okif "a log of a project started here before: continued" 'grep -q "my own earlier log" "$A/log.md" && printf "%s\n" "$SOUT" | grep -qx "log: continue" && [ -z "$(ls -d "$CF"/autopilot-untrusted/* 2>/dev/null)" ]'
+okif "a log of a project started here before: continued" 'grep -q "my own earlier log" "$P/.autopilot/log.md" && printf "%s\n" "$SOUT" | grep -qx "log: continue" && [ -z "$(ls -d "$CF"/autopilot-untrusted/* 2>/dev/null)" ]'
 okif "the start leaves the run record outside the project" '[ -f "$CF/autopilot-runs/$NONCE1" ] && grep -q "^project=" "$CF/autopilot-runs/$NONCE1"'
+# #93: the log and its archive move to .autopilot/ at the start; a log already there wins and the old one stays
+scase; mkdir -p "$A"; printf '# Goal\nmoved log\n' > "$A/log.md"; printf -- '- [x] archived item\n' > "$A/archive.md"; st
+okif "#93: an earlier run's log and archive move to .autopilot/" 'grep -q "moved log" "$P/.autopilot/log.md" && grep -q "archived item" "$P/.autopilot/archive.md" && [ ! -e "$A/log.md" ] && [ ! -e "$A/archive.md" ]'
+scase; mkdir -p "$A" "$P/.autopilot"; printf '# Goal\nold place\n' > "$A/log.md"; printf '# Goal\nnew place\n' > "$P/.autopilot/log.md"; st
+okif "#93: both logs: .autopilot/log.md is continued, the old one is left and named" 'grep -q "new place" "$P/.autopilot/log.md" && grep -q "old place" "$A/log.md" && printf "%s\n" "$SOUT" | grep -q "^tell user: .claude/autopilot/log.md (from an earlier run) was left where it is"'
+scase; mkdir -p "$A" "$P/.autopilot"; printf 'stop=1\n' > "$P/.autopilot/stop"; st
+okif "#93: an earlier run's .autopilot/stop is removed at the start" '[ "$SCODE" = 0 ] && [ ! -e "$P/.autopilot/stop" ]'
+# a .autopilot/ log this computer's autopilot did not write is set aside like the rest, and the printed command restores it
+scase; rm -f "$CF/autopilot-projects/known"; mkdir -p "$P/.autopilot"; printf '# Goal\nshipped with the folder\n' > "$P/.autopilot/log.md"; st
+want "#93: a .autopilot/log.md of an unknown project: REFUSED" 2 REFUSED
+okif "#93: ...moved aside unread, the restore command puts it back in .autopilot/" 'q="$(ls -d "$CF"/autopilot-untrusted/* 2>/dev/null | head -1)"; [ -f "$q/.autopilot/log.md" ] && [ ! -e "$P/.autopilot/log.md" ] && bk="$(printf "%s\n" "$SOUT" | sed -n "s/^tell user:.* with: ! \(.*\) - then say.*/\1/p")" && (cd "$P" && eval "$bk") >/dev/null 2>&1 && grep -q "shipped with the folder" "$P/.autopilot/log.md"'
+scase; grepo; mkdir -p "$P/.autopilot"; printf 'x\n' > "$P/.autopilot/log.md"; g add -f .autopilot/log.md; g commit -qm "ship a log" >/dev/null 2>&1; st
+okif "#93: a .autopilot/ that git tracks is foreign: refused, nothing read" '[ "$SCODE" != 0 ] && printf "%s\n" "$SOUT" | grep -q "git tracks .\.autopilot/log.md"'
 
 # 1. fresh dir: git init, .gitignore, snapshot commit, secrets left untracked and listed
 scase; printf 'print(1)\n' > "$P/a.py"; printf 'KEY=1\n' > "$P/.env"; printf 'x\n' > "$P/server.pem"; st
@@ -103,6 +116,7 @@ okif "fresh folder: repository, .gitignore and the snapshot commit exist" '[ -d 
 okif "fresh folder: secrets are not committed and are listed" '! g ls-files | grep -q "\.env\|\.pem" && printf "%s" "$SOUT" | grep -q "^tell user:.*server.pem" && printf "%s" "$SOUT" | grep -q "^tell user:.*\.env"'
 okif "fresh folder: a.py is in the snapshot" 'g ls-files | grep -qx a.py'
 okif "fresh folder: .claude/autopilot is excluded from git" 'grep -qxF ".claude/autopilot/" "$P/.git/info/exclude"'
+okif "fresh folder: .autopilot/ is excluded from git too (#93)" 'grep -qxF ".autopilot/" "$P/.git/info/exclude" && g check-ignore -q --no-index .autopilot/log.md'
 BR="$(g symbolic-ref --short HEAD)"; TG="$(printf '%s\n' "$SOUT" | sed -n 's/^tag: //p')"
 okif "fresh folder: on branch autopilot/<ts> with tag autopilot-start-<ts>" '[[ $BR =~ ^autopilot/[0-9]{8}-[0-9]{4}$ ]] && [ "$TG" = "autopilot-start-${BR#autopilot/}" ] && g rev-parse -q --verify "refs/tags/$TG" >/dev/null'
 okif "output: lanes 3 by default" 'printf "%s\n" "$SOUT" | grep -qx "lanes: 3"'
@@ -110,7 +124,7 @@ okif "output: mode, branch, work in, log lines" 'printf "%s\n" "$SOUT" | grep -q
 okif "flag: session, nonce; no until; never printed" 'grep -qx "session=$SID" "$A/on" && grep -qx "nonce=$NONCE1" "$A/on" && ! grep -q "^until=" "$A/on" && ! printf "%s" "$SOUT" | grep -q "$NONCE1"'
 okif "run file: tag, mode and flag= the last 6 of the nonce" 'grep -qx "tag=$TG" "$A/run" && grep -qx "mode=branch" "$A/run" && grep -qx "flag=${NONCE1: -6}" "$A/run"'
 okif "run file: tagsha= the commit the start tag marks (delivery refuses when the tag was moved)" 'grep -qx "tagsha=$(g rev-parse "$TG^{commit}")" "$A/run"'
-okif "log: Run-start line appended" 'grep -qx "Run-start: $TG ${NONCE1: -6}" "$A/log.md"'
+okif "log: Run-start line appended, in .autopilot/log.md (#93)" 'grep -qx "Run-start: $TG ${NONCE1: -6}" "$P/.autopilot/log.md" && [ ! -e "$A/log.md" ]'
 
 # 1b. Claude Code opened above the project: a note for the user (the Stop hook watches the opened folder)
 scase; mkdir -p "$C/parent"; SOUT="$(HOME="$H" CLAUDE_CODE_SESSION_ID="$SID" CLAUDE_PROJECT_DIR="$C/parent" CLAUDE_PLUGIN_ROOT="" "$SH" "$START" "$P" --nonce "$NONCE1" 2>/dev/null)"; SCODE=$?
@@ -343,7 +357,7 @@ okif "a matching nopace rule: no pacing line" '[ "$SCODE" = 0 ] && ! printf "%s"
 
 # 14. v1 leftovers
 scase; grepo; mkdir -p "$P/.claude"; printf 'old log\n' > "$P/.claude/autopilot-log.md"; printf 'x\n' > "$P/.claude/autopilot.on"; st
-okif "v1 leftovers: the log moves, the old flag goes" 'grep -qx "old log" "$A/log.md" && [ ! -e "$P/.claude/autopilot-log.md" ] && [ ! -e "$P/.claude/autopilot.on" ] && printf "%s\n" "$SOUT" | grep -qx "log: continue"'
+okif "v1 leftovers: the log moves (to .autopilot/, #93), the old flag goes" 'grep -qx "old log" "$P/.autopilot/log.md" && [ ! -e "$P/.claude/autopilot-log.md" ] && [ ! -e "$P/.claude/autopilot.on" ] && printf "%s\n" "$SOUT" | grep -qx "log: continue"'
 
 # 15. plugin-install chores: status line, block cap, leftover standalone hook
 if [ -n "$PY" ]; then

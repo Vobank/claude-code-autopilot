@@ -6,8 +6,10 @@ Back to the [Autopilot Remote README](../README.md).
 
 ```
  phone ── Wi-Fi / Tailscale ──▶ autopilot-remote server (your PC) ──▶ <project>/.claude/autopilot/
-         every request signed          signature-checked JSON API          log.md, on  (read)
+         every request signed          signature-checked JSON API          on, older runs' log.md (read)
          (the token is never sent)                                         stop        (write)
+                                                                         <project>/.autopilot/
+                                                                           log.md, stop (read)
                                                   │
                                                   ▼  writes
                                   <config>/autopilot-remote/inbox/<session>/*.msg   (outside the project)
@@ -79,7 +81,8 @@ Back to the [Autopilot Remote README](../README.md).
 - **Decisions inbox:** approve / veto / explain are message files like any other (same limits and delivery). The
   server builds their text from a checked action, an id of the form `D-n` that exists in the log and your own
   note — never from log text, so a log entry cannot become words "from the user". The decision text it sends to
-  the phone is read from `log.md` (at most 256 KB read, 50 items, 400 characters each, control and bidi
+  the phone is read from `log.md` (the run's `.autopilot/log.md`, or `.claude/autopilot/log.md` of a run started by an
+  older plugin, never through a link; at most 256 KB read, 50 items, 400 characters each, control and bidi
   characters replaced) and the app only ever sets it as text, never as HTML. Each card carries a short
   fingerprint of its text and the app sends it back: if the log entry changed (edited, renumbered) the server
   refuses with 409 and queues nothing; the queued message holds the fingerprint, not log text, and the skill

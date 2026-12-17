@@ -240,7 +240,7 @@ with every rule and its limits: [docs/task-mode.md](../docs/task-mode.md).
    review recorded in this run is exactly `nits only` at HEAD, a commit of this run; the two-in-a-row and canary rules
    are the skill's. The hook checks the model's own record, so it stops an accidental early exit, not a dishonest one.
 
-Everything is recorded in `.claude/autopilot/log.md` — goal, bar, gates, plan, estimates, decisions
+Everything is recorded in `.autopilot/log.md` (until 2.5: `.claude/autopilot/log.md`, still read for a run that started there) — goal, bar, gates, plan, estimates, decisions
 to review, what waits for you. The log survives context compaction; the next run continues from it. [See an illustrative log](../examples/log-example.md).
 
 **Flight recorder and replay.** At every stop of a run the Stop hook appends one JSON line to
