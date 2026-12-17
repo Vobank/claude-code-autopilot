@@ -6,9 +6,11 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions follo
 
 ### Added
 
-- Task-mode activation evals (#61): `evals/activates-task-en`, `activates-task-ru` and `ignores-task-word` check that
-  task mode starts on "autopilot, task: …" / «автопилот, задание: …» and not on a request that merely says "task";
-  `evals/README.md` gains a cheap pre-release command and says why hook behaviour stays in `tests/run.sh`.
+- Arena counts prompt-cache use (#58): `report --long` shows each run's cache hit share (main thread) and its cold
+  restarts, the calls after a gap of an hour or more that wrote the context to the cache again, with their tokens.
+  This measures what pacing pauses and late wake-ups cost before any change to them. Audited at the same time: every
+  hook injection (Stop block, SessionStart, PostToolUse, UserPromptSubmit) is added once where it happens and puts its
+  fixed text first, so none invalidates the cached prefix.
 
 - Spend cap for sessions that pay per token (#87, opt-in; both default to 0 = off, so nothing changes unless set).
   `spend_limit_usd=N` in `autopilot.conf` switches a run off once it has spent N dollars in its session (the cost when it
@@ -31,6 +33,10 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions follo
   It also denies a sweeping stage, `git add -A`/`--all`/`.`/`:/` and `git commit -a`: "commit only your files" was
   prose only, and such a commit takes the user's untracked or unrelated work into the run's branch. Staging by name
   or by folder (`git add -A docs/`, `git add .` from a sub-folder), `-u`, `-p` and `-n` pass.
+
+- Task-mode activation evals (#61): `evals/activates-task-en`, `activates-task-ru` and `ignores-task-word` check that
+  task mode starts on "autopilot, task: …" / «автопилот, задание: …» and not on a request that merely says "task";
+  `evals/README.md` gains a cheap pre-release command and says why hook behaviour stays in `tests/run.sh`.
 
 - Agent guard (`scripts/autopilot-agent-guard.sh`, #45; PreToolUse on Agent/Task, SubagentStart, SubagentStop): while a
   run is on, a launch is denied when the session already has `agents_inflight` agents in flight (default 12) or when an
