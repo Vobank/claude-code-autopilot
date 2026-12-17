@@ -845,7 +845,7 @@ cmdhit() {   # cmdhit <command> -> R: why this shell command is sensitive, "" if
   w="${w//.claude\/autopilot\/unlocked/@unlock@}"; w="${w//.claude\/autopilot\/on/@flag@}"
   case "$w" in *..*) ;; *)
     case "$w" in *.claude/autopilot/log.md*|*.autopilot/log.md*) writeish "$w" && logw=1 ;; esac   # remembered for the next clear
-    w="${w//.claude\/autopilot\//@state@/}"; w="${w//.claude\/plans\//@state@/}"
+    w="${w//.claude\/autopilot\//@state@/}"; w="${w//.claude\/plans\//@state@/}"; w="${w//.autopilot\//@state@/}"   # #93: the log moved
     w="${w//>>@state@/ }"; w="${w//>> @state@/ }"; w="${w//>@state@/ }"; w="${w//> @state@/ }" ;;
   esac
   wq="${w//[\"\'^\`]/}"
