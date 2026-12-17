@@ -6,6 +6,10 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions follo
 
 ### Added
 
+- Task-mode activation evals (#61): `evals/activates-task-en`, `activates-task-ru` and `ignores-task-word` check that
+  task mode starts on "autopilot, task: …" / «автопилот, задание: …» and not on a request that merely says "task";
+  `evals/README.md` gains a cheap pre-release command and says why hook behaviour stays in `tests/run.sh`.
+
 - Spend cap for sessions that pay per token (#87, opt-in; both default to 0 = off, so nothing changes unless set).
   `spend_limit_usd=N` in `autopilot.conf` switches a run off once it has spent N dollars in its session (the cost when it
   started, taken by the start script, else at its first stop, is subtracted); `spend_per_hour_usd=N` warns once when a
