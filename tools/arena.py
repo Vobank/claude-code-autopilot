@@ -288,6 +288,27 @@ def run_arm_base(meta):
     return meta.get("arm_base") or arm_base(meta.get("arm"))
 
 
+def interleave(run_dirs):
+    """Run order for a batch (#62): round robin over the arms (run.json's arm), keeping each arm's own order, so slow
+    drift in the service (load, limits, a model update during the day) falls on every arm alike instead of on
+    whichever arm ran last. A directory without run.json keeps its turn under the arm "?"."""
+    arms, order = {}, []
+    for rd in run_dirs:
+        try:
+            arm = _read_json(os.path.join(rd, "run.json")).get("arm") or "?"
+        except (OSError, ValueError):
+            arm = "?"
+        if arm not in arms:
+            order.append(arm)
+        arms.setdefault(arm, []).append(rd)
+    out = []
+    while any(arms.values()):
+        for arm in order:
+            if arms[arm]:
+                out.append(arms[arm].pop(0))
+    return out
+
+
 def prepare(task, arm, root=None, repeat=1, label=None):
     """Create `repeat` run directories; return their paths. arm is a kind (with, without, without-budget) or a label
     built from one (with2); label, when given, names the arm of kind `arm` freely (an A/A arm: --arm with --arm-label aa)."""
@@ -2064,6 +2085,28 @@ def _scored(rows):
     return [r for r in rows if r.get("score") is not None and r.get("has_result")]
 
 
+PASS_K = 3   # pass^k (#62): the chance that k runs in a row all solve the task, from n >= k runs
+
+
+def pass_hat_k(solved, n, k=PASS_K):
+    """Unbiased pass^k from n runs of which `solved` passed every hidden test: C(solved, k) / C(n, k). None if n < k."""
+    if n < k or k < 1:
+        return None
+    return math.comb(solved, k) / math.comb(n, k)
+
+
+def cost_adjusted(rs):
+    """Cost-adjusted figures of one arm (#62): dollars per solved run (all the arm's known costs over its solved runs;
+    None when none solved) and score points per dollar (mean score x 100 / mean cost)."""
+    costs = [v for v in (_metric_value(r, "cost_usd") for r in rs) if v is not None]
+    solved = sum(1 for r in rs if _metric_value(r, "solved") == 1.0)
+    scores = [v for v in (_metric_value(r, "score") for r in rs) if v is not None]
+    usd = sum(costs)
+    return {"usd_per_solved": round(usd / solved, 4) if solved and costs else None,
+            "points_per_usd": round(100 * statistics.mean(scores) / statistics.mean(costs), 2)
+            if scores and costs and statistics.mean(costs) > 0 else None}
+
+
 def arm_stats(rows):
     """Per (model, task, arm label) and metric: n, mean, sd and the 95% interval (Student t; Wilson for `solved`)."""
     groups = {}
@@ -2085,8 +2128,10 @@ def arm_stats(rows):
                     lo, hi = max(lo, bmin), hi if bmax is None else min(hi, bmax)
             ms[key] = {"n": len(xs), "mean": mean, "lo": lo, "hi": hi, "method": method,
                        "sd": statistics.stdev(xs) if len(xs) > 1 else None}
+        sv = [v for v in (_metric_value(r, "solved") for r in rs) if v is not None]
         out.append({"model": model, "task": task, "arm": arm, "arm_base": run_arm_base(rs[0]), "n": len(rs),
-                    "metrics": ms})
+                    "metrics": ms, "pass_k": {"k": PASS_K, "value": pass_hat_k(int(sum(sv)), len(sv))},
+                    "cost_adjusted": cost_adjusted(rs)})
     return out
 
 
@@ -2235,6 +2280,16 @@ def format_stats(st):
                     cells.append("-" if m["mean"] is None else "%s %s" % (fv % (m["mean"] * sc),
                                                                          _interval(fv, m["lo"], m["hi"], sc)))
                 rows.append(cells)
+            pk = ["pass^%d" % PASS_K]
+            ca = ["$ per solved run"]
+            pu = ["score pts per $"]
+            for a in al:
+                v = (a.get("pass_k") or {}).get("value")
+                pk.append("-" if v is None else "%.0f%%" % (100 * v))
+                c = a.get("cost_adjusted") or {}
+                ca.append("-" if c.get("usd_per_solved") is None else "%.3f" % c["usd_per_solved"])
+                pu.append("-" if c.get("points_per_usd") is None else "%.1f" % c["points_per_usd"])
+            rows += [pk, ca, pu]
             lines += _columns(rows)
         for c in comps.get(key, []):
             any_m = c["metrics"]["score"]
@@ -2422,6 +2477,8 @@ def main(argv=None):
     p.add_argument("--month-cap-usd", type=float, help="the cap shown in the month line (default $%g)" % DEFAULT_MONTH_CAP_USD)
     p = sub.add_parser("run")
     p.add_argument("run_dir", nargs="+"); p.add_argument("--model"); p.add_argument("--max-turns", type=int)
+    p.add_argument("--interleave", action="store_true",
+                   help="run the given directories round robin over their arms (A B A B ...), not in the given order")
     p.add_argument("--max-budget-usd", type=float, default=DEFAULT_RUN_BUDGET_USD,
                    help="per-run cap passed to claude (default %(default)s; shrinks near the total cap)")
     p.add_argument("--total-cap-usd", type=float, default=DEFAULT_CAP_USD,
@@ -2487,7 +2544,7 @@ def main(argv=None):
                 print(r)
             print(month_line(a.month_cap_usd), file=sys.stderr)   # stdout stays the list of run directories
         elif a.cmd == "run":
-            for rd in a.run_dir:  # one failure (cap, unknown cost) stops the whole batch
+            for rd in (interleave(a.run_dir) if a.interleave else a.run_dir):  # one failure (cap, unknown cost) stops the whole batch
                 rec = run(rd, a.model, a.max_turns, a.max_budget_usd, a.timeout, a.i_accept_cost, a.dry_run,
                           total_cap_usd=a.total_cap_usd, use_real_config=a.use_real_config,
                           hard_max_usd=a.hard_max_usd, minutes=a.minutes, conf=a.conf,

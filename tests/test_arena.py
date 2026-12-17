@@ -778,6 +778,49 @@ class MeasurementTests(unittest.TestCase):
         self.assertEqual((r["score"], r["error"], r["timed_out"]), (0.0, None, True))
 
 
+
+class ReliabilityAndOrderTests(unittest.TestCase):
+    """#62 leftovers: pass^k, cost-adjusted figures, and arms interleaved in time."""
+
+    def test_pass_hat_k(self):
+        self.assertEqual(arena.pass_hat_k(5, 5), 1.0)
+        self.assertEqual(arena.pass_hat_k(2, 5), 0.0)            # fewer solved than k: never k in a row
+        self.assertAlmostEqual(arena.pass_hat_k(4, 5), 0.4)      # C(4,3)/C(5,3) = 4/10
+        self.assertIsNone(arena.pass_hat_k(2, 2))                # n < k
+
+    def test_cost_adjusted(self):
+        rs = [{"score": 1.0, "cost_usd": 2.0}, {"score": 0.5, "cost_usd": 2.0}, {"score": 1.0, "cost_usd": None}]
+        c = arena.cost_adjusted(rs)
+        self.assertEqual(c["usd_per_solved"], 2.0)               # $4 known over 2 solved runs
+        self.assertEqual(c["points_per_usd"], round(100 * (2.5 / 3) / 2.0, 2))
+        self.assertIsNone(arena.cost_adjusted([{"score": 0.4, "cost_usd": 1.0}])["usd_per_solved"])
+
+    def test_stats_show_pass_k_and_cost_rows(self):
+        rows = [{"run": "r%d" % i, "model": "m", "task": "t", "arm": "with", "score": 1.0 if i else 0.5,
+                 "cost_usd": 1.0, "has_result": True, "score_error": None, "wall_s": 10.0, "tokens": 5}
+                for i in range(4)]
+        st = arena.stats_report(rows)
+        a = st["arms"][0]
+        self.assertEqual(a["pass_k"], {"k": 3, "value": 0.25})   # C(3,3)/C(4,3)
+        out = arena.format_stats(st)
+        self.assertIn("pass^3", out)
+        self.assertIn("$ per solved run", out)
+        self.assertIn("score pts per $", out)
+
+    def test_interleave_round_robin(self):
+        root = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, root, True)
+        dirs = []
+        for name, arm in (("a1", "without"), ("a2", "without"), ("a3", "without"), ("b1", "with"), ("b2", "with")):
+            d = os.path.join(root, name)
+            os.makedirs(d)
+            with open(os.path.join(d, "run.json"), "w", encoding="utf-8") as f:
+                json.dump({"arm": arm}, f)
+            dirs.append(d)
+        dirs.append(os.path.join(root, "missing"))
+        got = [os.path.basename(d) for d in arena.interleave(dirs)]
+        self.assertEqual(got, ["a1", "b1", "missing", "a2", "b2", "a3"])
+
 if __name__ == "__main__":
     unittest.main()
 

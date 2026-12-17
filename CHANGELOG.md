@@ -6,6 +6,10 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions follo
 
 ### Added
 
+- Arena reliability and order (#62 leftovers): the statistics show pass^3 per arm (C(solved, 3) / C(n, 3)), dollars
+  per solved run and score points per dollar; `run --interleave` runs a batch round robin over its arms so drift
+  during the batch falls on every arm alike. Rerunning infra failures apart and a real A/A measurement remain.
+
 - Spend cap for sessions that pay per token (#87, opt-in; both default to 0 = off, so nothing changes unless set).
   `spend_limit_usd=N` in `autopilot.conf` switches a run off once it has spent N dollars in its session (the cost when it
   started, taken by the start script, else at its first stop, is subtracted); `spend_per_hour_usd=N` warns once when a
