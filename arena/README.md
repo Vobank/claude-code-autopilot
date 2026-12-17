@@ -225,8 +225,13 @@ One example that hangs fails alone (10 s per example).
   `rate_limit_event` stream lines (a subscription token reports the account's usage) and, as a second source, from a
   fresh `<config>/autopilot-usage`. It writes `ARENA-STOP` in the run root, so no other run in that root starts or
   keeps going; what was produced so far is kept and scored. Delete the file to continue.
-- `report --long` prints one row per run: score, minutes to stop, minutes to the first "done", cost, judge score
-  and the score at every snapshot.
+- `report --long` prints one row per run: failure class, score, minutes to stop, minutes to the first "done", cost,
+  judge score and the score at every snapshot.
+- Every run gets one failure class (#66), first match wins: `error` (no result or no score), `rule violation`,
+  `not engaged` (autopilot never started), `solved` (all hidden tests pass), `limit stop` (the weekly-usage stop),
+  `timeout`, else `early stop`: the run ended on its own with hidden tests failing (a premature "done", or a
+  convergence the hidden tests do not back). The plain `report` adds a table of the classes per model and arm, with
+  the early-stop share of the unsolved runs.
 - Long runs cost far more than the short tasks: `--hard-max-usd` may be raised up to 500 (the ledger sums every run
   ever made).
 
