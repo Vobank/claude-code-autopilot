@@ -6,12 +6,11 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions follo
 
 ### Added
 
-- Differential bar checks (#60): a `differential: <command>` line under a bar criterion runs the command on the code at
-  the run's start (a `git archive` of the start tag, or `autopilot-verify-bar.sh --base REF`) and on the current code,
-  and counts as verified only when both exit alike and print the same output. For refactors and migrations, where
-  "tests pass" is weaker than "behaviour unchanged"; a state fingerprint is a differential whose command prints the
-  state. The difference goes to `bar-status.out`; the template shows the form. A new option: nothing changes for bars
-  without it.
+- Arena counts prompt-cache use (#58): `report --long` shows each run's cache hit share (main thread) and its cold
+  restarts, the calls after a gap of an hour or more that wrote the context to the cache again, with their tokens.
+  This measures what pacing pauses and late wake-ups cost before any change to them. Audited at the same time: every
+  hook injection (Stop block, SessionStart, PostToolUse, UserPromptSubmit) is added once where it happens and puts its
+  fixed text first, so none invalidates the cached prefix.
 
 - Spend cap for sessions that pay per token (#87, opt-in; both default to 0 = off, so nothing changes unless set).
   `spend_limit_usd=N` in `autopilot.conf` switches a run off once it has spent N dollars in its session (the cost when it
@@ -163,6 +162,13 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions follo
   `<config>/autopilot-pace-override/<session id>` with that window's reset (the flag guard denies commands that touch
   it; a week override lifts both windows; it ends with its window). The pause names the word, the start says once that
   pacing is on, and `/autopilot:doctor` shows the pacing level per window, a pacing pause and a lifted window.
+
+- Differential bar checks (#60): a `differential: <command>` line under a bar criterion runs the command on the code at
+  the run's start (a `git archive` of the start tag, or `autopilot-verify-bar.sh --base REF`) and on the current code,
+  and counts as verified only when both exit alike and print the same output. For refactors and migrations, where
+  "tests pass" is weaker than "behaviour unchanged"; a state fingerprint is a differential whose command prints the
+  state. The difference goes to `bar-status.out`; the template shows the form. A new option: nothing changes for bars
+  without it.
 
 ### Fixed
 
