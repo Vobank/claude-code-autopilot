@@ -46,7 +46,7 @@ it, never continue from it. The script refuses on it; by hand see `references/st
    section 2 question, on "yes-yes-yes" rerun with `--unlocked`; live session: ask if closed, then `--takeover`).
    `STARTED` / `CONTINUED`: relay `tell user:`, work in `work in:`; `log: continue` = read `.claude/autopilot/log.md`, it
    is the plan to update. Exit 1 or no output: not started; show stderr.
-4. **Goal** from the conversation, else from the README, code and history.
+4. **Goal** from the conversation (its `> ` line quotes the user's words verbatim), else from the README, code and history.
 5. **Tell the user briefly and start at once:** "Autopilot is on. To pause: Esc, then 'stop' (autopilot stays on; your
    next message resumes it). To switch off: 'turn off autopilot'. To ask how much is left: Esc and ask." Worktree: add
    its path and branch. Permission prompts: suggest allowing routine commands or Shift+Tab (a VM is safest).

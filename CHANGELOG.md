@@ -6,6 +6,14 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions follo
 
 ### Added
 
+- Re-anchor v2 (#41): after a compaction or a resume the anchor also gives the user's own words (the log Goal's `> `
+  lines, verbatim), the non-goals, the newest five settled decisions (vetoed ones left out), dead ends from Stuck, the
+  last 3 commits, a note that the summary's claims are unverified until checked against git, the log and the gates,
+  and the transcript's path to search (at most ~3 500 bytes, was ~2 000). The same script now also runs as the
+  PreCompact hook: its plain-text output tells the compaction summary to keep the user's words verbatim, settled
+  decisions, failed attempts, which claims a command showed and which were only said, the plan item, last commit,
+  gates and transcript path. The log template gains a verbatim `> ` line under Goal, a Non-goals section, the rule that
+  a recorded decision is settled (reopened only with new evidence, as a new D-n) and dead ends under Stuck.
 - Spend cap for sessions that pay per token (#87, opt-in; both default to 0 = off, so nothing changes unless set).
   `spend_limit_usd=N` in `autopilot.conf` switches a run off once it has spent N dollars in its session (the cost when it
   started, taken by the start script, else at its first stop, is subtracted); `spend_per_hour_usd=N` warns once when a

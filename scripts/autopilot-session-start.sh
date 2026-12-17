@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
-# claude-code-autopilot — SessionStart hook: re-anchor the run after a compaction or a resume (issue #29).
+# claude-code-autopilot — SessionStart hook: re-anchor the run after a compaction or a resume (issue #29); also the
+# PreCompact hook (#41): the same ownership checks, then what the compaction summary must keep, as plain text.
 # https://github.com/Vobank/claude-code-autopilot
 #
 # After a compaction (or a resumed session) the model keeps only a summary: nothing mechanical pointed it back at the
@@ -11,10 +12,14 @@
 #         this session in session=; an unowned flag counts only with the nonce proof the Stop hook claims it by — the
 #         run record <config>/autopilot-runs/<nonce> for this folder and the nonce inside one of this session's own
 #         Bash/PowerShell/Write calls; nothing is claimed or written here), one JSON line:
-#         {"hookSpecificOutput":{"hookEventName":"SessionStart","additionalContext":"…"}} with the run's goal, its
-#         unticked bar criteria, the top unfinished plan item, the run's worktree when the run file says mode=worktree,
-#         and a one-line rule: re-open the autopilot skill, read the log, run the quality gates before new work.
-#         At most ~2 000 bytes (it is paid on every compaction): long lines are cut, a cut never splits a character.
+#         {"hookSpecificOutput":{"hookEventName":"SessionStart","additionalContext":"…"}} with the run's goal (and the
+#         user's own words, the Goal's "> " lines, verbatim), its non-goals, unticked bar criteria, the top unfinished
+#         plan item, the newest settled decisions (D-n, not vetoed), dead ends (Stuck), the run's worktree when the run
+#         file says mode=worktree, the last 3 commits, a note that the summary's claims are unverified since the
+#         compaction, the transcript path to search, and a one-line rule: re-open the autopilot skill, read the log,
+#         run the quality gates before new work (#41, re-anchor v2: Cognition's verbatim goal, Codex PLANS.md's settled
+#         decisions and non-goals, Tamba 2607.13071 on summaries recording unconfirmed output as confirmed).
+#         At most ~3 500 bytes (it is paid on every compaction): long lines are cut, a cut never splits a character.
 #         Silent otherwise: another session's run, no flag, a task flag (task mode has no log), foreign state (a
 #         .claude/autopilot reached through a link, a linked flag or log, or a state folder git tracks: it came with the
 #         repository), a missing log.
@@ -28,7 +33,7 @@
 # Reads:  the flag, log.md, run and worktree in <project>/.claude/autopilot (bounded, never through a link), the run's
 #         worktree's .git and gitdir files (wtvalid), git ls-files for the tracked check, and — only for an unowned
 #         flag — the run record and this session's transcript. Never blocks, always exits 0.
-# Speed:  no fork unless this session owns the run; then one git call (plus awk and grep for an unowned flag). Builtins
+# Speed:  no fork unless this session owns the run; then two git calls (plus awk and grep for an unowned flag). Builtins
 #         read the log (at most 1 500 reads of 1 024 bytes). Bash 3.2+, GNU and BSD userlands, Git Bash on Windows.
 LC_ALL=C
 cr=$'\r'; nl=$'\n'; bom=$'\xef\xbb\xbf'
@@ -41,7 +46,9 @@ jstr() {   # jstr <key> -> R: string value of a JSON key, Windows "\\" turned in
   [[ $flat =~ $re ]] && v="${BASH_REMATCH[1]}"
   R="${v//\\\\//}"
 }
-jstr source; case "$R" in compact|resume) src="$R" ;; *) exit 0 ;; esac
+jstr hook_event_name; ev="$R"
+if [ "$ev" = PreCompact ]; then src=precompact   # #41: the same checks, then plain-text instructions for the summariser
+else jstr source; case "$R" in compact|resume) src="$R" ;; *) exit 0 ;; esac; fi
 jstr session_id; sid="$R"
 case "$sid" in ''|*[!A-Za-z0-9_-]*) exit 0 ;; esac
 jstr transcript_path; tpath="$R"; jstr cwd; cwd="$R"
@@ -241,17 +248,20 @@ hw() {   # hw <title> <word pattern>...: 0 when the title starts with one of the
 # autopilot-report.sh and autopilot-log-trim.sh match them (a word at the start of the title: "Plan" is not "Planning",
 # «План» is not «Планка»). Bounded: at most 1 500 reads of 1 024 bytes; the rest of a longer line is skipped.
 sec=""; goal=""; ng=0; open=""; nopen=0; nbar=0; nxt=""; sawg=0; sawb=0; i=0; cont=0
+words=""; nongoals=""; nng=0; decs=""; ndec=0; stuck=""; nst=0
 while [ "$i" -lt 1500 ] && { IFS= read -r -n 1024 ln || [ -n "$ln" ]; }; do
   i=$((i + 1)); prev="$cont"; cont=0; [ "${#ln}" -ge 1024 ] && cont=1
   [ "$prev" = 1 ] && continue
   ln="${ln%"$cr"}"; [ "$i" = 1 ] && ln="${ln#"$bom"}"
   case "$ln" in
     '#'[[:space:]]*|'##'[[:space:]]*)
-      [ -n "$nxt" ] && [ "$sawg" = 1 ] && [ "$sawb" = 1 ] && break   # all three read: the rest is not needed
       t="${ln#\#}"; t="${t#\#}"; t="${t#"${t%%[![:space:]]*}"}"; sec=other
       if hw "$t" '[Gg][Oo][Aa][Ll]' 'Цель' 'цель'; then sec=goal; sawg=1
+      elif hw "$t" '[Nn][Oo][Nn]-[Gg][Oo][Aa][Ll][Ss]' '[Nn][Oo][Nn]-[Gg][Oo][Aa][Ll]' 'Не цели' 'не цели' 'Нецели' 'нецели'; then sec=nongoals
       elif hw "$t" '[Bb][Aa][Rr]' 'Планка' 'планка' 'Критерии' 'критерии'; then sec=bar; sawb=1
       elif hw "$t" '[Pp][Ll][Aa][Nn]' 'План' 'план'; then sec=plan
+      elif hw "$t" '[Dd][Ee][Cc][Ii][Ss][Ii][Oo][Nn][Ss]' 'Решения' 'решения'; then sec=decisions
+      elif hw "$t" '[Ss][Tt][Uu][Cc][Kk]' 'Застряло' 'застряло' 'Тупик' 'тупик' 'Тупики' 'тупики'; then sec=stuck
       fi
       continue ;;
   esac
@@ -260,8 +270,23 @@ while [ "$i" -lt 1500 ] && { IFS= read -r -n 1024 ln || [ -n "$ln" ]; }; do
   case "$t" in \(*\)) continue ;; esac   # a template hint in parentheses
   case "$sec" in
     goal)
+      t="${ln#"${ln%%[![:space:]]*}"}"
+      case "$t" in '>'*)   # the user's own words, quoted verbatim (#41): kept apart from the restatement
+        t="${t#>}"; t="${t#"${t%%[![:space:]]*}"}"; [ "${#words}" -lt 600 ] && words="${words:+$words / }$t"; continue ;;
+      esac
       ng=$((ng + 1)); [ "$ng" -le 4 ] || continue
-      t="${ln#"${ln%%[![:space:]]*}"}"; goal="${goal:+$goal / }$t" ;;
+      goal="${goal:+$goal / }$t" ;;
+    nongoals)
+      case "$ln" in [-*+]\ *) ;; *) continue ;; esac   # top-level items only, not notes under them
+      nng=$((nng + 1)); if [ "$nng" -le 4 ]; then item "$ln"; cut_ "$R" 140; nongoals="$nongoals- $R$nl"; fi ;;
+    decisions)   # only the D-n lines, never their indented notes; a vetoed one is not settled
+      case "$ln" in [-*+]\ D-[0-9]*) ;; *) continue ;; esac
+      case "$ln" in *'[vetoed]'*) continue ;; esac
+      item "$ln"; cut_ "$R" 140; ndec=$((ndec + 1)); decs="$decs- $R$nl"
+      [ "$ndec" -gt 5 ] && { decs="${decs#*"$nl"}"; } ;;   # the newest five (decisions are appended in order)
+    stuck)
+      case "$ln" in [-*+]\ *) ;; *) continue ;; esac
+      nst=$((nst + 1)); if [ "$nst" -le 4 ]; then item "$ln"; cut_ "$R" 160; stuck="$stuck- $R$nl"; fi ;;
     bar)
       case "$ln" in
         *[-*+]\ \[[xX]\]*) nbar=$((nbar + 1)) ;;
@@ -276,20 +301,50 @@ while [ "$i" -lt 1500 ] && { IFS= read -r -n 1024 ln || [ -n "$ln" ]; }; do
   esac
 done < "$log"
 
+# PreCompact (#41): Claude Code uses a PreCompact hook's stdout (exit 0) as instructions for the compaction summary
+# (hooks reference, "PreCompact output"; under 10 000 characters). Plain text, no marker, no flight line: the
+# SessionStart(compact) anchor that follows is the delivery record.
+if [ "$src" = precompact ]; then
+  t="Autopilot run in progress (state in .claude/autopilot/log.md). In the summary keep:"
+  t="$t${nl}- the user's request in their own words, verbatim:"
+  if [ -n "$words" ]; then cut_ "$words" 1200; t="$t $R"; else t="$t (the user's first request in this conversation)"; fi
+  t="$t${nl}- the decisions taken and why, marked settled; approaches tried that failed, and why (do not drop failed attempts)"
+  t="$t${nl}- for every claim of done, passing or verified: whether a command's output in this conversation showed it, or it was only said; say \"unverified\" for the second"
+  t="$t${nl}- the current plan item, the last commit, files changed but not committed, and the exact commands of the quality gates"
+  t="$t${nl}- this transcript's path, if known, so details can be searched later"
+  cut_ "$t" 3000; printf '%s\n' "$R"; exit 0
+fi
+
 # The re-anchor: short, it is paid on every compaction.
 what="a compaction"; [ "$src" = resume ] && what="a resume"
 txt="[autopilot] Re-anchor after $what: this session owns the live autopilot run in this project."
+[ -n "$words" ] && { cut_ "$words" 480; txt="$txt${nl}The user's words (verbatim): $R"; }
 if [ -n "$goal" ]; then cut_ "$goal" 320; txt="$txt${nl}Goal: $R"; else txt="$txt${nl}Goal: (none in the log)"; fi
+[ -n "$nongoals" ] && txt="$txt${nl}Non-goals (do not drift into these):$nl${nongoals%"$nl"}"
 if [ "$nopen" -gt 0 ]; then
   txt="$txt${nl}Bar, still open ($nopen of $nbar):$nl${open%"$nl"}"
   [ "$nopen" -gt 5 ] && txt="$txt$nl(+$((nopen - 5)) more in the log)"
 elif [ "$nbar" -gt 0 ]; then txt="$txt${nl}Bar: all $nbar criteria ticked."
 else txt="$txt${nl}Bar: no criteria in the log yet."; fi
 if [ -n "$nxt" ]; then txt="$txt${nl}Next plan item: $nxt"; else txt="$txt${nl}Plan: no open item in the log."; fi
+nds="$ndec"; [ "$nds" -gt 5 ] && nds=5
+[ -n "$decs" ] && txt="$txt${nl}Settled decisions (newest $nds of $ndec; reopen one only with new evidence, as a new D-n naming it):$nl${decs%"$nl"}"
+[ -n "$stuck" ] && txt="$txt${nl}Dead ends (tried and failed; do not retry without a new idea):$nl${stuck%"$nl"}"
 [ -n "$wtline" ] && txt="$txt$nl$wtline"
+# The last commits of the run's checkout (#41: the summary's "next step" is a hypothesis; git is the record).
+gw="$root"; [ "$rmode" = worktree ] && [ "$wlive" = 1 ] && [ -n "$wt" ] && [ -d "$wt" ] && gw="$wt"
+lc="$(git -c core.fsmonitor=false --no-optional-locks -C "$gw" log -3 --no-decorate --no-color --format='%h %s' 2>/dev/null)"
+if [ -n "$lc" ]; then
+  lcs=""; while IFS= read -r l; do cut_ "$l" 110; lcs="$lcs- $R$nl"; done <<< "$lc"
+  txt="$txt${nl}Last commits:$nl${lcs%"$nl"}"
+fi
+txt="$txt${nl}What the summary says was done or verified is unverified since this ${what#a }: check it against git, the log and the gates before you build on it."
+if [ -n "$tpath" ] && [ -f "$tpath" ] && [ ! -L "$tpath" ]; then
+  sq "$tpath"; txt="$txt${nl}The full transcript before it: $R (search it when the summary lost a detail; do not read it whole)."
+fi
 sk="the autopilot skill"; [ -n "${CLAUDE_PLUGIN_ROOT:-}" ] && { sq "${CLAUDE_PLUGIN_ROOT}/skills/autopilot/SKILL.md"; sk="the autopilot skill ($R)"; }
 txt="$txt${nl}Before any new work: re-open $sk, read .claude/autopilot/log.md in full, and run the quality gates of its Quality gates section (baseline check: fix what fails first)."
-cut_ "$txt" 2000; txt="$R"
+cut_ "$txt" 3500; txt="$R"
 
 # Delivery marker and flight line (best effort, never through a link; a failed write changes nothing).
 now="${EPOCHSECONDS:-}"; [ -n "$now" ] || now="$(date +%s 2>/dev/null)"

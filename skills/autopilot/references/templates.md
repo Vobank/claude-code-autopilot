@@ -102,7 +102,12 @@ Status: accepted · Date: <YYYY-MM-DD>
 
 ```markdown
 # Goal
-(what the user wants, in your own words; who the product is for)
+> <the user's request, quoted verbatim: their own words, never edited; at most ~5 lines>
+(what the user wants, in your own words, at most 4 lines; who the product is for)
+
+# Non-goals
+(what this run deliberately does not do, one line each, at most 5; the re-anchor after a compaction repeats them)
+- ...
 
 # Bar (definition of a finished professional product)
 (10–30 verifiable criteria — what a strong professional team would ship; under each, `check: <command>`
@@ -148,7 +153,8 @@ section empty: leave it out; "Не проверено" in a Russian log)
 
 # Decisions to review
 (where you chose without the user, and what you chose; one line each, numbered D-1, D-2… in order —
-never renumber or reuse an id; the phone app approves, vetoes or asks about them by id)
+never renumber or reuse an id; the phone app approves, vetoes or asks about them by id. A recorded decision is
+settled: reopen it only with new evidence, as a new D-n that names the old one; the re-anchor repeats the newest five)
 - D-1: <what you chose> — <why; the strongest alternative> (<where: file, ADR, plan item or commit>)
 - D-2 [approved]: …
 - D-3 [vetoed]: …
@@ -166,7 +172,8 @@ never renumber or reuse an id; the phone app approves, vetoes or asks about them
 as one line "D-n parked: <question> (default: <what happens if you say nothing>)")
 
 # Stuck
-(what failed after 3 attempts, and why)
+(what failed after 3 attempts, and why; also dead ends: an approach tried and dropped — what, why it failed — so a
+later session does not retry it; the re-anchor repeats the first four)
 ```
 
 Decision ids (`D-n`) and the status markers `[approved]` / `[vetoed]` stay in this exact form whatever language
