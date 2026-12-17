@@ -12,6 +12,11 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions follo
   hook injection (Stop block, SessionStart, PostToolUse, UserPromptSubmit) is added once where it happens and puts its
   fixed text first, so none invalidates the cached prefix.
 
+- Arena failure classes (#66): each run is classed as solved, early stop, timeout, limit stop, rule violation, not
+  engaged or error (first match wins); `report --long` shows the class per run and the plain `report` a table per
+  model and arm with the early-stop share of the unsolved runs. The behaviour-case tasks the issue lists (conflict
+  probe, unrecoverable task, chained steps) are not part of this.
+
 - Spend cap for sessions that pay per token (#87, opt-in; both default to 0 = off, so nothing changes unless set).
   `spend_limit_usd=N` in `autopilot.conf` switches a run off once it has spent N dollars in its session (the cost when it
   started, taken by the start script, else at its first stop, is subtracted); `spend_per_hour_usd=N` warns once when a
