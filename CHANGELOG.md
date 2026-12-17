@@ -178,6 +178,10 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions follo
   it; a week override lifts both windows; it ends with its window). The pause names the word, the start says once that
   pacing is on, and `/autopilot:doctor` shows the pacing level per window, a pacing pause and a lifted window.
 
+- Arena reliability and order (#62 leftovers): the statistics show pass^3 per arm (C(solved, 3) / C(n, 3)), dollars
+  per solved run and score points per dollar; `run --interleave` runs a batch round robin over its arms so drift
+  during the batch falls on every arm alike. Rerunning infra failures apart and a real A/A measurement remain.
+
 - Differential bar checks (#60): a `differential: <command>` line under a bar criterion runs the command on the code at
   the run's start (a `git archive` of the start tag, or `autopilot-verify-bar.sh --base REF`) and on the current code,
   and counts as verified only when both exit alike and print the same output. For refactors and migrations, where
