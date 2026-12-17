@@ -910,6 +910,44 @@ def watch_state(state: Path, owner: str, mode: str, now: int, stale: int) -> Dic
     return out
 
 
+def bar_counts(state: Path) -> Optional[Dict[str, int]]:
+    """The header of bar-status (scripts/autopilot-verify-bar.sh): {"verified", "claimed", "total"}, or None."""
+    out: Dict[str, int] = {}
+    for ln in (_read_head(state / "bar-status", 4096) or "").split("\n")[:20]:
+        m = re.fullmatch(r"(verified|claimed|total)=(\d{1,6})", ln.rstrip("\r"))
+        if m:
+            out[m.group(1)] = int(m.group(2))
+    return out if len(out) == 3 else None
+
+
+def state_word(p: Dict[str, Any]) -> str:
+    """One word for a project's state (#59), from status(): working, waiting (a pause, a pacing pause or a recorded
+    wait), blocked (the run's session is gone: only the user can bring it back), stopping, finished (off, with a review
+    packet) or off."""
+    if not p.get("on"):
+        return "finished" if p.get("finished") else "off"
+    if p.get("stop_requested"):
+        return "stopping"
+    w = (p.get("watch") or {}).get("state")
+    if w == "dead":
+        return "blocked"
+    if p.get("paused_state") or w == "silent":
+        return "waiting"
+    return "working"
+
+
+def headline(p: Dict[str, Any]) -> Optional[str]:
+    """One line under the state word: what the run does next, what it waits for, or how it ended."""
+    word = p.get("state")
+    if word == "finished":
+        return p.get("readiness") or p.get("last_done")
+    if word == "blocked":
+        return (p.get("waiting") or [None])[0] or p.get("next")
+    if word in ("working", "waiting", "stopping"):
+        return p.get("next") or p.get("last_done")
+    return None
+
+
 class Project:
     def __init__(self, root: Path) -> None:
         self.root = root.resolve()
@@ -975,6 +1013,12 @@ class Project:
             out["log_age_s"] = max(0, now - int((self.state / "log.md").stat().st_mtime))
         except OSError:
             out["log_age_s"] = None
+        # #59: one state word and a headline; a run that is off and left its review packet counts as finished, with
+        # how much of its bar the checks verified against how much it claimed.
+        out["finished"] = not out["on"] and _regular(self.state / "report.md")
+        out["bar"] = bar_counts(self.state)
+        out["state"] = state_word(out)
+        out["headline"] = headline(out)
         return out
 
     def decisions(self, owner: Optional[str] = None) -> List[Dict[str, Any]]:

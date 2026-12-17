@@ -6,6 +6,12 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions follo
 
 ### Added
 
+- Phone app: one state word per project (#59). `/api/status` gains `state` (working, waiting, blocked, stopping,
+  finished, off), a one-line `headline`, `finished` and the bar counts from `bar-status`; the card's badge shows the
+  word in all 13 languages, blocked in red, and a finished run as "finished · 7/12 verified". Blocked means the run's
+  session is gone (the watchdog's dead), waiting a pause, a pacing pause or a recorded wait. The app's cache is
+  renewed (v4) so phones load it.
+
 - Spend cap for sessions that pay per token (#87, opt-in; both default to 0 = off, so nothing changes unless set).
   `spend_limit_usd=N` in `autopilot.conf` switches a run off once it has spent N dollars in its session (the cost when it
   started, taken by the start script, else at its first stop, is subtracted); `spend_per_hour_usd=N` warns once when a
