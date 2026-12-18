@@ -1,0 +1,8 @@
+{
+  "id": "slugify",
+  "title": "URL slugs (small, easy: shows the plugin's overhead)",
+  "difficulty": "easy",
+  "est_minutes": 5,
+  "test_timeout_s": 30,
+  "hidden_tests": 12
+}

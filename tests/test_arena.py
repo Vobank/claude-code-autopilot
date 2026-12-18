@@ -8,7 +8,7 @@ REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(REPO, "tools"))
 import arena  # noqa: E402
 
-TASKS = ["todo-cli", "rate-limiter", "md2html", "semver", "cron", "inilite", "minisql",
+TASKS = ["todo-cli", "rate-limiter", "md2html", "semver", "cron", "inilite", "minisql", "slugify",
          "conflict-probe", "unrecoverable", "chained"]   # with a reference solution
 LONG_TASKS = ["commonmark"]   # long-horizon: passability proven by an oracle (LongHorizonTests), no reference code
 
@@ -902,6 +902,54 @@ class FailureClassTests(unittest.TestCase):
         self.assertEqual(arena.format_classes([]), "")
         only_solved = arena.failure_classes([self.row(score=1.0)])
         self.assertIsNone(only_solved[0]["early_stop_rate"])
+
+
+class GoalArmAndVariantTests(unittest.TestCase):
+    """#65: the built-in /goal arm and the tests-required / tests-optional prompt variants."""
+
+    def setUp(self):
+        self.root = tempfile.mkdtemp(prefix="arena-goal-")
+        self.addCleanup(shutil.rmtree, self.root, True)
+
+    def test_goal_arm(self):
+        rd = arena.prepare("slugify", "goal", self.root)[0]
+        with open(os.path.join(rd, "workspace", "TASK.md"), encoding="utf-8") as f:
+            task = f.read()
+        with open(os.path.join(rd, "prompt.md"), encoding="utf-8") as f:
+            self.assertEqual(f.read(), task)                       # the task, in the workspace
+        self.assertIn("slugify", task)
+        tracked = subprocess.run(["git", "ls-files"], cwd=os.path.join(rd, "workspace"), capture_output=True,
+                                 text=True).stdout.split()
+        self.assertIn("TASK.md", tracked)                           # part of the seed commit, not the agent's work
+        cmd = arena.build_command(task, "goal")
+        self.assertEqual(cmd[2], "/goal " + arena.GOAL_CONDITION)
+        self.assertNotIn("--plugin-dir", cmd)
+        self.assertLess(len(arena.GOAL_CONDITION), 200)            # /goal caps the condition's length
+        self.assertEqual(arena.arm_base("goal2"), "goal")
+        other = arena.prepare("slugify", "without", self.root)[0]
+        self.assertFalse(os.path.exists(os.path.join(other, "workspace", "TASK.md")))   # only the goal arm
+
+    def test_variants(self):
+        rd = arena.prepare("slugify", "without", self.root, variant="tests-required")[0]
+        with open(os.path.join(rd, "run.json"), encoding="utf-8") as f:
+            meta = json.load(f)
+        self.assertEqual((meta["arm"], meta["arm_base"], meta["variant"]),
+                         ("without-tests-required", "without", "tests-required"))
+        with open(os.path.join(rd, "prompt.md"), encoding="utf-8") as f:
+            self.assertTrue(f.read().rstrip().endswith(arena.VARIANTS["tests-required"]))
+        rd = arena.prepare("slugify", "with", self.root, label="aa", variant="tests-optional")[0]
+        self.assertTrue(rd.endswith("slugify-aa-1"))                # an explicit label wins
+        with self.assertRaises(arena.ArenaError):
+            arena.prepare("slugify", "without", self.root, variant="tests-always")
+        rd0 = arena.prepare("slugify", "without", self.root, variant="tests-required")[0]   # a broken variant run ...
+        with open(os.path.join(rd0, "result.json"), "w", encoding="utf-8") as f:
+            json.dump({"exit_code": 2, "tokens": 0}, f)
+        new = arena.retry_infra(self.root, apply=True)[0]["retried_as"]          # ... is rerun with its variant line
+        with open(os.path.join(self.root, new, "prompt.md"), encoding="utf-8") as f:
+            self.assertTrue(f.read().rstrip().endswith(arena.VARIANTS["tests-required"]))
+        order = sorted([("with", "with"), ("goal", "goal"), ("without", "without")],
+                       key=lambda x: arena._arm_order(*x))
+        self.assertEqual([o[0] for o in order], ["without", "goal", "with"])
 
 
 class InfraRetryTests(unittest.TestCase):
