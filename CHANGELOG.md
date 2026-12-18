@@ -6,6 +6,13 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions follo
 
 ### Added
 
+- Keep-warm for pacing pauses (#58, opt-in: `pace_keepwarm=on` in `autopilot.conf`; off by default, so nothing changes
+  unless set). The prompt cache expires after an hour without a call, so a pacing pause longer than that ends in a cold
+  restart that writes the whole context to the cache again. With keep-warm, such a pause is bridged by one-shot
+  wake-ups 55 minutes apart; each is a short turn that only schedules the next, and the last comes at the resume time
+  as before. The `.pace` marker gains an optional sixth field, the next wake-up. Not measured in Arena: the cold
+  restarts that `report --long` counts are the figure to check before it could become a default.
+
 - Hook latency budget in the test suite (#115): `tests/latency.sh` times each per-tool-call hook (flag guard on Bash
   and Edit, taint check and mark, task gate before and after, loop detector), outside a run and inside one, against a
   baseline hook that only drains stdin, and fails when a median is more than 250 ms above it (600 ms on Windows).
