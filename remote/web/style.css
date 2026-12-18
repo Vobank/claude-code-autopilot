@@ -78,6 +78,12 @@ a { color: var(--accent); }
 .hint { flex: 1; min-width: 0; overflow-wrap: anywhere; }
 .hint.delivered { color: var(--ok); font-weight: 600; }
 .hint.queued { color: var(--warn); }
+.qlist { list-style: none; margin: 6px 0 0; padding: 0; }
+.qlist li { display: flex; gap: 8px; align-items: center; justify-content: space-between; }
+.qlist .qtext { min-width: 0; overflow-wrap: anywhere; }
+.qlist button { flex: none; padding: 2px 10px; }
+.settings { max-width: 40rem; margin: 8px auto; }
+.settings .notify { display: flex; gap: 8px; align-items: flex-start; margin-top: 6px; }
 button:disabled { opacity: .5; cursor: default; }
 .primary { background: var(--accent); color: var(--accent-text); box-shadow: 0 2px 8px var(--accent-soft); }
 .primary:hover:not(:disabled) { box-shadow: 0 4px 14px var(--accent-soft); }
