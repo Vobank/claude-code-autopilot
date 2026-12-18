@@ -1121,6 +1121,8 @@ class Project:
                 path.unlink()
             except FileNotFoundError:   # the hook took it between the check and now
                 raise ApiError(HTTPStatus.CONFLICT, "already delivered to Claude", "delivered")
+            except OSError:   # Windows: the hook has the file open right now (it is taking it)
+                raise ApiError(HTTPStatus.CONFLICT, "Claude is taking it right now; try again in a moment", "busy")
 
     def decide(self, decision: Any, action: Any, note: Any, now: float, fp: Any = None) -> bool:
         """Queue "approve D-7" / "veto D-7: <note>" / "explain D-7: <note>" as an instruction for the run, with a
