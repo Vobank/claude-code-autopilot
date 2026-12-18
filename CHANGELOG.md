@@ -6,6 +6,11 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions follo
 
 ### Added
 
+- Hook latency budget in the test suite (#115): `tests/latency.sh` times each per-tool-call hook (flag guard on Bash
+  and Edit, taint check and mark, task gate before and after, loop detector), outside a run and inside one, against a
+  baseline hook that only drains stdin, and fails when a median is more than 250 ms above it (600 ms on Windows).
+  Every number is printed. Measured on Windows 11: every hook within about 10 ms of the bash start-up itself.
+
 - Arena counts prompt-cache use (#58): `report --long` shows each run's cache hit share (main thread) and its cold
   restarts, the calls after a gap of an hour or more that wrote the context to the cache again, with their tokens.
   This measures what pacing pauses and late wake-ups cost before any change to them. Audited at the same time: every
