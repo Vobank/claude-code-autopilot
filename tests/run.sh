@@ -3449,7 +3449,7 @@ grep -q 'runnable repro' "$RVA" && grep -q 'Claimed, unproven' "$RVA" && grep -q
 grep -q '^\*\*Vary the two convergence reviews\*\*' "$RV_MD" && grep -q 'diff and spec first' "$RV_MD" && grep -q 'from outside the repo as a newcomer' "$RV_MD" && grep -q '#54' "$RV_MD" \
   && grep -q 'Stop raising the bar' "$RV_MD" && grep -q 'without canary' "$RV_MD" && grep -q 'canary recall' "$RV_MD" \
   && ok "docs: the two convergence reviews differ; nits-only with green checks stops raising the bar; canary evidence reported (#36)" || bad "convergence docs" "review.md wording missing"
-[ "$(wc -c < "$RVA" | tr -d ' ')" -le 6000 ] && [ "$(wc -c < "$RV_MD" | tr -d ' ')" -le 14000 ] && ok "docs: reviewer.md and review.md stay within size caps" || bad "review docs size" "$(wc -c < "$RVA") / $(wc -c < "$RV_MD") bytes"
+[ "$(wc -c < "$RVA" | tr -d ' ')" -le 6000 ] && [ "$(wc -c < "$RV_MD" | tr -d ' ')" -le 15000 ] && ok "docs: reviewer.md and review.md stay within size caps" || bad "review docs size" "$(wc -c < "$RVA") / $(wc -c < "$RV_MD") bytes"
 grep -q 'Edit only files inside the scratch path' agents/saboteur.md && grep -q 'Do not describe the bugs' agents/saboteur.md \
   && ok "saboteur agent: scratch copy only, never describes the bugs to the caller" || bad "saboteur agent" "rules missing"
 grep -q 'autopilot-canary.sh' docs/guide.md && grep -q 'autopilot-canary.sh' docs/guide.ru.md && ok "README documents the reviewer canary" || bad "README canary" "missing"
@@ -3944,6 +3944,41 @@ PYEOF
   rm -f "$A/receipt-log.jsonl" "$RC"; rep
   [ "$CODE" = 0 ] && [ -f "$RC" ] && ok "receipt: built even with no gates recorded" || bad "receipt no flight" "code $CODE"
 fi
+
+echo "Held-out probes (#51: autopilot-receipt.py review --probes, report.md)"
+RCP="$REPO/scripts/autopilot-receipt.py"
+if [ "$HASGIT" = 1 ] && [ -n "$PY" ]; then
+  rep_case
+  : > "$A/receipt-log.jsonl"; c2="$(git -C "$P" rev-parse HEAD)"; c1="$(git -C "$P" rev-parse HEAD~1)"
+  (cd "$P" && "$PY" -I "$RCP" gate --project "$P" -- "echo tests ok") >/dev/null 2>&1
+  OUT="$("$PY" -I "$RCP" review --project "$P" --round 1 --verdict "Nits only." --probes 2/3 2>&1)"; CODE=$?
+  [ "$CODE" = 2 ] && case "$OUT" in *"1 of 3 held-out probes failed"*"cannot be 'nits only'"*) true ;; *) false ;; esac \
+    && ! grep -q '"type": "review"' "$A/receipt-log.jsonl" \
+    && ok "probes: 'nits only' with a failing probe is refused, nothing recorded" || bad "probes nits refusal" "$CODE $OUT"
+  for badp in 3/2 0/0 x 1/21; do
+    "$PY" -I "$RCP" review --project "$P" --round 1 --verdict "has issues" --probes "$badp" >/dev/null 2>&1 || continue
+    bad "probes bad value" "$badp accepted"
+  done
+  ! grep -q '"type": "review"' "$A/receipt-log.jsonl" && ok "probes: malformed --probes values are refused" || bad "probes values" "$(cat "$A/receipt-log.jsonl")"
+  "$PY" -I "$RCP" review --project "$P" --round 1 --verdict "has issues" --probes 1/3 --commit "$c1" >/dev/null 2>&1
+  "$PY" -I "$RCP" review --project "$P" --round 2 --verdict "nits only" --probes 3/3 >/dev/null 2>&1
+  "$PY" -I "$RCP" review --project "$P" --round 3 --verdict "nits only" >/dev/null 2>&1   # no probes: not counted
+  grep -q '"probes": {"passed": 3, "total": 3}, "round": 2' "$A/receipt-log.jsonl" && ok "probes: recorded with the review" || bad "probes record" "$(cat "$A/receipt-log.jsonl")"
+  rep
+  grep -q '^## Held-out probes$' "$A/report.md" \
+    && grep -q 'Reviews with probes: 2 · probes passed: 4 of 6 (66%) · visible gates (the last gate at the same commits) passed: 1 of 1\.' "$A/report.md" \
+    && ok "report.md: held-out probes against the visible gates" || bad "report probes" "$(grep -A3 'Held-out' "$A/report.md")"
+  "$PY" -I -c 'import json,sys; e=json.load(open(sys.argv[1]))["entries"]; r=[x for y in e for x in y["reviews"]]; assert {"passed": 3, "total": 3} in [x.get("probes") for x in r], r' "$A/receipt.json" \
+    && ok "receipt.json: the review entry keeps its probes" || bad "receipt probes" "$(cat "$A/receipt.json")"
+  DCFG="$C/cfg-ru"; mkdir -p "$DCFG"; printf 'lang=ru\n' > "$DCFG/autopilot.conf"; rep; DCFG=""
+  grep -q '^## Скрытые пробы ревьюера$' "$A/report.md" && grep -q 'проб прошло: 4 из 6 (66%)' "$A/report.md" \
+    && ok "report.md: held-out probes in Russian" || bad "report probes ru" "$(grep -n 'проб' "$A/report.md")"
+  : > "$A/receipt-log.jsonl"; rep
+  ! grep -q 'Held-out probes' "$A/report.md" && ok "report.md: no probes section without probe records" || bad "report probes empty" "section shown"
+fi
+grep -q '^\*\*Held-out probes\*\* (#51)' "$RV_MD" && grep -q 'Held-out probes' agents/reviewer.md && grep -q -- '--probes P/N' "$SKILL" \
+  && grep -q -- '--probes 3/3' docs/guide.md && grep -q -- '--probes 3/3' docs/guide.ru.md \
+  && ok "docs: held-out probes in the review rules, the reviewer agent, SKILL and the guides (#51)" || bad "probes docs" "wording missing"
 
 echo "Fail-first receipt (autopilot-receipt.py failfirst)"
 RCP="$REPO/scripts/autopilot-receipt.py"
@@ -5254,7 +5289,7 @@ done
 CCX "lanes is a known key" '[autopilot]\nlanes = 4\n' "lanes=4"
 CCX "pace is a known key" '[autopilot]\npace = off\n' "pace=off"
 CCX "deliver is a known key" '[autopilot]\ndeliver = pr\n' "deliver=pr"
-[ "$(wc -c < "$SKILL" | tr -d ' ')" -le 16879 ] && ok "skill: SKILL.md stays within 16879 bytes" || bad "SKILL size" "$(wc -c < "$SKILL") bytes"
+[ "$(wc -c < "$SKILL" | tr -d ' ')" -le 16930 ] && ok "skill: SKILL.md stays within 16930 bytes" || bad "SKILL size" "$(wc -c < "$SKILL") bytes"
 grep -q 'references/parallel.md' "$SKILL" && [ -f "$REPO/skills/autopilot/references/parallel.md" ] && ok "skill: SKILL.md points to references/parallel.md" || bad "parallel.md" "not referenced or missing"
 [ -n "$ccref" ] && [ -z "$ccbad" ] && ok "every autopilot.conf reader carries the same confcat" || bad "confcat copies differ" "$ccbad"
 pfresh; printf 'schedule=five<=60\n' > "$PC/autopilot.conf"; pusage 10 $FR 60 $WR; prun "$N"

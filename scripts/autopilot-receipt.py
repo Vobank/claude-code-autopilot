@@ -2,7 +2,7 @@
 """claude-code-autopilot run receipt (python stdlib only).
 
   autopilot-receipt.py gate   [--project DIR] [--in WORKTREE] -- <command...>   run a gate, append its output hash
-  autopilot-receipt.py review [--project DIR] [--in WORKTREE] --round N --verdict TEXT [--commit SHA]
+  autopilot-receipt.py review [--project DIR] [--in WORKTREE] --round N --verdict TEXT [--probes PASSED/RUN] [--commit SHA]
 
 --in (isolation=worktree): the gate runs in WORKTREE and the commit is WORKTREE's HEAD, while the log stays in the
 project's own state folder (<project>/.claude/autopilot), where the review packet reads it.
@@ -12,7 +12,9 @@ project's own state folder (<project>/.claude/autopilot), where the review packe
 The receipt log (<project>/.claude/autopilot/receipt-log.jsonl, append-only, separate from the Stop hook's flight.jsonl,
 which the hook rotates and trims) is one JSON object per line:
   {"type":"gate","commit":SHA,"cmd":TEXT,"exit":N,"output_sha256":HEX}
-  {"type":"review","commit":SHA,"round":N,"verdict":TEXT}
+  {"type":"review","commit":SHA,"round":N,"verdict":TEXT[,"probes":{"passed":P,"total":N}]}
+--probes (#51): the reviewer's held-out probes of this round (references/review.md), PASSED of RUN (1-20). A verdict of
+"nits only" with a failing probe is refused: a failing probe is a finding with its repro.
   {"type":"failfirst","kind":"failfirst","base":SHA,"head":SHA,"cmd":TEXT,"base_exit":N,"head_exit":N,
    "base_output_sha256":HEX,"head_output_sha256":HEX,"result":"ok"|"does not fail first"|"head fails"}
 `failfirst` (a new test must fail on the old code): runs --test on --base (default HEAD~1) in a temporary detached
@@ -26,7 +28,7 @@ first entry is 64 zeros. The receipt proves CONSISTENCY (nothing was edited afte
 the log writes what it says; without a signature it does not prove authorship either. Optional signature:
 AUTOPILOT_RECEIPT_SSH_KEY=<private key> and ssh-keygen -Y sign; if requested but impossible, build says so on stderr.
 """
-import argparse, hashlib, json, os, shlex, shutil, subprocess, sys, tempfile
+import argparse, hashlib, json, os, re, shlex, shutil, subprocess, sys, tempfile
 
 ZERO = "0" * 64
 NOTE = ("This receipt proves consistency (the chain was not edited after it was written), not truth: the gate and "
@@ -126,7 +128,10 @@ def build(repo, base, ref, flight, out):
                     g["dirty"] = True   # the gate ran with uncommitted changes: its output is not of this commit alone
                 gates.append(g)
             else:
-                reviews.append({"round": r.get("round"), "verdict": str(r.get("verdict", ""))})
+                rv = {"round": r.get("round"), "verdict": str(r.get("verdict", ""))}
+                if isinstance(r.get("probes"), dict):
+                    rv["probes"] = r["probes"]
+                reviews.append(rv)
         e = {"commit": sha, "tree": git(repo, "rev-parse", sha + "^{tree}"), "gates": gates, "reviews": reviews}
         prev = chain_hash(prev, e)
         entries.append(dict(e, hash=prev))
@@ -256,6 +261,23 @@ def failfirst(project, work, test, base, timeout):
     return 0 if result == "ok" else 3
 
 
+NITS_ONLY = re.compile(r"\s*nits only\.?\s*$", re.I)
+
+
+def probes(text, verdict):
+    """--probes PASSED/RUN -> {"passed": P, "total": N}, or an error message."""
+    m = re.fullmatch(r"\s*(\d{1,2})\s*/\s*(\d{1,2})\s*", text)
+    if not m:
+        return "--probes takes PASSED/RUN, e.g. 3/3 (got %r)" % text
+    p, n = int(m.group(1)), int(m.group(2))
+    if not 1 <= n <= 20 or p > n:
+        return "--probes %s: RUN must be 1-20 and PASSED at most RUN" % text.strip()
+    if p < n and NITS_ONLY.match(verdict):
+        return ("not recorded: %d of %d held-out probes failed, so the verdict cannot be 'nits only': a failing probe "
+                "is a finding with its repro (references/review.md, Held-out probes)" % (n - p, n))
+    return {"passed": p, "total": n}
+
+
 def main(argv):
     ap = argparse.ArgumentParser(prog="autopilot-receipt")
     sub = ap.add_subparsers(dest="op", required=True)
@@ -269,6 +291,7 @@ def main(argv):
         else:
             p.add_argument("--round", type=int, required=True)
             p.add_argument("--verdict", required=True)
+            p.add_argument("--probes", default="")
     f = sub.add_parser("failfirst")
     f.add_argument("--project", default=os.environ.get("CLAUDE_PROJECT_DIR") or os.getcwd())
     f.add_argument("--in", dest="work", default="")
@@ -299,8 +322,15 @@ def main(argv):
         except RuntimeError:
             commit = ""
     if a.op == "review":
+        rec = {"type": "review", "commit": commit, "round": a.round, "verdict": a.verdict}
+        if a.probes:
+            pr = probes(a.probes, a.verdict)
+            if isinstance(pr, str):
+                print("review: %s" % pr, file=sys.stderr)
+                return 2
+            rec["probes"] = pr
         try:
-            append(flight, {"type": "review", "commit": commit, "round": a.round, "verdict": a.verdict})
+            append(flight, rec)
         except OSError as ex:
             print("receipt: not recorded: %s" % ex, file=sys.stderr)
             return 1

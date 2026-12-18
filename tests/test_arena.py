@@ -1988,6 +1988,32 @@ class LeakAuditTests(unittest.TestCase):
         self.assertEqual(arena.format_audit([]), "")
 
 
+class HeldOutProbeTests(unittest.TestCase):
+    """#51: score() records the reviewer's held-out probes the run wrote to its receipt log."""
+
+    def test_probes_are_recorded_and_shown(self):
+        root = tempfile.mkdtemp(prefix="arena-probes-")
+        self.addCleanup(shutil.rmtree, root, True)
+        (rd,) = arena.prepare("semver", "with", root)
+        ws = os.path.join(rd, "workspace")
+        self.assertIsNone(arena.review_probes(ws))
+        d = os.path.join(ws, ".claude", "autopilot")
+        os.makedirs(d, exist_ok=True)
+        with open(os.path.join(d, "receipt-log.jsonl"), "w", encoding="utf-8") as f:
+            for o in ({"type": "gate", "exit": 0}, {"type": "review", "verdict": "has issues"},
+                      {"type": "review", "verdict": "has issues", "probes": {"passed": 1, "total": 3}},
+                      {"type": "review", "verdict": "nits only", "probes": {"passed": 2, "total": 2}},
+                      {"type": "review", "probes": {"passed": 5, "total": 2}}):   # malformed: skipped
+                f.write(json.dumps(o) + "\n")
+            f.write("not json\n")
+        self.assertEqual(arena.review_probes(ws), {"reviews": 2, "passed": 3, "total": 5})
+        fake_agent("semver", ws)
+        self.assertEqual(arena.score(rd)["probes"], {"reviews": 2, "passed": 3, "total": 5})
+        rows = arena.long_rows(arena.collect(root))
+        self.assertEqual(rows[0]["probes"]["total"], 5)
+        self.assertIn("| 3/5 |", arena.format_long(rows))
+
+
 class JudgeHardeningTests(unittest.TestCase):
     """#63: the blind judge does not read the submission's own praise, warns about judging with the run's model family,
     and can be repeated to measure its own spread."""

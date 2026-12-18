@@ -4,7 +4,7 @@
 # https://github.com/Vobank/claude-code-autopilot
 #
 # Usage:  bash autopilot-report.sh [project dir]   (default: $CLAUDE_PROJECT_DIR, else the current directory)
-# Reads:  .claude/autopilot/{log.md,archive.md,canary.tsv,pr,.denials,.loop}; <config>/autopilot-usage and <config>/autopilot.conf (lang=; else the
+# Reads:  .claude/autopilot/{log.md,archive.md,canary.tsv,receipt-log.jsonl,pr,.denials,.loop}; <config>/autopilot-usage and <config>/autopilot.conf (lang=; else the
 #         [autopilot] section of <config>/vobank.conf);
 #         the bar's verified/claimed status and gap through `autopilot-verify-bar.sh --status` next to this script (it
 #         reads .claude/autopilot/bar-status and runs no check); the processes the run left running through
@@ -371,6 +371,7 @@ if [ "$lang" = ru ]; then
   H_canary="Канарейки ревьюера"; T_canary="Раундов: %s · заложено ошибок: %s · ревьюер нашёл: %s · полнота (recall): %s%% · раундов, засчитанных к сходимости: %s"
   T_cclean="чистый раунд: ложных замечаний (blocker/major) на нетронутой копии: %s"; T_ckind="виды: %s"
   T_cround="найдено %s из %s, остальные замечания: %s, к сходимости: %s"
+  H_probes="Скрытые пробы ревьюера"; T_probes="Ревью с пробами: %s · проб прошло: %s из %s (%s%%) · видимые проверки (последний gate на тех же коммитах) прошли: %s из %s. Разница между ними — то, что собственные тесты прогона не видят."
   T_ncommits="Коммитов: %s"; T_dirty="Незакоммиченные изменения в %s отслеживаемых файлах: закоммитьте или откатите их перед слиянием."
   T_nolimits="Неизвестны (нет данных о лимитах)."; T_five="5 часов"; T_week="неделя"; T_resets="сброс"; T_asof="данные от"; T_stale="могли устареть"
   T_denials="Отказы защит автопилота"; T_started="Начало"; T_now="сейчас"; T_total="итого"; T_notime="Неизвестно (нет тега autopilot-start-*)."
@@ -402,6 +403,7 @@ else
   H_canary="Reviewer canary"; T_canary="Rounds: %s · bugs planted: %s · reported by the reviewer: %s · recall: %s%% · rounds counted toward convergence: %s"
   T_cclean="clean round: %s false findings (blocker or major on an untouched copy)"; T_ckind="kinds: %s"
   T_cround="found %s of %s, other findings: %s, counts toward convergence: %s"
+  H_probes="Held-out probes"; T_probes="Reviews with probes: %s · probes passed: %s of %s (%s%%) · visible gates (the last gate at the same commits) passed: %s of %s. The gap between them is what the run's own tests do not see."
   T_ncommits="%s commit(s)"; T_dirty="Uncommitted changes to %s tracked file(s): commit or revert them before merging."
   T_nolimits="Not known (no limit data)."; T_five="5-hour"; T_week="weekly"; T_resets="resets"; T_asof="as of"; T_stale="may be out of date"
   T_denials="Guard denials"; T_started="Started"; T_now="now"; T_total="total"; T_notime="Unknown (no autopilot-start-* tag)."
@@ -450,6 +452,23 @@ if [ -f "$d/canary.tsv" ] && [ ! -L "$d/canary.tsv" ]; then
     if [ "$c_k" = clean ] && [ "$c_fp" != - ]; then can_cn=$((can_cn + 1)); can_cfp=$((can_cfp + c_fp)); fi
     can_rows="$can_rows$c_id$tab$c_f$tab$c_p$tab$c_v$tab$c_y$tab$c_k$tab$c_fp$nl"
   done < "$d/canary.tsv"
+fi
+
+# --- held-out probes (#51): review records with "probes" in .claude/autopilot/receipt-log.jsonl (autopilot-receipt.py
+# review --probes P/N). Against them: the visible gates, i.e. whether the last gate recorded at each reviewed commit passed.
+pr_n=0; pr_p=0; pr_t=0; pr_g=0; pr_gn=0
+if [ -f "$d/receipt-log.jsonl" ] && [ ! -L "$d/receipt-log.jsonl" ]; then
+  re_pr='"probes": \{"passed": ([0-9]{1,2}), "total": ([0-9]{1,2})\}'; re_c='"commit": "([0-9a-f]{7,64})"'; re_x='"exit": (-?[0-9]+)'
+  pr_lines="$(grep -a -F '"type": "review"' "$d/receipt-log.jsonl" 2>/dev/null | grep -a -F '"probes": {' | tail -n 200)"
+  while IFS= read -r l; do
+    [[ $l =~ $re_pr ]] || continue
+    p1=$((10#${BASH_REMATCH[1]})); t1=$((10#${BASH_REMATCH[2]})); [ "$t1" -ge 1 ] && [ "$p1" -le "$t1" ] || continue
+    pr_n=$((pr_n + 1)); pr_p=$((pr_p + p1)); pr_t=$((pr_t + t1))
+    if [[ $l =~ $re_c ]]; then
+      g="$(grep -a -F '"type": "gate"' "$d/receipt-log.jsonl" 2>/dev/null | grep -a -F "\"commit\": \"${BASH_REMATCH[1]}\"" | tail -n 1)"
+      if [[ $g =~ $re_x ]]; then pr_gn=$((pr_gn + 1)); [ "${BASH_REMATCH[1]}" = 0 ] && pr_g=$((pr_g + 1)); fi
+    fi
+  done <<< "$pr_lines"
 fi
 
 # --- loop detector: .claude/autopilot/.loop, its header "loop1 <nudge> <max> <tool> <incidents> <notes>" (autopilot-loop.sh)
@@ -686,6 +705,11 @@ tmp="$(mktemp "$d/.report.XXXXXX" 2>/dev/null)" || die "cannot create a file in 
       # shellcheck disable=SC2059
       if [ "$c_k" != - ]; then printf " · $T_ckind" "$c_k"; fi; printf '\n'
     done
+  fi
+  if [ "$pr_n" -gt 0 ]; then
+    pr_r=$((pr_p * 100 / pr_t))
+    # shellcheck disable=SC2059  # the format is a label string above
+    printf "\n## %s\n\n$T_probes\n" "$H_probes" "$pr_n" "$pr_p" "$pr_t" "$pr_r" "$pr_g" "$pr_gn"
   fi
   [ -n "$unverified" ] && section "$H_unver" "$unverified"
   section "$H_dec" "$decisions"

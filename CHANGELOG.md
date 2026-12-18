@@ -6,6 +6,13 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions follo
 
 ### Added
 
+- Held-out probes at convergence (#51): both convergence reviews write 2-3 probes from the goal, the bar and the
+  README alone (not covered by an existing test), run them and report a table; a failing probe is a finding with its
+  repro. `autopilot-receipt.py review --probes P/N` records them and refuses `nits only` with a failing probe;
+  `report.md` gains a "Held-out probes" section (probe pass rate against the visible gates at the same commits);
+  `receipt.json` keeps them; Arena `score` stores them in `score.json` and `report --long` shows them, to compare with
+  the hidden-test score.
+
 - Keep-warm for pacing pauses (#58, opt-in: `pace_keepwarm=on` in `autopilot.conf`; off by default, so nothing changes
   unless set). The prompt cache expires after an hour without a call, so a pacing pause longer than that ends in a cold
   restart that writes the whole context to the cache again. With keep-warm, such a pause is bridged by one-shot
