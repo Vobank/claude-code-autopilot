@@ -1,7 +1,7 @@
 import { expect, test } from 'claude-code/testing'
 
 import type { Snapshot } from '../types'
-import { parseConf, parseFlag, parseLog, parseUsage, setConf, span, usageFileText } from './parse'
+import { PERM_PRESETS, fnv1a, normRoot, parseConf, parseFlag, parseLog, parsePerm, parseUsage, permPath, permText, setConf, span, usageFileText } from './parse'
 import { noteFor } from './register'
 
 const PANE = {
@@ -25,8 +25,9 @@ const SNAP: Snapshot = {
   lim5: 70, limw: 70, idle: 6, freeDays: [7], weeklyOff: null, isConfLocked: false, lang: 'en',
   goal: 'Ship the API', next: '[large] Auth slice — ~2 h', lastDone: 'Walking skeleton — tests 12/12',
   readiness: '40% (8 of 20)', waiting: 2, pr: null, prState: null, logAgeMin: 3, at: 1_000_000,
+  perm: null, isPermLocked: false, permApproved: 0,
 }
-const stored = (value: unknown) => ({ value: { value: { shape: 'snap-6', value }, version: 1 } })
+const stored = (value: unknown) => ({ value: { value: { shape: 'snap-7', value }, version: 1 } })
 
 test('the parsers read the files as the Stop hook does', async () => {
   expect(parseFlag('session=abc-1\r\nnonce=k3v9q2xw7m4p\nuntil=1795.0\n'))
@@ -155,7 +156,7 @@ function fakeWorld(on: any, files: Record<string, string>): Fake {
   on('state.get', async (_: unknown, e: unknown, next: (e: unknown) => Promise<any>) => {
     const real = await next(e)
     if (written) return real
-    return { value: { value: { shape: 'snap-6', value: SNAP }, version: real?.value?.version ?? 0 } }
+    return { value: { value: { shape: 'snap-7', value: SNAP }, version: real?.value?.version ?? 0 } }
   })
   on('session.root', () => ({ value: ROOT }))
   on('session.cwd', () => ({ value: ROOT }))
@@ -327,4 +328,55 @@ test('notifications: only the owner, only for an unrequested stop or something n
   expect(noteFor(SNAP, { ...SNAP, waiting: 1 })).toBe('')
   expect(noteFor(SNAP, { ...SNAP, lang: 'ru', isOn: false, readiness: null })).toBe('Автопилот остановился')
   expect(noteFor(SNAP, SNAP)).toBe('')
+})
+
+// ---- the permissions profile (#120): the same file the hook reads and writes (tests/permit.sh has the same vectors)
+
+test('the profile key and file match the hook: normalised root, FNV-1a, key order', () => {
+  expect(normRoot('C:\\Users\\Me\\proj\\')).toBe('c:/users/me/proj')
+  expect(normRoot('/cygdrive/c/Users/Me/proj')).toBe('c:/users/me/proj')
+  expect(normRoot('/c/Users/Me/proj')).toBe('c:/users/me/proj')
+  expect(fnv1a('/home/me/proj')).toBe('d8c3495e')
+  expect(fnv1a(normRoot('C:\\Users\\Me\\proj'))).toBe('5f11c274')
+  expect(fnv1a(normRoot('C:\\Users\\Вова\\proj'))).toBe('59d73ee8')   // ASCII lowered only, as in bash
+  expect(permPath('/home/u/.claude', '/home/me/proj')).toBe('/home/u/.claude/autopilot-permits-d8c3495e.conf')
+  const text = permText(PERM_PRESETS.normal, '/home/me/proj')
+  expect(text).toBe("# Autopilot permissions (issue #120). Change them with /autopilot:permissions or the panel's gear.\n"
+    + 'root=/home/me/proj\npreset=normal\nedit=on\ntests=on\ninstall=off\ngit=on\nshell=off\nweb=list\ndomains=\nmcp=\noutside=ask\n')
+  expect(parsePerm(text, '/home/me/proj/')).toEqual(PERM_PRESETS.normal)
+  expect(parsePerm(text, '/home/me/other')).toBe(null)                          // written for another root: ignored
+  expect(parsePerm('root=/home/me/proj\ntests=maybe\nweb=everything\nedit=on\nedit=off\n', '/home/me/proj'))
+    .toEqual({ ...PERM_PRESETS.careful, preset: 'custom', tests: false, web: 'off', edit: true })   // first key wins; bad = off
+})
+
+test('the gear opens the permissions; presets and switches write the profile the hook reads', async ($, on) => {
+  const fake = fakeWorld(on, { [`${STATE}/on`]: FLAG })
+  const file = permPath(CFG, ROOT)
+  const ui = await $.ui.mount({ ...PANE, surface: 'desktop' })
+  expect(await ui.find({ type: 'Button', key: 'gear' })).toBeTruthy()
+  await ui.press({ key: 'gear' })
+  expect((await ui.find({ type: 'Text', text: /Permissions/ }))?.text).toBe('Permissions')
+  expect((await ui.find({ type: 'Text', text: /No profile yet/ }))?.text).toContain('Pick a preset')
+  await ui.press({ key: 'preset-normal' })
+  expect(fake.files.get(file)).toBe(permText(PERM_PRESETS.normal, ROOT))
+  await ui.press({ key: 'perm-install' })
+  expect(fake.files.get(file)).toBe(permText({ ...PERM_PRESETS.normal, preset: 'custom', install: true }, ROOT))
+  await ui.press({ key: 'web-all' })
+  expect(parsePerm(fake.files.get(file)!, ROOT)?.web).toBe('all')
+  expect((await ui.find({ type: 'Text', text: /Never approved/ }))?.text).toContain('anything outside the project')
+  await ui.press({ key: 'gear' })   // back to the run
+  expect(await ui.find({ type: 'Button', key: 'stop' })).toBeTruthy()
+  await ui.unmount()
+})
+
+test('a linked profile is never written: the panel says to use the command', async ($, on) => {
+  const fake = fakeWorld(on, { [`${STATE}/on`]: FLAG, [permPath(CFG, ROOT)]: 'root=/elsewhere\n' })
+  fake.links.add(permPath(CFG, ROOT))
+  const ui = await $.ui.mount({ ...PANE, surface: 'desktop' })
+  await ui.press({ key: 'gear' })
+  await ui.press({ key: 'preset-full' })
+  expect(fake.writes.filter(w => w.path.includes('autopilot-permits-'))).toEqual([])
+  expect(fake.toasts).toContain('The profile cannot be written safely. Use /autopilot:permissions in the chat.')
+  await ui.press({ key: 'gear' })
+  await ui.unmount()
 })

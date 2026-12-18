@@ -630,6 +630,34 @@ after the same check. Lesson ids are 16 hex characters from two checksums (64 bi
 are unlikely by accident, not impossible on purpose, which is one more reason approval is yours). Concurrent stops are serialised with a lock; at most 5 new lessons per run and 200 stored.
 See `scripts/autopilot-lessons.sh`.
 
+## Permissions: decide once, then it stops asking
+
+Autopilot is meant to work alone, but Claude Code still asks before a new command, a new website or an install, and a
+run with nobody at the keyboard waits there (a headless run is refused instead). So at the first start in a project
+Autopilot asks you **once**, in three questions: what it may do without asking (edit project files, run tests and
+builds, install packages, commit), which websites (none, docs and code hosts, all), and what happens to anything else
+(ask you, or skip it and note it under "Waiting for you"). From then on a `PermissionRequest` hook approves every
+permission prompt inside your answers, and logs each approval in `.claude/autopilot/permits.jsonl`.
+
+Change it any time:
+
+| How | Example |
+|---|---|
+| A preset | `/autopilot:permissions careful` (only edits), `normal` (edits, tests and builds, commits, docs sites), `full` (everything but the hard limits; the rest is skipped and noted), `off` (no automatic approvals) |
+| One switch | `/autopilot:permissions install=on web=all`, `domains=docs.rs,*.example.org`, `mcp=github`, `outside=skip` |
+| The panel | the gear (⚙) in the Autopilot panel: switches for each capability, presets, and how many approvals this run used |
+
+**Never approved, whatever you allow:** `sudo` and other elevation, `eval`/`source`, inline code (`bash -c`,
+`python -c`), `$( )` and backticks, redirection into files, `git push`, publishing and deploys, ssh and network tools,
+system changes, secret files, `.git` and `.claude` internals, anything outside the project, and MCP servers that drive
+a browser or the desktop. PowerShell commands always ask. After untrusted content with `taint=on`, nothing is approved
+until your next message. The profile lives in `~/.claude/autopilot-permits-<key>.conf`, outside the project, so a cloned
+repository cannot plant one.
+
+Know the trade-off: "tests and builds" runs whatever your test scripts do, and with edits allowed Autopilot can change
+those scripts. It saves you the prompts and keeps accidents and naive prompt injection out; it is not a sandbox.
+For untrusted code, a VM or container is still the answer.
+
 ## Safety
 
 - **Nothing irreversible.** No push, deploy, deletions outside the project, purchases or messages.
