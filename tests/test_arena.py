@@ -904,6 +904,61 @@ class FailureClassTests(unittest.TestCase):
         self.assertIsNone(only_solved[0]["early_stop_rate"])
 
 
+class InfraRetryTests(unittest.TestCase):
+    """#62: runs the service or the harness broke are found, rerun and set apart."""
+
+    def setUp(self):
+        self.root = tempfile.mkdtemp(prefix="arena-infra-")
+        self.addCleanup(shutil.rmtree, self.root, True)
+
+    def mk(self, name, result=None, transcript=None, stderr=None, score=None, arm="without"):
+        d = os.path.join(self.root, name)
+        os.makedirs(d)
+        files = {"run.json": json.dumps({"task": "semver", "arm": arm, "arm_base": arena.arm_base(arm) or "with"}),
+                 "result.json": None if result is None else json.dumps(result), "transcript.jsonl": transcript,
+                 "stderr.log": stderr, "score.json": None if score is None else json.dumps(score)}
+        for fn, text in files.items():
+            if text is not None:
+                with open(os.path.join(d, fn), "w", encoding="utf-8") as f:
+                    f.write(text)
+        return d
+
+    def test_causes(self):
+        api = json.dumps({"type": "result", "is_error": True, "result": "API Error: 529 overloaded_error"})
+        self.assertEqual(arena.infra_cause(self.mk("api", {"exit_code": 1, "tokens": 900}, api))[0], "rerun")
+        self.assertEqual(arena.infra_cause(self.mk("net", {"exit_code": 1, "tokens": 9}, "", "Error: ECONNRESET"))[0],
+                         "rerun")
+        self.assertEqual(arena.infra_cause(self.mk("early", {"exit_code": 2, "tokens": 0}))[1],
+                         "exit 2 before any model turn")
+        self.assertEqual(arena.infra_cause(self.mk("crash", None, '{"type": "system"}'))[0], "rerun")
+        self.assertIsNone(arena.infra_cause(self.mk("fresh")))                       # prepared, never run
+        self.assertEqual(arena.infra_cause(self.mk("grade", {"exit_code": 0, "tokens": 5}, "",
+                                                   score={"error": "harness: test runner gave no result"}))[0], "regrade")
+        # real results stay results: a timeout, a limit stop, a plain failure, a normal exit
+        self.assertIsNone(arena.infra_cause(self.mk("to", {"exit_code": 1, "timed_out": True}, api)))
+        self.assertIsNone(arena.infra_cause(self.mk("lim", {"exit_code": 1, "stopped_by": "budget"}, api)))
+        self.assertIsNone(arena.infra_cause(self.mk("fail", {"exit_code": 1, "tokens": 500, "num_turns": 7}, "{}")))
+        self.assertIsNone(arena.infra_cause(self.mk("ok", {"exit_code": 0, "tokens": 500}, api)))
+
+    def test_retry_sets_apart(self):
+        api = json.dumps({"type": "result", "is_error": True, "result": "API Error: 500 Internal server error"})
+        self.mk("semver-with2-1", {"exit_code": 1, "tokens": 10}, api, arm="with2")
+        self.mk("semver-without-1", {"exit_code": 0, "tokens": 10, "cost_usd": 0.1}, "{}", score={"score": 0.5})
+        dry = arena.retry_infra(self.root)
+        self.assertEqual([i["run"] for i in dry], ["semver-with2-1"])
+        self.assertFalse(os.path.isdir(os.path.join(self.root, "semver-with2-2")))    # a dry run changes nothing
+        got = arena.retry_infra(self.root, apply=True)
+        self.assertEqual(got[0]["retried_as"], "semver-with2-2")
+        with open(os.path.join(self.root, "semver-with2-2", "run.json"), encoding="utf-8") as f:
+            new = json.load(f)
+        self.assertEqual((new["arm"], new["arm_base"], new["retry_of"]), ("with2", "with", "semver-with2-1"))
+        self.assertEqual(arena.retry_infra(self.root, apply=True), [])                 # once only
+        rows, apart = arena.split_infra(arena.collect(self.root))
+        self.assertEqual([r["run"] for r in apart], ["semver-with2-1"])
+        self.assertNotIn("semver-with2-1", [r["run"] for r in rows])
+        self.assertIn("rerun as semver-with2-2", arena.format_infra(apart))
+
+
 if __name__ == "__main__":
     unittest.main()
 

@@ -60,6 +60,12 @@ How to read it:
   over mean cost): a plugin that wins on score but costs more per solved run is not a free win.
 - **Order in time:** `run --interleave` runs the given folders round robin over their arms (A B A B …) instead of
   arm after arm, so drift in the service during a batch falls on every arm alike.
+- **Infra failures apart:** `retry-infra` finds runs that the service or the harness broke: an API error in the
+  run's result or stderr (overloaded, 5xx, connection reset, usage limit reached), an exit before any model turn, or
+  a run with no result at all. A timeout or a limit stop is a real result and is never retried. `--apply` prepares
+  one rerun of each broken run with the same task and arm label (`run.json` gets `retry_of`), and marks the broken
+  run `infra`. From then on `report` leaves it out of every figure and names it on stderr. A run whose grading broke
+  (`harness:` in score.json) is graded again instead. Preparing is free; running the reruns is a normal paid `run`.
 
 Result folders written before these statistics existed (`run.json` without `arm_base`) report the same way.
 

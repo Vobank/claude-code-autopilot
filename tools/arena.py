@@ -309,6 +309,106 @@ def interleave(run_dirs):
     return out
 
 
+# Infra failures (#62): a run that the service or the harness broke says nothing about the agent or the plugin. Such
+# a run is rerun, and the broken one is set apart: kept on disk, named in the report, left out of every figure, so a
+# bad hour of the API does not count against whichever arm ran in it. Only clear signals count (an API error in the
+# run's own result or stderr, an exit before any model turn, a run with no result at all); anything else, a timeout
+# or a limit stop included, stays a real result. A run whose grading broke ("harness:" in score.json) is graded again
+# instead: the agent's work is there.
+INFRA_RE = re.compile(r"API Error|overloaded|Internal server error|\b(?:500|502|503|504|529)\b|ECONNRESET|ETIMEDOUT|"
+                      r"ECONNREFUSED|socket hang up|network error|fetch failed|Could not resolve host|usage limit reached",
+                      re.I)
+
+
+def _tail(path, n=20000):
+    try:
+        with open(path, "rb") as f:
+            f.seek(0, os.SEEK_END)
+            f.seek(max(0, f.tell() - n))
+            return f.read().decode("utf-8", "replace")
+    except OSError:
+        return ""
+
+
+def infra_cause(run_dir):
+    """("rerun", why) when the service or the harness broke a run, ("regrade", why) when only its grading broke,
+    None when the run is a real result (or was never run)."""
+    rp = os.path.join(run_dir, "result.json")
+    tp, ep = os.path.join(run_dir, "transcript.jsonl"), os.path.join(run_dir, "stderr.log")
+    if not os.path.isfile(rp):
+        if os.path.isfile(tp) or os.path.isfile(ep):
+            return ("rerun", "no result.json: the run did not finish")
+        return None   # prepared, never run
+    try:
+        r = _read_json(rp)
+    except (OSError, ValueError):
+        return ("rerun", "result.json unreadable")
+    if r.get("timed_out") or r.get("stopped_by"):
+        return None
+    sp = os.path.join(run_dir, "score.json")
+    if os.path.isfile(sp):
+        try:
+            err = _read_json(sp).get("error") or ""
+        except (OSError, ValueError):
+            err = ""
+        if isinstance(err, str) and err.startswith("harness:"):
+            return ("regrade", err)
+    rc = r.get("exit_code")
+    if rc not in (0, None):
+        res = parse_output(_tail(tp))
+        text = str(res.get("result") or "") if res.get("is_error") else ""
+        m = INFRA_RE.search(text) or INFRA_RE.search(_tail(ep, 4000))
+        if m:
+            return ("rerun", "exit %s: %s" % (rc, m.group(0)))
+        if not r.get("tokens") and not r.get("num_turns"):
+            return ("rerun", "exit %s before any model turn" % rc)
+    return None
+
+
+def retry_infra(root, apply=False):
+    """Find the root's infra failures (#62). With apply: grade the grading failures again, and for each broken run
+    prepare a fresh run of the same task and arm label (run.json "retry_of"), marking the broken one "infra" (set
+    apart from then on). Preparing costs nothing; running the new directories is a normal, paid `run`."""
+    out = []
+    for name in sorted(os.listdir(root)) if os.path.isdir(root) else []:
+        d = os.path.join(root, name)
+        rj = os.path.join(d, "run.json")
+        if not os.path.isfile(rj):
+            continue
+        meta = _read_json(rj)
+        if meta.get("infra"):
+            continue   # set apart already
+        c = infra_cause(d)
+        if not c:
+            continue
+        item = {"run": name, "kind": c[0], "why": c[1]}
+        if apply and c[0] == "regrade":
+            item["score"] = score(d).get("score")
+        elif apply:
+            base, label = run_arm_base(meta), meta.get("arm")
+            new = prepare(meta["task"], base, root, 1, None if label == base else label)[0]
+            nm = _read_json(os.path.join(new, "run.json"))
+            nm["retry_of"] = name
+            _write_json(os.path.join(new, "run.json"), nm)
+            meta["infra"] = {"why": c[1], "retried_as": os.path.basename(new)}
+            _write_json(rj, meta)
+            item["retried_as"] = os.path.basename(new)
+        out.append(item)
+    return out
+
+
+def split_infra(rows):
+    """(rows that count, rows set apart as infra failures)."""
+    return [r for r in rows if not r.get("infra")], [r for r in rows if r.get("infra")]
+
+
+def format_infra(apart):
+    if not apart:
+        return ""
+    return "Set apart as infra failures (not counted): " + ", ".join(
+        "%s (%s; rerun as %s)" % (r["run"], r["infra"].get("why", "?"), r["infra"].get("retried_as", "?")) for r in apart)
+
+
 def prepare(task, arm, root=None, repeat=1, label=None):
     """Create `repeat` run directories; return their paths. arm is a kind (with, without, without-budget) or a label
     built from one (with2); label, when given, names the arm of kind `arm` freely (an A/A arm: --arm with --arm-label aa)."""
@@ -2762,6 +2862,8 @@ def main(argv=None):
                    help="the without-budget arm's most claude sessions per run (default %(default)s)")
     p.add_argument("--dry-run", action="store_true", help="print the command only (the default without --i-accept-cost)")
     p.add_argument("--i-accept-cost", action="store_true")
+    p = sub.add_parser("retry-infra", help="find runs the service or harness broke; --apply prepares their reruns")
+    p.add_argument("--root"); p.add_argument("--apply", action="store_true")
     p = sub.add_parser("score"); p.add_argument("run_dir")
     p = sub.add_parser("judge")
     p.add_argument("run_dir", nargs="+"); p.add_argument("--model", default="sonnet")
@@ -2817,9 +2919,22 @@ def main(argv=None):
                     print(json.dumps(rec))
         elif a.cmd == "score":
             print(json.dumps(score(a.run_dir)))
+        elif a.cmd == "retry-infra":
+            items = retry_infra(a.root or default_root(), a.apply)
+            for it in items:
+                print(json.dumps(it))
+            if not items:
+                print("no infra failures", file=sys.stderr)
+            elif not a.apply:
+                print("dry run: --apply grades the grading failures again and prepares a rerun of each broken run",
+                      file=sys.stderr)
+            elif any("retried_as" in it for it in items):
+                print("prepared; running them is a paid `run` like any other", file=sys.stderr)
         elif a.cmd == "report":
             print(month_line(a.month_cap_usd), file=sys.stderr)   # stderr: --json and --markdown stay clean
-            rows = collect(a.root or default_root())
+            rows, apart = split_infra(collect(a.root or default_root()))
+            if apart:
+                print(format_infra(apart), file=sys.stderr)
             if a.long:
                 print(json.dumps(long_rows(rows), indent=2) if a.json else format_long(long_rows(rows)))
             elif a.stats:
