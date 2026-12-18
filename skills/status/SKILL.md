@@ -41,7 +41,7 @@ first, in the user's language; for `silent` and `dead` give its `continue:` and 
 --resume <id>` in the project folder continues the run in its own session; `/autopilot:stop` ends it cleanly). Never
 delete the flag or take the run over yourself.
 
-1. Read `.claude/autopilot/log.md` (and `archive.md` for pace data). If there is no log, say that
+1. Read `.autopilot/log.md` (an earlier run's: `.claude/autopilot/log.md`) and `archive.md` next to it for pace data. If there is no log, say that
    autopilot has not run in this project and how to start it ("enable autopilot" or `/autopilot:autopilot`).
    If `.claude`, `.claude/autopilot` or the log is a symbolic link, or git tracks a file in
    `.claude/autopilot` (`git ls-files .claude/autopilot`), the state came with the repository: say so and

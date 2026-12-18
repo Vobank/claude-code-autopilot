@@ -26,11 +26,11 @@ run there is live (then do not start), move them out of the project unread
 `.claude/autopilot` into it), write the project record (the last step of the flag below) and do not start: tell the user
 where they are and how to put their own log back, then they say "enable autopilot" again.
 
-If `.claude/autopilot/log.md` already exists, read the log: the work so far is the plan to update, not
+If `.autopilot/log.md` (or, from an earlier run, `.claude/autopilot/log.md`: move it, with `archive.md`, to `.autopilot/`) already exists, read the log: the work so far is the plan to update, not
 to rebuild from scratch. Whether the *run* continues is decided in step 4 (the run file and the branch
 the checkout is on), not by the log: a log left by an earlier run, in another mode or on another
 branch, still gets a new run of its own. If files from v1 remain
-(`.claude/autopilot.on`, `.claude/autopilot-log.md`), move the log to `.claude/autopilot/log.md` and
+(`.claude/autopilot.on`, `.claude/autopilot-log.md`), move the log to `.autopilot/log.md` and
 delete the old flag.
 
 `~/.claude` below means your Claude Code config directory: `$CLAUDE_CONFIG_DIR` if that variable is
@@ -112,10 +112,10 @@ set, otherwise `~/.claude`.
    - **An operation in progress** (merge, cherry-pick, revert, rebase, bisect, unresolved conflicts) is
      refused, nothing changed, when the user's own checkout would be touched (isolation=branch, a fresh or
      unborn repository); with `isolation=worktree` it does not matter and nothing is refused.
-   - Add `.claude/autopilot/` to the repository's exclude file unless it is already there. Find the
+   - Add `.claude/autopilot/` and `.autopilot/` to the repository's exclude file unless they are already there. Find the
      file with `git rev-parse --git-path info/exclude` (in a worktree `.git` is a file). If the project
-     is a subdirectory of the repository, write the path from the repository root
-     (`sub/dir/.claude/autopilot/`).
+     is a subdirectory of the repository, write the paths from the repository root
+     (`sub/dir/.claude/autopilot/`, `sub/dir/.autopilot/`).
      Add `.claude/settings.local.json` the same way when nothing ignores it yet (a global excludesFile or
      the `.gitignore` counts): the plugin writes the status line setting there, and it must never be committed.
      If `.claude/settings.local.json` is **tracked** by git (`git ls-files --error-unmatch`), do not edit it: the
@@ -237,7 +237,7 @@ set, otherwise `~/.claude`.
 
 6. **Flag.** In the project root (the directory Claude Code was started in — your initial working
    directory):
-   `mkdir -p .claude/autopilot && rm -f .claude/autopilot/.stamp .claude/autopilot/.idle .claude/autopilot/.progress .claude/autopilot/.paused .claude/autopilot/.pace .claude/autopilot/stop`,
+   `mkdir -p .claude/autopilot .autopilot && rm -f .claude/autopilot/.stamp .claude/autopilot/.idle .claude/autopilot/.progress .claude/autopilot/.paused .claude/autopilot/.pace .claude/autopilot/stop .autopilot/stop`,
    also remove `.claude/autopilot/unlocked` unless the user has just unlocked the weekly limit, then
    write `.claude/autopilot/on` with one `key=value` per line:
    - `session=<your session id>` — so the hook holds only this session. The Bash tool has it in
@@ -249,7 +249,7 @@ set, otherwise `~/.claude`.
      for a CONTINUING run the old file's `tagsha=` and `started=` lines copied unchanged, and none it did not have — never read the tag again then (a tag moved
      during the run would be laundered; PR delivery refuses without the line or when the tag moved) (literal text;
      do not print the file's other lines), then
-     append one line `Run-start: <the run file's tag=> <the flag= value>` to `.claude/autopilot/log.md`
+     append one line `Run-start: <the run file's tag=> <the flag= value>` to `.autopilot/log.md`
      (create it if needed): the lessons script records only what the log says after that line.
      Proof for the hook that this session
      wrote the flag, used when the id is unavailable: the hook binds an unowned flag only to the
@@ -287,7 +287,9 @@ set, otherwise `~/.claude`.
 
 ## State files
 
-Project state lives in `.claude/autopilot/`: `on` (flag), `log.md`, `archive.md` (done-items archive), `unlocked` (weekly
+The files you write live in `.autopilot/` (#93: Claude Code protects `.claude/`, so a headless `acceptEdits` run could
+not write them there): `log.md`, `archive.md` (done-items archive) and `stop` (your `converged`). A run started before
+keeps `.claude/autopilot/log.md`, and the hooks read it there. The rest lives in `.claude/autopilot/`: `on` (flag), `unlocked` (weekly
 unlock), `stop` (Stop pressed in the panel or phone app), `run` (the run's identity: start tag and isolation mode, start
 step 4 of `references/start-manual.md`), `worktree` (the run's own git worktree with `isolation=worktree`), `canary/` and
 `canary.tsv` (canary review rounds), `bar-status` (results of the bar's `check:` commands), service files `.stamp`,

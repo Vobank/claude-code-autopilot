@@ -2,6 +2,7 @@ dist/
 .DS_Store
 evals/results/
 .claude/autopilot/
+.autopilot/
 __pycache__/
 *.py[cod]
 remote/android/.gradle/

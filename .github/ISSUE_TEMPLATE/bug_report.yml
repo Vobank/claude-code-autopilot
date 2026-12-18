@@ -32,5 +32,5 @@ body:
   - type: textarea
     id: log
     attributes:
-      label: Relevant part of .claude/autopilot/log.md or hook output (remove anything private)
+      label: Relevant part of .autopilot/log.md (older runs: .claude/autopilot/log.md) or hook output (remove anything private)
       render: markdown

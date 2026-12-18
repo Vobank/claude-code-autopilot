@@ -7,7 +7,7 @@ Un panneau en direct pour le plugin [autopilot](../README.md), affiché par Clau
 Il montre :
 
 - si autopilot est actif dans ce projet, quelle session possède l'exécution et le temps restant avant l'échéance ;
-- l'objectif, ce sur quoi l'exécution travaille maintenant, la dernière étape terminée et l'avancement, lus dans `.claude/autopilot/log.md` ;
+- l'objectif, ce sur quoi l'exécution travaille maintenant, la dernière étape terminée et l'avancement, lus dans `.autopilot/log.md` (pour une exécution lancée par une version antérieure du plugin, dans `.claude/autopilot/log.md`) ;
 - les limites d'abonnement de 5 heures et hebdomadaire sous forme de barres, avec le seuil auquel autopilot s'arrête et le temps avant la réinitialisation ;
 - des boutons pour modifier les seuils (`five_hour_limit`, `weekly_limit`, `idle_limit`), enregistrés directement dans `~/.claude/autopilot.conf` (commentaires et autres lignes conservés) ;
 - un bouton **Stop autopilot** (uniquement dans la session propriétaire) : il écrit un fichier séparé `.claude/autopilot/stop` (`stop=1`). À l'arrêt suivant de la session, le Stop hook éteint l'exécution ; elle termine l'étape en cours, fait un commit et résume. Rien n'est coupé en pleine modification ;
@@ -22,7 +22,7 @@ Le panneau s'ouvre tout seul au démarrage d'une session dans un projet où auto
 /plugin install autopilot-panel@vobank
 ```
 
-Nécessite une version de Claude Code avec les plugins à function hooks (2.1.330 ou plus récente) ; fonctionne avec le plugin `autopilot` ou avec une installation autonome d'autopilot. Il ne lit que les fichiers de `.claude/autopilot/` du projet et n'écrit que trois choses : `autopilot.conf` quand vous appuyez sur un bouton de seuil ; `.claude/autopilot/stop` quand vous appuyez sur Stop ; et `~/.claude/autopilot-usage` après chaque tour, à partir des chiffres de limites que Claude Code fournit pour cette session. Les données de limites du hook restent ainsi à jour là où il n'y a pas de barre d'état de terminal (application de bureau, VS Code, mobile). Il ne fait aucun appel réseau.
+Nécessite une version de Claude Code avec les plugins à function hooks (2.1.330 ou plus récente) ; fonctionne avec le plugin `autopilot` ou avec une installation autonome d'autopilot. Il ne lit que les fichiers de `.claude/autopilot/` et `.autopilot/` du projet et n'écrit que trois choses : `autopilot.conf` quand vous appuyez sur un bouton de seuil ; `.claude/autopilot/stop` quand vous appuyez sur Stop ; et `~/.claude/autopilot-usage` après chaque tour, à partir des chiffres de limites que Claude Code fournit pour cette session. Les données de limites du hook restent ainsi à jour là où il n'y a pas de barre d'état de terminal (application de bureau, VS Code, mobile). Il ne fait aucun appel réseau.
 
 ## Développement
 

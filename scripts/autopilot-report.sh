@@ -121,7 +121,18 @@ droot="$root"
 case "$(uname -s 2>/dev/null)" in MINGW*|MSYS*|CYGWIN*)
   [ "$root" != / ] && command -v cygpath >/dev/null 2>&1 && { wr="$(cygpath -m "$root" 2>/dev/null)"; [ -n "$wr" ] && droot="$wr"; } ;;
 esac
-d="$root/.claude/autopilot"; log="$d/log.md"; arch="$d/archive.md"; out="$d/report.md"
+# --- begin logpath (identical in the scripts that read the run's log; tests/run.sh compares them) ---
+# logpath <project root> -> R: the run's log (#93). <root>/.autopilot/log.md when it exists (Claude Code protects
+# .claude/, so the model writes its log there); else a run's older <root>/.claude/autopilot/log.md when that exists;
+# else <root>/.autopilot/log.md (not there yet). A linked .autopilot is never used. Builtins only.
+logpath() {
+  local a="$1/.autopilot" o="$1/.claude/autopilot/log.md"
+  R="$o"
+  if [ ! -L "$a" ] && [ -f "$a/log.md" ] && [ ! -L "$a/log.md" ]; then R="$a/log.md"
+  elif [ ! -L "$a" ] && [ ! -e "$o" ] && [ ! -L "$o" ]; then R="$a/log.md"; fi
+}
+# --- end logpath ---
+d="$root/.claude/autopilot"; logpath "$root"; log="$R"; arch="${log%/*}/archive.md"; out="$d/report.md"
 die() { printf 'autopilot-report: %s\n' "$1" >&2; exit 1; }
 
 { [ -L "$root/.claude" ] || [ -L "$d" ]; } && die "$d is reached through a symbolic link: foreign state, not reported"

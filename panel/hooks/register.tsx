@@ -252,6 +252,9 @@ type ConfRead = { kind: 'file'; text: string; path: string } | { kind: 'missing'
 
 // Paths of the last reading (the project root can move with /cd, so they are recomputed on every poll).
 let dir = ''
+// What the model itself writes (#93): the run's log and a stop it asks for, in `<root>/.autopilot`. Claude Code treats
+// `.claude/` as protected and refuses those edits in a headless session; the flag and the rest stay in `dir`.
+let filesDir = ''
 let confPath = ''
 // A refresh already running: concurrent callers share it, so one change is seen (and notified) once.
 let inFlight: Promise<void> | null = null
@@ -325,28 +328,46 @@ function refresh($: EngineInterface): Promise<void> {
   return inFlight
 }
 
+async function isRealDir($: EngineInterface, path: string): Promise<boolean> {
+  const st = await $.fs.stat(path).catch(() => null)
+  return st !== null && !st.isLink && st.kind === 'dir'
+}
+
 // A linked state directory, or a linked `.claude` above it (a cloned repository: `.claude -> ../other/.claude`),
 // is ignored entirely, as the hook ignores it: a stat of the path itself does not see a link higher up.
 async function isStateDirOk($: EngineInterface): Promise<boolean> {
-  const isRealDir = async (path: string) => {
-    const st = await $.fs.stat(path).catch(() => null)
-    return st !== null && !st.isLink && st.kind === 'dir'
+  return dir !== '' && await isRealDir($, dir.replace(/\/autopilot$/, '')) && await isRealDir($, dir)
+}
+
+// The run's log, as the hook resolves it: `.autopilot/log.md` when it is a regular file in a real folder; else the
+// `.claude/autopilot/log.md` a run started by an older plugin keeps writing (missing: no log). A linked `.autopilot`
+// or a linked log in it is never read.
+async function logPath($: EngineInterface, isFilesDirOk: boolean): Promise<string> {
+  if (isFilesDirOk) {
+    const st = await $.fs.stat(`${filesDir}/log.md`).catch(() => null)
+    if (st !== null && !st.isLink && st.kind === 'file') return `${filesDir}/log.md`
   }
-  return dir !== '' && await isRealDir(dir.replace(/\/autopilot$/, '')) && await isRealDir(dir)
+  return `${dir}/log.md`
 }
 
 async function readAll($: EngineInterface): Promise<void> {
   const root = (await $.session.root().catch(() => $.session.cwd())).replace(/\\/g, '/')
   dir = `${root}/.claude/autopilot`
+  filesDir = `${root}/.autopilot`
   const cfg = await configDir($)
   confPath = `${cfg}/autopilot.conf`
   const nowMs = await $.clock.now()
   const now = Math.floor(nowMs / 1000)
   const isDirOk = await isStateDirOk($)
+  const isFilesDirOk = isDirOk && await isRealDir($, filesDir)
   const own = (name: string) => (isDirOk ? readOwn($, `${dir}/${name}`) : Promise.resolve(null))
-  const [flagText, logText, unlockedText, usageText, conf, me, stopText] = await Promise.all([
-    own('on'), own('log.md'), own('unlocked'), readOwn($, `${cfg}/autopilot-usage`), readConf($),
-    $.session.id().catch(() => ''), own('stop'),
+  const logFile = isDirOk ? await logPath($, isFilesDirOk) : ''
+  // A stop request in either place counts: the model's `.autopilot/stop`, or `.claude/autopilot/stop` (this panel's
+  // and the phone app's Stop, and runs started by an older plugin).
+  const [flagText, logText, unlockedText, usageText, conf, me, stopText, newStopText] = await Promise.all([
+    own('on'), isDirOk ? readOwn($, logFile) : Promise.resolve(null), own('unlocked'), readOwn($, `${cfg}/autopilot-usage`),
+    readConf($), $.session.id().catch(() => ''), own('stop'),
+    isFilesDirOk ? readOwn($, `${filesDir}/stop`) : Promise.resolve(null),
   ])
   const flag = parseFlag(flagText ?? '')
   const settings = conf.kind === 'file' ? parseConf(conf.text) : CONF_DEFAULTS
@@ -384,17 +405,17 @@ async function readAll($: EngineInterface): Promise<void> {
     : usage.weekReset !== null && usage.weekReset - now <= 86400 ? 'resets-soon' as const
     : settings.freeDays.includes(weekday) ? 'free-day' as const
     : null
-  const log = parseLog(logText ?? '')
+  const parsedLog = parseLog(logText ?? '')
   let logAgeMin: number | null = null
   if (logText !== null) {
-    try { logAgeMin = Math.max(0, Math.floor((nowMs - (await $.fs.stat(`${dir}/log.md`)).mtimeMs) / 60000)) } catch { /* gone */ }
+    try { logAgeMin = Math.max(0, Math.floor((nowMs - (await $.fs.stat(logFile)).mtimeMs) / 60000)) } catch { /* gone */ }
   }
   const next: Snapshot = {
     isOn: flagText !== null,
     owner: flag.owner,
     isMine: flag.owner !== '' && flag.owner === me,
     until: flag.until,
-    isStopRequested: flag.isStopRequested || (flagText !== null && stopText !== null),
+    isStopRequested: flag.isStopRequested || (flagText !== null && (stopText !== null || newStopText !== null)),
     ...usage,
     isUsageStale,
     usageAgeMin,
@@ -404,7 +425,7 @@ async function readAll($: EngineInterface): Promise<void> {
     // the mark the hook will stop at: the stop alone when the weekly rule is off (unlock, free day, reset soon)
     ...(weekStop !== null ? { limw: weeklyOff !== null || settings.limw <= 0 ? weekStop : Math.min(settings.limw, weekStop) } : {}),
     isConfLocked: conf.kind === 'locked',
-    ...log,
+    ...parsedLog,
     logAgeMin,
     at: Math.floor(now / 60) * 60,   // minute resolution: redraw once a minute for the countdowns
   }
@@ -441,7 +462,9 @@ async function adjust($: EngineInterface, key: string, value: number): Promise<v
 // Stop: a separate `stop` file next to the flag; the Stop hook switches autopilot off at the owner's next stop,
 // telling it to finish the current step and summarise. The flag itself is never rewritten, so a run that ends
 // meanwhile cannot be resurrected (a stray `stop` without a flag is removed by the hook). A prompt would wait
-// until the session is idle, which a running autopilot never is.
+// until the session is idle, which a running autopilot never is. It stays `.claude/autopilot/stop` (#93 moved only
+// what the model writes): the panel is not subject to Claude Code's permission check, and an older plugin's hook
+// reads only this path.
 export async function requestStop($: EngineInterface, lang: Lang): Promise<void> {
   const t = T[lang]
   if (dir === '') await refresh($)   // pressed before the first poll (right after a load or reload)

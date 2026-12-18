@@ -5,7 +5,7 @@ value matches what the phone showed.
   python -I autopilot-decision-fp.py [--log PATH]                     print "D-n <fp>" per entry
   python -I autopilot-decision-fp.py [--log PATH] --check D-7 abcd1234  exit 0 if D-7 still has that fingerprint,
                                                                        1 if not (edited / renumbered / gone)
-Exit 64: bad usage. Exit 2: the log or the server module could not be read. The default log is .claude/autopilot/log.md in the
+Exit 64: bad usage. Exit 2: the log or the server module could not be read. The default log is .autopilot/log.md (else the older .claude/autopilot/log.md) in the
 current directory."""
 import importlib.util
 import os
@@ -23,7 +23,9 @@ def load_server():
 
 def main(argv):
     args = list(argv)
-    log = os.path.join(".claude", "autopilot", "log.md")
+    log = os.path.join(".autopilot", "log.md")   # #93; a run started before keeps .claude/autopilot/log.md
+    if not os.path.isfile(log) and os.path.isfile(os.path.join(".claude", "autopilot", "log.md")):
+        log = os.path.join(".claude", "autopilot", "log.md")
     check = None
     while args:
         a = args.pop(0)

@@ -65,7 +65,7 @@ your shell may have changed directory — with isolation it is often inside the 
      command, so clear the run left behind — settle the run file with the same settle command as above, then record
      the stop and delete the flag in one command, as above
      (`touch '<project root>/.claude/autopilot/stop' && rm -f '<project root>/.claude/autopilot/on'`), and go on with step 2.
-2. Bring the current change to a working state or revert it. Update `.claude/autopilot/log.md`
+2. Bring the current change to a working state or revert it. Update `.autopilot/log.md` (an earlier run's: `.claude/autopilot/log.md`)
    (Done, Estimate, Decisions to review, Waiting for you). If there is git — a final commit (no push).
    **Isolation — which run is this?** The run's identity is `.claude/autopilot/run` (a regular file;
    `grep -E '^(tag|mode)=' .claude/autopilot/run`): its `tag=` start tag and its `mode=`, fixed when the

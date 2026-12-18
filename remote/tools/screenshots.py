@@ -119,6 +119,7 @@ def shoot(lang: str, scheme: str, browser: str, out: Path, tmp: Path, steps=None
     conf = tmp / f"conf-{lang}"
     proj = tmp / lang / "invoice-service"
     (proj / ".claude" / "autopilot").mkdir(parents=True)
+    (proj / ".autopilot").mkdir()   # the run's log lives here (#93); the flag stays in .claude/autopilot
     (proj / ".claude" / "autopilot" / "on").write_text("session=demo\n", encoding="utf-8")
     conf.mkdir()
     now = int(time.time())
@@ -140,7 +141,7 @@ def shoot(lang: str, scheme: str, browser: str, out: Path, tmp: Path, steps=None
         time.sleep(future_skew() + 2)
         token = json.loads((conf / "autopilot-remote.json").read_text(encoding="utf-8"))["token"]
         for i, (log, name) in enumerate(steps):
-            (proj / ".claude" / "autopilot" / "log.md").write_text(log, encoding="utf-8")
+            (proj / ".autopilot" / "log.md").write_text(log, encoding="utf-8")
             snap(browser, lang, scheme, port, token, tmp / f"profile-{lang}-{i}", out / name)
     finally:
         srv.terminate()

@@ -224,7 +224,8 @@ if [ -n "$proj" ] && [ -f "$proj/.claude/autopilot/on" ] && [ ! -L "$proj/.claud
 fi
 # Off: a log from an earlier run, no flag (never for the home directory, where a stray log is not a project's).
 if [ -z "$ind" ] && [ -n "$proj" ] && [ "$proj" != "$HOME" ] && [ ! -e "$proj/.claude/autopilot/on" ] \
-   && [ -f "$proj/.claude/autopilot/log.md" ] && [ ! -L "$proj/.claude/autopilot" ] && [ ! -L "$proj/.claude" ]; then ind="autopilot: off"; fi
+   && { { [ -f "$proj/.claude/autopilot/log.md" ] && [ ! -L "$proj/.claude/autopilot" ] && [ ! -L "$proj/.claude" ]; } \
+        || { [ -f "$proj/.autopilot/log.md" ] && [ ! -L "$proj/.autopilot" ]; }; }; then ind="autopilot: off"; fi   # #93: either log
 # deliver=pr: the run ended as a pull request (autopilot-deliver.sh wrote .claude/autopilot/pr): show its number and state
 if [ "$ind" = "autopilot: off" ] && [ -f "$proj/.claude/autopilot/pr" ] && [ ! -L "$proj/.claude/autopilot/pr" ]; then
   # only the PR of the run the run file names (a later run that did not deliver must not show an earlier run's PR)

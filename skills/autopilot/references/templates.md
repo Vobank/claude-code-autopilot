@@ -98,7 +98,7 @@ Status: accepted · Date: <YYYY-MM-DD>
   - Verify: <tests to add; how to observe it working>
 ```
 
-## Autopilot log — `.claude/autopilot/log.md`
+## Autopilot log — `.autopilot/log.md`
 
 ```markdown
 # Goal

@@ -222,6 +222,25 @@ class StreamAndEngagement(unittest.TestCase):
                 f.write("Run-start: autopilot-start-20261127-0702 7k2x9v\n")
             self.assertTrue(arena.engaged(ws))
 
+    def test_engaged_reads_the_log_in_dot_autopilot(self):
+        # #93: the log moved to .autopilot/ (Claude Code protects .claude/)
+        with tempfile.TemporaryDirectory() as ws:
+            os.makedirs(os.path.join(ws, ".autopilot"))
+            with open(os.path.join(ws, ".autopilot", "log.md"), "w", encoding="utf-8") as f:
+                f.write("# Goal\nRun-start: autopilot-start-20261217-0900 abc123\n")
+            self.assertTrue(arena.engaged(ws))
+
+    def test_protected_denials_are_counted(self):
+        with tempfile.TemporaryDirectory() as rd:
+            self.assertIsNone(arena.protected_denials(rd))
+            deny = {"type": "user", "message": {"content": [{"type": "tool_result", "is_error": True, "content":
+                    "Claude requested permissions to edit C:\\p\\.claude\\autopilot\\log.md which is a sensitive file."}]}}
+            with open(os.path.join(rd, "transcript.jsonl"), "w", encoding="utf-8") as f:
+                f.write(json.dumps(deny) + "\n" + json.dumps(deny) + "\n")
+                f.write(json.dumps({"type": "assistant", "message": {"content": [{"type": "text",
+                        "text": "writes are refused: which is a sensitive file"}]}}) + "\n")   # the model's words: not counted
+            self.assertEqual(arena.protected_denials(rd), 2)
+
     def test_engaged_survives_a_rewritten_log(self):
         # Arena 02.12: the model rewrote log.md without the Run-start line; the run file still proves the start.
         for name in ("run", "run.stale-1796231608"):

@@ -48,6 +48,18 @@
 # untrusted.
 # Compat: bash 3.2+, GNU/BSD userlands, Git Bash. Exits 0 on bad input (never breaks a stop).
 
+# --- begin logpath (identical in the scripts that read the run's log; tests/run.sh compares them) ---
+# logpath <project root> -> R: the run's log (#93). <root>/.autopilot/log.md when it exists (Claude Code protects
+# .claude/, so the model writes its log there); else a run's older <root>/.claude/autopilot/log.md when that exists;
+# else <root>/.autopilot/log.md (not there yet). A linked .autopilot is never used. Builtins only.
+logpath() {
+  local a="$1/.autopilot" o="$1/.claude/autopilot/log.md"
+  R="$o"
+  if [ ! -L "$a" ] && [ -f "$a/log.md" ] && [ ! -L "$a/log.md" ]; then R="$a/log.md"
+  elif [ ! -L "$a" ] && [ ! -e "$o" ] && [ ! -L "$o" ]; then R="$a/log.md"; fi
+}
+# --- end logpath ---
+
 set -u
 umask 077
 LC_ALL=C; export LC_ALL
@@ -262,7 +274,7 @@ trap 'cleanup; exit 143' TERM HUP
 
 cmd_record() {
   local proj="${1:-.}" sdir log run marker tag="" flag="" stopped="" ln n rid seg on nonce=""
-  sdir="$proj/.claude/autopilot"; log="$sdir/log.md"; run="$sdir/run"; marker="$sdir/.lessons-recorded"; on="$sdir/on"
+  sdir="$proj/.claude/autopilot"; logpath "$proj"; log="$R"; run="$sdir/run"; marker="$sdir/.lessons-recorded"; on="$sdir/on"
   [ -L "$marker" ] && { echo "lessons: .lessons-recorded is a link, nothing recorded"; return 0; }
   { [ -f "$log" ] && [ ! -L "$log" ] && [ ! -L "$proj/.claude" ] && [ ! -L "$sdir" ]; } || { echo "lessons: no log, nothing recorded"; return 0; }
   { [ -f "$run" ] && [ ! -L "$run" ]; } || { echo "lessons: no run file, nothing recorded"; return 0; }

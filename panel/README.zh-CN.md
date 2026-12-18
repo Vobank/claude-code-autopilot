@@ -7,7 +7,7 @@
 它显示:
 
 - 此项目中 autopilot 是否开启、哪个会话拥有这次运行,以及距截止时间的剩余时间;
-- 目标、当前运行正在做什么、最近完成的步骤和完成度,均读取自 `.claude/autopilot/log.md`;
+- 目标、当前运行正在做什么、最近完成的步骤和完成度,均读取自 `.autopilot/log.md`(由旧版插件启动的运行则为 `.claude/autopilot/log.md`);
 - 5 小时和每周订阅额度的进度条,附带 autopilot 停止的阈值和距重置的时间;
 - 用于修改阈值(`five_hour_limit`、`weekly_limit`、`idle_limit`)的按钮,直接保存到 `~/.claude/autopilot.conf`(保留注释和其他行);
 - **Stop autopilot** 按钮(仅在拥有该次运行的会话中可用):它写入单独的文件 `.claude/autopilot/stop`(`stop=1`)。会话下一次停止时,Stop hook 会关闭运行;运行会完成当前步骤、提交并总结。不会在编辑中途被打断;
@@ -22,7 +22,7 @@
 /plugin install autopilot-panel@vobank
 ```
 
-需要支持 function hook 插件的 Claude Code 版本(2.1.330 或更高);可与 `autopilot` 插件或独立安装的 autopilot 配合使用。它只读取项目 `.claude/autopilot/` 下的文件,且只写入三样东西:按下阈值按钮时写 `autopilot.conf`;按下 Stop 时写 `.claude/autopilot/stop`;以及每个回合之后,根据 Claude Code 为本会话报告的额度数值写 `~/.claude/autopilot-usage`。这样在没有终端状态栏的环境(桌面应用、VS Code、移动端)中,hook 的额度数据也能保持最新。它不进行任何网络调用。
+需要支持 function hook 插件的 Claude Code 版本(2.1.330 或更高);可与 `autopilot` 插件或独立安装的 autopilot 配合使用。它只读取项目 `.claude/autopilot/` 和 `.autopilot/` 下的文件,且只写入三样东西:按下阈值按钮时写 `autopilot.conf`;按下 Stop 时写 `.claude/autopilot/stop`;以及每个回合之后,根据 Claude Code 为本会话报告的额度数值写 `~/.claude/autopilot-usage`。这样在没有终端状态栏的环境(桌面应用、VS Code、移动端)中,hook 的额度数据也能保持最新。它不进行任何网络调用。
 
 ## 开发
 

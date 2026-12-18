@@ -44,7 +44,7 @@ it, never continue from it. The script refuses on it; by hand see `references/st
    the other session is closed.
 3. **Output.** `REFUSED` (exit 2): relay its `tell user:` lines, leave the flag, work in normal mode (weekly limit: the
    section 2 question, on "yes-yes-yes" rerun with `--unlocked`; live session: ask if closed, then `--takeover`).
-   `STARTED` / `CONTINUED`: relay `tell user:`, work in `work in:`; `log: continue` = read `.claude/autopilot/log.md`, it
+   `STARTED` / `CONTINUED`: relay `tell user:`, work in `work in:`; `log: continue` = read `.autopilot/log.md`, it
    is the plan to update. Exit 1 or no output: not started; show stderr.
 4. **Goal** from the conversation, else from the README, code and history.
 5. **Tell the user briefly and start at once:** "Autopilot is on. To pause: Esc, then 'stop' (autopilot stays on; your
@@ -90,11 +90,11 @@ background agent (sleep loops, `Monitor`): its completion wakes you. Search, not
 never re-read what you just edited; trim output. The change's tests while working, the full suite
 before each commit. Bulky research → a haiku subagent. Independent work in parallel lanes: `references/parallel.md`.
 
-## 4. The log `.claude/autopilot/log.md`
+## 4. The log `.autopilot/log.md`
 
 Your memory across compactions, in the user's language, under ~8 KB (`wc -c`), one or two lines per entry; read only the
 section you need (`grep -n '^# '`). "Done" lists the newest item first; keep the last 10–15 and a count, older ones go
-to `.claude/autopilot/archive.md` (never read whole). Template: `references/templates.md`. Each "Decisions to review"
+to `.autopilot/archive.md` (never read whole). Template: `references/templates.md`. Each "Decisions to review"
 entry gets the next id for good — `- D-7: <choice> — <why> (<where>)`; never renumber or reuse; `D-n`, `[approved]`,
 `[vetoed]` stay in English. **Decisions from the phone**: a message starting `approve D-n #<fp>`, `veto D-n #<fp>` or
 `explain D-n #<fp>`: read `references/decisions.md` and act on it before the plan.
@@ -163,7 +163,7 @@ its scope (small project: one, after the finish pass); the documentation criteri
 the confirming review is a **canary round** (`references/review.md`): it counts only if the reviewer also reports every
 bug `autopilot:saboteur` planted; at most 2 per attempt, then "canary not caught — convergence measured without canary";
 skip when `autopilot-canary.sh gate` says no; give the recall in the summary. Never delete the flag yourself: commit,
-record the deciding review as `--verdict "nits only"`, `printf 'converged\n' > '<project root>/.claude/autopilot/stop'`,
+record the deciding review as `--verdict "nits only"`, `printf 'converged\n' > '<project root>/.autopilot/stop'`,
 end the turn. The Stop hook accepts it only if the last review of this run is nits-only at HEAD, a commit of this run, then
 switches autopilot off and sends you to section 9, step 2. No busywork.
 

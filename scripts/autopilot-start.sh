@@ -181,7 +181,19 @@ confcat() {   # confcat [config folder, default $cfgdir] [autopilot.conf path, d
   done <<< "$rev"
   printf '%s' "$emit"
 }
-d="$root/.claude/autopilot"; flag="$d/on"; log="$d/log.md"; runf="$d/run"
+# --- begin logpath (identical in the scripts that read the run's log; tests/run.sh compares them) ---
+# logpath <project root> -> R: the run's log (#93). <root>/.autopilot/log.md when it exists (Claude Code protects
+# .claude/, so the model writes its log there); else a run's older <root>/.claude/autopilot/log.md when that exists;
+# else <root>/.autopilot/log.md (not there yet). A linked .autopilot is never used. Builtins only.
+logpath() {
+  local a="$1/.autopilot" o="$1/.claude/autopilot/log.md"
+  R="$o"
+  if [ ! -L "$a" ] && [ -f "$a/log.md" ] && [ ! -L "$a/log.md" ]; then R="$a/log.md"
+  elif [ ! -L "$a" ] && [ ! -e "$o" ] && [ ! -L "$o" ]; then R="$a/log.md"; fi
+}
+# --- end logpath ---
+d="$root/.claude/autopilot"; flag="$d/on"; logpath "$root"; log="$R"; runf="$d/run"
+ad="$root/.autopilot"   # the files the model writes: log.md, archive.md, stop (#93: Claude Code protects .claude/)
 
 # ---- settings: <config>/autopilot.conf, first occurrence of a key wins (same parsing as the Stop hook) ----
 stale=30; isolation=branch; free_days="7"; lanes=3; signset=auto; paceset=on; loopn=off; seen=" "
@@ -290,12 +302,15 @@ gcommit() {
 }
 gtop() { git -c core.fsmonitor=false --literal-pathspecs -C "$top" "$@"; }   # for paths that git prints relative to the repository top
 if [ -z "$foreign" ] && [ "$havegit" = 1 ]; then
-  t="$(git_ ls-files -- .claude/autopilot .claude/autopilot-log.md .claude/autopilot.on 2>/dev/null | head -n 1)"
-  [ -n "$t" ] && foreign="git tracks '$t' in .claude"
+  t="$(git_ ls-files -- .claude/autopilot .claude/autopilot-log.md .claude/autopilot.on .autopilot 2>/dev/null | head -n 1)"
+  [ -n "$t" ] && foreign="git tracks '$t'"
 fi
 if [ -z "$foreign" ]; then
   for lf in autopilot-log.md autopilot.on settings.json settings.local.json; do
     [ -L "$root/.claude/$lf" ] && { foreign="'$root/.claude/$lf' is a symbolic link"; break; }
+  done
+  for lf in "$ad" "$ad/log.md" "$ad/archive.md" "$ad/stop"; do
+    [ -L "$lf" ] && { foreign="'$lf' is a symbolic link"; break; }
   done
 fi
 if [ -z "$foreign" ] && [ -d "$root/.claude" ]; then
@@ -502,12 +517,15 @@ if ! known_project; then
     pre+=("$f")
   done
   [ -f "$root/.claude/autopilot-log.md" ] && pre+=("$root/.claude/autopilot-log.md")
-  if [ "${#pre[@]}" -gt 0 ]; then
+  apre=()   # #93: the log, archive and stop file in .autopilot/ came with the folder just the same
+  for f in "$ad/log.md" "$ad/archive.md" "$ad/stop"; do { [ -e "$f" ] || [ -L "$f" ]; } && apre+=("$f"); done
+  if [ "${#pre[@]}" -gt 0 ] || [ "${#apre[@]}" -gt 0 ]; then
     q="$cfg/autopilot-untrusted/$now-${projkey:-none}"
     { [ ! -L "$cfg/autopilot-untrusted" ] && mkdir -p "$q" 2>/dev/null; } \
       || refuse "cannot create '$q'" "Autopilot found files in .claude/autopilot that it did not write on this computer and must move them out of the project before starting, but cannot create $q (permissions?). Fix that folder, then say \"enable autopilot\" again."
-    for f in "${pre[@]}"; do mv -f "$f" "$q/" 2>/dev/null; done
-    for f in "${pre[@]}"; do
+    for f in ${pre[@]+"${pre[@]}"}; do mv -f "$f" "$q/" 2>/dev/null; done
+    if [ "${#apre[@]}" -gt 0 ]; then mkdir -p "$q/.autopilot" 2>/dev/null; for f in "${apre[@]}"; do mv -f "$f" "$q/.autopilot/" 2>/dev/null; done; fi
+    for f in ${pre[@]+"${pre[@]}"} ${apre[@]+"${apre[@]}"}; do
       { [ -e "$f" ] || [ -L "$f" ]; } && refuse "state that this computer's autopilot did not write could not be moved aside ($f)" "Autopilot found files in .claude/autopilot that it did not write here and could not move them out of the project ($f; locked by another program?; the others are in $q). Close what uses them, or delete .claude/autopilot yourself, then say \"enable autopilot\" again."
     done
     { [ ! -L "$projrecs" ] && mkdir -p "$projrecs" 2>/dev/null && rm -f "$projrec" && printf 'project=%s\n' "$d" > "$projrec" && chmod 600 "$projrec" 2>/dev/null; } \
@@ -517,7 +535,11 @@ if ! known_project; then
     back=""
     # everything back (the run file, worktree link, receipts and lessons too), the legacy log to its own place first
     if [ -f "$q/autopilot-log.md" ]; then sq "$q/autopilot-log.md"; a1="$R"; sq "$root/.claude/autopilot-log.md"; back="mv $a1 $R"; fi
-    sq "$q"; a1="$R"; sq "$d"; back="${back:+$back && }mv $a1/* $a1/.[!.]* $R/ 2>/dev/null; ls -A $R"
+    if [ -d "$q/.autopilot" ]; then   # first, so the next mv does not carry the folder into .claude/autopilot
+      sq "$q/.autopilot"; a1="$R"; sq "$ad"; back="${back:+$back && }mkdir -p $R && mv $a1/* $R/ && rmdir $a1"
+    fi
+    if [ "${#pre[@]}" -gt 0 ]; then sq "$q"; a1="$R"; sq "$d"; back="${back:+$back && }mv $a1/* $a1/.[!.]* $R/ 2>/dev/null; ls -A $R"
+    else sq "$ad"; back="$back; ls -A $R"; fi
     [ -n "$back" ] && back="! $back"
     refuse "autopilot state that this computer's autopilot did not write was found and moved out of the project, unread, to $q" "Autopilot set the old files in .claude/autopilot aside: this computer has no record of a run here (usually a log from autopilot 2.2 or older; also one from another computer or one that came with the project, which autopilot never reads). They are unread in $q. Yours? Put them back with: $back - then say \"enable autopilot\" again and the run continues them. Or just say \"enable autopilot\" to start fresh; the files stay in that folder."
   fi
@@ -786,21 +808,25 @@ else
   # subfolder); 0 yes, 1 no, 128 git cannot tell: then the exact line decides. No --literal-pathspecs here (check-ignore rejects it)
   git -c core.fsmonitor=false -C "$top" check-ignore -q --no-index -- "${prefix}.claude/autopilot/on" 2>/dev/null; circ=$?
   if [ "$circ" != 0 ] && [ "$circ" != 1 ] && grep -qxF -e "$entry" -- "$exfile" 2>/dev/null; then circ=0; fi
+  aentry="${eprefix}.autopilot/"   # #93: the model's log and stop file
+  git -c core.fsmonitor=false -C "$top" check-ignore -q --no-index -- "${prefix}.autopilot/log.md" 2>/dev/null; acirc=$?
+  if [ "$acirc" != 0 ] && [ "$acirc" != 1 ] && grep -qxF -e "$aentry" -- "$exfile" 2>/dev/null; then acirc=0; fi
   sentry="${eprefix}.claude/settings.local.json"
   git -c core.fsmonitor=false -C "$top" check-ignore -q --no-index -- "${prefix}.claude/settings.local.json" 2>/dev/null; scirc=$?
   exadded=0; exhad=0; exsz=0
-  if [ "$circ" != 0 ] || [ "$scirc" = 1 ]; then
+  if [ "$circ" != 0 ] || [ "$acirc" != 0 ] || [ "$scirc" = 1 ]; then
     exadded=1; [ -e "$exfile" ] && exhad=1; exsz="$(wc -c 2>/dev/null < "$exfile" | tr -d ' ')"; exsz="${exsz:-0}"
     mkdir -p "${exfile%/*}" 2>/dev/null
-    { [ -s "$exfile" ] && [ -n "$(tail -c 1 "$exfile" 2>/dev/null)" ] && printf '\n'; [ "$circ" = 0 ] || printf '%s\n' "$entry"; [ "$scirc" != 1 ] || printf '%s\n' "$sentry"; } >> "$exfile" 2>/dev/null || die "cannot write '$exfile'"
+    { [ -s "$exfile" ] && [ -n "$(tail -c 1 "$exfile" 2>/dev/null)" ] && printf '\n'; [ "$circ" = 0 ] || printf '%s\n' "$entry"; [ "$acirc" = 0 ] || printf '%s\n' "$aentry"; [ "$scirc" != 1 ] || printf '%s\n' "$sentry"; } >> "$exfile" 2>/dev/null || die "cannot write '$exfile'"
     # a .gitignore negation (!.claude/autopilot/) beats the exclude file: then the state folder would be committed. Take
     # the entries back and refuse
     git -c core.fsmonitor=false -C "$top" check-ignore -q --no-index -- "${prefix}.claude/autopilot/on" 2>/dev/null; circ2=$?
-    if [ "$circ2" = 1 ]; then
+    git -c core.fsmonitor=false -C "$top" check-ignore -q --no-index -- "${prefix}.autopilot/log.md" 2>/dev/null; acirc2=$?
+    if [ "$circ2" = 1 ] || [ "$acirc2" = 1 ]; then
       if [ "$exhad" = 0 ]; then rm -f "$exfile"
       else head -c "$exsz" "$exfile" > "$d/.start-ex.$$" 2>/dev/null && cat "$d/.start-ex.$$" > "$exfile" 2>/dev/null; rm -f "$d/.start-ex.$$"; fi
       [ "$inited" = 1 ] && rm -rf "$root/.git"
-      refuse "a .gitignore re-includes .claude/autopilot/" "A .gitignore in this repository re-includes .claude/autopilot/ (a line like !.claude/autopilot/), so autopilot's state would end up in your commits. Drop that negation line, then say \"enable autopilot\" again; autopilot did not start and changed nothing."
+      refuse "a .gitignore re-includes .claude/autopilot/ or .autopilot/" "A .gitignore in this repository re-includes .claude/autopilot/ or .autopilot/ (a line like !.claude/autopilot/), so autopilot's state would end up in your commits. Drop that negation line, then say \"enable autopilot\" again; autopilot did not start and changed nothing."
     fi
   fi
   unborn=0; git_ rev-parse -q --verify HEAD >/dev/null 2>&1 || unborn=1
@@ -977,6 +1003,19 @@ else
   fi
 fi
 
+# ---- the log moves to .autopilot/ (#93; only now, after every refusal) ----
+# Claude Code protects .claude/: a headless acceptEdits run could not write .claude/autopilot/log.md. A log of an earlier
+# run there moves to .autopilot/ (with its archive) at this start, which then prints the new path; the hooks still read
+# the old place for a run that started before and was not restarted.
+mkdir -p "$ad" 2>/dev/null || die "cannot create '$ad'"
+if [ -f "$d/log.md" ] && [ ! -L "$d/log.md" ]; then
+  if [ -e "$ad/log.md" ]; then tell ".claude/autopilot/log.md (from an earlier run) was left where it is: the log is .autopilot/log.md now; merge or delete the old one by hand"
+  else
+    mv "$d/log.md" "$ad/log.md" 2>/dev/null
+    { [ -f "$d/archive.md" ] && [ ! -L "$d/archive.md" ] && [ ! -e "$ad/archive.md" ]; } && mv "$d/archive.md" "$ad/archive.md" 2>/dev/null
+  fi
+fi
+log="$ad/log.md"
 # ---- v1 leftovers (only now: every refusal above and in step 4 leaves the project exactly as it was) ----
 if [ -f "$root/.claude/autopilot-log.md" ] && [ ! -L "$root/.claude/autopilot-log.md" ]; then
   if [ -e "$log" ]; then tell ".claude/autopilot-log.md (from an older autopilot) was left where it is: the new log already exists at $log; merge or delete the old one by hand"
@@ -1211,6 +1250,7 @@ fi
 # ---- 6. the flag, LAST ----
 # the guards' denial counter and the breaker's marks (scripts/autopilot-denials.sh) count per run
 for f in .stamp .idle .progress .paused .pace .bgwait .anchored api-error stop .denials .denials-trip .denials-told; do rm -f "$d/$f"; done
+rm -f "$ad/stop"   # an earlier run's leftover stop file (#93)
 # The loop detector's ring (autopilot-loop.sh, PostToolUse): every start begins it afresh, with loop_nudge= of now
 rm -f "$d/.loop"; printf 'loop1 %s 0 - 0 0\n' "$loopn" > "$d/.loop" 2>/dev/null
 # The unlock: the project marker, and the user's record turned into this run's (run.<nonce>), which the Stop hook requires

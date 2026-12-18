@@ -1389,6 +1389,172 @@ class StopWaiting(ServerCase):
         self.assertGreaterEqual(p["stop_age_s"], 599)
 
 
+class LogLocation(ServerCase):
+    """Issue #93: the model writes <project>/.autopilot/{log.md,stop} (Claude Code refuses its edits under .claude/);
+    a run started by an older plugin keeps .claude/autopilot/log.md, and the panel's and phone's Stop keep writing
+    .claude/autopilot/stop."""
+
+    NEW_LOG = ("# Goal\nShip from the new folder\n\n# Plan\n- [ ] [small] New step\n\n"
+               "# Waiting for you\n- One thing\n")
+
+    def setUp(self):
+        super().setUp()
+        self.files = self.proj / ".autopilot"
+
+    def write_new(self, text=None):
+        self.files.mkdir(exist_ok=True)
+        (self.files / "log.md").write_text(self.NEW_LOG if text is None else text, encoding="utf-8")
+
+    def status(self):
+        return self.req("GET", "/api/status")[1]["projects"][0]
+
+    def log(self):
+        return self.req("GET", f"/api/log?id={self.project.id}")[1]["log"]
+
+    def _link_dir(self, target, link):
+        try:
+            os.symlink(target, link, target_is_directory=True)
+        except (OSError, NotImplementedError):
+            self.skipTest("symlinks unavailable")
+
+    def test_the_log_in_the_new_folder_is_read(self):
+        (self.state / "log.md").unlink()
+        self.write_new()
+        self.turn_on()
+        p = self.status()
+        self.assertEqual((p["goal"], p["next"], p["waiting"]), ("Ship from the new folder", "[small] New step", ["One thing"]))
+        self.assertIsNotNone(p["log_age_s"])
+        self.assertIn("Ship from the new folder", self.log())
+        self.assertEqual(self.project.log_path(), self.project.files / "log.md")   # resolved (macOS: /var is /private/var)
+
+    def test_a_legacy_only_log_is_still_read(self):
+        self.turn_on()
+        self.assertFalse(self.files.exists())
+        self.assertEqual(self.status()["goal"], "Ship the API")
+        self.assertIn("Ship the API", self.log())
+        self.assertEqual(self.project.log_path(), self.project.state / "log.md")
+        self.files.mkdir()   # an empty .autopilot folder changes nothing
+        self.assertEqual(self.status()["goal"], "Ship the API")
+
+    def test_the_new_folder_wins_when_both_logs_exist(self):
+        self.write_new()
+        self.assertEqual(self.status()["goal"], "Ship from the new folder")
+        log = self.log()
+        self.assertIn("Ship from the new folder", log)
+        self.assertNotIn("Ship the API", log)
+
+    def test_no_log_anywhere(self):
+        (self.state / "log.md").unlink()
+        self.turn_on()
+        p = self.status()
+        self.assertIsNone(p["log_age_s"])
+        self.assertEqual(self.log(), "")
+        self.assertIsNone(self.project.log_path())
+
+    def test_a_linked_dot_autopilot_is_never_read(self):
+        other = self.tmp / "other-project" / ".autopilot"
+        other.mkdir(parents=True)
+        (other / "log.md").write_text("# Goal\nPlanted\n\n# Decisions to review\n- D-1: planted\n", encoding="utf-8")
+        (other / "stop").write_text("stop=1\n")
+        self._link_dir(other, self.files)
+        self.turn_on()
+        p = self.status()
+        self.assertEqual(p["goal"], "Ship the API")   # the legacy log, as the scripts fall back to it
+        self.assertFalse(p["stop_requested"])
+        self.assertNotIn("Planted", self.log())
+        (self.state / "log.md").unlink()
+        p = self.status()
+        self.assertIsNone(p["goal"])
+        self.assertIsNone(p["log_age_s"])
+        self.assertEqual(self.log(), "")
+        self.assertEqual(self.req("GET", f"/api/decisions?id={self.project.id}")[1]["decisions"], [])
+
+    @unittest.skipUnless(os.name == "nt", "directory junctions are a Windows feature")
+    def test_a_junction_dot_autopilot_is_never_read(self):
+        other = self.tmp / "other-project" / ".autopilot"
+        other.mkdir(parents=True)
+        (other / "log.md").write_text("# Goal\nPlanted\n", encoding="utf-8")
+        (other / "stop").write_text("stop=1\n")
+        subprocess.run(["cmd", "/c", "mklink", "/J", str(self.files), str(other)], check=True, capture_output=True)
+        self.turn_on()
+        self.assertEqual(self.status()["goal"], "Ship the API")
+        self.assertFalse(self.status()["stop_requested"])
+        self.assertNotIn("Planted", self.log())
+        (self.state / "log.md").unlink()
+        self.assertIsNone(self.status()["goal"])
+        self.assertEqual(self.log(), "")
+
+    def test_a_linked_new_log_falls_back_to_the_legacy_one(self):
+        target = self.tmp / "planted.md"
+        target.write_text("# Goal\nPlanted\n", encoding="utf-8")
+        self.files.mkdir()
+        try:
+            os.symlink(target, self.files / "log.md")
+        except (OSError, NotImplementedError):
+            self.skipTest("symlinks unavailable")
+        self.assertEqual(self.status()["goal"], "Ship the API")
+        self.assertNotIn("Planted", self.log())
+
+    def test_a_stop_request_in_either_folder_counts(self):
+        self.turn_on()
+        self.assertFalse(self.status()["stop_requested"])
+        self.files.mkdir()
+        (self.files / "stop").write_text("stop=1\n")   # the model's own request
+        old = time.time() - 600
+        os.utime(str(self.files / "stop"), (old, old))
+        p = self.status()
+        self.assertTrue(p["stop_requested"])
+        self.assertGreaterEqual(p["stop_age_s"], 599)
+        (self.state / "stop").write_text("stop=1\n")    # both: the newer one gives the age
+        p = self.status()
+        self.assertTrue(p["stop_requested"])
+        self.assertLess(p["stop_age_s"], 599)
+        (self.files / "stop").unlink()
+        self.assertTrue(self.status()["stop_requested"])
+        (self.state / "stop").unlink()
+        self.assertFalse(self.status()["stop_requested"])
+        self.assertIsNone(self.status()["stop_age_s"])
+
+    def test_the_phone_stop_still_writes_the_legacy_file(self):
+        self.write_new()
+        self.turn_on()
+        self.assertEqual(self.req("POST", "/api/stop", {"id": self.project.id})[0], 200)
+        self.assertEqual((self.state / "stop").read_text(), "stop=1\n")
+        self.assertFalse((self.files / "stop").exists())
+        self.assertTrue(self.status()["stop_requested"])
+
+    def test_an_unclaimed_flag_is_judged_by_the_new_log(self):
+        self.write_new()
+        self.turn_on("nonce=abcdefgh1234\n")
+        old = time.time() - 3 * 3600
+        os.utime(str(self.state / "log.md"), (old, old))   # the legacy log is stale, the one in use is fresh
+        self.assertEqual(self.status()["watch"]["state"], "alive")
+        os.utime(str(self.files / "log.md"), (old, old))
+        self.assertEqual(self.status()["watch"]["state"], "dead")
+        self.assertGreaterEqual(self.status()["log_age_s"], 3 * 3600 - 1)
+
+    def test_decisions_come_from_the_log_in_use(self):
+        (self.state / "log.md").write_text(DECISIONS_LOG.replace("SQLite over Postgres", "an old legacy text"),
+                                           encoding="utf-8")
+        self.write_new(DECISIONS_LOG)
+        self.turn_on()
+        got = {d["id"]: d for d in self.req("GET", f"/api/decisions?id={self.project.id}")[1]["decisions"]}
+        self.assertEqual(got["D-1"]["text"], "SQLite over Postgres — single user (docs/adr/0002)")
+        p = self.status()
+        self.assertEqual((p["decisions_open"], p["decisions_total"]), (2, 4))
+        seen = got["D-1"]["fp"]
+        # The run edits its log (in place, in the folder in use): the server checks the card against that file.
+        self.write_new(DECISIONS_LOG.replace("- D-1: SQLite", "- D-1: MongoDB"))
+        body = {"id": self.project.id, "decision": "D-1", "action": "veto", "fp": seen}
+        self.assertEqual(self.req("POST", "/api/decisions", body)[1].get("code"), "decision_changed")
+        self.write_new(DECISIONS_LOG.replace("- D-1: SQLite", "- D-1 [approved]: SQLite"))
+        self.assertEqual(self.req("POST", "/api/decisions", body)[0], 200)
+        self.assertEqual(len(self.inbox()), 1)
+        # Nothing is written into either log by the server: the run marks the decision itself.
+        self.assertIn("- D-1 [approved]: SQLite", (self.files / "log.md").read_text(encoding="utf-8"))
+        self.assertIn("an old legacy text", (self.state / "log.md").read_text(encoding="utf-8"))
+
+
 @unittest.skipUnless(shutil.which("bash"), "bash not available")
 class EndToEnd(ServerCase):
     """Phone -> server -> inbox -> Stop hook -> the reason Claude reads."""

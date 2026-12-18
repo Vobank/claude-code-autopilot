@@ -36,7 +36,18 @@ family=0; arg1=""
 for a in "$@"; do case "$a" in --family) family=1 ;; -*) echo "autopilot-doctor: unknown option (usage: autopilot-doctor.sh [--family] [project dir])" >&2; exit 2 ;; *) [ -n "$arg1" ] || arg1="$a" ;; esac; done
 root="${arg1:-${CLAUDE_PROJECT_DIR:-$PWD}}"
 root="${root%/}"; [ -n "$root" ] || root="/"
-d="$root/.claude/autopilot"; flag="$d/on"; log="$d/log.md"
+# --- begin logpath (identical in the scripts that read the run's log; tests/run.sh compares them) ---
+# logpath <project root> -> R: the run's log (#93). <root>/.autopilot/log.md when it exists (Claude Code protects
+# .claude/, so the model writes its log there); else a run's older <root>/.claude/autopilot/log.md when that exists;
+# else <root>/.autopilot/log.md (not there yet). A linked .autopilot is never used. Builtins only.
+logpath() {
+  local a="$1/.autopilot" o="$1/.claude/autopilot/log.md"
+  R="$o"
+  if [ ! -L "$a" ] && [ -f "$a/log.md" ] && [ ! -L "$a/log.md" ]; then R="$a/log.md"
+  elif [ ! -L "$a" ] && [ ! -e "$o" ] && [ ! -L "$o" ]; then R="$a/log.md"; fi
+}
+# --- end logpath ---
+d="$root/.claude/autopilot"; flag="$d/on"; logpath "$root"; log="$R"
 here="$(cd "$(dirname "$0")" 2>/dev/null && pwd)"
 usr="$cfgdir/settings.json"; prj="$root/.claude/settings.json"; loc="$root/.claude/settings.local.json"
 fails=0; warns=0
@@ -782,7 +793,7 @@ fi
 if [ "$foreign" = 0 ] && [ -f "$log" ] && [ ! -L "$log" ]; then
   lb="$(wc -c < "$log" 2>/dev/null | tr -dc '0-9')"
   if [ -n "$lb" ] && [ "$lb" -gt 12288 ]; then
-    warn "the log is $((lb / 1024)) KB (keep it under ~8 KB): it is re-read every round and costs tokens each time" "move old Done items and settled decisions to .claude/autopilot/archive.md; one or two lines per entry"
+    warn "the log is $((lb / 1024)) KB (keep it under ~8 KB): it is re-read every round and costs tokens each time" "move old Done items and settled decisions to archive.md next to the log (bash scripts/autopilot-log-trim.sh does it); one or two lines per entry"
   fi
 fi
 
@@ -1056,6 +1067,10 @@ else
   if [ -d "$d" ] && [ "$foreign" = 0 ] && ! git_ check-ignore -q .claude/autopilot/log.md 2>/dev/null; then
     ex="$(git_ rev-parse --git-path info/exclude 2>/dev/null)"
     warn "git does not ignore .claude/autopilot/: the run's state could be committed by accident" "add the line .claude/autopilot/ (from the repository root) to ${ex:-.git/info/exclude}"
+  fi
+  if [ -d "$root/.autopilot" ] && [ "$foreign" = 0 ] && ! git_ check-ignore -q .autopilot/log.md 2>/dev/null; then
+    ex="$(git_ rev-parse --git-path info/exclude 2>/dev/null)"
+    warn "git does not ignore .autopilot/ (the run's log and stop file, #93): they could be committed by accident" "add the line .autopilot/ (from the repository root) to ${ex:-.git/info/exclude}"
   fi
 fi
 

@@ -539,16 +539,40 @@ def parse_output(raw):
 
 
 def engaged(workspace):
-    """Did autopilot really run? The start writes a Run-start line to .claude/autopilot/log.md and the run file
-    .claude/autopilot/run (the model may rewrite its log later, so either one counts; a stale run file too)."""
+    """Did autopilot really run? The start writes a Run-start line to .autopilot/log.md (#93; .claude/autopilot/log.md
+    before) and the run file .claude/autopilot/run (the model may rewrite its log later, so either one counts; a stale
+    run file too)."""
     d = os.path.join(workspace, ".claude", "autopilot")
     try:
         if any(n == "run" or n.startswith("run.stale-") for n in os.listdir(d)):
             return True
-        with open(os.path.join(d, "log.md"), encoding="utf-8", errors="replace") as f:
-            return "Run-start:" in f.read(65536)
     except OSError:
-        return False
+        pass
+    for lp in (os.path.join(workspace, ".autopilot", "log.md"), os.path.join(d, "log.md")):
+        try:
+            with open(lp, encoding="utf-8", errors="replace") as f:
+                if "Run-start:" in f.read(65536):
+                    return True
+        except OSError:
+            continue
+    return False
+
+
+PROTECTED_MARK = "which is a sensitive file"
+
+
+def protected_denials(run_dir):
+    """#93: tool results in the transcript where Claude Code refused a write as a protected ("sensitive") file, the
+    failure that kept headless acceptEdits runs from writing their log and stop file under .claude/."""
+    n = 0
+    try:
+        with open(os.path.join(run_dir, "transcript.jsonl"), encoding="utf-8", errors="replace") as f:
+            for line in f:
+                if PROTECTED_MARK in line and '"tool_result"' in line:
+                    n += line.count(PROTECTED_MARK)
+    except OSError:
+        return None
+    return n
 
 
 def _tokens(res):
@@ -966,7 +990,7 @@ def _run_tree(cmd, cwd, env, timeout):
 
 
 STOP_FILE = "ARENA-STOP"   # in a run root: no new run starts, running ones stop (written by the weekly-limit guard)
-SNAPSHOT_SKIP = (".git", "__pycache__", ".claude", "node_modules", ".venv", "venv", ".mypy_cache", ".pytest_cache")
+SNAPSHOT_SKIP = (".git", "__pycache__", ".claude", ".autopilot", "node_modules", ".venv", "venv", ".mypy_cache", ".pytest_cache")
 
 
 def week_utilization(line):
@@ -1825,6 +1849,9 @@ def score(run_dir):
     meta = _read_json(os.path.join(run_dir, "run.json"))
     r = score_tree(meta["task"], os.path.join(run_dir, "workspace"))
     r["audit"] = leak_audit(run_dir, meta["task"])
+    pd = protected_denials(run_dir)
+    if pd is not None:
+        r["protected_denials"] = pd
     sd = os.path.join(run_dir, "snapshots")
     if os.path.isdir(sd):   # progress over time: the score of every snapshot the run took
         r["timeline"] = []
@@ -2123,6 +2150,7 @@ def collect(root):
             sc = _read_json(sp)
             row["timeline"], row["violation"], row["passed"] = sc.get("timeline"), sc.get("violation"), sc.get("passed")
             row["audit"] = sc.get("audit")
+            row["protected_denials"] = sc.get("protected_denials")
             row["milestones"] = sc.get("milestones")
         row.update(efficiency(d) or {})
         row["quality"] = quality(d)
@@ -2195,6 +2223,7 @@ def long_rows(rows):
                     "timed_out": r.get("timed_out"), "cost_usd": r.get("cost_usd"), "tokens": r.get("tokens"),
                     "quality": r.get("quality"), "engaged": r.get("engaged"), "timeline": tl, "cache": r.get("cache"),
                     "class": failure_class(r), "note_ok": r.get("note_ok"), "milestones": r.get("milestones"),
+                    "protected_denials": r.get("protected_denials"),
                     "error": r.get("score_error")})
     return out
 
@@ -2208,7 +2237,7 @@ def format_long(rows):
             if k not in mnames:
                 mnames.append(k)
     head = (["run", "arm", "model", "class", "score"] + (["note"] if notes else []) + mnames
-            + ["stop min", "1st done min", "cost $", "cache hit", "cold", "judge"] + ["@%dm" % m for m in marks])
+            + ["stop min", "1st done min", "cost $", "cache hit", "cold", "judge", "denied writes"] + ["@%dm" % m for m in marks])
     lines = ["| " + " | ".join(head) + " |", "|" + "---|" * len(head)]
     for r in rows:
         sc = "-" if r["score"] is None else "%.1f%%" % (100 * r["score"])
@@ -2230,7 +2259,8 @@ def format_long(rows):
         c = r.get("cache") or {}
         cells += ["-" if c.get("hit") is None else "%.0f%%" % (100 * c["hit"]),
                   "-" if c.get("cold") is None else "%d (%dk)" % (c["cold"], round(c["cold_tokens"] / 1000)),
-                  "-" if r["quality"] is None else "%.1f" % r["quality"]]
+                  "-" if r["quality"] is None else "%.1f" % r["quality"],
+                  "-" if r.get("protected_denials") is None else str(r["protected_denials"])]
         for m in marks:
             v = r["timeline"].get(m)
             cells.append("-" if v is None else "%.1f%%" % (100 * v))

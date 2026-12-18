@@ -9,7 +9,8 @@ It shows:
 
 - whether autopilot is on in this project, which session owns the run, and the time left to its deadline;
 - the goal, what the run is working on now, the last finished step and readiness, read from
-  `.claude/autopilot/log.md`;
+  `.autopilot/log.md` (a run started by an older plugin keeps
+  `.claude/autopilot/log.md`, read when the new one is not there);
 - the 5-hour and weekly subscription limits as bars, with the threshold where autopilot stops and the
   time to the reset;
 - buttons to change the thresholds (`five_hour_limit`, `weekly_limit`, `idle_limit`), saved straight

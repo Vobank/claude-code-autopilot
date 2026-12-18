@@ -141,6 +141,7 @@ test('an older stored shape is declined: the pane waits for a fresh reading', as
 // (readAll) and the stop button run end to end against files laid out as the Stop hook writes them.
 const ROOT = '/work/proj'
 const STATE = `${ROOT}/.claude/autopilot`
+const FILES = `${ROOT}/.autopilot`   // the run's log and the model's stop request (#93)
 const CFG = '/home/u/.claude'
 
 type Fake = { files: Map<string, string>; links: Set<string>; writes: Array<{ path: string; text: string }>; toasts: string[] }
@@ -165,7 +166,9 @@ function fakeWorld(on: any, files: Record<string, string>): Fake {
   on('clock.now', () => ({ value: 1_000_000 * 1000 }))
   on('fs.stat', (_: unknown, e: { path: string; resolve: boolean }) => {
     const p = norm(e.path)
-    if (p === STATE || p === `${ROOT}/.claude`) return { value: { kind: 'dir', isLink: fake.links.has(p), size: 0, mtimeMs: 0 } }
+    // .autopilot exists only when something was put in it (a run started by an older plugin has none)
+    const isDir = p === STATE || p === `${ROOT}/.claude` || (p === FILES && [...fake.files.keys()].some(k => k.startsWith(`${FILES}/`)))
+    if (isDir) return { value: { kind: 'dir', isLink: fake.links.has(p), size: 0, mtimeMs: 0 } }
     if (!fake.files.has(p)) return { deny: `ENOENT: ${p}` }
     return { value: { kind: 'file', isLink: fake.links.has(p), size: fake.files.get(p)!.length, mtimeMs: 1_000_000 * 1000, realPath: p } }
   })
@@ -275,6 +278,66 @@ test('a linked .claude folder is ignored: nothing read, stop writes nothing', as
   expect(fake.writes).toEqual([])
   expect((await ui.find({ type: 'Text', text: /OFF/ }))?.text).toContain('OFF')
   expect(await ui.find({ type: 'Text', text: /Planted/ })).toBeUndefined()
+  await ui.unmount()
+})
+
+const NEW_LOG = '# Goal\nShip it\n\n# Plan (most valuable first)\n- [ ] [small] From the new folder\n\n# Waiting for you\n- push\n- key\n'
+const OLD_LOG = '# Goal\nShip it\n\n# Plan (most valuable first)\n- [ ] [large] From the legacy folder\n'
+
+test('the log is read from .autopilot when it is there, else from the legacy folder', async ($, on) => {
+  const fake = fakeWorld(on, { [`${STATE}/on`]: FLAG, [`${FILES}/log.md`]: NEW_LOG })
+  const ui = await $.ui.mount({ ...PANE, surface: 'desktop' })
+  const poll = () => ui.press({ key: 'idle_limit-up' })   // a threshold button reads every file again
+  await poll()
+  expect((await ui.find({ type: 'Text', text: /From the new folder/ }))?.text).toContain('Working on')
+  expect((await ui.find({ type: 'Text', text: /Waiting for you/ }))?.text).toBe('Waiting for you: 2')
+  expect((await ui.find({ type: 'Text', text: /Log updated/ }))?.text).toContain('Log updated')
+  // both present: .autopilot wins
+  fake.files.set(`${STATE}/log.md`, OLD_LOG)
+  await poll()
+  expect((await ui.find({ type: 'Text', text: /From the new folder/ }))?.text).toContain('Working on')
+  expect(await ui.find({ type: 'Text', text: /From the legacy folder/ })).toBeUndefined()
+  // only the legacy log (a run started by an older plugin): it is read
+  fake.files.delete(`${FILES}/log.md`)
+  await poll()
+  expect((await ui.find({ type: 'Text', text: /From the legacy folder/ }))?.text).toContain('Working on')
+  await ui.unmount()
+})
+
+test('a linked .autopilot, or a linked log in it, is never read', async ($, on) => {
+  const fake = fakeWorld(on, { [`${STATE}/on`]: FLAG, [`${FILES}/log.md`]: '# Goal\nPlanted\n', [`${FILES}/stop`]: 'stop=1\n' })
+  fake.links.add(FILES)
+  const ui = await $.ui.mount({ ...PANE, surface: 'desktop' })
+  const poll = () => ui.press({ key: 'idle_limit-up' })
+  await poll()
+  expect(await ui.find({ type: 'Text', text: /Planted/ })).toBeUndefined()
+  expect(await ui.find({ type: 'Button', key: 'stop' })).toBeTruthy()             // its stop file does not count
+  fake.files.set(`${STATE}/log.md`, OLD_LOG)
+  await poll()
+  expect((await ui.find({ type: 'Text', text: /From the legacy folder/ }))?.text).toContain('Working on')
+  fake.links.delete(FILES)
+  fake.files.delete(`${FILES}/stop`)
+  fake.links.add(`${FILES}/log.md`)
+  await poll()
+  expect(await ui.find({ type: 'Text', text: /Planted/ })).toBeUndefined()
+  expect((await ui.find({ type: 'Text', text: /From the legacy folder/ }))?.text).toContain('Working on')
+  await ui.unmount()
+})
+
+test('a stop request in either folder counts; the Stop button still writes the legacy file', async ($, on) => {
+  const fake = fakeWorld(on, { [`${STATE}/on`]: FLAG, [`${FILES}/log.md`]: NEW_LOG })
+  const ui = await $.ui.mount({ ...PANE, surface: 'desktop' })
+  const poll = () => ui.press({ key: 'idle_limit-up' })
+  await poll()
+  expect(await ui.find({ type: 'Button', key: 'stop' })).toBeTruthy()
+  fake.files.set(`${FILES}/stop`, 'stop=1\n')                                     // the model's own request
+  await poll()
+  expect((await ui.find({ type: 'Text', text: /Stopping/ }))?.text).toContain('finishes the current step')
+  fake.files.delete(`${FILES}/stop`)
+  await poll()
+  await ui.press({ key: 'stop' })
+  expect(fake.writes.filter(w => w.path.endsWith('/stop'))).toEqual([{ path: `${STATE}/stop`, text: 'stop=1\n' }])
+  expect((await ui.find({ type: 'Text', text: /Stopping/ }))?.text).toContain('finishes the current step')
   await ui.unmount()
 })
 

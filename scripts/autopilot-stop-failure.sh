@@ -55,8 +55,19 @@ mk="$d/api-error"; first=1
 t="$d/.api-error.$$"
 rm -f "$t" 2>/dev/null
 { printf 'at=%s\nerror=%s\ndetails=%s\n' "$now" "$kind" "$det" > "$t" && mv -f "$t" "$mk"; } 2>/dev/null || rm -f "$t" 2>/dev/null
+# --- begin logpath (identical in the scripts that read the run's log; tests/run.sh compares them) ---
+# logpath <project root> -> R: the run's log (#93). <root>/.autopilot/log.md when it exists (Claude Code protects
+# .claude/, so the model writes its log there); else a run's older <root>/.claude/autopilot/log.md when that exists;
+# else <root>/.autopilot/log.md (not there yet). A linked .autopilot is never used. Builtins only.
+logpath() {
+  local a="$1/.autopilot" o="$1/.claude/autopilot/log.md"
+  R="$o"
+  if [ ! -L "$a" ] && [ -f "$a/log.md" ] && [ ! -L "$a/log.md" ]; then R="$a/log.md"
+  elif [ ! -L "$a" ] && [ ! -e "$o" ] && [ ! -L "$o" ]; then R="$a/log.md"; fi
+}
+# --- end logpath ---
 
-log="$d/log.md"
+logpath "$root"; log="$R"
 if [ "$first" = 1 ] && [ -f "$log" ] && [ ! -L "$log" ]; then
   lang=en; i=0
   while [ "$i" -lt 40 ] && { IFS= read -r -n 256 ln || [ -n "$ln" ]; }; do   # the log's own language, from its headings
