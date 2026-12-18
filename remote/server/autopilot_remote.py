@@ -7,6 +7,7 @@ also wrapped as an Android APK) and a JSON API, every call signed with the pairi
     GET  /api/status            runs, their current step, readiness, limits
     GET  /api/log?id=<project>  the run's log.md
     POST /api/message           {"id", "text"}: an instruction for the run
+    POST /api/withdraw          {"id", "msg": "<message id from /api/status inbox>"}: take back a message that is still queued
     POST /api/stop              {"id"}: ask the run to stop cleanly
     POST /api/pause             {"id", "pause": true|false}: pause the run (it ends its turn and waits) or lift the pause
     GET  /api/decisions?id=<project>   the log's "Decisions to review" items (D-1, D-2...)
@@ -542,6 +543,9 @@ def clean_inboxes(now: float, keep: "set[str]") -> int:
     return removed
 
 
+MESSAGE_ID_RE = re.compile(r"\d{20}-\d{8}-[0-9a-f]{8}")   # what _enqueue names a message file, without ".msg"
+
+
 def pending_messages(session: str) -> List[Path]:
     d = inbox_dir(session)
     if not session or not d.is_dir() or _linked(d):
@@ -999,7 +1003,11 @@ class Project:
         if f is not None:
             out.update(on=True, owner=f["owner"][:8], until=f["until"],
                        stop_requested=f["stop"] or _regular(self.state / "stop"))
-            out["inbox_pending"] = len(pending_messages(f["owner"])) if f["owner"] else 0
+            queued = pending_messages(f["owner"]) if f["owner"] else []
+            out["inbox_pending"] = len(queued)
+            # What the app may withdraw: each queued message's id and its text (one line, already the user's own).
+            out["inbox"] = [{"id": m.stem, "text": (_read_head(m, 400) or "").split(" · ", 1)[-1].strip()}
+                            for m in queued[:MAX_PENDING]]
             # The watchdog: is the run's session still there (alive), quiet in a recorded wait (silent), or gone (dead)?
             out["watch"] = watch_state(self.state, f["owner"], f["mode"], now, read_stale_minutes())
             # How long a Stop has waited: the hook acts on it only at the owner session's next stop.
@@ -1096,6 +1104,23 @@ class Project:
             text = "message: " + text
         with self.lock:
             self._enqueue(self._owner_for_writing(), text, now)
+
+    def withdraw(self, msg: Any) -> None:
+        """Take back a message that is still queued. The Stop hook delivers a message by renaming its file away, so
+        deleting it either succeeds (the hook has not taken it) or finds nothing (it did): no half states."""
+        if not isinstance(msg, str) or not MESSAGE_ID_RE.fullmatch(msg):   # a plain file name: never a path
+            raise ApiError(HTTPStatus.BAD_REQUEST, "msg must be a message id from the status", "bad_message")
+        with self.lock:
+            owner = self._running_owner()
+            if not owner:
+                raise ApiError(HTTPStatus.CONFLICT, "autopilot is just starting; try again in a minute", "starting")
+            path = inbox_dir(owner) / f"{msg}.msg"
+            if _linked(inbox_dir(owner)) or not _regular(path):
+                raise ApiError(HTTPStatus.CONFLICT, "already delivered to Claude (or withdrawn)", "delivered")
+            try:
+                path.unlink()
+            except FileNotFoundError:   # the hook took it between the check and now
+                raise ApiError(HTTPStatus.CONFLICT, "already delivered to Claude", "delivered")
 
     def decide(self, decision: Any, action: Any, note: Any, now: float, fp: Any = None) -> bool:
         """Queue "approve D-7" / "veto D-7: <note>" / "explain D-7: <note>" as an instruction for the run, with a
@@ -1585,7 +1610,7 @@ def make_handler(remote: Remote):
         def do_POST(self) -> None:  # noqa: N802
             url = urlparse(self.path)
             try:
-                if url.path not in ("/api/message", "/api/stop", "/api/pause", "/api/decisions", "/api/shutdown"):
+                if url.path not in ("/api/message", "/api/withdraw", "/api/stop", "/api/pause", "/api/decisions", "/api/shutdown"):
                     return self._error(HTTPStatus.NOT_FOUND, "not found")
                 if url.path == "/api/shutdown" and self.client_address[0] not in ("127.0.0.1", "::1"):
                     return self._error(HTTPStatus.NOT_FOUND, "not found")   # `--stop` on this computer only
@@ -1610,6 +1635,9 @@ def make_handler(remote: Remote):
                         raise ApiError(HTTPStatus.BAD_REQUEST, "text must be a string")
                     project.add_message(text, time.time())
                     self._json(HTTPStatus.OK, {"ok": True, "note": "queued: Claude gets it at the run's next step"})
+                elif url.path == "/api/withdraw":
+                    project.withdraw(data.get("msg"))
+                    self._json(HTTPStatus.OK, {"ok": True, "note": "withdrawn: Claude will not get it"})
                 elif url.path == "/api/decisions":
                     queued = project.decide(data.get("decision"), data.get("action"), data.get("note"), time.time(),
                                            data.get("fp"))
