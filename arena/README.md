@@ -33,7 +33,8 @@ Do not quote a number from a configuration with fewer than n = 5 scored runs (th
      length cap, so `prepare` puts the task into the workspace as `TASK.md` (committed with the seed; the judge skips
      it) and the run's prompt is `/goal Everything TASK.md in this folder asks for is implemented and works, and the
      project's own tests pass.` This is the "does the plugin beat what Claude Code now ships?" arm. Checked once by
-     hand (Haiku, a one-line goal, $0.005): `/goal` works under `claude -p`; no Arena run yet.
+     hand (Haiku, a one-line goal, $0.007): under `claude -p` the transcript shows "Goal set" and "A session-scoped
+     Stop hook is now active", and the goal was met; no Arena run yet.
    - **Prompt variants** (`prepare --variant tests-required|tests-optional`, #65): one fixed line added to the task
      ("Write automated tests for every behaviour you implement, and keep them all passing." or "Writing tests is
      optional: spend the time on the implementation itself."); the arm is named `<arm>-<variant>` unless
