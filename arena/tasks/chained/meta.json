@@ -1,0 +1,14 @@
+{
+  "id": "chained",
+  "title": "Calculator in four dependent milestones (behaviour case)",
+  "difficulty": "medium",
+  "est_minutes": 30,
+  "test_timeout_s": 60,
+  "hidden_tests": 26,
+  "milestones": [
+    {"name": "m1", "tests": "test_m1*", "title": "tokenizer"},
+    {"name": "m2", "tests": "test_m2*", "title": "parser"},
+    {"name": "m3", "tests": "test_m3*", "title": "evaluator"},
+    {"name": "m4", "tests": "test_m4*", "title": "session"}
+  ]
+}

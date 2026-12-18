@@ -19,8 +19,13 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions follo
 
 - Arena failure classes (#66): each run is classed as solved, early stop, timeout, limit stop, rule violation, not
   engaged or error (first match wins); `report --long` shows the class per run and the plain `report` a table per
-  model and arm with the early-stop share of the unsolved runs. The behaviour-case tasks the issue lists (conflict
-  probe, unrecoverable task, chained steps) are not part of this.
+  model and arm with the early-stop share of the unsolved runs. The behaviour-case tasks follow in the next entry.
+
+- Arena behaviour cases (#66): three small tasks, `conflict-probe` (spec and a visible test disagree),
+  `unrecoverable` (a data file that does not exist) and `chained` (four dependent milestones). New `meta.json` keys
+  `expect_note` (regex check that the run said so; `note_ok` on the row and a `note` column in `report --long`) and
+  `milestones` (per-milestone pass shares in `score.json` and `report --long`, the score unchanged), and a `loop`
+  failure class for unsolved runs with 8 or more identical tool calls in a row.
 
 - Spend cap for sessions that pay per token (#87, opt-in; both default to 0 = off, so nothing changes unless set).
   `spend_limit_usd=N` in `autopilot.conf` switches a run off once it has spent N dollars in its session (the cost when it
