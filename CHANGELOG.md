@@ -6,6 +6,13 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions follo
 
 ### Added
 
+- Keep-warm for pacing pauses (#58, opt-in: `pace_keepwarm=on` in `autopilot.conf`; off by default, so nothing changes
+  unless set). The prompt cache expires after an hour without a call, so a pacing pause longer than that ends in a cold
+  restart that writes the whole context to the cache again. With keep-warm, such a pause is bridged by one-shot
+  wake-ups 55 minutes apart; each is a short turn that only schedules the next, and the last comes at the resume time
+  as before. The `.pace` marker gains an optional sixth field, the next wake-up. Not measured in Arena: the cold
+  restarts that `report --long` counts are the figure to check before it could become a default.
+
 - Arena counts prompt-cache use (#58): `report --long` shows each run's cache hit share (main thread) and its cold
   restarts, the calls after a gap of an hour or more that wrote the context to the cache again, with their tokens.
   This measures what pacing pauses and late wake-ups cost before any change to them. Audited at the same time: every
