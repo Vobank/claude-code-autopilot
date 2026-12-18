@@ -246,6 +246,34 @@ class Status(ServerCase):
         self.assertFalse(p["stop_requested"])
         self.assertNotIn(str(self.proj), json.dumps(data))   # no absolute paths sent to the phone
 
+    def test_status_gives_one_state_word_and_a_headline(self):
+        """#59: working / waiting / blocked / stopping / finished / off, and one line under it."""
+        p = self.req("GET", "/api/status")[1]["projects"][0]
+        self.assertEqual((p["state"], p["headline"], p["finished"]), ("off", None, False))
+        self.turn_on("session=abcdef123456\nuntil=1999999999\n")
+        p = self.req("GET", "/api/status")[1]["projects"][0]
+        self.assertIn(p["state"], ("working", "blocked"))   # blocked when the owner's transcript is not found (dead)
+        self.assertEqual(p["headline"], "[large] Auth slice — ~2 h" if p["state"] == "working" else "Publish")
+        sw = ar.state_word
+        self.assertEqual(sw({"on": True, "watch": {"state": "alive"}}), "working")
+        self.assertEqual(sw({"on": True, "watch": {"state": "silent"}}), "waiting")
+        self.assertEqual(sw({"on": True, "watch": {"state": "alive"}, "paused_state": "paused-pace"}), "waiting")
+        self.assertEqual(sw({"on": True, "watch": {"state": "dead"}, "paused_state": "paused-user"}), "blocked")
+        self.assertEqual(sw({"on": True, "stop_requested": True, "watch": {"state": "dead"}}), "stopping")
+        self.assertEqual(sw({"on": False, "finished": True}), "finished")
+        self.assertEqual(sw({"on": False}), "off")
+
+    def test_finished_run_shows_its_bar_counts(self):
+        (self.state / "report.md").write_text("# Review packet\n", encoding="utf-8")
+        (self.state / "bar-status").write_text("# autopilot bar-status\nupdated=1\ntotal=12\nclaimed=9\nverified=7\n"
+                                               "judged=1\n", encoding="utf-8")
+        p = self.req("GET", "/api/status")[1]["projects"][0]
+        self.assertEqual((p["state"], p["finished"]), ("finished", True))
+        self.assertEqual(p["bar"], {"total": 12, "claimed": 9, "verified": 7})
+        self.assertEqual(p["headline"], "40% (8 of 20)")
+        (self.state / "bar-status").write_text("verified=x\n", encoding="utf-8")
+        self.assertIsNone(self.req("GET", "/api/status")[1]["projects"][0]["bar"])
+
     def test_long_log_is_parsed_from_the_top(self):
         (self.state / "log.md").write_text("# Goal\nShip it\n# Plan\n- [ ] Next thing\n# Done\n"
                                            + "".join(f"- [x] item {i} " + "x" * 200 + "\n" for i in range(2000)),
@@ -968,6 +996,17 @@ process.stdout.write(JSON.stringify({ hidden: els.err.hidden, text: els.err.text
             "process.stdout.write(JSON.stringify(r))",
             app)
         self.assertEqual(json.loads(out), [True, True, 0, False, True, 1, True, True, 2])
+
+    def test_every_language_names_the_state_words(self):
+        app = HERE.parent / "web" / "app.js"
+        missing = json.loads(run_node(
+            "const s=require('fs').readFileSync(process.argv[1],'utf8');"
+            "const I=eval('('+s.slice(s.indexOf('const I18N = {')+13, s.indexOf('\\n};', s.indexOf('const I18N = {'))+2)+')');"
+            "const K=['stWorking','stWaiting','stBlocked','stFinished','stFinishedBar'];"
+            "process.stdout.write(JSON.stringify(Object.entries(I).filter(([, o]) => K.some(k => !o[k]) || !/\\{v\\}/.test(o.stFinishedBar) || !/\\{n\\}/.test(o.stFinishedBar)).map(([k]) => k)))",
+            app))
+        self.assertEqual(missing, [])
+        self.assertIn("stFinishedBar", app.read_text(encoding="utf-8").split("function updateCard", 1)[1])
 
     def test_every_language_explains_a_waiting_stop(self):
         app = HERE.parent / "web" / "app.js"

@@ -35,7 +35,7 @@ const I18N = {
     sent: 'Sent. Claude gets it at the next step.', stopSent: 'Stop requested. Autopilot finishes the current step.',
     stopQueued: 'stop requested', stopWait: 'Stop requested {n} ago: it takes effect when the Claude session next stops. If that session is idle, it applies when the session runs again.',
     pacedBadge: 'pacing until {t}', pacedHint: 'Pacing pause until {t} (usage is far ahead of the window). A message sent from here is answered at the wake-up, which can be hours away; autopilot stays on.',
-    pause: 'Pause', resume: 'Resume', pausedBadge: 'paused', pausedHint: 'Paused. Resume here or type any message at the computer.', pauseSent: 'Pause requested. Autopilot finishes the current step and waits.', resumeSent: 'Pause lifted. If Claude is idle, type any message at the computer.',
+    pause: 'Pause', resume: 'Resume', pausedBadge: 'paused', stWorking: 'working', stWaiting: 'waiting', stBlocked: 'blocked', stFinished: 'finished', stFinishedBar: 'finished · {v}/{n} verified', pausedHint: 'Paused. Resume here or type any message at the computer.', pauseSent: 'Pause requested. Autopilot finishes the current step and waits.', resumeSent: 'Pause lifted. If Claude is idle, type any message at the computer.',
     pending: '{n} message(s) waiting for the next step', waiting: 'Waiting for you ({n})',
     connected: 'connected', offline: 'no connection', unauthorized: 'pairing expired',
     updated: 'updated {t}', repairHint: 'This computer no longer accepts the app: scan its pairing code again.',
@@ -91,7 +91,7 @@ const I18N = {
     sent: 'Отправлено. Claude получит на следующем шаге.', stopSent: 'Остановка запрошена. Автопилот доделает текущий шаг.',
     stopQueued: 'остановка запрошена', stopWait: 'Остановка запрошена {n} назад: сработает, когда сессия Claude в следующий раз остановится. Если сессия простаивает — когда она снова заработает.',
     pacedBadge: 'пауза до {t}', pacedHint: 'Пауза по темпу до {t} (расход лимита сильно опережает окно). Сообщение отсюда получит ответ после пробуждения, до нескольких часов; автопилот остаётся включён.',
-    pause: 'Пауза', resume: 'Продолжить', pausedBadge: 'на паузе', pausedHint: 'На паузе. Продолжить можно здесь или любым сообщением на компьютере.', pauseSent: 'Пауза запрошена. Автопилот доделает текущий шаг и будет ждать.', resumeSent: 'Пауза снята. Если Claude простаивает, напишите любое сообщение на компьютере.',
+    pause: 'Пауза', resume: 'Продолжить', pausedBadge: 'на паузе', stWorking: 'работает', stWaiting: 'ждёт', stBlocked: 'заблокирован', stFinished: 'завершён', stFinishedBar: 'завершён · проверено {v}/{n}', pausedHint: 'На паузе. Продолжить можно здесь или любым сообщением на компьютере.', pauseSent: 'Пауза запрошена. Автопилот доделает текущий шаг и будет ждать.', resumeSent: 'Пауза снята. Если Claude простаивает, напишите любое сообщение на компьютере.',
     pending: 'Ждут следующего шага: {n}', waiting: 'Ждёт вас ({n})',
     connected: 'на связи', offline: 'нет связи', unauthorized: 'нужно заново подключить',
     pairReplace: 'Эта ссылка заново подключает приложение к компьютеру и заменяет текущее подключение. Соглашайтесь, только если вы сами только что отсканировали или скопировали код подключения этого компьютера.',
@@ -166,7 +166,7 @@ const I18N = {
     stopSent: '已请求停止。Autopilot 将完成当前步骤。',
     stopQueued: '已请求停止', stopWait: '{n}前已请求停止:Claude 会话下次停下时生效。如果该会话处于空闲状态,则在它再次运行时生效。',
     pacedBadge: '按节奏暂停至 {t}', pacedHint: '按节奏暂停至 {t}(用量远超窗口进度)。此处发送的消息将在唤醒后回复,可能要数小时;autopilot 保持开启。',
-    pause: '暂停', resume: '继续', pausedBadge: '已暂停', pausedHint: '已暂停。可在此继续,或在电脑上输入任意消息。', pauseSent: '已请求暂停。Autopilot 将完成当前步骤后等待。', resumeSent: '已解除暂停。如果 Claude 处于空闲状态,请在电脑上输入任意消息。',
+    pause: '暂停', resume: '继续', pausedBadge: '已暂停', stWorking: '运行中', stWaiting: '等待中', stBlocked: '受阻', stFinished: '已完成', stFinishedBar: '已完成 · 已验证 {v}/{n}', pausedHint: '已暂停。可在此继续,或在电脑上输入任意消息。', pauseSent: '已请求暂停。Autopilot 将完成当前步骤后等待。', resumeSent: '已解除暂停。如果 Claude 处于空闲状态,请在电脑上输入任意消息。',
     pending: '{n} 条消息等待下一步',
     waiting: '等待你处理({n})',
     connected: '已连接',
@@ -259,7 +259,7 @@ const I18N = {
     stopSent: 'Parada solicitada. Autopilot termina el paso actual.',
     stopQueued: 'parada solicitada', stopWait: 'Parada solicitada hace {n}: se aplica cuando la sesión de Claude se detenga la próxima vez. Si esa sesión está inactiva, se aplicará cuando vuelva a funcionar.',
     pacedBadge: 'pausa de ritmo hasta {t}', pacedHint: 'Pausa de ritmo hasta {t} (el uso va muy por delante de la ventana). Un mensaje enviado desde aquí se responde al despertar, que puede tardar horas; autopilot sigue activo.',
-    pause: 'Pausa', resume: 'Reanudar', pausedBadge: 'en pausa', pausedHint: 'En pausa. Reanuda aquí o escribe cualquier mensaje en el ordenador.', pauseSent: 'Pausa solicitada. Autopilot termina el paso actual y espera.', resumeSent: 'Pausa levantada. Si Claude está inactivo, escribe cualquier mensaje en el ordenador.',
+    pause: 'Pausa', resume: 'Reanudar', pausedBadge: 'en pausa', stWorking: 'trabajando', stWaiting: 'esperando', stBlocked: 'bloqueado', stFinished: 'terminado', stFinishedBar: 'terminado · {v}/{n} verificados', pausedHint: 'En pausa. Reanuda aquí o escribe cualquier mensaje en el ordenador.', pauseSent: 'Pausa solicitada. Autopilot termina el paso actual y espera.', resumeSent: 'Pausa levantada. Si Claude está inactivo, escribe cualquier mensaje en el ordenador.',
     pending: '{n} mensaje(s) esperando al próximo paso',
     waiting: 'Te está esperando ({n})',
     connected: 'conectado',
@@ -352,7 +352,7 @@ const I18N = {
     stopSent: 'Parada solicitada. O autopilot termina a etapa atual.',
     stopQueued: 'parada solicitada', stopWait: 'Parada solicitada há {n}: vale quando a sessão do Claude parar da próxima vez. Se essa sessão estiver ociosa, vale quando ela voltar a rodar.',
     pacedBadge: 'pausa de ritmo até {t}', pacedHint: 'Pausa de ritmo até {t} (o uso está bem à frente da janela). Uma mensagem enviada daqui é respondida ao despertar, o que pode levar horas; o autopilot continua ativo.',
-    pause: 'Pausar', resume: 'Retomar', pausedBadge: 'em pausa', pausedHint: 'Em pausa. Retome aqui ou digite qualquer mensagem no computador.', pauseSent: 'Pausa solicitada. O autopilot termina a etapa atual e espera.', resumeSent: 'Pausa removida. Se o Claude estiver ocioso, digite qualquer mensagem no computador.',
+    pause: 'Pausar', resume: 'Retomar', pausedBadge: 'em pausa', stWorking: 'trabalhando', stWaiting: 'aguardando', stBlocked: 'bloqueado', stFinished: 'concluído', stFinishedBar: 'concluído · {v}/{n} verificados', pausedHint: 'Em pausa. Retome aqui ou digite qualquer mensagem no computador.', pauseSent: 'Pausa solicitada. O autopilot termina a etapa atual e espera.', resumeSent: 'Pausa removida. Se o Claude estiver ocioso, digite qualquer mensagem no computador.',
     pending: '{n} mensagem(ns) aguardando a próxima etapa',
     waiting: 'Aguardando você ({n})',
     connected: 'conectado',
@@ -445,7 +445,7 @@ const I18N = {
     stopSent: 'Stopp angefordert. Autopilot beendet den aktuellen Schritt.',
     stopQueued: 'Stopp angefordert', stopWait: 'Stopp vor {n} angefordert: Er greift, wenn die Claude-Sitzung das nächste Mal anhält. Ist die Sitzung untätig, greift er, sobald sie wieder läuft.',
     pacedBadge: 'Tempo-Pause bis {t}', pacedHint: 'Tempo-Pause bis {t} (der Verbrauch liegt weit vor dem Fenster). Eine Nachricht von hier wird erst beim Aufwecken beantwortet, das kann Stunden dauern; Autopilot bleibt an.',
-    pause: 'Pause', resume: 'Fortsetzen', pausedBadge: 'pausiert', pausedHint: 'Pausiert. Hier fortsetzen oder eine beliebige Nachricht am Computer eingeben.', pauseSent: 'Pause angefordert. Autopilot beendet den aktuellen Schritt und wartet.', resumeSent: 'Pause aufgehoben. Ist Claude untätig, gib am Computer eine beliebige Nachricht ein.',
+    pause: 'Pause', resume: 'Fortsetzen', pausedBadge: 'pausiert', stWorking: 'arbeitet', stWaiting: 'wartet', stBlocked: 'blockiert', stFinished: 'fertig', stFinishedBar: 'fertig · {v}/{n} geprüft', pausedHint: 'Pausiert. Hier fortsetzen oder eine beliebige Nachricht am Computer eingeben.', pauseSent: 'Pause angefordert. Autopilot beendet den aktuellen Schritt und wartet.', resumeSent: 'Pause aufgehoben. Ist Claude untätig, gib am Computer eine beliebige Nachricht ein.',
     pending: '{n} Nachricht(en) warten auf den nächsten Schritt',
     waiting: 'Wartet auf dich ({n})',
     connected: 'verbunden',
@@ -538,7 +538,7 @@ const I18N = {
     stopSent: 'Arrêt demandé. L’autopilot termine l’étape en cours.',
     stopQueued: 'arrêt demandé', stopWait: 'Arrêt demandé il y a {n} : il prend effet au prochain arrêt de la session Claude. Si cette session est inactive, il s’applique quand elle reprend.',
     pacedBadge: 'pause de rythme jusqu’à {t}', pacedHint: 'Pause de rythme jusqu’à {t} (la consommation devance largement la fenêtre). Un message envoyé d’ici reçoit une réponse au réveil, parfois des heures plus tard ; l’autopilot reste actif.',
-    pause: 'Pause', resume: 'Reprendre', pausedBadge: 'en pause', pausedHint: 'En pause. Reprenez ici ou tapez n’importe quel message sur l’ordinateur.', pauseSent: 'Pause demandée. L’autopilot termine l’étape en cours et attend.', resumeSent: 'Pause levée. Si Claude est inactif, tapez n’importe quel message sur l’ordinateur.',
+    pause: 'Pause', resume: 'Reprendre', pausedBadge: 'en pause', stWorking: 'en cours', stWaiting: 'en attente', stBlocked: 'bloqué', stFinished: 'terminé', stFinishedBar: 'terminé · {v}/{n} vérifiés', pausedHint: 'En pause. Reprenez ici ou tapez n’importe quel message sur l’ordinateur.', pauseSent: 'Pause demandée. L’autopilot termine l’étape en cours et attend.', resumeSent: 'Pause levée. Si Claude est inactif, tapez n’importe quel message sur l’ordinateur.',
     pending: '{n} message(s) en attente de la prochaine étape',
     waiting: 'Vous attend ({n})',
     connected: 'connecté',
@@ -631,7 +631,7 @@ const I18N = {
     stopSent: 'Arresto richiesto. Autopilot termina il passo in corso.',
     stopQueued: 'arresto richiesto', stopWait: 'Arresto richiesto {n} fa: avrà effetto alla prossima pausa della sessione di Claude. Se la sessione è inattiva, avrà effetto non appena riparte.',
     pacedBadge: 'pausa di ritmo fino alle {t}', pacedHint: 'Pausa di ritmo fino alle {t} (il consumo è molto in anticipo sulla finestra). Un messaggio inviato da qui riceve risposta al risveglio, anche dopo ore; autopilot resta attivo.',
-    pause: 'Pausa', resume: 'Riprendi', pausedBadge: 'in pausa', pausedHint: 'In pausa. Riprendi da qui oppure scrivi un messaggio qualsiasi sul computer.', pauseSent: 'Pausa richiesta. Autopilot termina il passo in corso e attende.', resumeSent: 'Pausa tolta. Se Claude è inattivo, scrivi un messaggio qualsiasi sul computer.',
+    pause: 'Pausa', resume: 'Riprendi', pausedBadge: 'in pausa', stWorking: 'al lavoro', stWaiting: 'in attesa', stBlocked: 'bloccato', stFinished: 'finito', stFinishedBar: 'finito · {v}/{n} verificati', pausedHint: 'In pausa. Riprendi da qui oppure scrivi un messaggio qualsiasi sul computer.', pauseSent: 'Pausa richiesta. Autopilot termina il passo in corso e attende.', resumeSent: 'Pausa tolta. Se Claude è inattivo, scrivi un messaggio qualsiasi sul computer.',
     pending: '{n} messaggio/i in attesa del prossimo passo',
     waiting: 'In attesa di te ({n})',
     connected: 'connesso',
@@ -724,7 +724,7 @@ const I18N = {
     stopSent: '停止をリクエストしました。Autopilot は現在のステップを終えます。',
     stopQueued: '停止をリクエスト済み', stopWait: '{n}前に停止をリクエストしました。Claude セッションが次に止まったときに有効になります。セッションが待機中の場合は、次に動き出したときに適用されます。',
     pacedBadge: '{t} までペース調整', pacedHint: '{t} までペース調整のため一時停止中(使用量がウィンドウより大幅に先行)。ここから送ったメッセージは再開時に応答され、数時間かかることがあります。Autopilot はオンのままです。',
-    pause: '一時停止', resume: '再開', pausedBadge: '一時停止中', pausedHint: '一時停止中です。ここで再開するか、パソコンで何かメッセージを入力してください。', pauseSent: '一時停止をリクエストしました。Autopilot は現在のステップを終えて待機します。', resumeSent: '一時停止を解除しました。Claude が待機中の場合は、パソコンで何かメッセージを入力してください。',
+    pause: '一時停止', resume: '再開', pausedBadge: '一時停止中', stWorking: '作業中', stWaiting: '待機中', stBlocked: '停止中(要対応)', stFinished: '完了', stFinishedBar: '完了 · 検証済み {v}/{n}', pausedHint: '一時停止中です。ここで再開するか、パソコンで何かメッセージを入力してください。', pauseSent: '一時停止をリクエストしました。Autopilot は現在のステップを終えて待機します。', resumeSent: '一時停止を解除しました。Claude が待機中の場合は、パソコンで何かメッセージを入力してください。',
     pending: '次のステップ待ちのメッセージ: {n} 件',
     waiting: 'あなたの対応待ち({n})',
     connected: '接続中',
@@ -817,7 +817,7 @@ const I18N = {
     stopSent: '중지를 요청했습니다. Autopilot이 현재 단계를 마칩니다.',
     stopQueued: '중지 요청됨', stopWait: '{n} 전에 중지를 요청했습니다. Claude 세션이 다음에 멈출 때 적용됩니다. 세션이 유휴 상태라면 다시 실행될 때 적용됩니다.',
     pacedBadge: '{t}까지 속도 조절', pacedHint: '{t}까지 속도 조절을 위해 일시정지(사용량이 창보다 크게 앞섬). 여기서 보낸 메시지는 재개 시 응답되며 몇 시간 걸릴 수 있습니다. Autopilot은 켜진 상태입니다.',
-    pause: '일시정지', resume: '재개', pausedBadge: '일시정지됨', pausedHint: '일시정지됨. 여기서 재개하거나 컴퓨터에서 아무 메시지나 입력하세요.', pauseSent: '일시정지를 요청했습니다. Autopilot이 현재 단계를 마치고 대기합니다.', resumeSent: '일시정지를 해제했습니다. Claude가 유휴 상태라면 컴퓨터에서 아무 메시지나 입력하세요.',
+    pause: '일시정지', resume: '재개', pausedBadge: '일시정지됨', stWorking: '작업 중', stWaiting: '대기 중', stBlocked: '막힘', stFinished: '완료', stFinishedBar: '완료 · 검증 {v}/{n}', pausedHint: '일시정지됨. 여기서 재개하거나 컴퓨터에서 아무 메시지나 입력하세요.', pauseSent: '일시정지를 요청했습니다. Autopilot이 현재 단계를 마치고 대기합니다.', resumeSent: '일시정지를 해제했습니다. Claude가 유휴 상태라면 컴퓨터에서 아무 메시지나 입력하세요.',
     pending: '다음 단계를 기다리는 메시지 {n}개',
     waiting: '응답 대기 중 ({n})',
     connected: '연결됨',
@@ -910,7 +910,7 @@ const I18N = {
     stopSent: 'Durdurma istendi. Autopilot mevcut adımı bitirecek.',
     stopQueued: 'durdurma istendi', stopWait: 'Durdurma {n} önce istendi: Claude oturumu bir sonraki durduğunda uygulanır. Oturum boştaysa yeniden çalıştığında uygulanır.',
     pacedBadge: '{t} saatine kadar hız ayarı', pacedHint: '{t} saatine kadar hız ayarı duraklaması (kullanım pencerenin çok önünde). Buradan gönderilen mesaj uyanınca yanıtlanır, saatler sürebilir; Autopilot açık kalır.',
-    pause: 'Duraklat', resume: 'Sürdür', pausedBadge: 'duraklatıldı', pausedHint: 'Duraklatıldı. Buradan sürdürün veya bilgisayarda herhangi bir mesaj yazın.', pauseSent: 'Duraklatma istendi. Autopilot mevcut adımı bitirip bekleyecek.', resumeSent: 'Duraklatma kaldırıldı. Claude boştaysa bilgisayarda herhangi bir mesaj yazın.',
+    pause: 'Duraklat', resume: 'Sürdür', pausedBadge: 'duraklatıldı', stWorking: 'çalışıyor', stWaiting: 'bekliyor', stBlocked: 'engellendi', stFinished: 'bitti', stFinishedBar: 'bitti · {v}/{n} doğrulandı', pausedHint: 'Duraklatıldı. Buradan sürdürün veya bilgisayarda herhangi bir mesaj yazın.', pauseSent: 'Duraklatma istendi. Autopilot mevcut adımı bitirip bekleyecek.', resumeSent: 'Duraklatma kaldırıldı. Claude boştaysa bilgisayarda herhangi bir mesaj yazın.',
     pending: 'Sonraki adımı bekleyen {n} mesaj',
     waiting: 'Seni bekliyor ({n})',
     connected: 'bağlı',
@@ -1003,7 +1003,7 @@ const I18N = {
     stopSent: 'Zażądano zatrzymania. Autopilot dokończy bieżący krok.',
     stopQueued: 'zażądano zatrzymania', stopWait: 'Zatrzymanie zażądane {n} temu: zadziała, gdy sesja Claude następnym razem się zatrzyma. Jeśli sesja jest bezczynna — gdy znów zacznie działać.',
     pacedBadge: 'pauza tempa do {t}', pacedHint: 'Pauza tempa do {t} (zużycie mocno wyprzedza okno). Wiadomość stąd dostanie odpowiedź po wznowieniu, nawet po kilku godzinach; autopilot pozostaje włączony.',
-    pause: 'Pauza', resume: 'Wznów', pausedBadge: 'wstrzymano', pausedHint: 'Wstrzymano. Wznów tutaj lub wpisz dowolną wiadomość na komputerze.', pauseSent: 'Zażądano pauzy. Autopilot dokończy bieżący krok i będzie czekać.', resumeSent: 'Pauza zdjęta. Jeśli Claude jest bezczynny, wpisz dowolną wiadomość na komputerze.',
+    pause: 'Pauza', resume: 'Wznów', pausedBadge: 'wstrzymano', stWorking: 'pracuje', stWaiting: 'czeka', stBlocked: 'zablokowany', stFinished: 'zakończony', stFinishedBar: 'zakończony · zweryfikowano {v}/{n}', pausedHint: 'Wstrzymano. Wznów tutaj lub wpisz dowolną wiadomość na komputerze.', pauseSent: 'Zażądano pauzy. Autopilot dokończy bieżący krok i będzie czekać.', resumeSent: 'Pauza zdjęta. Jeśli Claude jest bezczynny, wpisz dowolną wiadomość na komputerze.',
     pending: 'Wiadomości czekające na następny krok: {n}',
     waiting: 'Czeka na ciebie ({n})',
     connected: 'połączono',
@@ -1096,7 +1096,7 @@ const I18N = {
     stopSent: 'Запит на зупинку надіслано. Автопілот завершить поточний крок.',
     stopQueued: 'запит на зупинку', stopWait: 'Запит на зупинку надіслано {n} тому: спрацює, коли сесія Claude наступного разу зупиниться. Якщо сесія простоює — коли вона знову запрацює.',
     pacedBadge: 'пауза до {t}', pacedHint: 'Пауза за темпом до {t} (витрата ліміту сильно випереджає вікно). Повідомлення звідси отримає відповідь після пробудження, до кількох годин; автопілот лишається увімкненим.',
-    pause: 'Пауза', resume: 'Продовжити', pausedBadge: 'на паузі', pausedHint: 'На паузі. Продовжити можна тут або будь-яким повідомленням на комп’ютері.', pauseSent: 'Паузу запитано. Автопілот завершить поточний крок і чекатиме.', resumeSent: 'Паузу знято. Якщо Claude простоює, напишіть будь-яке повідомлення на комп’ютері.',
+    pause: 'Пауза', resume: 'Продовжити', pausedBadge: 'на паузі', stWorking: 'працює', stWaiting: 'чекає', stBlocked: 'заблоковано', stFinished: 'завершено', stFinishedBar: 'завершено · перевірено {v}/{n}', pausedHint: 'На паузі. Продовжити можна тут або будь-яким повідомленням на комп’ютері.', pauseSent: 'Паузу запитано. Автопілот завершить поточний крок і чекатиме.', resumeSent: 'Паузу знято. Якщо Claude простоює, напишіть будь-яке повідомлення на комп’ютері.',
     pending: 'Чекають наступного кроку: {n}',
     waiting: 'Чекає на тебе ({n})',
     connected: 'на зв’язку',
@@ -1577,8 +1577,12 @@ function updateCard(card, p, now) {
   const paused = !!(p.on && !p.stop_requested && p.paused);
   const paced = !!(p.on && !p.stop_requested && !paused && p.paused_state === 'paused-pace' && p.pace_resume);
   const paceAt = paced ? new Date(p.pace_resume * 1000).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) : '';
-  badge.textContent = p.on ? (p.stop_requested ? t(stopWaits ? 'stopQueued' : 'stopping') : (paused ? t('pausedBadge') : (paced ? t('pacedBadge', { t: paceAt }) : t('on')))) : t('off');
-  badge.className = 'badge ' + (p.on ? (p.stop_requested ? 'stopping' : ((paused || paced) ? 'paused' : 'on')) : '');
+  // #59: one word from the server's state (working, waiting, blocked, finished); older servers send none
+  const word = p.state === 'blocked' ? t('stBlocked') : (p.state === 'waiting' ? t('stWaiting') : (p.state === 'working' ? t('stWorking') : t('on')));
+  const bar = p.bar && Number.isInteger(p.bar.verified) && Number.isInteger(p.bar.total) && p.bar.total > 0 ? p.bar : null;
+  const offWord = p.state === 'finished' ? (bar ? t('stFinishedBar', { v: bar.verified, n: bar.total }) : t('stFinished')) : t('off');
+  badge.textContent = p.on ? (p.stop_requested ? t(stopWaits ? 'stopQueued' : 'stopping') : (paused ? t('pausedBadge') : (paced ? t('pacedBadge', { t: paceAt }) : word))) : offWord;
+  badge.className = 'badge ' + (p.on ? (p.stop_requested ? 'stopping' : ((paused || paced) ? 'paused' : (p.state === 'blocked' ? 'blocked' : (p.state === 'waiting' ? 'paused' : 'on')))) : (p.state === 'finished' ? 'finished' : ''));
   card.dataset.state = p.on ? (p.stop_requested ? 'stopping' : ((paused || paced) ? 'paused' : 'on')) : 'off';
   const pauseHint = $('.pausehint', card);
   pauseHint.hidden = !(paused || paced);
