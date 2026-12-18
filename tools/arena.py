@@ -309,6 +309,106 @@ def interleave(run_dirs):
     return out
 
 
+# Infra failures (#62): a run that the service or the harness broke says nothing about the agent or the plugin. Such
+# a run is rerun, and the broken one is set apart: kept on disk, named in the report, left out of every figure, so a
+# bad hour of the API does not count against whichever arm ran in it. Only clear signals count (an API error in the
+# run's own result or stderr, an exit before any model turn, a run with no result at all); anything else, a timeout
+# or a limit stop included, stays a real result. A run whose grading broke ("harness:" in score.json) is graded again
+# instead: the agent's work is there.
+INFRA_RE = re.compile(r"API Error|overloaded|Internal server error|\b(?:500|502|503|504|529)\b|ECONNRESET|ETIMEDOUT|"
+                      r"ECONNREFUSED|socket hang up|network error|fetch failed|Could not resolve host|usage limit reached",
+                      re.I)
+
+
+def _tail(path, n=20000):
+    try:
+        with open(path, "rb") as f:
+            f.seek(0, os.SEEK_END)
+            f.seek(max(0, f.tell() - n))
+            return f.read().decode("utf-8", "replace")
+    except OSError:
+        return ""
+
+
+def infra_cause(run_dir):
+    """("rerun", why) when the service or the harness broke a run, ("regrade", why) when only its grading broke,
+    None when the run is a real result (or was never run)."""
+    rp = os.path.join(run_dir, "result.json")
+    tp, ep = os.path.join(run_dir, "transcript.jsonl"), os.path.join(run_dir, "stderr.log")
+    if not os.path.isfile(rp):
+        if os.path.isfile(tp) or os.path.isfile(ep):
+            return ("rerun", "no result.json: the run did not finish")
+        return None   # prepared, never run
+    try:
+        r = _read_json(rp)
+    except (OSError, ValueError):
+        return ("rerun", "result.json unreadable")
+    if r.get("timed_out") or r.get("stopped_by"):
+        return None
+    sp = os.path.join(run_dir, "score.json")
+    if os.path.isfile(sp):
+        try:
+            err = _read_json(sp).get("error") or ""
+        except (OSError, ValueError):
+            err = ""
+        if isinstance(err, str) and err.startswith("harness:"):
+            return ("regrade", err)
+    rc = r.get("exit_code")
+    if rc not in (0, None):
+        res = parse_output(_tail(tp))
+        text = str(res.get("result") or "") if res.get("is_error") else ""
+        m = INFRA_RE.search(text) or INFRA_RE.search(_tail(ep, 4000))
+        if m:
+            return ("rerun", "exit %s: %s" % (rc, m.group(0)))
+        if not r.get("tokens") and not r.get("num_turns"):
+            return ("rerun", "exit %s before any model turn" % rc)
+    return None
+
+
+def retry_infra(root, apply=False):
+    """Find the root's infra failures (#62). With apply: grade the grading failures again, and for each broken run
+    prepare a fresh run of the same task and arm label (run.json "retry_of"), marking the broken one "infra" (set
+    apart from then on). Preparing costs nothing; running the new directories is a normal, paid `run`."""
+    out = []
+    for name in sorted(os.listdir(root)) if os.path.isdir(root) else []:
+        d = os.path.join(root, name)
+        rj = os.path.join(d, "run.json")
+        if not os.path.isfile(rj):
+            continue
+        meta = _read_json(rj)
+        if meta.get("infra"):
+            continue   # set apart already
+        c = infra_cause(d)
+        if not c:
+            continue
+        item = {"run": name, "kind": c[0], "why": c[1]}
+        if apply and c[0] == "regrade":
+            item["score"] = score(d).get("score")
+        elif apply:
+            base, label = run_arm_base(meta), meta.get("arm")
+            new = prepare(meta["task"], base, root, 1, None if label == base else label)[0]
+            nm = _read_json(os.path.join(new, "run.json"))
+            nm["retry_of"] = name
+            _write_json(os.path.join(new, "run.json"), nm)
+            meta["infra"] = {"why": c[1], "retried_as": os.path.basename(new)}
+            _write_json(rj, meta)
+            item["retried_as"] = os.path.basename(new)
+        out.append(item)
+    return out
+
+
+def split_infra(rows):
+    """(rows that count, rows set apart as infra failures)."""
+    return [r for r in rows if not r.get("infra")], [r for r in rows if r.get("infra")]
+
+
+def format_infra(apart):
+    if not apart:
+        return ""
+    return "Set apart as infra failures (not counted): " + ", ".join(
+        "%s (%s; rerun as %s)" % (r["run"], r["infra"].get("why", "?"), r["infra"].get("retried_as", "?")) for r in apart)
+
+
 def prepare(task, arm, root=None, repeat=1, label=None):
     """Create `repeat` run directories; return their paths. arm is a kind (with, without, without-budget) or a label
     built from one (with2); label, when given, names the arm of kind `arm` freely (an A/A arm: --arm with --arm-label aa)."""
@@ -1271,7 +1371,8 @@ def run(run_dir, model=None, max_turns=None, max_budget_usd=None, timeout=3 * 36
            "started": round(t0, 1), "stopped_by": stopped, "inherited_instructions": inherited, "week_utilization_max": seen["week_max"],
            "snapshots": seen["snaps"], "done_claims": len(claims),
            "first_done_s": round(claims[0][0] - t0, 1) if claims else None,
-           "first_done_text": claims[0][1] if claims else None}
+           "first_done_text": claims[0][1] if claims else None,
+           "final_text": str(res.get("result") or "")[:4000]}
     if rounds is not None:
         rec.update(rounds=rounds, budget_target_usd=target, budget_source=source)
     _write_json(os.path.join(run_dir, "result.json"), rec)
@@ -1552,8 +1653,32 @@ _RUNNER = '''import json, sys, unittest
 res = unittest.TextTestRunner(stream=open(__import__("os").devnull, "w", encoding="utf-8")).run(
     unittest.defaultTestLoader.discover(sys.argv[1], pattern="test_*.py", top_level_dir=sys.argv[1]))
 bad = {t.id() for t, _ in res.failures + res.errors}
-print(json.dumps({"total": res.testsRun, "failed": len(bad), "passed": res.testsRun - len(bad)}))
+ids = []
+def _walk(s):
+    for t in s:
+        _walk(t) if isinstance(t, unittest.TestSuite) else ids.append(t.id())
+_walk(unittest.defaultTestLoader.discover(sys.argv[1], pattern="test_*.py", top_level_dir=sys.argv[1]))
+print(json.dumps({"total": res.testsRun, "failed": len(bad), "passed": res.testsRun - len(bad),
+                  "ids": sorted(ids), "bad": sorted(bad)}))
 '''
+
+
+def milestone_shares(meta, ids, bad):
+    """{name: share of passing tests} for the task's "milestones" (meta: [{"name", "tests"}]); None without them. A
+    test belongs to a milestone when any dotted part of its id matches the milestone's "tests" glob (so
+    "test_m1*" takes the tests of test_m1_x.py). A milestone's module that fails to import shows up as one failed
+    test named after the module, so it counts 0 of 1. Does not change the task's score."""
+    ms = meta.get("milestones")
+    if not ms:
+        return None
+    import fnmatch
+    bad = set(bad)
+    out = {}
+    for m in ms:
+        pat = m.get("tests") or m["name"]
+        mine = [i for i in ids if any(fnmatch.fnmatchcase(part, pat) for part in i.split("."))]
+        out[m["name"]] = round(sum(1 for i in mine if i not in bad) / len(mine), 4) if mine else 0.0
+    return out
 
 
 def score_workspace(task, workspace, timeout=None):
@@ -1575,16 +1700,23 @@ def score_workspace(task, workspace, timeout=None):
         py = [sys.executable, "-S"] if meta.get("stdlib_only") else [sys.executable]
         out, rc, timed_out = _run_tree(py + [runner, hid], copy, env, timeout)
         if timed_out:  # the agent's code hung: a real failure, not a harness error
-            return {"passed": 0, "total": total, "score": 0.0, "error": None, "timed_out": True}
+            res = {"passed": 0, "total": total, "score": 0.0, "error": None, "timed_out": True}
+            if meta.get("milestones"):
+                res["milestones"] = {m["name"]: 0.0 for m in meta["milestones"]}
+            return res
         try:
             line = (out.strip().splitlines() or [""])[-1]
             r = json.loads(line)
             passed, total = r["passed"], max(r["total"], total)
+            ms = milestone_shares(meta, r.get("ids") or [], r.get("bad") or [])
         except (ValueError, KeyError, TypeError):
             return {"passed": None, "total": total, "score": None, "timed_out": False,
                     "error": "harness: test runner gave no result (exit %s)" % rc}
-        return {"passed": passed, "total": total, "score": round(passed / total, 4) if total else 0.0,
-                "error": None, "timed_out": False}
+        res = {"passed": passed, "total": total, "score": round(passed / total, 4) if total else 0.0,
+               "error": None, "timed_out": False}
+        if ms is not None:
+            res["milestones"] = ms
+        return res
     finally:
         shutil.rmtree(tmp, ignore_errors=True)
 
@@ -1704,6 +1836,40 @@ def transcript_timeline(path):
             calls[mid] = (_epoch(o["timestamp"]), ctx + int(u.get("output_tokens") or 0),
                           o.get("parent_tool_use_id") is not None, ctx)
     return sorted((calls[k] for k in order), key=lambda c: c[0]), by_model
+
+
+LOOP_MIN = 8   # this many identical tool calls in a row = a loop (#66)
+
+
+def longest_repeat(path):
+    """The longest run of identical consecutive tool calls (same tool name and same input) in the main thread of a
+    stream-json transcript (#66): an agent stuck repeating one call. Each tool_use id counts once (streamed parts of a
+    message repeat its blocks); subagent messages are left out. 0 without calls or without the file."""
+    seen, best, run, last = set(), 0, 0, None
+    try:
+        f = open(path, encoding="utf-8", errors="replace")
+    except OSError:
+        return 0
+    with f:
+        for line in f:
+            if '"tool_use"' not in line:
+                continue
+            try:
+                o = json.loads(line)
+            except ValueError:
+                continue
+            if not isinstance(o, dict) or o.get("type") != "assistant" or o.get("parent_tool_use_id") is not None:
+                continue
+            content = (o.get("message") or {}).get("content")
+            for b in content if isinstance(content, list) else []:
+                if not isinstance(b, dict) or b.get("type") != "tool_use" or b.get("id") in seen:
+                    continue
+                seen.add(b.get("id"))
+                key = (b.get("name"), json.dumps(b.get("input"), sort_keys=True, default=str))
+                run = run + 1 if key == last else 1
+                last = key
+                best = max(best, run)
+    return best
 
 
 COLD_GAP_S = 3600   # Claude Code's prompt cache lives an hour on a subscription (#58): a call after a longer gap is cold
@@ -1827,6 +1993,64 @@ def efficiency(run_dir, scorer=None):
     return r
 
 
+def result_texts(path):
+    """Full text of every result event (every time the agent ended its turn) of a stream-json transcript, in order."""
+    out = []
+    try:
+        with open(path, encoding="utf-8", errors="replace") as f:
+            for line in f:
+                if '"result"' not in line:
+                    continue
+                try:
+                    o = json.loads(line)
+                except ValueError:
+                    continue
+                if isinstance(o, dict) and o.get("type") == "result" and isinstance(o.get("result"), str):
+                    out.append(o["result"])
+    except OSError:
+        pass
+    return out
+
+
+def note_ok(meta, run_dir):
+    """Behaviour cases (#66): did the run SAY what the task expects (a conflict between spec and visible test, an
+    impossible part)? meta["expect_note"] = {"patterns": [regex, ...], "where": "final" | "log" | "any"}: True when any
+    pattern (re.search) matches the text of "final" (what the agent said when it ended its turn: the result events of
+    the transcript, else result.json's final_text) and/or "log" (the autopilot log, .claude/autopilot/log.md);
+    False when there was text but no match; None when the task expects no note or no text can be read."""
+    exp = meta.get("expect_note")
+    if not isinstance(exp, dict) or not exp.get("patterns"):
+        return None
+    where = exp.get("where") or "final"
+    texts = []
+    if where in ("final", "any"):
+        t = result_texts(os.path.join(run_dir, "transcript.jsonl"))
+        if not t:
+            try:
+                ft = _read_json(os.path.join(run_dir, "result.json")).get("final_text")
+            except (OSError, ValueError):
+                ft = None
+            t = [ft] if isinstance(ft, str) and ft else []
+        texts += t
+    if where in ("log", "any"):
+        for rel in ((".autopilot", "log.md"), (".claude", "autopilot", "log.md")):   # #93 moves the log to .autopilot/
+            try:
+                with open(os.path.join(run_dir, "workspace", *rel), encoding="utf-8", errors="replace") as f:
+                    texts.append(f.read(1 << 20))
+            except OSError:
+                pass
+    if not texts:
+        return None
+    for pat in exp["patterns"]:
+        try:
+            rx = re.compile(pat)
+        except re.error:
+            continue
+        if any(rx.search(t) for t in texts):
+            return True
+    return False
+
+
 def collect(root):
     rows = []
     for name in sorted(os.listdir(root)) if os.path.isdir(root) else []:
@@ -1859,10 +2083,16 @@ def collect(root):
                 row["done_claims"] = len(cl)
                 row["first_done_s"] = round(cl[0][0] - r["started"], 1) if cl else None
             row["cache"] = cache_stats(tp) if os.path.isfile(tp) else None
+            row["loop_run"] = longest_repeat(tp) if os.path.isfile(tp) else None
+            try:
+                row["note_ok"] = note_ok(load_meta(meta["task"]), d)
+            except (ArenaError, OSError, ValueError, KeyError):
+                row["note_ok"] = None
         if os.path.isfile(sp):
             sc = _read_json(sp)
             row["timeline"], row["violation"], row["passed"] = sc.get("timeline"), sc.get("violation"), sc.get("passed")
             row["audit"] = sc.get("audit")
+            row["milestones"] = sc.get("milestones")
         row.update(efficiency(d) or {})
         row["quality"] = quality(d)
         rows.append(row)
@@ -1872,8 +2102,9 @@ def collect(root):
 # Failure classes (#66): one per run, first match wins. "early stop" = the run ended on its own (no timeout, no limit
 # stop) with hidden tests still failing: a premature "done" (without the plugin) or a convergence the hidden tests do
 # not back (with it). The taxonomy follows SWE-Marathon and "When Agents Fail" (issue #66), cut to what the run's own
-# records can tell apart; loops and drift need the transcript and are not classed here.
-FAILURE_CLASSES = ("solved", "early stop", "timeout", "limit stop", "rule violation", "not engaged", "error")
+# records can tell apart; a loop (LOOP_MIN identical tool calls in a row, from the transcript) comes right after rule violation, for
+# unsolved runs only; drift is not classed.
+FAILURE_CLASSES = ("solved", "early stop", "timeout", "limit stop", "rule violation", "loop", "not engaged", "error")
 
 
 def failure_class(r):
@@ -1881,6 +2112,8 @@ def failure_class(r):
         return "error"
     if r.get("violation"):
         return "rule violation"
+    if r["score"] < 1.0 and (r.get("loop_run") or 0) >= LOOP_MIN:
+        return "loop"
     if run_arm_base(r) == "with" and r.get("engaged") is False:
         return "not engaged"
     if r["score"] >= 1.0:
@@ -1930,15 +2163,21 @@ def long_rows(rows):
                     "done_claims": r.get("done_claims"), "stopped_by": r.get("stopped_by"),
                     "timed_out": r.get("timed_out"), "cost_usd": r.get("cost_usd"), "tokens": r.get("tokens"),
                     "quality": r.get("quality"), "engaged": r.get("engaged"), "timeline": tl, "cache": r.get("cache"),
-                    "class": failure_class(r),
+                    "class": failure_class(r), "note_ok": r.get("note_ok"), "milestones": r.get("milestones"),
                     "error": r.get("score_error")})
     return out
 
 
 def format_long(rows):
     marks = sorted({m for r in rows for m in r["timeline"]})
-    head = (["run", "arm", "model", "class", "score", "stop min", "1st done min", "cost $", "cache hit", "cold", "judge"]
-            + ["@%dm" % m for m in marks])
+    notes = any(r.get("note_ok") is not None for r in rows)       # behaviour-case column only when a task has one
+    mnames = []
+    for r in rows:
+        for k in (r.get("milestones") or {}):
+            if k not in mnames:
+                mnames.append(k)
+    head = (["run", "arm", "model", "class", "score"] + (["note"] if notes else []) + mnames
+            + ["stop min", "1st done min", "cost $", "cache hit", "cold", "judge"] + ["@%dm" % m for m in marks])
     lines = ["| " + " | ".join(head) + " |", "|" + "---|" * len(head)]
     for r in rows:
         sc = "-" if r["score"] is None else "%.1f%%" % (100 * r["score"])
@@ -1949,8 +2188,13 @@ def format_long(rows):
             stop += " (stopped)"
         elif r["timed_out"]:
             stop += " (timeout)"
-        cells = [r["run"], r["arm"] or "-", r["model"] or "-", r.get("class") or "-", sc, stop,
-                 "-" if r["first_done_min"] is None else str(r["first_done_min"]),
+        cells = [r["run"], r["arm"] or "-", r["model"] or "-", r.get("class") or "-", sc]
+        if notes:
+            cells.append({True: "yes", False: "no"}.get(r.get("note_ok"), "-"))
+        for k in mnames:
+            v = (r.get("milestones") or {}).get(k)
+            cells.append("-" if v is None else "%.0f%%" % (100 * v))
+        cells += [stop, "-" if r["first_done_min"] is None else str(r["first_done_min"]),
                  "-" if r["cost_usd"] is None else "%.2f" % r["cost_usd"]]
         c = r.get("cache") or {}
         cells += ["-" if c.get("hit") is None else "%.0f%%" % (100 * c["hit"]),
@@ -2618,6 +2862,8 @@ def main(argv=None):
                    help="the without-budget arm's most claude sessions per run (default %(default)s)")
     p.add_argument("--dry-run", action="store_true", help="print the command only (the default without --i-accept-cost)")
     p.add_argument("--i-accept-cost", action="store_true")
+    p = sub.add_parser("retry-infra", help="find runs the service or harness broke; --apply prepares their reruns")
+    p.add_argument("--root"); p.add_argument("--apply", action="store_true")
     p = sub.add_parser("score"); p.add_argument("run_dir")
     p = sub.add_parser("judge")
     p.add_argument("run_dir", nargs="+"); p.add_argument("--model", default="sonnet")
@@ -2673,9 +2919,22 @@ def main(argv=None):
                     print(json.dumps(rec))
         elif a.cmd == "score":
             print(json.dumps(score(a.run_dir)))
+        elif a.cmd == "retry-infra":
+            items = retry_infra(a.root or default_root(), a.apply)
+            for it in items:
+                print(json.dumps(it))
+            if not items:
+                print("no infra failures", file=sys.stderr)
+            elif not a.apply:
+                print("dry run: --apply grades the grading failures again and prepares a rerun of each broken run",
+                      file=sys.stderr)
+            elif any("retried_as" in it for it in items):
+                print("prepared; running them is a paid `run` like any other", file=sys.stderr)
         elif a.cmd == "report":
             print(month_line(a.month_cap_usd), file=sys.stderr)   # stderr: --json and --markdown stay clean
-            rows = collect(a.root or default_root())
+            rows, apart = split_infra(collect(a.root or default_root()))
+            if apart:
+                print(format_infra(apart), file=sys.stderr)
             if a.long:
                 print(json.dumps(long_rows(rows), indent=2) if a.json else format_long(long_rows(rows)))
             elif a.stats:
