@@ -81,12 +81,14 @@ supported; fixes ship as a new release with a note in CHANGELOG.md.
   guard it is a tripwire against an honest model's mistakes, not a sandbox: variables, `xargs`, scripts and other
   indirect forms pass on purpose, and removing build or temp folders is never denied.
 - The **SessionStart re-anchor** (`scripts/autopilot-session-start.sh`, plugin installs only) runs after a compaction
-  or a resume. It writes nothing. It reads the flag, and only when the flag names this session (or, for an unowned
+  or a resume, and as the PreCompact hook before one. Besides its `.anchored` marker and flight line it writes nothing. It reads the flag, and only when the flag names this session (or, for an unowned
   flag, with the Stop hook's proof read the same way: the run record `~/.claude/autopilot-runs/<nonce>` for this
   folder and this session's own transcript) it reads `log.md`, `run` and `worktree` in `<project>/.claude/autopilot/`
-  and the run's worktree's `.git` and `gitdir` files, and runs one `git ls-files` (`core.fsmonitor=false`). A linked
-  state folder, flag or log, or a state folder git tracks, is foreign: it stays silent. It prints at most ~2 000 bytes of
-  the log's own text (goal, open bar criteria, next plan item) back into that session as context; it never executes
+  and the run's worktree's `.git` and `gitdir` files, and runs `git ls-files` and `git log -3` (`core.fsmonitor=false`). A linked
+  state folder, flag or log, or a state folder git tracks, is foreign: it stays silent. It prints at most ~3 500 bytes of
+  the log's own text (the user's quoted words, goal, non-goals, open bar criteria, next plan item, settled decisions,
+  dead ends), the last commit subjects and the transcript's path back into that session as context (before a
+  compaction: at most ~3 000 bytes of instructions to the summariser); it never executes
   file contents and never accesses the network.
 - The **taint guard** (`scripts/autopilot-taint.sh`, plugin installs only) is off unless `~/.claude/autopilot.conf`
   says `taint=on`. **Threat model, plainly: it is a pattern-matching tripwire against accidental or naive

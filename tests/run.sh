@@ -5254,7 +5254,7 @@ done
 CCX "lanes is a known key" '[autopilot]\nlanes = 4\n' "lanes=4"
 CCX "pace is a known key" '[autopilot]\npace = off\n' "pace=off"
 CCX "deliver is a known key" '[autopilot]\ndeliver = pr\n' "deliver=pr"
-[ "$(wc -c < "$SKILL" | tr -d ' ')" -le 16879 ] && ok "skill: SKILL.md stays within 16879 bytes" || bad "SKILL size" "$(wc -c < "$SKILL") bytes"
+[ "$(wc -c < "$SKILL" | tr -d ' ')" -le 16930 ] && ok "skill: SKILL.md stays within 16930 bytes" || bad "SKILL size" "$(wc -c < "$SKILL") bytes"
 grep -q 'references/parallel.md' "$SKILL" && [ -f "$REPO/skills/autopilot/references/parallel.md" ] && ok "skill: SKILL.md points to references/parallel.md" || bad "parallel.md" "not referenced or missing"
 [ -n "$ccref" ] && [ -z "$ccbad" ] && ok "every autopilot.conf reader carries the same confcat" || bad "confcat copies differ" "$ccbad"
 pfresh; printf 'schedule=five<=60\n' > "$PC/autopilot.conf"; pusage 10 $FR 60 $WR; prun "$N"

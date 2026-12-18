@@ -268,4 +268,78 @@ if git --version >/dev/null 2>&1; then
   git -C "$SP" worktree remove --force "$WTP" >/dev/null 2>&1
 fi
 
+# Re-anchor v2 (#41): the user's words verbatim, non-goals, settled decisions, dead ends, last commits, the transcript
+SSLOG2='# Goal
+> Сделай конвертер CSV в JSON, "быстрый" и без зависимостей.
+> Потом — флаг --pretty.
+(what the user wants, in your own words)
+Build a CSV-to-JSON converter for analysts.
+
+# Non-goals
+- No GUI
+  - (a note under it is not a non-goal)
+- No Excel files
+
+# Bar
+- [ ] Every CLI error names the bad input
+
+# Plan
+- [ ] [major] Streaming parser — ~2 h
+
+# Decisions to review
+- D-1: stdlib csv module — fast enough
+- D-2 [vetoed]: pandas
+  - Veto: removed in abc123
+- D-3 [approved]: streaming by default
+- D-4: one
+- D-5: two
+- D-6: three
+- D-7: four
+
+# Stuck
+- Memory-mapped reader: no gain on Windows, dropped
+'
+sscase 'session=ss-own' "$SSLOG2"
+if git --version >/dev/null 2>&1; then
+  git -C "$SP" init -q && for m in first second third fourth; do git -C "$SP" -c user.name=t -c user.email=t@t -c commit.gpgsign=false commit -q --allow-empty -m "$m commit" >/dev/null 2>&1; done
+fi
+printf '{}\n' > "$ROOT/ss$ssn/transcript.jsonl"
+ssrun ss-own compact "$ROOT/ss$ssn/transcript.jsonl"; ssctx
+has 'The user'"'"'s words (verbatim): Сделай конвертер CSV в JSON, "быстрый" и без зависимостей. / Потом — флаг --pretty.' \
+  && has 'Goal: Build a CSV-to-JSON converter for analysts.' && ! has 'Goal: Сделай' \
+  && ok "SessionStart v2: the Goal's quoted lines are the user's words, verbatim and apart from the restatement" || bad "ss words" "$CTX"
+has 'Non-goals (do not drift into these):' && has '- No GUI' && has '- No Excel files' && ! has 'a note under it' \
+  && ok "SessionStart v2: non-goals listed" || bad "ss non-goals" "$CTX"
+has 'Settled decisions (newest 5 of 6;' && has '- D-3 [approved]: streaming by default' && has '- D-7: four' && ! has 'D-1:' && ! has 'pandas' && ! has 'Veto:' \
+  && ok "SessionStart v2: the newest five settled decisions, vetoed ones and notes left out" || bad "ss decisions" "$CTX"
+has 'Dead ends (tried and failed' && has '- Memory-mapped reader: no gain on Windows, dropped' && ok "SessionStart v2: dead ends from Stuck" || bad "ss stuck" "$CTX"
+has 'unverified since this compaction' && has "The full transcript before it: '$ROOT/ss$ssn/transcript.jsonl'" \
+  && ok "SessionStart v2: the summary's claims are unverified; the transcript path to search" || bad "ss unverified/transcript" "$CTX"
+if git --version >/dev/null 2>&1; then
+  has 'Last commits:' && has ' fourth commit' && has ' second commit' && ! has ' first commit' && ok "SessionStart v2: the last 3 commits" || bad "ss commits" "$CTX"
+fi
+[ "${#SOUT}" -le 3600 ] && ok "SessionStart v2: still bounded (${#SOUT} bytes)" || bad "ss v2 size" "${#SOUT}"
+ssrun ss-own resume; ssctx; has 'unverified since this resume' && ! has 'The full transcript' && ok "SessionStart v2: resume wording; no transcript line without a transcript file" || bad "ss v2 resume" "$CTX"
+
+# PreCompact (#41): the same ownership rules, plain-text instructions for the summariser, no marker
+ssprecompact() {   # ssprecompact <session>: the hook as PreCompact
+  printf '{"session_id":"%s","transcript_path":"","cwd":"%s","hook_event_name":"PreCompact","trigger":"auto","custom_instructions":null}' \
+    "$1" "$SP" | HOME="$SHOME" CLAUDE_CONFIG_DIR="$SHOME/.claude" CLAUDE_PROJECT_DIR="$SP" "$SH" "$SS" > "$SO" 2> "$SO.err"
+  SSC=$?; SOUT="$(cat "$SO")"
+}
+grep -q '"PreCompact"' "$REPO/hooks/hooks.json" && ok "hooks.json registers PreCompact" || bad "hooks.json PreCompact" "missing"
+sscase 'session=ss-own' "$SSLOG2"; ssprecompact ss-own
+[ "$SSC" = 0 ] && [ ! -s "$SO.err" ] && case "$SOUT" in "Autopilot run in progress"*"verbatim: Сделай конвертер CSV в JSON, \"быстрый\""*"failed attempts"*"unverified"*) true ;; *) false ;; esac \
+  && [ ! -e "$SA/.anchored" ] && [ ! -e "$SA/flight.jsonl" ] \
+  && ok "PreCompact, owner: plain instructions to keep the user's words, decisions, failures, unverified claims; no marker" || bad "precompact owner" "$SSC $SOUT"
+case "$SOUT" in '{'*) bad "precompact json" "$SOUT" ;; *) ok "PreCompact: plain text, not JSON" ;; esac
+[ "${#SOUT}" -le 3100 ] && ok "PreCompact: bounded (${#SOUT} bytes)" || bad "precompact size" "${#SOUT}"
+ssprecompact ss-other; silent && ok "PreCompact: another session's run is silent" || bad "precompact other" "$SOUT"
+sscase ''; ssprecompact ss-own; silent && ok "PreCompact: no run, silent" || bad "precompact no run" "$SOUT"
+sscase 'session=ss-own'; ssprecompact ss-own
+case "$SOUT" in *"(the user's first request in this conversation)"*) ok "PreCompact: no quoted words in the log: points at the first request" ;; *) bad "precompact no words" "$SOUT" ;; esac
+grep -q 'Non-goals' "$REPO/skills/autopilot/references/templates.md" && grep -q "the user's request, quoted verbatim" "$REPO/skills/autopilot/references/templates.md" \
+  && grep -q 'A recorded decision is' "$REPO/skills/autopilot/references/templates.md" && grep -q 'dead ends' "$REPO/skills/autopilot/references/templates.md" \
+  && ok "log template: verbatim words, non-goals, settled decisions, dead ends (#41)" || bad "template v2" "missing"
+
 if [ "${standalone:-0}" = 1 ]; then echo "passed: $pass, failed: $fails"; [ "$fails" = 0 ]; fi

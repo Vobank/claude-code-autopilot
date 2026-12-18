@@ -6,6 +6,15 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions follo
 
 ### Added
 
+- Re-anchor v2 (#41): after a compaction or a resume the anchor also gives the user's own words (the log Goal's `> `
+  lines, verbatim), the non-goals, the newest five settled decisions (vetoed ones left out), dead ends from Stuck, the
+  last 3 commits, a note that the summary's claims are unverified until checked against git, the log and the gates,
+  and the transcript's path to search (at most ~3 500 bytes, was ~2 000). The same script now also runs as the
+  PreCompact hook: its plain-text output tells the compaction summary to keep the user's words verbatim, settled
+  decisions, failed attempts, which claims a command showed and which were only said, the plan item, last commit,
+  gates and transcript path. The log template gains a verbatim `> ` line under Goal, a Non-goals section, the rule that
+  a recorded decision is settled (reopened only with new evidence, as a new D-n) and dead ends under Stuck.
+
 - Keep-warm for pacing pauses (#58, opt-in: `pace_keepwarm=on` in `autopilot.conf`; off by default, so nothing changes
   unless set). The prompt cache expires after an hour without a call, so a pacing pause longer than that ends in a cold
   restart that writes the whole context to the cache again. With keep-warm, such a pause is bridged by one-shot
