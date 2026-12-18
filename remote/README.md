@@ -27,6 +27,8 @@ Use the Android app (APK from [Releases](https://github.com/Vobank/claude-code-a
 
 - **Watch** the current step, readiness, deadline, limits, what waits for you, the log and the live session (`/api/session`).
 - **Steer:** send Claude an instruction, pause, resume or stop the run.
+- **Withdraw** a message while it is still queued (`POST /api/withdraw`); once the run has taken it, the app says it is too late.
+- **Quiet notifications** (off by default, a toggle under Settings): the app notifies only when a project turns blocked or finished, or starts waiting for a usage limit, never for what was already so when it loaded. These are local notifications from the app while it (or its tab or PWA) is running and polling, not server push: a closed app sends nothing.
 - **Decide:** approve, veto or ask about the choices autopilot made on its own.
 - **Wake the PC** when it is off, with the optional [vobank-wake](https://github.com/Vobank/vobank-wake).
 - Interface in **13 languages**, light and dark theme. No cloud, no account: a small server on your computer.

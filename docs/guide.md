@@ -416,6 +416,8 @@ daily_budget=0
 five_hour_action=off
 # pacing: on = spread the usage over the 5-hour window and the week (economy when ahead, a pause when far ahead); off = none
 pace=on
+# keep-warm: on = a pacing pause of over an hour is bridged by short wake-ups 55 minutes apart, so the prompt cache (1 h) stays warm; off = one wake-up at the resume time
+pace_keepwarm=off
 # start record: on = a plugin run is held only when a prompt of yours in that session named autopilot (a flag the model writes on its own is not held); off = as before
 start_record=on
 # spend cap for sessions that pay per token (API key, cloud provider): the run's spend in dollars at which autopilot switches off; 0 = off

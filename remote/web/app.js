@@ -35,7 +35,7 @@ const I18N = {
     sent: 'Sent. Claude gets it at the next step.', stopSent: 'Stop requested. Autopilot finishes the current step.',
     stopQueued: 'stop requested', stopWait: 'Stop requested {n} ago: it takes effect when the Claude session next stops. If that session is idle, it applies when the session runs again.',
     pacedBadge: 'pacing until {t}', pacedHint: 'Pacing pause until {t} (usage is far ahead of the window). A message sent from here is answered at the wake-up, which can be hours away; autopilot stays on.',
-    pause: 'Pause', resume: 'Resume', pausedBadge: 'paused', stWorking: 'working', stWaiting: 'waiting', stBlocked: 'blocked', stFinished: 'finished', stFinishedBar: 'finished · {v}/{n} verified', pausedHint: 'Paused. Resume here or type any message at the computer.', pauseSent: 'Pause requested. Autopilot finishes the current step and waits.', resumeSent: 'Pause lifted. If Claude is idle, type any message at the computer.',
+    pause: 'Pause', resume: 'Resume', pausedBadge: 'paused', stWorking: 'working', stWaiting: 'waiting', stBlocked: 'blocked', stFinished: 'finished', stFinishedBar: 'finished · {v}/{n} verified', pausedHint: 'Paused. Resume here or type any message at the computer.', pauseSent: 'Pause requested. Autopilot finishes the current step and waits.', resumeSent: 'Pause lifted. If Claude is idle, type any message at the computer.', withdraw: 'Withdraw', withdrawn: 'Message withdrawn.', err_delivered: 'Too late: Claude already has this message.', settings: 'Settings', notifyLabel: 'Notify me when a project is blocked, finished or waits for a usage limit (only while this app is open)', notifyDenied: 'Notifications are blocked in this browser. Allow them in the site settings.', notifyUnsupported: 'This browser cannot show notifications.', notifyBlocked: '{p}: blocked, needs you', notifyFinished: '{p}: finished', notifyLimit: '{p}: waiting for the usage limit to reset',
     pending: '{n} message(s) waiting for the next step', waiting: 'Waiting for you ({n})',
     connected: 'connected', offline: 'no connection', unauthorized: 'pairing expired',
     updated: 'updated {t}', repairHint: 'This computer no longer accepts the app: scan its pairing code again.',
@@ -91,7 +91,7 @@ const I18N = {
     sent: 'Отправлено. Claude получит на следующем шаге.', stopSent: 'Остановка запрошена. Автопилот доделает текущий шаг.',
     stopQueued: 'остановка запрошена', stopWait: 'Остановка запрошена {n} назад: сработает, когда сессия Claude в следующий раз остановится. Если сессия простаивает — когда она снова заработает.',
     pacedBadge: 'пауза до {t}', pacedHint: 'Пауза по темпу до {t} (расход лимита сильно опережает окно). Сообщение отсюда получит ответ после пробуждения, до нескольких часов; автопилот остаётся включён.',
-    pause: 'Пауза', resume: 'Продолжить', pausedBadge: 'на паузе', stWorking: 'работает', stWaiting: 'ждёт', stBlocked: 'заблокирован', stFinished: 'завершён', stFinishedBar: 'завершён · проверено {v}/{n}', pausedHint: 'На паузе. Продолжить можно здесь или любым сообщением на компьютере.', pauseSent: 'Пауза запрошена. Автопилот доделает текущий шаг и будет ждать.', resumeSent: 'Пауза снята. Если Claude простаивает, напишите любое сообщение на компьютере.',
+    pause: 'Пауза', resume: 'Продолжить', pausedBadge: 'на паузе', stWorking: 'работает', stWaiting: 'ждёт', stBlocked: 'заблокирован', stFinished: 'завершён', stFinishedBar: 'завершён · проверено {v}/{n}', pausedHint: 'На паузе. Продолжить можно здесь или любым сообщением на компьютере.', pauseSent: 'Пауза запрошена. Автопилот доделает текущий шаг и будет ждать.', resumeSent: 'Пауза снята. Если Claude простаивает, напишите любое сообщение на компьютере.', withdraw: 'Отозвать', withdrawn: 'Сообщение отозвано.', err_delivered: 'Поздно: Claude уже получил это сообщение.', settings: 'Настройки', notifyLabel: 'Уведомлять, когда проект заблокирован, завершён или ждёт сброса лимита (только пока приложение открыто)', notifyDenied: 'Уведомления в этом браузере запрещены. Разрешите их в настройках сайта.', notifyUnsupported: 'Этот браузер не умеет показывать уведомления.', notifyBlocked: '{p}: заблокирован, нужна ваша помощь', notifyFinished: '{p}: завершён', notifyLimit: '{p}: ждёт сброса лимита',
     pending: 'Ждут следующего шага: {n}', waiting: 'Ждёт вас ({n})',
     connected: 'на связи', offline: 'нет связи', unauthorized: 'нужно заново подключить',
     pairReplace: 'Эта ссылка заново подключает приложение к компьютеру и заменяет текущее подключение. Соглашайтесь, только если вы сами только что отсканировали или скопировали код подключения этого компьютера.',
@@ -166,7 +166,7 @@ const I18N = {
     stopSent: '已请求停止。Autopilot 将完成当前步骤。',
     stopQueued: '已请求停止', stopWait: '{n}前已请求停止:Claude 会话下次停下时生效。如果该会话处于空闲状态,则在它再次运行时生效。',
     pacedBadge: '按节奏暂停至 {t}', pacedHint: '按节奏暂停至 {t}(用量远超窗口进度)。此处发送的消息将在唤醒后回复,可能要数小时;autopilot 保持开启。',
-    pause: '暂停', resume: '继续', pausedBadge: '已暂停', stWorking: '运行中', stWaiting: '等待中', stBlocked: '受阻', stFinished: '已完成', stFinishedBar: '已完成 · 已验证 {v}/{n}', pausedHint: '已暂停。可在此继续,或在电脑上输入任意消息。', pauseSent: '已请求暂停。Autopilot 将完成当前步骤后等待。', resumeSent: '已解除暂停。如果 Claude 处于空闲状态,请在电脑上输入任意消息。',
+    pause: '暂停', resume: '继续', pausedBadge: '已暂停', stWorking: '运行中', stWaiting: '等待中', stBlocked: '受阻', stFinished: '已完成', stFinishedBar: '已完成 · 已验证 {v}/{n}', pausedHint: '已暂停。可在此继续,或在电脑上输入任意消息。', pauseSent: '已请求暂停。Autopilot 将完成当前步骤后等待。', resumeSent: '已解除暂停。如果 Claude 处于空闲状态,请在电脑上输入任意消息。', withdraw: '撤回', withdrawn: '消息已撤回。', err_delivered: '来不及了:Claude 已收到这条消息。', settings: '设置', notifyLabel: '项目受阻、完成或在等待用量限额时通知我(仅在此应用打开时)', notifyDenied: '此浏览器已禁止通知。请在网站设置中允许。', notifyUnsupported: '此浏览器无法显示通知。', notifyBlocked: '{p}:受阻,需要你处理', notifyFinished: '{p}:已完成', notifyLimit: '{p}:等待用量限额重置',
     pending: '{n} 条消息等待下一步',
     waiting: '等待你处理({n})',
     connected: '已连接',
@@ -259,7 +259,7 @@ const I18N = {
     stopSent: 'Parada solicitada. Autopilot termina el paso actual.',
     stopQueued: 'parada solicitada', stopWait: 'Parada solicitada hace {n}: se aplica cuando la sesión de Claude se detenga la próxima vez. Si esa sesión está inactiva, se aplicará cuando vuelva a funcionar.',
     pacedBadge: 'pausa de ritmo hasta {t}', pacedHint: 'Pausa de ritmo hasta {t} (el uso va muy por delante de la ventana). Un mensaje enviado desde aquí se responde al despertar, que puede tardar horas; autopilot sigue activo.',
-    pause: 'Pausa', resume: 'Reanudar', pausedBadge: 'en pausa', stWorking: 'trabajando', stWaiting: 'esperando', stBlocked: 'bloqueado', stFinished: 'terminado', stFinishedBar: 'terminado · {v}/{n} verificados', pausedHint: 'En pausa. Reanuda aquí o escribe cualquier mensaje en el ordenador.', pauseSent: 'Pausa solicitada. Autopilot termina el paso actual y espera.', resumeSent: 'Pausa levantada. Si Claude está inactivo, escribe cualquier mensaje en el ordenador.',
+    pause: 'Pausa', resume: 'Reanudar', pausedBadge: 'en pausa', stWorking: 'trabajando', stWaiting: 'esperando', stBlocked: 'bloqueado', stFinished: 'terminado', stFinishedBar: 'terminado · {v}/{n} verificados', pausedHint: 'En pausa. Reanuda aquí o escribe cualquier mensaje en el ordenador.', pauseSent: 'Pausa solicitada. Autopilot termina el paso actual y espera.', resumeSent: 'Pausa levantada. Si Claude está inactivo, escribe cualquier mensaje en el ordenador.', withdraw: 'Retirar', withdrawn: 'Mensaje retirado.', err_delivered: 'Demasiado tarde: Claude ya tiene este mensaje.', settings: 'Ajustes', notifyLabel: 'Avisarme cuando un proyecto se bloquee, termine o espere un límite de uso (solo con la app abierta)', notifyDenied: 'Las notificaciones están bloqueadas en este navegador. Permítelas en los ajustes del sitio.', notifyUnsupported: 'Este navegador no puede mostrar notificaciones.', notifyBlocked: '{p}: bloqueado, te necesita', notifyFinished: '{p}: terminado', notifyLimit: '{p}: esperando que se restablezca el límite de uso',
     pending: '{n} mensaje(s) esperando al próximo paso',
     waiting: 'Te está esperando ({n})',
     connected: 'conectado',
@@ -352,7 +352,7 @@ const I18N = {
     stopSent: 'Parada solicitada. O autopilot termina a etapa atual.',
     stopQueued: 'parada solicitada', stopWait: 'Parada solicitada há {n}: vale quando a sessão do Claude parar da próxima vez. Se essa sessão estiver ociosa, vale quando ela voltar a rodar.',
     pacedBadge: 'pausa de ritmo até {t}', pacedHint: 'Pausa de ritmo até {t} (o uso está bem à frente da janela). Uma mensagem enviada daqui é respondida ao despertar, o que pode levar horas; o autopilot continua ativo.',
-    pause: 'Pausar', resume: 'Retomar', pausedBadge: 'em pausa', stWorking: 'trabalhando', stWaiting: 'aguardando', stBlocked: 'bloqueado', stFinished: 'concluído', stFinishedBar: 'concluído · {v}/{n} verificados', pausedHint: 'Em pausa. Retome aqui ou digite qualquer mensagem no computador.', pauseSent: 'Pausa solicitada. O autopilot termina a etapa atual e espera.', resumeSent: 'Pausa removida. Se o Claude estiver ocioso, digite qualquer mensagem no computador.',
+    pause: 'Pausar', resume: 'Retomar', pausedBadge: 'em pausa', stWorking: 'trabalhando', stWaiting: 'aguardando', stBlocked: 'bloqueado', stFinished: 'concluído', stFinishedBar: 'concluído · {v}/{n} verificados', pausedHint: 'Em pausa. Retome aqui ou digite qualquer mensagem no computador.', pauseSent: 'Pausa solicitada. O autopilot termina a etapa atual e espera.', resumeSent: 'Pausa removida. Se o Claude estiver ocioso, digite qualquer mensagem no computador.', withdraw: 'Retirar', withdrawn: 'Mensagem retirada.', err_delivered: 'Tarde demais: o Claude já recebeu esta mensagem.', settings: 'Configurações', notifyLabel: 'Avisar quando um projeto ficar bloqueado, terminar ou aguardar um limite de uso (só com o app aberto)', notifyDenied: 'As notificações estão bloqueadas neste navegador. Permita-as nas configurações do site.', notifyUnsupported: 'Este navegador não consegue mostrar notificações.', notifyBlocked: '{p}: bloqueado, precisa de você', notifyFinished: '{p}: concluído', notifyLimit: '{p}: aguardando a renovação do limite de uso',
     pending: '{n} mensagem(ns) aguardando a próxima etapa',
     waiting: 'Aguardando você ({n})',
     connected: 'conectado',
@@ -445,7 +445,7 @@ const I18N = {
     stopSent: 'Stopp angefordert. Autopilot beendet den aktuellen Schritt.',
     stopQueued: 'Stopp angefordert', stopWait: 'Stopp vor {n} angefordert: Er greift, wenn die Claude-Sitzung das nächste Mal anhält. Ist die Sitzung untätig, greift er, sobald sie wieder läuft.',
     pacedBadge: 'Tempo-Pause bis {t}', pacedHint: 'Tempo-Pause bis {t} (der Verbrauch liegt weit vor dem Fenster). Eine Nachricht von hier wird erst beim Aufwecken beantwortet, das kann Stunden dauern; Autopilot bleibt an.',
-    pause: 'Pause', resume: 'Fortsetzen', pausedBadge: 'pausiert', stWorking: 'arbeitet', stWaiting: 'wartet', stBlocked: 'blockiert', stFinished: 'fertig', stFinishedBar: 'fertig · {v}/{n} geprüft', pausedHint: 'Pausiert. Hier fortsetzen oder eine beliebige Nachricht am Computer eingeben.', pauseSent: 'Pause angefordert. Autopilot beendet den aktuellen Schritt und wartet.', resumeSent: 'Pause aufgehoben. Ist Claude untätig, gib am Computer eine beliebige Nachricht ein.',
+    pause: 'Pause', resume: 'Fortsetzen', pausedBadge: 'pausiert', stWorking: 'arbeitet', stWaiting: 'wartet', stBlocked: 'blockiert', stFinished: 'fertig', stFinishedBar: 'fertig · {v}/{n} geprüft', pausedHint: 'Pausiert. Hier fortsetzen oder eine beliebige Nachricht am Computer eingeben.', pauseSent: 'Pause angefordert. Autopilot beendet den aktuellen Schritt und wartet.', resumeSent: 'Pause aufgehoben. Ist Claude untätig, gib am Computer eine beliebige Nachricht ein.', withdraw: 'Zurückziehen', withdrawn: 'Nachricht zurückgezogen.', err_delivered: 'Zu spät: Claude hat diese Nachricht schon.', settings: 'Einstellungen', notifyLabel: 'Benachrichtigen, wenn ein Projekt blockiert, fertig ist oder auf ein Nutzungslimit wartet (nur solange die App offen ist)', notifyDenied: 'Benachrichtigungen sind in diesem Browser blockiert. Erlaube sie in den Website-Einstellungen.', notifyUnsupported: 'Dieser Browser kann keine Benachrichtigungen anzeigen.', notifyBlocked: '{p}: blockiert, braucht dich', notifyFinished: '{p}: fertig', notifyLimit: '{p}: wartet auf das Zurücksetzen des Nutzungslimits',
     pending: '{n} Nachricht(en) warten auf den nächsten Schritt',
     waiting: 'Wartet auf dich ({n})',
     connected: 'verbunden',
@@ -538,7 +538,7 @@ const I18N = {
     stopSent: 'Arrêt demandé. L’autopilot termine l’étape en cours.',
     stopQueued: 'arrêt demandé', stopWait: 'Arrêt demandé il y a {n} : il prend effet au prochain arrêt de la session Claude. Si cette session est inactive, il s’applique quand elle reprend.',
     pacedBadge: 'pause de rythme jusqu’à {t}', pacedHint: 'Pause de rythme jusqu’à {t} (la consommation devance largement la fenêtre). Un message envoyé d’ici reçoit une réponse au réveil, parfois des heures plus tard ; l’autopilot reste actif.',
-    pause: 'Pause', resume: 'Reprendre', pausedBadge: 'en pause', stWorking: 'en cours', stWaiting: 'en attente', stBlocked: 'bloqué', stFinished: 'terminé', stFinishedBar: 'terminé · {v}/{n} vérifiés', pausedHint: 'En pause. Reprenez ici ou tapez n’importe quel message sur l’ordinateur.', pauseSent: 'Pause demandée. L’autopilot termine l’étape en cours et attend.', resumeSent: 'Pause levée. Si Claude est inactif, tapez n’importe quel message sur l’ordinateur.',
+    pause: 'Pause', resume: 'Reprendre', pausedBadge: 'en pause', stWorking: 'en cours', stWaiting: 'en attente', stBlocked: 'bloqué', stFinished: 'terminé', stFinishedBar: 'terminé · {v}/{n} vérifiés', pausedHint: 'En pause. Reprenez ici ou tapez n’importe quel message sur l’ordinateur.', pauseSent: 'Pause demandée. L’autopilot termine l’étape en cours et attend.', resumeSent: 'Pause levée. Si Claude est inactif, tapez n’importe quel message sur l’ordinateur.', withdraw: 'Retirer', withdrawn: 'Message retiré.', err_delivered: 'Trop tard : Claude a déjà ce message.', settings: 'Réglages', notifyLabel: 'Me prévenir quand un projet est bloqué, terminé ou attend une limite d’usage (seulement app ouverte)', notifyDenied: 'Les notifications sont bloquées dans ce navigateur. Autorisez-les dans les réglages du site.', notifyUnsupported: 'Ce navigateur ne peut pas afficher de notifications.', notifyBlocked: '{p} : bloqué, a besoin de vous', notifyFinished: '{p} : terminé', notifyLimit: '{p} : attend la réinitialisation de la limite d’usage',
     pending: '{n} message(s) en attente de la prochaine étape',
     waiting: 'Vous attend ({n})',
     connected: 'connecté',
@@ -631,7 +631,7 @@ const I18N = {
     stopSent: 'Arresto richiesto. Autopilot termina il passo in corso.',
     stopQueued: 'arresto richiesto', stopWait: 'Arresto richiesto {n} fa: avrà effetto alla prossima pausa della sessione di Claude. Se la sessione è inattiva, avrà effetto non appena riparte.',
     pacedBadge: 'pausa di ritmo fino alle {t}', pacedHint: 'Pausa di ritmo fino alle {t} (il consumo è molto in anticipo sulla finestra). Un messaggio inviato da qui riceve risposta al risveglio, anche dopo ore; autopilot resta attivo.',
-    pause: 'Pausa', resume: 'Riprendi', pausedBadge: 'in pausa', stWorking: 'al lavoro', stWaiting: 'in attesa', stBlocked: 'bloccato', stFinished: 'finito', stFinishedBar: 'finito · {v}/{n} verificati', pausedHint: 'In pausa. Riprendi da qui oppure scrivi un messaggio qualsiasi sul computer.', pauseSent: 'Pausa richiesta. Autopilot termina il passo in corso e attende.', resumeSent: 'Pausa tolta. Se Claude è inattivo, scrivi un messaggio qualsiasi sul computer.',
+    pause: 'Pausa', resume: 'Riprendi', pausedBadge: 'in pausa', stWorking: 'al lavoro', stWaiting: 'in attesa', stBlocked: 'bloccato', stFinished: 'finito', stFinishedBar: 'finito · {v}/{n} verificati', pausedHint: 'In pausa. Riprendi da qui oppure scrivi un messaggio qualsiasi sul computer.', pauseSent: 'Pausa richiesta. Autopilot termina il passo in corso e attende.', resumeSent: 'Pausa tolta. Se Claude è inattivo, scrivi un messaggio qualsiasi sul computer.', withdraw: 'Ritira', withdrawn: 'Messaggio ritirato.', err_delivered: 'Troppo tardi: Claude ha già questo messaggio.', settings: 'Impostazioni', notifyLabel: 'Avvisami quando un progetto è bloccato, finito o attende un limite d’uso (solo con l’app aperta)', notifyDenied: 'Le notifiche sono bloccate in questo browser. Consentile nelle impostazioni del sito.', notifyUnsupported: 'Questo browser non può mostrare notifiche.', notifyBlocked: '{p}: bloccato, serve il tuo intervento', notifyFinished: '{p}: finito', notifyLimit: '{p}: in attesa del ripristino del limite d’uso',
     pending: '{n} messaggio/i in attesa del prossimo passo',
     waiting: 'In attesa di te ({n})',
     connected: 'connesso',
@@ -724,7 +724,7 @@ const I18N = {
     stopSent: '停止をリクエストしました。Autopilot は現在のステップを終えます。',
     stopQueued: '停止をリクエスト済み', stopWait: '{n}前に停止をリクエストしました。Claude セッションが次に止まったときに有効になります。セッションが待機中の場合は、次に動き出したときに適用されます。',
     pacedBadge: '{t} までペース調整', pacedHint: '{t} までペース調整のため一時停止中(使用量がウィンドウより大幅に先行)。ここから送ったメッセージは再開時に応答され、数時間かかることがあります。Autopilot はオンのままです。',
-    pause: '一時停止', resume: '再開', pausedBadge: '一時停止中', stWorking: '作業中', stWaiting: '待機中', stBlocked: '停止中(要対応)', stFinished: '完了', stFinishedBar: '完了 · 検証済み {v}/{n}', pausedHint: '一時停止中です。ここで再開するか、パソコンで何かメッセージを入力してください。', pauseSent: '一時停止をリクエストしました。Autopilot は現在のステップを終えて待機します。', resumeSent: '一時停止を解除しました。Claude が待機中の場合は、パソコンで何かメッセージを入力してください。',
+    pause: '一時停止', resume: '再開', pausedBadge: '一時停止中', stWorking: '作業中', stWaiting: '待機中', stBlocked: '停止中(要対応)', stFinished: '完了', stFinishedBar: '完了 · 検証済み {v}/{n}', pausedHint: '一時停止中です。ここで再開するか、パソコンで何かメッセージを入力してください。', pauseSent: '一時停止をリクエストしました。Autopilot は現在のステップを終えて待機します。', resumeSent: '一時停止を解除しました。Claude が待機中の場合は、パソコンで何かメッセージを入力してください。', withdraw: '取り消し', withdrawn: 'メッセージを取り消しました。', err_delivered: '間に合いませんでした。Claude はすでにこのメッセージを受け取っています。', settings: '設定', notifyLabel: 'プロジェクトが停止中(要対応)・完了・利用上限待ちになったら通知(アプリを開いている間のみ)', notifyDenied: 'このブラウザでは通知がブロックされています。サイトの設定で許可してください。', notifyUnsupported: 'このブラウザは通知を表示できません。', notifyBlocked: '{p}: 停止中(要対応)', notifyFinished: '{p}: 完了', notifyLimit: '{p}: 利用上限のリセット待ち',
     pending: '次のステップ待ちのメッセージ: {n} 件',
     waiting: 'あなたの対応待ち({n})',
     connected: '接続中',
@@ -817,7 +817,7 @@ const I18N = {
     stopSent: '중지를 요청했습니다. Autopilot이 현재 단계를 마칩니다.',
     stopQueued: '중지 요청됨', stopWait: '{n} 전에 중지를 요청했습니다. Claude 세션이 다음에 멈출 때 적용됩니다. 세션이 유휴 상태라면 다시 실행될 때 적용됩니다.',
     pacedBadge: '{t}까지 속도 조절', pacedHint: '{t}까지 속도 조절을 위해 일시정지(사용량이 창보다 크게 앞섬). 여기서 보낸 메시지는 재개 시 응답되며 몇 시간 걸릴 수 있습니다. Autopilot은 켜진 상태입니다.',
-    pause: '일시정지', resume: '재개', pausedBadge: '일시정지됨', stWorking: '작업 중', stWaiting: '대기 중', stBlocked: '막힘', stFinished: '완료', stFinishedBar: '완료 · 검증 {v}/{n}', pausedHint: '일시정지됨. 여기서 재개하거나 컴퓨터에서 아무 메시지나 입력하세요.', pauseSent: '일시정지를 요청했습니다. Autopilot이 현재 단계를 마치고 대기합니다.', resumeSent: '일시정지를 해제했습니다. Claude가 유휴 상태라면 컴퓨터에서 아무 메시지나 입력하세요.',
+    pause: '일시정지', resume: '재개', pausedBadge: '일시정지됨', stWorking: '작업 중', stWaiting: '대기 중', stBlocked: '막힘', stFinished: '완료', stFinishedBar: '완료 · 검증 {v}/{n}', pausedHint: '일시정지됨. 여기서 재개하거나 컴퓨터에서 아무 메시지나 입력하세요.', pauseSent: '일시정지를 요청했습니다. Autopilot이 현재 단계를 마치고 대기합니다.', resumeSent: '일시정지를 해제했습니다. Claude가 유휴 상태라면 컴퓨터에서 아무 메시지나 입력하세요.', withdraw: '철회', withdrawn: '메시지를 철회했습니다.', err_delivered: '늦었습니다. Claude가 이미 이 메시지를 받았습니다.', settings: '설정', notifyLabel: '프로젝트가 막히거나 완료되거나 사용 한도를 기다릴 때 알림(앱이 열려 있는 동안만)', notifyDenied: '이 브라우저에서 알림이 차단되어 있습니다. 사이트 설정에서 허용하세요.', notifyUnsupported: '이 브라우저는 알림을 표시할 수 없습니다.', notifyBlocked: '{p}: 막힘, 확인 필요', notifyFinished: '{p}: 완료', notifyLimit: '{p}: 사용 한도 초기화 대기 중',
     pending: '다음 단계를 기다리는 메시지 {n}개',
     waiting: '응답 대기 중 ({n})',
     connected: '연결됨',
@@ -910,7 +910,7 @@ const I18N = {
     stopSent: 'Durdurma istendi. Autopilot mevcut adımı bitirecek.',
     stopQueued: 'durdurma istendi', stopWait: 'Durdurma {n} önce istendi: Claude oturumu bir sonraki durduğunda uygulanır. Oturum boştaysa yeniden çalıştığında uygulanır.',
     pacedBadge: '{t} saatine kadar hız ayarı', pacedHint: '{t} saatine kadar hız ayarı duraklaması (kullanım pencerenin çok önünde). Buradan gönderilen mesaj uyanınca yanıtlanır, saatler sürebilir; Autopilot açık kalır.',
-    pause: 'Duraklat', resume: 'Sürdür', pausedBadge: 'duraklatıldı', stWorking: 'çalışıyor', stWaiting: 'bekliyor', stBlocked: 'engellendi', stFinished: 'bitti', stFinishedBar: 'bitti · {v}/{n} doğrulandı', pausedHint: 'Duraklatıldı. Buradan sürdürün veya bilgisayarda herhangi bir mesaj yazın.', pauseSent: 'Duraklatma istendi. Autopilot mevcut adımı bitirip bekleyecek.', resumeSent: 'Duraklatma kaldırıldı. Claude boştaysa bilgisayarda herhangi bir mesaj yazın.',
+    pause: 'Duraklat', resume: 'Sürdür', pausedBadge: 'duraklatıldı', stWorking: 'çalışıyor', stWaiting: 'bekliyor', stBlocked: 'engellendi', stFinished: 'bitti', stFinishedBar: 'bitti · {v}/{n} doğrulandı', pausedHint: 'Duraklatıldı. Buradan sürdürün veya bilgisayarda herhangi bir mesaj yazın.', pauseSent: 'Duraklatma istendi. Autopilot mevcut adımı bitirip bekleyecek.', resumeSent: 'Duraklatma kaldırıldı. Claude boştaysa bilgisayarda herhangi bir mesaj yazın.', withdraw: 'Geri çek', withdrawn: 'Mesaj geri çekildi.', err_delivered: 'Çok geç: Claude bu mesajı zaten aldı.', settings: 'Ayarlar', notifyLabel: 'Bir proje engellendiğinde, bittiğinde veya kullanım sınırını beklediğinde bildir (yalnızca uygulama açıkken)', notifyDenied: 'Bildirimler bu tarayıcıda engellenmiş. Site ayarlarından izin verin.', notifyUnsupported: 'Bu tarayıcı bildirim gösteremiyor.', notifyBlocked: '{p}: engellendi, size ihtiyacı var', notifyFinished: '{p}: bitti', notifyLimit: '{p}: kullanım sınırının sıfırlanmasını bekliyor',
     pending: 'Sonraki adımı bekleyen {n} mesaj',
     waiting: 'Seni bekliyor ({n})',
     connected: 'bağlı',
@@ -1003,7 +1003,7 @@ const I18N = {
     stopSent: 'Zażądano zatrzymania. Autopilot dokończy bieżący krok.',
     stopQueued: 'zażądano zatrzymania', stopWait: 'Zatrzymanie zażądane {n} temu: zadziała, gdy sesja Claude następnym razem się zatrzyma. Jeśli sesja jest bezczynna — gdy znów zacznie działać.',
     pacedBadge: 'pauza tempa do {t}', pacedHint: 'Pauza tempa do {t} (zużycie mocno wyprzedza okno). Wiadomość stąd dostanie odpowiedź po wznowieniu, nawet po kilku godzinach; autopilot pozostaje włączony.',
-    pause: 'Pauza', resume: 'Wznów', pausedBadge: 'wstrzymano', stWorking: 'pracuje', stWaiting: 'czeka', stBlocked: 'zablokowany', stFinished: 'zakończony', stFinishedBar: 'zakończony · zweryfikowano {v}/{n}', pausedHint: 'Wstrzymano. Wznów tutaj lub wpisz dowolną wiadomość na komputerze.', pauseSent: 'Zażądano pauzy. Autopilot dokończy bieżący krok i będzie czekać.', resumeSent: 'Pauza zdjęta. Jeśli Claude jest bezczynny, wpisz dowolną wiadomość na komputerze.',
+    pause: 'Pauza', resume: 'Wznów', pausedBadge: 'wstrzymano', stWorking: 'pracuje', stWaiting: 'czeka', stBlocked: 'zablokowany', stFinished: 'zakończony', stFinishedBar: 'zakończony · zweryfikowano {v}/{n}', pausedHint: 'Wstrzymano. Wznów tutaj lub wpisz dowolną wiadomość na komputerze.', pauseSent: 'Zażądano pauzy. Autopilot dokończy bieżący krok i będzie czekać.', resumeSent: 'Pauza zdjęta. Jeśli Claude jest bezczynny, wpisz dowolną wiadomość na komputerze.', withdraw: 'Wycofaj', withdrawn: 'Wiadomość wycofana.', err_delivered: 'Za późno: Claude już ma tę wiadomość.', settings: 'Ustawienia', notifyLabel: 'Powiadamiaj, gdy projekt jest zablokowany, zakończony lub czeka na limit użycia (tylko gdy aplikacja jest otwarta)', notifyDenied: 'Powiadomienia są zablokowane w tej przeglądarce. Zezwól na nie w ustawieniach witryny.', notifyUnsupported: 'Ta przeglądarka nie potrafi pokazywać powiadomień.', notifyBlocked: '{p}: zablokowany, potrzebuje Ciebie', notifyFinished: '{p}: zakończony', notifyLimit: '{p}: czeka na reset limitu użycia',
     pending: 'Wiadomości czekające na następny krok: {n}',
     waiting: 'Czeka na ciebie ({n})',
     connected: 'połączono',
@@ -1096,7 +1096,7 @@ const I18N = {
     stopSent: 'Запит на зупинку надіслано. Автопілот завершить поточний крок.',
     stopQueued: 'запит на зупинку', stopWait: 'Запит на зупинку надіслано {n} тому: спрацює, коли сесія Claude наступного разу зупиниться. Якщо сесія простоює — коли вона знову запрацює.',
     pacedBadge: 'пауза до {t}', pacedHint: 'Пауза за темпом до {t} (витрата ліміту сильно випереджає вікно). Повідомлення звідси отримає відповідь після пробудження, до кількох годин; автопілот лишається увімкненим.',
-    pause: 'Пауза', resume: 'Продовжити', pausedBadge: 'на паузі', stWorking: 'працює', stWaiting: 'чекає', stBlocked: 'заблоковано', stFinished: 'завершено', stFinishedBar: 'завершено · перевірено {v}/{n}', pausedHint: 'На паузі. Продовжити можна тут або будь-яким повідомленням на комп’ютері.', pauseSent: 'Паузу запитано. Автопілот завершить поточний крок і чекатиме.', resumeSent: 'Паузу знято. Якщо Claude простоює, напишіть будь-яке повідомлення на комп’ютері.',
+    pause: 'Пауза', resume: 'Продовжити', pausedBadge: 'на паузі', stWorking: 'працює', stWaiting: 'чекає', stBlocked: 'заблоковано', stFinished: 'завершено', stFinishedBar: 'завершено · перевірено {v}/{n}', pausedHint: 'На паузі. Продовжити можна тут або будь-яким повідомленням на комп’ютері.', pauseSent: 'Паузу запитано. Автопілот завершить поточний крок і чекатиме.', resumeSent: 'Паузу знято. Якщо Claude простоює, напишіть будь-яке повідомлення на комп’ютері.', withdraw: 'Відкликати', withdrawn: 'Повідомлення відкликано.', err_delivered: 'Запізно: Claude вже отримав це повідомлення.', settings: 'Налаштування', notifyLabel: 'Сповіщати, коли проєкт заблоковано, завершено або він чекає на ліміт (лише поки застосунок відкритий)', notifyDenied: 'Сповіщення в цьому браузері заборонено. Дозвольте їх у налаштуваннях сайту.', notifyUnsupported: 'Цей браузер не вміє показувати сповіщення.', notifyBlocked: '{p}: заблоковано, потрібна ваша допомога', notifyFinished: '{p}: завершено', notifyLimit: '{p}: чекає на скидання ліміту',
     pending: 'Чекають наступного кроку: {n}',
     waiting: 'Чекає на тебе ({n})',
     connected: 'на зв’язку',
@@ -1641,13 +1641,98 @@ function updateCard(card, p, now) {
     hint.textContent = '';
     hint.className = 'muted small hint';
   }
+  updateQueued(card, p);
   form.hidden = !p.on;                       // instructions reach Claude only through a running autopilot
   $('.offhint', card).hidden = p.on;
   $('.stopBtn', card).hidden = !p.on || p.stop_requested;
 }
 
+// Queued messages, each with a button to take it back while the Stop hook has not delivered it.
+function updateQueued(card, p) {
+  const list = $('.qlist', card);
+  const items = p.inbox || [];   // older servers send none: no buttons
+  const key = JSON.stringify(items);
+  if (list.dataset.items !== key) {
+    list.dataset.items = key;
+    list.replaceChildren(...items.map(m => {
+      const li = document.createElement('li');
+      const text = document.createElement('span');
+      text.className = 'qtext muted small';
+      text.textContent = m.text;
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = 'ghost';
+      btn.textContent = t('withdraw');
+      btn.addEventListener('click', () => withdraw(card, p.id, m.id, btn));
+      li.append(text, btn);
+      return li;
+    }));
+  }
+  list.hidden = !items.length;
+}
+
+async function withdraw(card, id, msg, btn) {
+  btn.disabled = true;
+  try {
+    await api('/api/withdraw', { id, msg });
+    card._awaiting = false;   // taken back, not delivered: the next status must not say "Delivered"
+    toast(t('withdrawn'));
+  } catch (err) {
+    handleError(err, true);   // 409 "delivered": the hook was faster
+  }
+  refresh();
+}
+
+// ---------------------------------------------------------------- notifications
+// Local, not push: they come from this page while the app (or its tab/PWA) keeps running and polling.
+// Only a project's change INTO blocked or finished, or into a usage-limit hold, speaks; nothing for what was
+// already there on the first status, at most one per project per change.
+const NOTIFY_KEY = 'autopilot-remote-notify';
+const notified = new Map();   // project id -> { state, limit } of the previous status
+function notifyOn() {
+  try { return localStorage.getItem(NOTIFY_KEY) === '1' && 'Notification' in window && Notification.permission === 'granted'; } catch { return false; }
+}
+function limitHold(p) {
+  return !!(p.on && (p.paused_state === 'paused-pace' || (p.watch && p.watch.wait === 'paused')));
+}
+function notifyChanges(projectsList) {
+  const first = !notifyChanges.seeded;   // the first status only records what is already there
+  notifyChanges.seeded = true;
+  for (const p of projectsList) {
+    const prev = notified.get(p.id);
+    const now = { state: p.state || '', limit: limitHold(p) };
+    notified.set(p.id, now);
+    if (first || !prev || !notifyOn()) continue;   // the first poll (and a project new to it) only records
+    let kind = '';
+    if (now.state !== prev.state && (now.state === 'blocked' || now.state === 'finished')) kind = now.state;
+    else if (now.limit && !prev.limit) kind = 'limit';
+    if (kind) showNotice(p, kind);
+  }
+}
+async function showNotice(p, kind) {
+  const body = t(kind === 'blocked' ? 'notifyBlocked' : (kind === 'finished' ? 'notifyFinished' : 'notifyLimit'), { p: p.name });
+  const opts = { body, tag: 'autopilot-' + p.id + '-' + kind, icon: 'icon-192.png' };   // one per project and kind
+  try {
+    const reg = 'serviceWorker' in navigator ? await navigator.serviceWorker.getRegistration() : null;
+    if (reg && reg.showNotification) { await reg.showNotification('Autopilot', opts); return; }
+    new Notification('Autopilot', opts);
+  } catch { /* a notification is a courtesy: never break the poll */ }
+}
+const notifyBox = $('#notifyToggle');
+try { notifyBox.checked = notifyOn(); } catch { /* no storage */ }
+notifyBox.addEventListener('change', async () => {
+  if (!notifyBox.checked) { try { localStorage.removeItem(NOTIFY_KEY); } catch { /* ignore */ } return; }
+  if (!('Notification' in window)) { notifyBox.checked = false; toast(t('notifyUnsupported')); return; }
+  // Asked only now, because the user turned it on.
+  const perm = Notification.permission === 'default' ? await Notification.requestPermission() : Notification.permission;
+  if (perm !== 'granted') { notifyBox.checked = false; toast(t('notifyDenied')); return; }
+  try { localStorage.setItem(NOTIFY_KEY, '1'); } catch { /* private mode: lasts until the page closes */ }
+  startPolling(0);
+});
+
 function render(state) {
   lastState = state;
+  notifyChanges(state.projects || []);
   $('#pairView').hidden = true;
   renderLimits(state.limits || {}, state.now);
   const list = $('#projects');
@@ -1766,12 +1851,12 @@ async function refresh() {
 function schedule() {
   clearTimeout(timer);
   nextTryAt = Date.now() + backoff;
-  if (!document.hidden) timer = setTimeout(refresh, backoff);
+  if (!document.hidden || notifyOn()) timer = setTimeout(refresh, backoff);   // notifications need the poll to go on
 }
 function stopPolling() { clearTimeout(timer); timer = null; hideBanner(); }
 function startPolling(delay) { clearTimeout(timer); nextTryAt = Date.now() + delay; timer = setTimeout(refresh, delay); }
 
-document.addEventListener('visibilitychange', () => { if (document.hidden) stopPolling(); else startPolling(0); });
+document.addEventListener('visibilitychange', () => { if (document.hidden && !notifyOn()) stopPolling(); else startPolling(0); });
 window.addEventListener('online', () => startPolling(0));
 
 // ---------------------------------------------------------------- start

@@ -4948,6 +4948,8 @@ n_keep=$n; . "$REPO/tests/lessons.sh"; n=$n_keep   # lessons.sh reuses the varia
 . "$REPO/tests/watchdog.sh"
 # shellcheck source=tests/loop.sh
 . "$REPO/tests/loop.sh"
+# shellcheck source=tests/latency.sh
+. "$REPO/tests/latency.sh"
 # shellcheck source=tests/start.sh
 part start && . "$REPO/tests/start.sh"   # (n keeps counting: its case folders must not be reused by later cases)
 # shellcheck source=tests/log-trim.sh
@@ -5667,6 +5669,19 @@ expect "pacing: a fresh turn while told=0 (the announcement may be lost): repeat
 case "$OUT" in *"PACING: the 5-hour window is far ahead of pace, so autopilot PAUSES until 13:04; autopilot stays ON."*"wake-up at 13:05"*) ok "pacing: ... the repeat names the resume and wake-up times" ;; *) bad "pacing repeat text" "$OUT" ;; esac
 pfile "pacing: ... told=1 after the repeat" "$A/.pace" "$((N + 3862)) five $PF $PW 1"
 prun "$((N + 120))"; expect "pacing: ... then silent" release
+# keep-warm (#58, opt-in): a pause of over an hour is bridged by wake-ups 55 minutes apart, the last at resume + 1 min
+pace_fresh 'pace_keepwarm=on\n'; pusage 30 $PF 5 $PW; prun "$N"
+case "$OUT" in *"PAUSES until 13:04"*"prompt 'autopilot keep-warm: the pacing pause continues'"*) ok "keep-warm: the pause schedules a keep-warm wake-up first" ;; *) bad "keep-warm pause text" "$OUT" ;; esac
+pfile "keep-warm: .pace records the wake-up (N + 3300)" "$A/.pace" "$((N + 3862)) five $PF $PW 0 $((N + 3300))"
+prun "$((N + 60))" true; expect "keep-warm: the turn the pause started ends silently" release
+pfile "keep-warm: ... told=1 keeps the wake-up" "$A/.pace" "$((N + 3862)) five $PF $PW 1 $((N + 3300))"
+prun "$((N + 1800))"; expect "keep-warm: a stop before the wake-up is silent" release
+prun "$((N + 3300))"; expect "keep-warm: at the wake-up, one short block" continue "Keep-warm wake-up: autopilot is still PAUSED for pacing until 13:04"
+case "$OUT" in *"wake-up at 13:05 (the CronCreate tool, non-recurring, prompt 'continue autopilot: back on pace')"*"Do nothing else"*) ok "keep-warm: ... under an hour left: the final wake-up at resume + 1 min" ;; *) bad "keep-warm final text" "$OUT" ;; esac
+pfile "keep-warm: ... recorded" "$A/.pace" "$((N + 3862)) five $PF $PW 1 $((N + 3922))"
+prun "$((N + 3310))" true; expect "keep-warm: ... then silent until the resume" release
+pace_fresh; pusage 30 $PF 5 $PW; prun "$N"
+case "$OUT" in *"keep-warm"*) bad "keep-warm default" "$OUT" ;; *) pfile "keep-warm: off by default (no wake-up field, one wake-up at resume + 1 min)" "$A/.pace" "$((N + 3862)) five $PF $PW 0" ;; esac
 pace_fresh; pusage 30 $PF 5 $PW; prun "$N"; mkdir -p "$PC/autopilot-remote/inbox/pa1"; printf 'please check the docs' > "$PC/autopilot-remote/inbox/pa1/1.msg"; prun "$((N + 60))" true
 expect "pacing: a phone message while paused is handed over" continue "please check the docs"
 case "$OUT" in *"(autopilot is paused for pacing until 13:04: answer the message, then end your turn; the pause continues)"*) ok "pacing: ... with the pause's note" ;; *) bad "pacing phone" "$OUT" ;; esac

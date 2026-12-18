@@ -425,6 +425,36 @@ class Control(ServerCase):
         self.assertFalse(any(p.name.lower().startswith("inbox") for p in self.state.iterdir()))
         self.assertEqual(self.req("GET", "/api/status")[1]["projects"][0]["inbox_pending"], 2)
 
+    def test_withdraw_removes_a_queued_message_and_refuses_a_delivered_one(self):
+        self.turn_on()
+        pid = self.project.id
+        self.req("POST", "/api/message", {"id": pid, "text": "first"})
+        self.req("POST", "/api/message", {"id": pid, "text": "second"})
+        listed = self.req("GET", "/api/status")[1]["projects"][0]["inbox"]
+        self.assertEqual([m["text"] for m in listed], ["first", "second"])
+        status, data, _ = self.req("POST", "/api/withdraw", {"id": pid, "msg": listed[0]["id"]})
+        self.assertEqual(status, 200)
+        self.assertEqual([f.stem for f in self.inbox()], [listed[1]["id"]])   # only the withdrawn one is gone
+        # The hook takes a message by renaming it away: a withdraw that comes later must say so, not pretend.
+        taken = self.inbox()[0]
+        taken.rename(taken.with_suffix(".sent"))
+        status, data, _ = self.req("POST", "/api/withdraw", {"id": pid, "msg": listed[1]["id"]})
+        self.assertEqual((status, data["code"]), (409, "delivered"))
+        status, data, _ = self.req("POST", "/api/withdraw", {"id": pid, "msg": listed[0]["id"]})   # twice
+        self.assertEqual((status, data["code"]), (409, "delivered"))
+        self.assertTrue(taken.with_suffix(".sent").exists())
+
+    def test_withdraw_needs_a_signed_call_and_a_plain_message_id(self):
+        self.turn_on()
+        pid = self.project.id
+        self.req("POST", "/api/message", {"id": pid, "text": "keep me"})
+        msg = self.req("GET", "/api/status")[1]["projects"][0]["inbox"][0]["id"]
+        self.assertEqual(self.req("POST", "/api/withdraw", {"id": pid, "msg": msg}, sign=False)[0], 401)
+        self.assertEqual(self.req("POST", "/api/withdraw", {"id": pid, "msg": msg}, token="x" * 43)[0], 401)
+        for bad in ("../" + msg, "..\\" + msg, msg + ".msg", "*", "", None, 7, "/etc/passwd", msg[:-1]):
+            self.assertEqual(self.req("POST", "/api/withdraw", {"id": pid, "msg": bad})[0], 400, bad)
+        self.assertEqual(len(self.inbox()), 1)   # nothing was removed by any of them
+
     def test_message_limits_and_validation(self):
         self.turn_on()
         pid = self.project.id
