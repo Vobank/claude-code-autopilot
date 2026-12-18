@@ -12,6 +12,18 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions follo
   `report.md` gains a "Held-out probes" section (probe pass rate against the visible gates at the same commits);
   `receipt.json` keeps them; Arena `score` stores them in `score.json` and `report --long` shows them, to compare with
   the hidden-test score.
+
+- Arena counts prompt-cache use (#58): `report --long` shows each run's cache hit share (main thread) and its cold
+  restarts, the calls after a gap of an hour or more that wrote the context to the cache again, with their tokens.
+  This measures what pacing pauses and late wake-ups cost before any change to them. Audited at the same time: every
+  hook injection (Stop block, SessionStart, PostToolUse, UserPromptSubmit) is added once where it happens and puts its
+  fixed text first, so none invalidates the cached prefix.
+
+- Arena failure classes (#66): each run is classed as solved, early stop, timeout, limit stop, rule violation, not
+  engaged or error (first match wins); `report --long` shows the class per run and the plain `report` a table per
+  model and arm with the early-stop share of the unsolved runs. The behaviour-case tasks the issue lists (conflict
+  probe, unrecoverable task, chained steps) are not part of this.
+
 - Spend cap for sessions that pay per token (#87, opt-in; both default to 0 = off, so nothing changes unless set).
   `spend_limit_usd=N` in `autopilot.conf` switches a run off once it has spent N dollars in its session (the cost when it
   started, taken by the start script, else at its first stop, is subtracted); `spend_per_hour_usd=N` warns once when a
@@ -20,6 +32,12 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions follo
   `<config>/autopilot-spend/<session id>` only while a key is set; with no fresh data (a headless `claude -p` session
   runs no status line: use `--max-budget-usd` there) the cap is not enforced and the hold says so. The doctor checks the
   values and names the keys in its API-key hint. Not measured in Arena.
+
+- Phone app: one state word per project (#59). `/api/status` gains `state` (working, waiting, blocked, stopping,
+  finished, off), a one-line `headline`, `finished` and the bar counts from `bar-status`; the card's badge shows the
+  word in all 13 languages, blocked in red, and a finished run as "finished · 7/12 verified". Blocked means the run's
+  session is gone (the watchdog's dead), waiting a pause, a pacing pause or a recorded wait. The app's cache is
+  renewed (v4) so phones load it.
 
 - The tripwire now also stops publishing past the local repository while a run is on: `gh pr merge`, `gh release`
   create/upload/edit/delete, `gh repo delete`/`archive`, and package or image publishes (`npm`, `pnpm`, `yarn`,
@@ -33,6 +51,10 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions follo
   It also denies a sweeping stage, `git add -A`/`--all`/`.`/`:/` and `git commit -a`: "commit only your files" was
   prose only, and such a commit takes the user's untracked or unrelated work into the run's branch. Staging by name
   or by folder (`git add -A docs/`, `git add .` from a sub-folder), `-u`, `-p` and `-n` pass.
+
+- Task-mode activation evals (#61): `evals/activates-task-en`, `activates-task-ru` and `ignores-task-word` check that
+  task mode starts on "autopilot, task: …" / «автопилот, задание: …» and not on a request that merely says "task";
+  `evals/README.md` gains a cheap pre-release command and says why hook behaviour stays in `tests/run.sh`.
 
 - Agent guard (`scripts/autopilot-agent-guard.sh`, #45; PreToolUse on Agent/Task, SubagentStart, SubagentStop): while a
   run is on, a launch is denied when the session already has `agents_inflight` agents in flight (default 12) or when an
@@ -162,6 +184,17 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions follo
   `<config>/autopilot-pace-override/<session id>` with that window's reset (the flag guard denies commands that touch
   it; a week override lifts both windows; it ends with its window). The pause names the word, the start says once that
   pacing is on, and `/autopilot:doctor` shows the pacing level per window, a pacing pause and a lifted window.
+
+- Arena reliability and order (#62 leftovers): the statistics show pass^3 per arm (C(solved, 3) / C(n, 3)), dollars
+  per solved run and score points per dollar; `run --interleave` runs a batch round robin over its arms so drift
+  during the batch falls on every arm alike. Rerunning infra failures apart and a real A/A measurement remain.
+
+- Differential bar checks (#60): a `differential: <command>` line under a bar criterion runs the command on the code at
+  the run's start (a `git archive` of the start tag, or `autopilot-verify-bar.sh --base REF`) and on the current code,
+  and counts as verified only when both exit alike and print the same output. For refactors and migrations, where
+  "tests pass" is weaker than "behaviour unchanged"; a state fingerprint is a differential whose command prints the
+  state. The difference goes to `bar-status.out`; the template shows the form. A new option: nothing changes for bars
+  without it.
 
 ### Fixed
 

@@ -11,11 +11,21 @@
 #   --status      print "verified X/Y · claimed Z/Y" and the gap from the recorded results; runs nothing, writes nothing
 #   --changes     print what changed in the bar since the run's ledger first saw it (criteria removed, reworded or with a
 #                 changed check); nothing when nothing did; runs nothing, writes nothing
+#   --base REF    the commit a differential: line compares against (default: the run's start tag, from the run file)
 #   --lang en|ru  labels (default: Russian when the log's bar heading is Russian or autopilot.conf says lang=ru)
 # Log:    the Bar section of .claude/autopilot/log.md (heading "Bar…", "Планка…" or "Критерии…"). Each checkbox line is
 #         a criterion; the lines under it may say how it is proven:
 #           - [x] <criterion>
 #             check: <command>          runnable proof, exit 0 = met (several check: lines: all must pass)
+#           - [x] <criterion>
+#             differential: <command>   a refactor or migration keeps behaviour (#60): the command runs on the code at
+#                                       the run's start (a `git archive` of the start tag, or --base, in a temporary
+#                                       folder) and on the current code; met when both exit with the same code and
+#                                       print the same output (each side's own folder path is replaced by <dir>).
+#                                       A state fingerprint is a differential whose command prints the state
+#                                       (a dump, a sorted listing, a hash). The base side has only committed files:
+#                                       no installed dependencies, no build output, unless the command makes them.
+#                                       AUTOPILOT_DIFF_SIDE=base|new tells the command which side it runs on.
 #           - [x] <criterion>
 #             judged by: review #N      not runnable: judged by a strict review
 #           - [ ] <criterion> [parked: D-n]
@@ -125,7 +135,7 @@ confcat() {   # confcat [config folder, default $cfgdir] [autopilot.conf path, d
 }
 die() { printf 'autopilot-verify-bar: %s\n' "$1" >&2; exit 2; }
 
-mode=run; wd=""; to="${AUTOPILOT_CHECK_TIMEOUT:-300}"; lang=""; root=""
+mode=run; wd=""; base=""; to="${AUTOPILOT_CHECK_TIMEOUT:-300}"; lang=""; root=""
 while [ $# -gt 0 ]; do
   case "$1" in
     --in) [ $# -ge 2 ] || die "--in needs a directory"; wd="$2"; shift 2 ;;
@@ -135,9 +145,11 @@ while [ $# -gt 0 ]; do
     --list) mode=list; shift ;;
     --status) mode=status; shift ;;
     --changes) mode=changes; shift ;;
+    --base) [ $# -ge 2 ] || die "--base needs a commit"; base="$2"; shift 2 ;;
+    --base=*) base="${1#--base=}"; shift ;;
     --lang) [ $# -ge 2 ] || die "--lang needs en or ru"; lang="$2"; shift 2 ;;
     --lang=*) lang="${1#--lang=}"; shift ;;
-    -h|--help) sed -n '2,41p' "$0"; exit 0 ;;
+    -h|--help) sed -n '2,50p' "$0"; exit 0 ;;
     --) shift; [ $# -gt 0 ] && { root="$1"; shift; } ;;
     -*) die "unknown option $1" ;;
     *) [ -z "$root" ] || die "one project dir only"; root="$1"; shift ;;
@@ -211,6 +223,7 @@ parsed="$(head -c 1048576 "$log" | LC_ALL=C awk '
     next
   }
   n && /^[ \t]*([-*+][ \t]+)?[Cc]heck[ \t]*:/ { c = $0; sub(/^[ \t]*([-*+][ \t]+)?[Cc]heck[ \t]*:/, "", c); c = unq(c); if (c != "") { k++; ki[k] = n; kc[k] = c }; next }
+  n && /^[ \t]*([-*+][ \t]+)?[Dd]ifferential[ \t]*:/ { c = $0; sub(/^[ \t]*([-*+][ \t]+)?[Dd]ifferential[ \t]*:/, "", c); c = unq(c); if (c != "") { k++; ki[k] = n; kc[k] = "differential: " c }; next }
   n && /^[ \t]*([-*+][ \t]+)?[Jj]udged [Bb]y[ \t]*:/ { c = $0; sub(/^[ \t]*([-*+][ \t]+)?[Jj]udged [Bb]y[ \t]*:/, "", c); if (jd[n] == "") jd[n] = trim(c); next }
   END {
     for (i = 1; i <= n && i <= 200; i++) print "C\t" cl[i] "\t" tx[i] "\t" (pk[i] == "" ? "-" : pk[i]) "\t" jd[i]
@@ -247,6 +260,7 @@ if [ "$lang" = ru ]; then
   L_origin="Происхождение: строки check: взяты из лога; он изменён"
   L_cmark="планка изменена"; L_crm="удалено"; L_cchg="проверка изменена"; L_crw="переформулировано"; L_cchk="проверка"; L_cnone="без проверки"
   L_park="Отложено решением (не выполнено, не провалено; доказательство в решении):"
+  L_dif="вывод отличается от кода на старте (%s)"; L_nobase="нет базы для сравнения: нет тега старта прогона, укажите --base"
 else
   L_head="Verified %s/%s · claimed %s/%s"; L_judged="judged by review %s"; L_asof="checks run %s"; L_never="no checks run yet"
   L_gap="Gap — claimed [x] but not verified by a check (%s):"; L_nogap="No gap: everything claimed is verified by a check or a review."
@@ -259,6 +273,7 @@ else
   L_origin="Origin: the check: lines come from the log, last modified"
   L_cmark="bar changed"; L_crm="removed"; L_cchg="check changed"; L_crw="reworded"; L_cchk="check"; L_cnone="no check"
   L_park="Parked by a decision (not met, not failing; the evidence is in the decision):"
+  L_dif="output differs from the code at the start (%s)"; L_nobase="no base to compare with: no run start tag, give --base"
 fi
 fmt() { date -d "@$1" "+$2" 2>/dev/null || date -r "$1" "+$2" 2>/dev/null; }
 clean() { R="${1//$tab/ }"; R="${R//$cr/}"; R="${R//$nl/ }"; }
@@ -352,14 +367,14 @@ run1() {
   local rc pid wpid mark="$2.timedout"
   if [ -n "$tobin" ]; then
     # GNU timeout runs the check in a process group of its own and signals the whole group (-k: KILL 5 s later).
-    ( ( cd "$wd" && AUTOPILOT_VERIFY=1 "$tobin" -k 5 "$to" "$shbin" -c "$1" ) < /dev/null 2>&1 | head -c "$cap" > "$2"
+    ( ( cd "${rdir:-$wd}" && AUTOPILOT_VERIFY=1 AUTOPILOT_DIFF_SIDE="$rside" "$tobin" -k 5 "$to" "$shbin" -c "$1" ) < /dev/null 2>&1 | head -c "$cap" > "$2"
       exit "${PIPESTATUS[0]}" )
     rc=$?; [ "$rc" = 137 ] && [ $(( $(date +%s) - t0 )) -ge "$to" ] && rc=124
     return "$rc"
   fi
   rm -f "$mark"
   set -m 2>/dev/null   # its own process group, so the watchdog stops the check's children too
-  ( ( cd "$wd" && AUTOPILOT_VERIFY=1 exec "$shbin" -c "$1" ) < /dev/null 2>&1 | head -c "$cap" > "$2"
+  ( ( cd "${rdir:-$wd}" && AUTOPILOT_VERIFY=1 AUTOPILOT_DIFF_SIDE="$rside" exec "$shbin" -c "$1" ) < /dev/null 2>&1 | head -c "$cap" > "$2"
     exit "${PIPESTATUS[0]}" ) &
   pid=$!
   set +m 2>/dev/null
@@ -373,6 +388,43 @@ run1() {
   return "$rc"
 }
 
+# the run's start tag (the run file): the ledger's key and the differential: lines' default base
+rtag=""
+if [ -f "$d/run" ] && [ ! -L "$d/run" ]; then
+  k=0
+  while [ "$k" -lt 40 ] && { IFS= read -r -n 256 ln || [ -n "$ln" ]; }; do
+    k=$((k + 1)); ln="${ln%"$cr"}"; case "$ln" in tag=*) rtag="${ln#tag=}"; break ;; esac
+  done < "$d/run"
+  case "$rtag" in *[!A-Za-z0-9._-]*) rtag="" ;; esac
+fi
+rdir=""; rside=""
+# --- differential: the base side is a `git archive` of the base commit in a temporary folder, made once per run --------
+bdir=""; bwhy=""
+mkbase() {
+  [ -n "$bdir" ] && return 0
+  [ -z "$bwhy" ] || return 1
+  local ref="$base" t
+  [ -n "$ref" ] || ref="$rtag"
+  if [ -z "$ref" ]; then bwhy="$L_nobase"; return 1; fi
+  case "$ref" in -*|*[!A-Za-z0-9._/@^~-]*) bwhy="--base: $ref"; return 1 ;; esac
+  git -c core.fsmonitor=false --no-optional-locks -C "$root" rev-parse -q --verify "$ref^{commit}" >/dev/null 2>&1 \
+    || { bwhy="$ref: not a commit"; return 1; }
+  t="$(mktemp -d "${TMPDIR:-/tmp}/autopilot-diff.XXXXXX" 2>/dev/null)" || { bwhy="cannot create a temporary folder"; return 1; }
+  if ! git -c core.fsmonitor=false --no-optional-locks -C "$root" archive --format=tar "$ref" 2>/dev/null | tar -x -C "$t" 2>/dev/null; then
+    rm -rf "$t"; bwhy="git archive $ref failed"; return 1
+  fi
+  bdir="$(cd "$t" && pwd)" || bdir="$t"; return 0
+}
+# dnorm <file> <folder>: the file's text with the folder's path replaced by <dir> (both spellings on Git Bash)
+dnorm() {
+  local x w; x="$(cat "$1" 2>/dev/null; printf .)"; x="${x%.}"
+  # the path as given, as pwd prints it (a TMPDIR ending in / gives "//"), with links resolved (macOS /private/var)
+  for w in "$2" "$(cd "$2" 2>/dev/null && pwd)" "$(cd "$2" 2>/dev/null && pwd -P)" "$(cd "$2" 2>/dev/null && pwd -W 2>/dev/null)"; do
+    [ -n "$w" ] && x="${x//"$w"/<dir>}"
+  done
+  R="$x"
+}
+
 # --- --list -------------------------------------------------------------------------------------------------------------
 if [ "$mode" = list ]; then
   [ "$nk" -gt 0 ] || { printf '%s\n' "$L_nochk"; exit 0; }
@@ -381,7 +433,7 @@ if [ "$mode" = list ]; then
   j=1
   while [ "$j" -le "$nk" ]; do
     i="${kix[j]}"
-    if refused "${kcm[j]}"; then printf '%s (%s): %s — %s [criterion #%s]\n' "$L_refl" "$R" "${kcm[j]}" "${ctx[i]}" "$i"
+    if refused "${kcm[j]#differential: }"; then printf '%s (%s): %s — %s [criterion #%s]\n' "$L_refl" "$R" "${kcm[j]}" "${ctx[i]}" "$i"
     else printf '%s: %s — %s [criterion #%s]\n' "$L_would" "${kcm[j]}" "${ctx[i]}" "$i"; fi
     j=$((j + 1))
   done
@@ -393,15 +445,30 @@ if [ "$mode" = run ]; then
   tmp="$(mktemp "$d/.bar-status.XXXXXX" 2>/dev/null)" || die "cannot create a file in $d"
   otmp="$(mktemp "$d/.bar-status-out.XXXXXX" 2>/dev/null)" || { rm -f "$tmp"; die "cannot create a file in $d"; }
   out="$(mktemp "$d/.verify.XXXXXX" 2>/dev/null)" || { rm -f "$tmp" "$otmp"; die "cannot create a file in $d"; }
-  trap 'rm -f "$tmp" "$otmp" "$otmp.cut" "$out" "$out.timedout"' EXIT
+  trap 'rm -f "$tmp" "$otmp" "$otmp.cut" "$out" "$out.timedout" "$out.base" "$out.base.timedout"; [ -z "$bdir" ] || rm -rf "$bdir"' EXIT
   trap 'exit 130' INT TERM
   recs=""; j=1
   while [ "$j" -le "$nk" ]; do
     i="${kix[j]}"; cmd="${kcm[j]}"
     if [ -n "${cpk[i]}" ]; then j=$((j + 1)); continue; fi   # a parked criterion's checks are not run: the decision holds the evidence
-    t0="$(date +%s)"
-    if refused "$cmd"; then res=refused; clean "$R"; rc="$R"; secs=0
+    t0="$(date +%s)"; dc=""; case "$cmd" in "differential: "*) dc="${cmd#differential: }" ;; esac
+    if refused "${dc:-$cmd}"; then res=refused; clean "$R"; rc="$R"; secs=0
       printf '## %s\n$ %s\n(%s: %s)\n\n' "${ctx[i]}" "$cmd" "$L_refl" "$rc" >> "$otmp"
+    elif [ -n "$dc" ] && ! mkbase; then res=refused; clean "$bwhy"; rc="$R"; secs=0
+      printf '## %s\n$ %s\n(%s: %s)\n\n' "${ctx[i]}" "$cmd" "$L_refl" "$rc" >> "$otmp"
+    elif [ -n "$dc" ]; then
+      rdir="$bdir"; rside=base; run1 "$dc" "$out.base"; brc=$?
+      rdir=""; rside=new; run1 "$dc" "$out"; rc=$?; nrc=$rc; rside=""
+      secs=$(( $(date +%s) - t0 ))
+      dnorm "$out.base" "$bdir"; bo="$R"; dnorm "$out" "$wd"; no="$R"
+      if [ "$brc" = 124 ] || [ "$rc" = 124 ]; then res=timeout
+      elif [ "$brc" = "$rc" ] && [ "$bo" = "$no" ]; then res=pass
+      else res=fail; [ "$brc" = "$rc" ] && rc=diff || rc="$brc->$rc"; fi
+      if [ "$res" != pass ]; then
+        printf '## %s\n$ %s\n(base exit %s, new exit %s, after %s s)\n' "${ctx[i]}" "$cmd" "$brc" "$nrc" "$secs" >> "$otmp"
+        diff <(printf '%s\n' "$bo") <(printf '%s\n' "$no") 2>/dev/null | head -n 30 | tail -c 4096 >> "$otmp"; printf '\n' >> "$otmp"
+      fi
+      rm -f "$out.base"
     else
       run1 "$cmd" "$out"; rc=$?
       secs=$(( $(date +%s) - t0 ))
@@ -451,7 +518,8 @@ while [ "$i" -le "$ntot" ]; do
         allp=0; w=""
         # shellcheck disable=SC2059  # the formats are the label strings above
         case "$found" in
-          fail) printf -v w "$L_fail" "$rc" "$(fmt "$at" '%d.%m %H:%M')" ;;
+          fail) if [ "$rc" = diff ]; then printf -v w "$L_dif" "$(fmt "$at" '%d.%m %H:%M')"
+                else printf -v w "$L_fail" "$rc" "$(fmt "$at" '%d.%m %H:%M')"; fi ;;
           timeout) printf -v w "$L_tout" "$secs" "$(fmt "$at" '%d.%m %H:%M')" ;;
           refused) printf -v w "$L_ref" "$rc" ;;
         esac
@@ -481,14 +549,6 @@ done
 ld="$d/bar-ledger"; US=$'\037'
 norm() { local IFS=$' \t\r\n'; set -f; set -- $1; set +f; R="$*"; }   # trim, collapse runs of white space
 shw() { R="${1//$US/; }"; R="${R%; }"; [ -n "$R" ] || R="$L_cnone"; }
-rtag=""
-if [ -f "$d/run" ] && [ ! -L "$d/run" ]; then
-  k=0
-  while [ "$k" -lt 40 ] && { IFS= read -r -n 256 ln || [ -n "$ln" ]; }; do
-    k=$((k + 1)); ln="${ln%"$cr"}"; case "$ln" in tag=*) rtag="${ln#tag=}"; break ;; esac
-  done < "$d/run"
-  case "$rtag" in *[!A-Za-z0-9._-]*) rtag="" ;; esac
-fi
 ntx=(); nck=(); i=1
 while [ "$i" -le "$ntot" ]; do
   norm "${ctx[i]}"; ntx[i]="${R:0:500}"; v=""; j=1

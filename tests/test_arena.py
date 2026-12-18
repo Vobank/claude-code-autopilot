@@ -778,6 +778,131 @@ class MeasurementTests(unittest.TestCase):
         self.assertEqual((r["score"], r["error"], r["timed_out"]), (0.0, None, True))
 
 
+
+class ReliabilityAndOrderTests(unittest.TestCase):
+    """#62 leftovers: pass^k, cost-adjusted figures, and arms interleaved in time."""
+
+    def test_pass_hat_k(self):
+        self.assertEqual(arena.pass_hat_k(5, 5), 1.0)
+        self.assertEqual(arena.pass_hat_k(2, 5), 0.0)            # fewer solved than k: never k in a row
+        self.assertAlmostEqual(arena.pass_hat_k(4, 5), 0.4)      # C(4,3)/C(5,3) = 4/10
+        self.assertIsNone(arena.pass_hat_k(2, 2))                # n < k
+
+    def test_cost_adjusted(self):
+        rs = [{"score": 1.0, "cost_usd": 2.0}, {"score": 0.5, "cost_usd": 2.0}, {"score": 1.0, "cost_usd": None}]
+        c = arena.cost_adjusted(rs)
+        self.assertEqual(c["usd_per_solved"], 2.0)               # $4 known over 2 solved runs
+        self.assertEqual(c["points_per_usd"], round(100 * (2.5 / 3) / 2.0, 2))
+        self.assertIsNone(arena.cost_adjusted([{"score": 0.4, "cost_usd": 1.0}])["usd_per_solved"])
+
+    def test_stats_show_pass_k_and_cost_rows(self):
+        rows = [{"run": "r%d" % i, "model": "m", "task": "t", "arm": "with", "score": 1.0 if i else 0.5,
+                 "cost_usd": 1.0, "has_result": True, "score_error": None, "wall_s": 10.0, "tokens": 5}
+                for i in range(4)]
+        st = arena.stats_report(rows)
+        a = st["arms"][0]
+        self.assertEqual(a["pass_k"], {"k": 3, "value": 0.25})   # C(3,3)/C(4,3)
+        out = arena.format_stats(st)
+        self.assertIn("pass^3", out)
+        self.assertIn("$ per solved run", out)
+        self.assertIn("score pts per $", out)
+
+    def test_interleave_round_robin(self):
+        root = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, root, True)
+        dirs = []
+        for name, arm in (("a1", "without"), ("a2", "without"), ("a3", "without"), ("b1", "with"), ("b2", "with")):
+            d = os.path.join(root, name)
+            os.makedirs(d)
+            with open(os.path.join(d, "run.json"), "w", encoding="utf-8") as f:
+                json.dump({"arm": arm}, f)
+            dirs.append(d)
+        dirs.append(os.path.join(root, "missing"))
+        got = [os.path.basename(d) for d in arena.interleave(dirs)]
+        self.assertEqual(got, ["a1", "b1", "missing", "a2", "b2", "a3"])
+
+
+class CacheStatsTests(unittest.TestCase):
+    """#58: cache reads and writes of the main thread, and the calls that came back cold after an hour's gap."""
+
+    def write(self, rows):
+        d = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, d, True)
+        p = os.path.join(d, "transcript.jsonl")
+        with open(p, "w", encoding="utf-8") as f:
+            for mid, ts, r, w, i, sub in rows:
+                o = {"type": "assistant", "timestamp": ts, "parent_tool_use_id": "t1" if sub else None,
+                     "message": {"id": mid, "usage": {"cache_read_input_tokens": r, "cache_creation_input_tokens": w,
+                                                      "input_tokens": i, "output_tokens": 5}}}
+                f.write(json.dumps(o) + "\n")
+            f.write('{"type":"result","total_cost_usd":1}\n')
+        return p
+
+    def test_counts_hits_and_cold_restarts(self):
+        p = self.write([("m1", "2026-12-01T10:00:00Z", 0, 20000, 10, False),
+                        ("m2", "2026-12-01T10:01:00Z", 20000, 500, 10, False),
+                        ("m2", "2026-12-01T10:01:01Z", 20000, 500, 10, False),   # a streamed part: counted once
+                        ("s1", "2026-12-01T10:30:00Z", 0, 9000, 10, True),       # a subagent: its own cache, left out
+                        ("m3", "2026-12-01T11:05:00Z", 0, 21000, 10, False),     # 64 minutes later: cold
+                        ("m4", "2026-12-01T12:00:00Z", 21000, 100, 10, False)])  # 55 minutes later: warm
+        c = arena.cache_stats(p)
+        self.assertEqual((c["read"], c["write"], c["input"]), (41000, 41600, 40))
+        self.assertEqual((c["cold"], c["cold_tokens"]), (1, 21000))
+        self.assertAlmostEqual(c["hit"], round(41000 / 82640, 3))
+
+    def test_no_transcript_or_no_calls(self):
+        self.assertIsNone(arena.cache_stats(os.path.join(tempfile.gettempdir(), "no-such-transcript.jsonl")))
+        self.assertIsNone(arena.cache_stats(self.write([])))
+
+    def test_long_report_shows_the_columns(self):
+        row = {"run": "r1", "arm": "with", "model": "sonnet", "score": 0.5, "violation": None, "minutes": 3.0,
+               "stopped_by": None, "timed_out": False, "first_done_min": None, "cost_usd": 1.0, "quality": None,
+               "timeline": {}, "cache": {"hit": 0.912, "cold": 2, "cold_tokens": 41500}}
+        out = arena.format_long([row, dict(row, cache=None)])
+        self.assertIn("| cache hit | cold |", out)
+        self.assertIn("| 91% | 2 (42k) |", out)
+        self.assertIn("| - | - |", out)
+
+
+class FailureClassTests(unittest.TestCase):
+    """#66: every run gets one failure class; the report counts them per model and arm."""
+
+    def row(self, **kw):
+        r = {"run": "r", "model": "sonnet", "arm": "without", "score": 0.5, "has_result": True, "score_error": None,
+             "violation": None, "engaged": None, "stopped_by": None, "timed_out": False}
+        r.update(kw)
+        return r
+
+    def test_classes_first_match_wins(self):
+        fc = arena.failure_class
+        self.assertEqual(fc(self.row(score=1.0)), "solved")
+        self.assertEqual(fc(self.row()), "early stop")
+        self.assertEqual(fc(self.row(timed_out=True)), "timeout")
+        self.assertEqual(fc(self.row(stopped_by="weekly usage 62%", timed_out=True)), "limit stop")
+        self.assertEqual(fc(self.row(score=1.0, timed_out=True)), "solved")
+        self.assertEqual(fc(self.row(violation="tests edited", score=1.0)), "rule violation")
+        self.assertEqual(fc(self.row(arm="with", engaged=False, score=1.0)), "not engaged")
+        self.assertEqual(fc(self.row(arm="without", engaged=False)), "early stop")
+        self.assertEqual(fc(self.row(score=None)), "error")
+        self.assertEqual(fc(self.row(has_result=False)), "error")
+        self.assertEqual(fc(self.row(score_error="boom", score=0.0)), "error")
+
+    def test_counts_and_early_stop_rate(self):
+        rows = [self.row(score=1.0), self.row(), self.row(timed_out=True), self.row(score=None),
+                self.row(arm="with", engaged=True), self.row(arm="with", engaged=True, score=1.0)]
+        cl = {(c["model"], c["arm"]): c for c in arena.failure_classes(rows)}
+        w = cl[("sonnet", "without")]
+        self.assertEqual((w["n"], w["solved"], w["early stop"], w["timeout"], w["error"]), (4, 1, 1, 1, 1))
+        self.assertEqual(w["early_stop_rate"], 0.5)
+        self.assertEqual(cl[("sonnet", "with")]["early_stop_rate"], 1.0)
+        out = arena.format_classes(arena.failure_classes(rows))
+        self.assertIn("Failure classes (#66)", out)
+        self.assertIn("| sonnet | without | 4 | 1 | 1 | 1 | 0 | 0 | 0 | 1 |", out)
+        self.assertEqual(arena.format_classes([]), "")
+        only_solved = arena.failure_classes([self.row(score=1.0)])
+        self.assertIsNone(only_solved[0]["early_stop_rate"])
+
+
 if __name__ == "__main__":
     unittest.main()
 

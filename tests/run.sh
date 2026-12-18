@@ -1850,6 +1850,41 @@ vb_case; sedi 's/^- \[ \] Not started$/- [ ] Not started [parked: D-4]\
   check: exit 9/' "$A/log.md"; vb "$P"
 case "$OUT" in *"Parked by a decision"*"- Not started — D-4"*) ok "verify: a [parked: D-n] criterion is shown as parked" ;; *) bad "verify parked" "$OUT" ;; esac
 grep -q '^parked=1$' "$A/bar-status" && ! grep -q 'exit 9' "$A/bar-status" && ok "verify: parked is counted, and its check is not run (not a failure)" || bad "verify parked count" "$(cat "$A/bar-status")"
+# differential: (#60) runs the command on the run's start tag (git archive) and on the current code, compares both
+if [ "$HASGIT" = 1 ]; then
+  TAB=$'\t'; vb_case; (cd "$P" && git init -q && printf 'echo 1\n' > calc.sh && printf '.claude/\n' > .gitignore && git add calc.sh .gitignore \
+    && git -c user.name=t -c user.email=t@t -c commit.gpgsign=false commit -q -m c && git -c tag.gpgsign=false tag autopilot-start-1) >/dev/null 2>&1
+  printf 'tag=autopilot-start-1\n' > "$A/run"; printf 'echo 1 # refactored\n' > "$P/calc.sh"
+  cat > "$A/log.md" <<'EOF'
+# Bar
+- [x] Refactor keeps output
+  differential: bash calc.sh; pwd; echo "$AUTOPILOT_DIFF_SIDE" | grep -c -e base -e new
+- [x] Source changed
+  differential: cat calc.sh
+- [x] Exit code kept
+  differential: test -f in-root
+- [x] Destructive
+  differential: rm -rf keep
+EOF
+  vb "$P"; DS="$(cat "$A/bar-status" 2>/dev/null)"; DO="$(cat "$A/bar-status.out" 2>/dev/null)"
+  grep -q "^check${TAB}pass${TAB}.*differential: bash calc.sh" <<< "$DS" \
+    && ok "verify: differential: same output on the start tag and now (folder paths read <dir>) passes" || bad "differential pass" "$DS"
+  grep -q "^check${TAB}fail${TAB}[0-9]*${TAB}[0-9]*${TAB}diff${TAB}differential: cat calc.sh" <<< "$DS" && grep -q '^> echo 1 # refactored$' <<< "$DO" \
+    && case "$OUT" in *"output differs from the code at the start"*) true ;; *) false ;; esac \
+    && ok "verify: differential: changed output fails, the difference is in bar-status.out" || bad "differential fail" "$DS / $DO / $OUT"
+  grep -q "^check${TAB}fail${TAB}[0-9]*${TAB}[0-9]*${TAB}1->0${TAB}differential: test -f in-root" <<< "$DS" \
+    && ok "verify: differential: a different exit code fails (an untracked file exists only on the new side)" || bad "differential exit" "$DS"
+  grep -q "^check${TAB}refused${TAB}.*differential: rm -rf keep" <<< "$DS" && [ -d "$P/keep" ] \
+    && ok "verify: differential: the denylist applies to the command" || bad "differential refused" "$DS"
+  [ -z "$(find "${TMPDIR:-/tmp}" -maxdepth 1 -name 'autopilot-diff.*' -newer "$A/log.md" 2>/dev/null | head -n 1)" ] \
+    && ok "verify: differential: the base folder is removed" || bad "differential cleanup" "$(find "${TMPDIR:-/tmp}" -maxdepth 1 -name 'autopilot-diff.*')"
+  rm -f "$A/run"; vb "$P"
+  grep -q "^check${TAB}refused${TAB}.*no base to compare with" "$A/bar-status" && ok "verify: differential: no start tag and no --base: refused, not run" || bad "differential no base" "$(cat "$A/bar-status")"
+  vb --base autopilot-start-1 "$P"
+  grep -q "^check${TAB}pass${TAB}.*differential: bash calc.sh" "$A/bar-status" && ok "verify: differential: --base REF names the base" || bad "differential --base" "$(cat "$A/bar-status")"
+  vb --base '--upload-pack=x' "$P"
+  grep -q "^check${TAB}refused${TAB}.*--base: --upload-pack=x" "$A/bar-status" && ok "verify: differential: an option-like --base is refused" || bad "differential bad base" "$(cat "$A/bar-status")"
+fi
 echo "Isolation (isolation=worktree: the run works in its own git worktree)"
 WTS="$REPO/scripts/autopilot-worktree.sh"; TS=20261123-1010
 # iso_case: a repository with one commit, the user's uncommitted edit to a tracked file, an untracked scratch file,
