@@ -385,10 +385,7 @@ class Watch(ServerCase):
 
     @unittest.skipUnless(shutil.which("bash"), "bash not available")
     def test_same_answer_as_the_watchdog_script(self):
-        bash = shutil.which("bash")
-        if os.name == "nt":   # prefer Git Bash over WSL's bash.exe
-            git_bash = Path(os.environ.get("ProgramFiles", r"C:\Program Files")) / "Git" / "bin" / "bash.exe"
-            bash = str(git_bash) if git_bash.exists() else bash
+        bash = find_bash()
         env = dict(os.environ, HOME=str(self.tmp), CLAUDE_CONFIG_DIR=str(self.cfg))
         now = int(time.time())
 
@@ -630,7 +627,7 @@ class Permissions(ServerCase):
         if not shutil.which("bash"):
             self.skipTest("no bash")
         self.req("POST", "/api/permissions", {"id": self.project.id, "preset": "normal"})
-        out = subprocess.run(["bash", str(hook), "show", str(self.project.root)], capture_output=True, text=True,
+        out = subprocess.run([find_bash(), str(hook), "show", str(self.project.root)], capture_output=True, text=True,
                              env=dict(os.environ, CLAUDE_CONFIG_DIR=str(self.cfg)), timeout=30).stdout
         self.assertTrue(out.startswith("permissions: preset normal; edit project files: on; tests and builds: on"), out)
 
@@ -1036,6 +1033,15 @@ class JsSigning(unittest.TestCase):
         self.assertEqual(h["X-AR-Body"], hashlib.sha256(body.encode("utf-8")).hexdigest())
         self.assertFalse(remote.verify("POST", "/api/message", h, h["X-AR-Body"], time.time()))   # replay
 
+
+def find_bash():
+    """bash for the hook scripts. On Windows, Git Bash: a bare "bash" there is often WSL's bash.exe,
+    which has no distribution on CI runners and cannot see the test's Windows paths anyway."""
+    bash = shutil.which("bash")
+    if os.name == "nt":
+        git_bash = Path(os.environ.get("ProgramFiles", r"C:\Program Files")) / "Git" / "bin" / "bash.exe"
+        bash = str(git_bash) if git_bash.exists() else bash
+    return bash
 
 def run_node(script, *args):
     out = subprocess.run(["node", "-e", script, *map(str, args)], capture_output=True, text=True,
@@ -1485,10 +1491,7 @@ class EndToEnd(ServerCase):
     def hook(self, session, active=False):
         env = dict(os.environ, HOME=str(self.tmp), CLAUDE_PROJECT_DIR=str(self.proj), CLAUDE_CONFIG_DIR=str(self.cfg))
         env.pop("CLAUDE_PLUGIN_ROOT", None)
-        bash = shutil.which("bash")
-        if os.name == "nt":   # prefer Git Bash over WSL's bash.exe
-            git_bash = Path(os.environ.get("ProgramFiles", r"C:\Program Files")) / "Git" / "bin" / "bash.exe"
-            bash = str(git_bash) if git_bash.exists() else bash
+        bash = find_bash()
         payload = {"session_id": session, "stop_hook_active": active}
         out = subprocess.run([bash, str(HOOK)], input=json.dumps(payload), capture_output=True,
                              text=True, encoding="utf-8", env=env, timeout=30)
