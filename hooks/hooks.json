@@ -40,6 +40,12 @@
         "hooks": [
           { "type": "command", "command": "bash \"${CLAUDE_PLUGIN_ROOT}/scripts/autopilot-loop.sh\"", "timeout": 10 }
         ]
+      },
+      {
+        "matcher": "^AskUserQuestion$",
+        "hooks": [
+          { "type": "command", "command": "bash \"${CLAUDE_PLUGIN_ROOT}/scripts/autopilot-permit.sh\" answers", "timeout": 10 }
+        ]
       }
     ],
     "PreToolUse": [
@@ -72,6 +78,12 @@
         "hooks": [
           { "type": "command", "command": "bash \"${CLAUDE_PLUGIN_ROOT}/scripts/autopilot-agent-guard.sh\"", "timeout": 10 }
         ]
+      },
+      {
+        "matcher": "^AskUserQuestion$",
+        "hooks": [
+          { "type": "command", "command": "bash \"${CLAUDE_PLUGIN_ROOT}/scripts/autopilot-permit.sh\" askcheck", "timeout": 10 }
+        ]
       }
     ],
     "SubagentStart": [
@@ -102,6 +114,18 @@
       {
         "hooks": [
           { "type": "command", "command": "bash \"${CLAUDE_PLUGIN_ROOT}/scripts/autopilot-start-intent.sh\"", "timeout": 10 }
+        ]
+      },
+      {
+        "hooks": [
+          { "type": "command", "command": "bash \"${CLAUDE_PLUGIN_ROOT}/scripts/autopilot-permit.sh\" prompt", "timeout": 10 }
+        ]
+      }
+    ],
+    "PermissionRequest": [
+      {
+        "hooks": [
+          { "type": "command", "command": "bash \"${CLAUDE_PLUGIN_ROOT}/scripts/autopilot-permit.sh\" decide", "timeout": 10 }
         ]
       }
     ]

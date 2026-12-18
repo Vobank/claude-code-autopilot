@@ -5254,7 +5254,8 @@ done
 CCX "lanes is a known key" '[autopilot]\nlanes = 4\n' "lanes=4"
 CCX "pace is a known key" '[autopilot]\npace = off\n' "pace=off"
 CCX "deliver is a known key" '[autopilot]\ndeliver = pr\n' "deliver=pr"
-[ "$(wc -c < "$SKILL" | tr -d ' ')" -le 16879 ] && ok "skill: SKILL.md stays within 16879 bytes" || bad "SKILL size" "$(wc -c < "$SKILL") bytes"
+# 16942: +63 bytes for the owner's craft rule and the permissions step (#120); every byte rides in each call's context
+[ "$(wc -c < "$SKILL" | tr -d ' ')" -le 16942 ] && ok "skill: SKILL.md stays within 16942 bytes" || bad "SKILL size" "$(wc -c < "$SKILL") bytes"
 grep -q 'references/parallel.md' "$SKILL" && [ -f "$REPO/skills/autopilot/references/parallel.md" ] && ok "skill: SKILL.md points to references/parallel.md" || bad "parallel.md" "not referenced or missing"
 [ -n "$ccref" ] && [ -z "$ccbad" ] && ok "every autopilot.conf reader carries the same confcat" || bad "confcat copies differ" "$ccbad"
 pfresh; printf 'schedule=five<=60\n' > "$PC/autopilot.conf"; pusage 10 $FR 60 $WR; prun "$N"
@@ -5784,6 +5785,8 @@ part installer && . "$REPO/tests/installer.sh"
 . "$REPO/tests/unlock.sh"
 # shellcheck source=tests/spend.sh
 . "$REPO/tests/spend.sh"
+
+. "$REPO/tests/permit.sh"   # the permissions profile (#120)
 
 # shellcheck source=tests/guard-probe.sh
 . "$REPO/tests/guard-probe.sh"

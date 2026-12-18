@@ -2,14 +2,17 @@ import { atom, read, update } from 'claude-code'
 import type { EngineInterface, Register } from 'claude-code'
 
 import type { Snapshot } from '../types'
-import type { Lang } from './parse'
-import { CONF_DEFAULTS, USAGE_STALE_S, parseConf, parseFlag, parseLog, parseUsage, setConf, span, usageFileText, usageUpdated } from './parse'
+import type { Lang, Perm, PermSwitch } from './parse'
+import {
+  CONF_DEFAULTS, PERM_PRESETS, USAGE_STALE_S, countPermits, parseConf, parseFlag, parseLog, parsePerm, parseUsage, permPath,
+  permText, setConf, span, usageFileText, usageUpdated,
+} from './parse'
 
 const PANE = 'autopilot'
 const POLL_MS = 5000
 const READ_CAP = 65536   // bytes read from a project file: the hook reads less than this
 // Change the tag when Snapshot's fields change: values an older version stored outlive a reload.
-const snap = atom({ plugin: 'autopilot-panel', key: 'snap' } as const, null, { shape: 'snap-6' })
+const snap = atom({ plugin: 'autopilot-panel', key: 'snap' } as const, null, { shape: 'snap-7' })
 
 const T = {
   en: {
@@ -29,6 +32,7 @@ const T = {
     stopFailed: 'Could not ask autopilot to stop. Type /autopilot:stop or "turn off autopilot" in the chat.',
     opened: 'Autopilot panel opened.',
     waiting: 'Waiting for you', stoppedNote: 'Autopilot stopped', waitingNote: 'Autopilot needs you: a new item under "Waiting for you"',
+    permTitle: 'Permissions', permHint: 'What Autopilot may do in this project without asking you.', back: 'Back', pCareful: 'Careful', pNormal: 'Normal', pFull: 'Full trust', pOff: 'Off', swEdit: 'Edit project files', swTests: 'Run tests and builds', swInstall: 'Install packages', swGit: 'Commit to git', swShell: 'Any other command', web: 'Websites', webOff: 'None', webList: 'Docs and code hosts', webAll: 'All websites', outside: 'Anything else', oAsk: 'Ask me', oSkip: 'Skip it and note it', approved: 'Approved for this run: {n}', never: 'Never approved: sudo, push, publish, deploys, secrets, .git and .claude, anything outside the project.', noProfile: 'No profile yet: Claude Code asks as usual. Pick a preset.', permLocked: 'The profile cannot be written safely. Use /autopilot:permissions in the chat.',
   },
   ru: {
     title: 'Автопилот', on: 'ВКЛЮЧЁН', mine: 'эта сессия', other: 'другая сессия', unowned: 'запускается',
@@ -47,6 +51,7 @@ const T = {
     stopFailed: 'Не удалось попросить автопилот остановиться. Напиши /autopilot:stop или «выключи автопилот» в чате.',
     opened: 'Панель автопилота открыта.',
     waiting: 'Ждёт тебя', stoppedNote: 'Автопилот остановился', waitingNote: 'Автопилоту нужен ты: новый пункт в «Ждёт тебя»',
+    permTitle: 'Доступы', permHint: 'Что автопилоту можно делать в этом проекте без вопросов.', back: 'Назад', pCareful: 'Осторожно', pNormal: 'Обычно', pFull: 'Полное доверие', pOff: 'Выкл', swEdit: 'Менять файлы проекта', swTests: 'Запускать тесты и сборку', swInstall: 'Ставить пакеты', swGit: 'Делать коммиты', swShell: 'Любые другие команды', web: 'Сайты', webOff: 'Никакие', webList: 'Документация и хостинги кода', webAll: 'Все сайты', outside: 'Всё остальное', oAsk: 'Спросить меня', oSkip: 'Пропустить и записать', approved: 'Одобрено в этом прогоне: {n}', never: 'Никогда не одобряется: sudo, push, публикация, деплой, секреты, .git и .claude, всё вне проекта.', noProfile: 'Профиля пока нет: Claude Code спрашивает как обычно. Выбери набор.', permLocked: 'Профиль нельзя безопасно записать. Используй /autopilot:permissions в чате.',
   },
   'zh-CN': {
     title: '自动驾驶', on: '已开启', mine: '当前会话', other: '其他会话', unowned: '启动中',
@@ -65,6 +70,7 @@ const T = {
     stopFailed: '无法请求自动驾驶停止。请在聊天中输入 /autopilot:stop 或“turn off autopilot”。',
     opened: '自动驾驶面板已打开。',
     waiting: '等你处理', stoppedNote: '自动驾驶已停止', waitingNote: '自动驾驶需要你：“等你处理”中有新条目',
+    permTitle: '权限', permHint: '自动驾驶无需询问即可在此项目中做的事。', back: '返回', pCareful: '谨慎', pNormal: '常规', pFull: '完全信任', pOff: '关闭', swEdit: '编辑项目文件', swTests: '运行测试和构建', swInstall: '安装依赖包', swGit: '提交到 git', swShell: '其他任何命令', web: '网站', webOff: '不允许', webList: '文档和代码托管站点', webAll: '所有网站', outside: '其他情况', oAsk: '询问我', oSkip: '跳过并记录', approved: '本次运行已批准：{n}', never: '永不自动批准：sudo、push、发布、部署、密钥、.git 和 .claude、项目之外的一切。', noProfile: '尚无配置：Claude Code 照常询问。请选择一个预设。', permLocked: '无法安全写入配置。请在聊天中使用 /autopilot:permissions。',
   },
   es: {
     title: 'Autopiloto', on: 'ACTIVO', mine: 'esta sesión', other: 'otra sesión', unowned: 'iniciando',
@@ -83,6 +89,7 @@ const T = {
     stopFailed: 'No se pudo pedir al autopiloto que se detenga. Escribe /autopilot:stop o "turn off autopilot" en el chat.',
     opened: 'Panel del autopiloto abierto.',
     waiting: 'Esperando por ti', stoppedNote: 'El autopiloto se detuvo', waitingNote: 'El autopiloto te necesita: hay un elemento nuevo en «Esperando por ti»',
+    permTitle: 'Permisos', permHint: 'Lo que el autopiloto puede hacer en este proyecto sin preguntarte.', back: 'Volver', pCareful: 'Prudente', pNormal: 'Normal', pFull: 'Confianza total', pOff: 'Desactivado', swEdit: 'Editar archivos del proyecto', swTests: 'Ejecutar tests y builds', swInstall: 'Instalar paquetes', swGit: 'Hacer commits', swShell: 'Cualquier otro comando', web: 'Sitios web', webOff: 'Ninguno', webList: 'Docs y hosting de código', webAll: 'Todos los sitios', outside: 'Todo lo demás', oAsk: 'Preguntarme', oSkip: 'Omitirlo y anotarlo', approved: 'Aprobado en esta ejecución: {n}', never: 'Nunca se aprueba: sudo, push, publicación, despliegues, secretos, .git y .claude, nada fuera del proyecto.', noProfile: 'Aún no hay perfil: Claude Code pregunta como siempre. Elige un ajuste.', permLocked: 'El perfil no se puede escribir con seguridad. Usa /autopilot:permissions en el chat.',
   },
   'pt-BR': {
     title: 'Piloto automático', on: 'LIGADO', mine: 'esta sessão', other: 'outra sessão', unowned: 'iniciando',
@@ -101,6 +108,7 @@ const T = {
     stopFailed: 'Não foi possível pedir ao piloto automático que pare. Digite /autopilot:stop ou "turn off autopilot" no chat.',
     opened: 'Painel do piloto automático aberto.',
     waiting: 'Aguardando você', stoppedNote: 'O piloto automático parou', waitingNote: 'O piloto automático precisa de você: novo item em «Aguardando você»',
+    permTitle: 'Permissões', permHint: 'O que o piloto automático pode fazer neste projeto sem perguntar.', back: 'Voltar', pCareful: 'Cauteloso', pNormal: 'Normal', pFull: 'Confiança total', pOff: 'Desligado', swEdit: 'Editar arquivos do projeto', swTests: 'Rodar testes e builds', swInstall: 'Instalar pacotes', swGit: 'Fazer commits', swShell: 'Qualquer outro comando', web: 'Sites', webOff: 'Nenhum', webList: 'Docs e hospedagem de código', webAll: 'Todos os sites', outside: 'Todo o resto', oAsk: 'Perguntar a mim', oSkip: 'Pular e anotar', approved: 'Aprovado nesta execução: {n}', never: 'Nunca aprovado: sudo, push, publicação, deploys, segredos, .git e .claude, nada fora do projeto.', noProfile: 'Ainda sem perfil: o Claude Code pergunta como sempre. Escolha um ajuste.', permLocked: 'O perfil não pode ser gravado com segurança. Use /autopilot:permissions no chat.',
   },
   de: {
     title: 'Autopilot', on: 'AN', mine: 'diese Sitzung', other: 'andere Sitzung', unowned: 'startet',
@@ -119,6 +127,7 @@ const T = {
     stopFailed: 'Der Autopilot konnte nicht zum Stoppen aufgefordert werden. Gib im Chat /autopilot:stop oder "turn off autopilot" ein.',
     opened: 'Autopilot-Panel geöffnet.',
     waiting: 'Wartet auf dich', stoppedNote: 'Der Autopilot wurde gestoppt', waitingNote: 'Der Autopilot braucht dich: neuer Eintrag unter „Wartet auf dich“',
+    permTitle: 'Berechtigungen', permHint: 'Was der Autopilot in diesem Projekt ohne Rückfrage tun darf.', back: 'Zurück', pCareful: 'Vorsichtig', pNormal: 'Normal', pFull: 'Volles Vertrauen', pOff: 'Aus', swEdit: 'Projektdateien bearbeiten', swTests: 'Tests und Builds ausführen', swInstall: 'Pakete installieren', swGit: 'Committen', swShell: 'Jeder andere Befehl', web: 'Websites', webOff: 'Keine', webList: 'Doku- und Code-Hosts', webAll: 'Alle Websites', outside: 'Alles andere', oAsk: 'Mich fragen', oSkip: 'Überspringen und notieren', approved: 'In diesem Lauf genehmigt: {n}', never: 'Nie genehmigt: sudo, push, Veröffentlichen, Deployments, Geheimnisse, .git und .claude, alles außerhalb des Projekts.', noProfile: 'Noch kein Profil: Claude Code fragt wie gewohnt. Wähle eine Vorgabe.', permLocked: 'Das Profil lässt sich nicht sicher schreiben. Nutze /autopilot:permissions im Chat.',
   },
   fr: {
     title: 'Pilote automatique', on: 'ACTIF', mine: 'cette session', other: 'autre session', unowned: 'démarrage',
@@ -137,6 +146,7 @@ const T = {
     stopFailed: 'Impossible de demander l’arrêt du pilote automatique. Tape /autopilot:stop ou « turn off autopilot » dans le chat.',
     opened: 'Panneau du pilote automatique ouvert.',
     waiting: 'En attente de toi', stoppedNote: 'Le pilote automatique s’est arrêté', waitingNote: 'Le pilote automatique a besoin de toi : nouvel élément sous « En attente de toi »',
+    permTitle: 'Autorisations', permHint: 'Ce que le pilote automatique peut faire dans ce projet sans te demander.', back: 'Retour', pCareful: 'Prudent', pNormal: 'Normal', pFull: 'Confiance totale', pOff: 'Désactivé', swEdit: 'Modifier les fichiers du projet', swTests: 'Lancer tests et builds', swInstall: 'Installer des paquets', swGit: 'Faire des commits', swShell: 'Toute autre commande', web: 'Sites web', webOff: 'Aucun', webList: 'Docs et hébergeurs de code', webAll: 'Tous les sites', outside: 'Tout le reste', oAsk: 'Me demander', oSkip: 'L’ignorer et le noter', approved: 'Approuvé pour cette exécution : {n}', never: 'Jamais approuvé : sudo, push, publication, déploiements, secrets, .git et .claude, rien hors du projet.', noProfile: 'Pas encore de profil : Claude Code demande comme d’habitude. Choisis un préréglage.', permLocked: 'Le profil ne peut pas être écrit en toute sécurité. Utilise /autopilot:permissions dans le chat.',
   },
   it: {
     title: 'Pilota automatico', on: 'ATTIVO', mine: 'questa sessione', other: 'altra sessione', unowned: 'in avvio',
@@ -155,6 +165,7 @@ const T = {
     stopFailed: 'Impossibile chiedere al pilota automatico di fermarsi. Scrivi /autopilot:stop o "turn off autopilot" nella chat.',
     opened: 'Pannello del pilota automatico aperto.',
     waiting: 'In attesa di te', stoppedNote: 'Il pilota automatico si è fermato', waitingNote: 'Il pilota automatico ha bisogno di te: nuovo elemento in «In attesa di te»',
+    permTitle: 'Permessi', permHint: 'Cosa può fare il pilota automatico in questo progetto senza chiederti.', back: 'Indietro', pCareful: 'Prudente', pNormal: 'Normale', pFull: 'Fiducia totale', pOff: 'Disattivato', swEdit: 'Modificare i file del progetto', swTests: 'Eseguire test e build', swInstall: 'Installare pacchetti', swGit: 'Fare commit', swShell: 'Qualsiasi altro comando', web: 'Siti web', webOff: 'Nessuno', webList: 'Documentazione e hosting di codice', webAll: 'Tutti i siti', outside: 'Tutto il resto', oAsk: 'Chiedimelo', oSkip: 'Saltarlo e annotarlo', approved: 'Approvati in questa esecuzione: {n}', never: 'Mai approvato: sudo, push, pubblicazione, deploy, segreti, .git e .claude, nulla fuori dal progetto.', noProfile: 'Nessun profilo ancora: Claude Code chiede come al solito. Scegli un preset.', permLocked: 'Il profilo non può essere scritto in sicurezza. Usa /autopilot:permissions nella chat.',
   },
   ja: {
     title: 'オートパイロット', on: '稼働中', mine: 'このセッション', other: '別のセッション', unowned: '起動中',
@@ -173,6 +184,7 @@ const T = {
     stopFailed: 'オートパイロットに停止を依頼できませんでした。チャットで /autopilot:stop または「turn off autopilot」と入力してください。',
     opened: 'オートパイロットのパネルを開きました。',
     waiting: 'あなたの対応待ち', stoppedNote: 'オートパイロットが停止しました', waitingNote: 'オートパイロットがあなたを待っています：「あなたの対応待ち」に新しい項目',
+    permTitle: '権限', permHint: 'このプロジェクトでオートパイロットが確認なしにできること。', back: '戻る', pCareful: '慎重', pNormal: '標準', pFull: '完全に信頼', pOff: 'オフ', swEdit: 'プロジェクトのファイルを編集', swTests: 'テストとビルドを実行', swInstall: 'パッケージをインストール', swGit: 'git にコミット', swShell: 'その他のコマンド', web: 'ウェブサイト', webOff: 'なし', webList: 'ドキュメントとコードホスト', webAll: 'すべてのサイト', outside: 'それ以外', oAsk: '確認する', oSkip: 'スキップして記録', approved: 'この実行で承認: {n}', never: '常に承認しないもの: sudo、push、公開、デプロイ、秘密情報、.git と .claude、プロジェクト外のすべて。', noProfile: 'まだプロファイルがありません。Claude Code は通常どおり確認します。プリセットを選んでください。', permLocked: 'プロファイルを安全に書き込めません。チャットで /autopilot:permissions を使ってください。',
   },
   ko: {
     title: '오토파일럿', on: '실행 중', mine: '이 세션', other: '다른 세션', unowned: '시작 중',
@@ -191,6 +203,7 @@ const T = {
     stopFailed: '오토파일럿에 중지를 요청하지 못했습니다. 채팅에서 /autopilot:stop 또는 “turn off autopilot”을 입력하세요.',
     opened: '오토파일럿 패널을 열었습니다.',
     waiting: '내 차례', stoppedNote: '오토파일럿이 중지되었습니다', waitingNote: '오토파일럿이 당신을 기다립니다: “내 차례”에 새 항목',
+    permTitle: '권한', permHint: '이 프로젝트에서 자동 조종이 묻지 않고 할 수 있는 일.', back: '뒤로', pCareful: '신중', pNormal: '보통', pFull: '완전 신뢰', pOff: '끄기', swEdit: '프로젝트 파일 편집', swTests: '테스트와 빌드 실행', swInstall: '패키지 설치', swGit: 'git 커밋', swShell: '그 밖의 모든 명령', web: '웹사이트', webOff: '없음', webList: '문서와 코드 호스팅', webAll: '모든 웹사이트', outside: '그 밖의 경우', oAsk: '나에게 묻기', oSkip: '건너뛰고 기록', approved: '이번 실행에서 승인: {n}', never: '절대 승인하지 않음: sudo, push, 게시, 배포, 비밀 정보, .git과 .claude, 프로젝트 밖의 모든 것.', noProfile: '아직 프로필이 없습니다: Claude Code가 평소처럼 묻습니다. 프리셋을 고르세요.', permLocked: '프로필을 안전하게 쓸 수 없습니다. 채팅에서 /autopilot:permissions를 사용하세요.',
   },
   tr: {
     title: 'Otopilot', on: 'AÇIK', mine: 'bu oturum', other: 'başka oturum', unowned: 'başlıyor',
@@ -209,6 +222,7 @@ const T = {
     stopFailed: 'Otopilottan durması istenemedi. Sohbete /autopilot:stop veya “turn off autopilot” yaz.',
     opened: 'Otopilot paneli açıldı.',
     waiting: 'Seni bekleyenler', stoppedNote: 'Otopilot durdu', waitingNote: 'Otopilotun sana ihtiyacı var: “Seni bekleyenler” altında yeni bir öğe',
+    permTitle: 'İzinler', permHint: 'Otopilotun bu projede sana sormadan yapabilecekleri.', back: 'Geri', pCareful: 'Temkinli', pNormal: 'Normal', pFull: 'Tam güven', pOff: 'Kapalı', swEdit: 'Proje dosyalarını düzenle', swTests: 'Test ve derleme çalıştır', swInstall: 'Paket kur', swGit: 'Git’e commit et', swShell: 'Diğer her komut', web: 'Web siteleri', webOff: 'Hiçbiri', webList: 'Belgeler ve kod barındırıcılar', webAll: 'Tüm siteler', outside: 'Diğer her şey', oAsk: 'Bana sor', oSkip: 'Atla ve not et', approved: 'Bu çalıştırmada onaylanan: {n}', never: 'Asla onaylanmaz: sudo, push, yayınlama, dağıtım, gizli bilgiler, .git ve .claude, proje dışındaki her şey.', noProfile: 'Henüz profil yok: Claude Code her zamanki gibi sorar. Bir ön ayar seç.', permLocked: 'Profil güvenle yazılamıyor. Sohbette /autopilot:permissions kullan.',
   },
   pl: {
     title: 'Autopilot', on: 'WŁĄCZONY', mine: 'ta sesja', other: 'inna sesja', unowned: 'uruchamianie',
@@ -227,6 +241,7 @@ const T = {
     stopFailed: 'Nie udało się poprosić autopilota o zatrzymanie. Napisz na czacie /autopilot:stop lub „turn off autopilot”.',
     opened: 'Panel autopilota otwarty.',
     waiting: 'Czeka na ciebie', stoppedNote: 'Autopilot się zatrzymał', waitingNote: 'Autopilot cię potrzebuje: nowa pozycja w „Czeka na ciebie”',
+    permTitle: 'Uprawnienia', permHint: 'Co autopilot może robić w tym projekcie bez pytania.', back: 'Wstecz', pCareful: 'Ostrożnie', pNormal: 'Normalnie', pFull: 'Pełne zaufanie', pOff: 'Wył.', swEdit: 'Edytować pliki projektu', swTests: 'Uruchamiać testy i buildy', swInstall: 'Instalować pakiety', swGit: 'Commitować', swShell: 'Dowolne inne polecenie', web: 'Strony', webOff: 'Żadne', webList: 'Dokumentacja i hosting kodu', webAll: 'Wszystkie strony', outside: 'Wszystko inne', oAsk: 'Zapytaj mnie', oSkip: 'Pomiń i zanotuj', approved: 'Zatwierdzone w tym przebiegu: {n}', never: 'Nigdy nie zatwierdzane: sudo, push, publikacja, wdrożenia, sekrety, .git i .claude, nic poza projektem.', noProfile: 'Brak profilu: Claude Code pyta jak zwykle. Wybierz ustawienie.', permLocked: 'Profilu nie da się bezpiecznie zapisać. Użyj /autopilot:permissions w czacie.',
   },
   uk: {
     title: 'Автопілот', on: 'УВІМКНЕНО', mine: 'ця сесія', other: 'інша сесія', unowned: 'запускається',
@@ -245,6 +260,7 @@ const T = {
     stopFailed: 'Не вдалося попросити автопілот зупинитися. Напиши /autopilot:stop або «вимкни автопілот» у чаті.',
     opened: 'Панель автопілота відкрито.',
     waiting: 'Чекає на тебе', stoppedNote: 'Автопілот зупинився', waitingNote: 'Автопілоту потрібен ти: новий пункт у «Чекає на тебе»',
+    permTitle: 'Доступи', permHint: 'Що автопілоту можна робити в цьому проєкті без запитань.', back: 'Назад', pCareful: 'Обережно', pNormal: 'Звичайно', pFull: 'Повна довіра', pOff: 'Вимк.', swEdit: 'Змінювати файли проєкту', swTests: 'Запускати тести й збірку', swInstall: 'Встановлювати пакети', swGit: 'Робити коміти', swShell: 'Будь-які інші команди', web: 'Сайти', webOff: 'Жодні', webList: 'Документація й хостинги коду', webAll: 'Усі сайти', outside: 'Усе інше', oAsk: 'Запитати мене', oSkip: 'Пропустити й записати', approved: 'Схвалено в цьому прогоні: {n}', never: 'Ніколи не схвалюється: sudo, push, публікація, деплой, секрети, .git і .claude, усе поза проєктом.', noProfile: 'Профілю ще немає: Claude Code питає як зазвичай. Обери набір.', permLocked: 'Профіль не можна безпечно записати. Використай /autopilot:permissions у чаті.',
   },
 } as const
 
@@ -253,6 +269,10 @@ type ConfRead = { kind: 'file'; text: string; path: string } | { kind: 'missing'
 // Paths of the last reading (the project root can move with /cd, so they are recomputed on every poll).
 let dir = ''
 let confPath = ''
+let root = ''
+let permFile = ''
+// Which view the pane shows: the run, or the permissions (the gear switches). Per session, never stored.
+let view: 'main' | 'perm' = 'main'
 // A refresh already running: concurrent callers share it, so one change is seen (and notified) once.
 let inFlight: Promise<void> | null = null
 
@@ -315,6 +335,27 @@ async function writeUsage($: EngineInterface, rateLimits: readonly RateLimit[]):
   } catch { /* a missing config folder or a refused write: the status line may still provide the data */ }
 }
 
+// The permissions profile (issue #120) lives in the user's config folder, named after the project root, never in the
+// project. It is never written through a link or over something that is not a regular file ("locked").
+type PermRead = { kind: 'file'; text: string } | { kind: 'missing' } | { kind: 'locked' }
+async function readPerm($: EngineInterface): Promise<PermRead> {
+  const st = await $.fs.stat(permFile).catch(() => null)
+  if (st === null) return { kind: 'missing' }
+  if (st.isLink || st.kind !== 'file' || st.size > 65536) return { kind: 'locked' }
+  try { return { kind: 'file', text: await $.fs.read(permFile, { length: READ_CAP }) } } catch { return { kind: 'locked' } }
+}
+
+export async function savePerm($: EngineInterface, next: Perm, lang: Lang): Promise<void> {
+  if (permFile === '') await refresh($)
+  const now = await readPerm($)
+  if (now.kind === 'locked' || root === '') { $.ui.toast(T[lang].permLocked); return }
+  try { await $.fs.write(permFile, permText(next, root)) } catch { $.ui.toast(T[lang].permLocked) }
+  await refresh($)
+}
+
+// The profile in force, or the careful preset when there is none yet (what a first switch builds on).
+const permOf = (s: Snapshot): Perm => s.perm ?? PERM_PRESETS.careful
+
 // A label with {n} puts the duration where the language wants it; one without gets it appended.
 const fill = (tpl: string, n: string): string => tpl.includes('{n}') ? tpl.replace('{n}', n) : `${tpl} ${n}`
 
@@ -336,17 +377,18 @@ async function isStateDirOk($: EngineInterface): Promise<boolean> {
 }
 
 async function readAll($: EngineInterface): Promise<void> {
-  const root = (await $.session.root().catch(() => $.session.cwd())).replace(/\\/g, '/')
+  root = (await $.session.root().catch(() => $.session.cwd())).replace(/\\/g, '/')
   dir = `${root}/.claude/autopilot`
   const cfg = await configDir($)
   confPath = `${cfg}/autopilot.conf`
+  permFile = permPath(cfg, root)
   const nowMs = await $.clock.now()
   const now = Math.floor(nowMs / 1000)
   const isDirOk = await isStateDirOk($)
   const own = (name: string) => (isDirOk ? readOwn($, `${dir}/${name}`) : Promise.resolve(null))
-  const [flagText, logText, unlockedText, usageText, conf, me, stopText] = await Promise.all([
+  const [flagText, logText, unlockedText, usageText, conf, me, stopText, permRead, permitsText] = await Promise.all([
     own('on'), own('log.md'), own('unlocked'), readOwn($, `${cfg}/autopilot-usage`), readConf($),
-    $.session.id().catch(() => ''), own('stop'),
+    $.session.id().catch(() => ''), own('stop'), readPerm($), own('permits.jsonl'),
   ])
   const flag = parseFlag(flagText ?? '')
   const settings = conf.kind === 'file' ? parseConf(conf.text) : CONF_DEFAULTS
@@ -404,6 +446,9 @@ async function readAll($: EngineInterface): Promise<void> {
     // the mark the hook will stop at: the stop alone when the weekly rule is off (unlock, free day, reset soon)
     ...(weekStop !== null ? { limw: weeklyOff !== null || settings.limw <= 0 ? weekStop : Math.min(settings.limw, weekStop) } : {}),
     isConfLocked: conf.kind === 'locked',
+    perm: permRead.kind === 'file' ? parsePerm(permRead.text, root) : null,
+    isPermLocked: permRead.kind === 'locked',
+    permApproved: countPermits(permitsText ?? ''),
     ...log,
     logAgeMin,
     at: Math.floor(now / 60) * 60,   // minute resolution: redraw once a minute for the countdowns
@@ -502,6 +547,11 @@ export const register: Register = on => {
     const status = s.isOn
       ? <Text bold color="success">● {t.on} <Text dimColor>({s.isMine ? t.mine : s.owner ? t.other : t.unowned})</Text></Text>
       : <Text bold color="inactive">○ {t.off}</Text>
+    const redraw = () => { void $.ui.invalidate('ui.render') }
+    const gear = (
+      <Button key="gear" plain dimColor={view === 'main'} label={view === 'main' ? '⚙' : `← ${t.back}`}
+        onPress={() => { view = view === 'main' ? 'perm' : 'main'; redraw() }} />
+    )
 
     const weeklyNote = s.weeklyOff === 'unlocked' ? t.unlocked
       : s.weeklyOff === 'resets-soon' ? t.resetsSoon
@@ -519,6 +569,67 @@ export const register: Register = on => {
           valueText={`${pct}%${rule}${reset ? ` · ${fill(t.resets, span(reset - now, s.lang))}` : ''}`}
           color={isActive && pct >= lim ? 'error' : isActive && pct >= lim - 10 ? 'warning' : 'success'}
         />
+      )
+    }
+
+    if (!isWidget && view === 'perm') {
+      const p = permOf(s)
+      const has = s.perm !== null
+      // One row per switch: the row itself is the toggle (● on, ○ off and dimmed), no second control to aim at.
+      const toggle = (k: PermSwitch, label: string) => (
+        <Button key={`perm-${k}`} plain dimColor={!(has && p[k])} label={`${has && p[k] ? '●' : '○'}  ${label}`}
+          onPress={() => savePerm($, { ...p, preset: 'custom', [k]: !(has && p[k]) }, s.lang)} />
+      )
+      // A choice among a few: the chosen one is marked, the others dimmed.
+      const choice = <V extends string>(key: string, value: V, options: readonly (readonly [V, string])[], set: (v: V) => Perm) => (
+        <Box flexDirection="column">
+          {options.map(([v, label]) => (
+            <Button key={`${key}-${v}`} plain dimColor={!(has && value === v)} label={`${has && value === v ? '●' : '○'}  ${label}`}
+              onPress={() => savePerm($, set(v), s.lang)} />
+          ))}
+        </Box>
+      )
+      const presets = [['careful', t.pCareful], ['normal', t.pNormal], ['full', t.pFull], ['off', t.pOff]] as const
+      return (
+        <Box flexDirection="column" gap={1}>
+          <Box flexDirection="row" columnGap={2}>
+            <Text bold>{t.permTitle}</Text>
+            {gear}
+          </Box>
+          <Text dimColor>{t.permHint}</Text>
+
+          <Box flexDirection="row" columnGap={1}>
+            {presets.map(([k, label]) => (
+              <Button key={`preset-${k}`} label={label} {...(has && p.preset === k ? { variant: 'primary' as const } : { plain: true })}
+                onPress={() => savePerm($, PERM_PRESETS[k], s.lang)} />
+            ))}
+          </Box>
+          {!has && <Text dimColor>{t.noProfile}</Text>}
+
+          <Box flexDirection="column">
+            {toggle('edit', t.swEdit)}
+            {toggle('tests', t.swTests)}
+            {toggle('install', t.swInstall)}
+            {toggle('git', t.swGit)}
+            {toggle('shell', t.swShell)}
+          </Box>
+
+          <Box flexDirection="column">
+            <Text bold>{t.web}</Text>
+            {choice('web', p.web, [['off', t.webOff], ['list', t.webList], ['all', t.webAll]] as const, v => ({ ...p, preset: 'custom', web: v }))}
+          </Box>
+
+          <Box flexDirection="column">
+            <Text bold>{t.outside}</Text>
+            {choice('outside', p.outside, [['ask', t.oAsk], ['skip', t.oSkip]] as const, v => ({ ...p, preset: 'custom', outside: v }))}
+          </Box>
+
+          <Box flexDirection="column">
+            {s.permApproved > 0 && <Text dimColor>{fill(t.approved, String(s.permApproved))}</Text>}
+            <Text dimColor>{t.never}</Text>
+            {s.isPermLocked && <Text color="warning">{t.permLocked}</Text>}
+          </Box>
+        </Box>
       )
     }
 
@@ -551,7 +662,10 @@ export const register: Register = on => {
     return (
       <Box flexDirection="column" gap={1}>
         <Box flexDirection="column">
-          {status}
+          <Box flexDirection="row" columnGap={2}>
+            {status}
+            {gear}
+          </Box>
           {s.isOn
             ? <Text dimColor>{t.deadline}: {deadline}</Text>
             : <Text dimColor>{t.offHint}</Text>}
