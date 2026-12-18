@@ -48,6 +48,10 @@
 
     <div id="projects"></div>
     <p class="muted center small" id="footer"></p>
+    <details class="small settings" id="settings">
+      <summary data-i18n="settings">Settings</summary>
+      <label class="notify"><input type="checkbox" id="notifyToggle"> <span data-i18n="notifyLabel"></span></label>
+    </details>
     <p class="center small muted"><a id="wakeInfo" href="https://github.com/Vobank/vobank-wake" target="_blank" rel="noopener noreferrer" data-i18n="wakeInfo">Turn on PC from anywhere: vobank-wake</a></p>
     <p class="center small"><a id="pairOther" href="autopilotremote://forget" hidden>Pair with another computer</a></p>
   </main>
@@ -90,6 +94,7 @@
           <span class="muted small hint" aria-live="polite"></span>
           <button type="submit" class="primary" data-i18n="send">Send</button>
         </div>
+        <ul class="qlist" hidden></ul>
       </form>
       <div class="actions">
         <button type="button" class="ghost logBtn" data-i18n="openLog">Open log</button>
