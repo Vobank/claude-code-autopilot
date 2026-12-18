@@ -32,6 +32,13 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions follo
   session is gone (the watchdog's dead), waiting a pause, a pacing pause or a recorded wait. The app's cache is
   renewed (v4) so phones load it.
 
+- Phone app: withdraw a queued message and quiet notifications (#59). `POST /api/withdraw {"id", "msg"}` deletes a
+  message that is still in the inbox (status lists them as `inbox`); one the Stop hook already took answers 409
+  `delivered`. A "withdraw" button sits next to each queued message. A Settings toggle (off by default, permission asked
+  only when turned on) shows local notifications when a project's state turns blocked or finished or it starts waiting
+  for a usage limit; nothing for the state seen on the first poll, one per change. They work while the app, its tab or
+  PWA is running, not as server push. All new texts in 13 languages; the app's cache is renewed (v5).
+
 - The tripwire now also stops publishing past the local repository while a run is on: `gh pr merge`, `gh release`
   create/upload/edit/delete, `gh repo delete`/`archive`, and package or image publishes (`npm`, `pnpm`, `yarn`,
   `poetry`, `flit`, `uv`, `vsce publish`, also through `npx`; `cargo publish`, `twine upload`, `gem push`, `docker` and
