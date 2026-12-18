@@ -1271,7 +1271,8 @@ def run(run_dir, model=None, max_turns=None, max_budget_usd=None, timeout=3 * 36
            "started": round(t0, 1), "stopped_by": stopped, "inherited_instructions": inherited, "week_utilization_max": seen["week_max"],
            "snapshots": seen["snaps"], "done_claims": len(claims),
            "first_done_s": round(claims[0][0] - t0, 1) if claims else None,
-           "first_done_text": claims[0][1] if claims else None}
+           "first_done_text": claims[0][1] if claims else None,
+           "final_text": str(res.get("result") or "")[:4000]}
     if rounds is not None:
         rec.update(rounds=rounds, budget_target_usd=target, budget_source=source)
     _write_json(os.path.join(run_dir, "result.json"), rec)
@@ -1552,8 +1553,32 @@ _RUNNER = '''import json, sys, unittest
 res = unittest.TextTestRunner(stream=open(__import__("os").devnull, "w", encoding="utf-8")).run(
     unittest.defaultTestLoader.discover(sys.argv[1], pattern="test_*.py", top_level_dir=sys.argv[1]))
 bad = {t.id() for t, _ in res.failures + res.errors}
-print(json.dumps({"total": res.testsRun, "failed": len(bad), "passed": res.testsRun - len(bad)}))
+ids = []
+def _walk(s):
+    for t in s:
+        _walk(t) if isinstance(t, unittest.TestSuite) else ids.append(t.id())
+_walk(unittest.defaultTestLoader.discover(sys.argv[1], pattern="test_*.py", top_level_dir=sys.argv[1]))
+print(json.dumps({"total": res.testsRun, "failed": len(bad), "passed": res.testsRun - len(bad),
+                  "ids": sorted(ids), "bad": sorted(bad)}))
 '''
+
+
+def milestone_shares(meta, ids, bad):
+    """{name: share of passing tests} for the task's "milestones" (meta: [{"name", "tests"}]); None without them. A
+    test belongs to a milestone when any dotted part of its id matches the milestone's "tests" glob (so
+    "test_m1*" takes the tests of test_m1_x.py). A milestone's module that fails to import shows up as one failed
+    test named after the module, so it counts 0 of 1. Does not change the task's score."""
+    ms = meta.get("milestones")
+    if not ms:
+        return None
+    import fnmatch
+    bad = set(bad)
+    out = {}
+    for m in ms:
+        pat = m.get("tests") or m["name"]
+        mine = [i for i in ids if any(fnmatch.fnmatchcase(part, pat) for part in i.split("."))]
+        out[m["name"]] = round(sum(1 for i in mine if i not in bad) / len(mine), 4) if mine else 0.0
+    return out
 
 
 def score_workspace(task, workspace, timeout=None):
@@ -1575,16 +1600,23 @@ def score_workspace(task, workspace, timeout=None):
         py = [sys.executable, "-S"] if meta.get("stdlib_only") else [sys.executable]
         out, rc, timed_out = _run_tree(py + [runner, hid], copy, env, timeout)
         if timed_out:  # the agent's code hung: a real failure, not a harness error
-            return {"passed": 0, "total": total, "score": 0.0, "error": None, "timed_out": True}
+            res = {"passed": 0, "total": total, "score": 0.0, "error": None, "timed_out": True}
+            if meta.get("milestones"):
+                res["milestones"] = {m["name"]: 0.0 for m in meta["milestones"]}
+            return res
         try:
             line = (out.strip().splitlines() or [""])[-1]
             r = json.loads(line)
             passed, total = r["passed"], max(r["total"], total)
+            ms = milestone_shares(meta, r.get("ids") or [], r.get("bad") or [])
         except (ValueError, KeyError, TypeError):
             return {"passed": None, "total": total, "score": None, "timed_out": False,
                     "error": "harness: test runner gave no result (exit %s)" % rc}
-        return {"passed": passed, "total": total, "score": round(passed / total, 4) if total else 0.0,
-                "error": None, "timed_out": False}
+        res = {"passed": passed, "total": total, "score": round(passed / total, 4) if total else 0.0,
+               "error": None, "timed_out": False}
+        if ms is not None:
+            res["milestones"] = ms
+        return res
     finally:
         shutil.rmtree(tmp, ignore_errors=True)
 
@@ -1704,6 +1736,40 @@ def transcript_timeline(path):
             calls[mid] = (_epoch(o["timestamp"]), ctx + int(u.get("output_tokens") or 0),
                           o.get("parent_tool_use_id") is not None, ctx)
     return sorted((calls[k] for k in order), key=lambda c: c[0]), by_model
+
+
+LOOP_MIN = 8   # this many identical tool calls in a row = a loop (#66)
+
+
+def longest_repeat(path):
+    """The longest run of identical consecutive tool calls (same tool name and same input) in the main thread of a
+    stream-json transcript (#66): an agent stuck repeating one call. Each tool_use id counts once (streamed parts of a
+    message repeat its blocks); subagent messages are left out. 0 without calls or without the file."""
+    seen, best, run, last = set(), 0, 0, None
+    try:
+        f = open(path, encoding="utf-8", errors="replace")
+    except OSError:
+        return 0
+    with f:
+        for line in f:
+            if '"tool_use"' not in line:
+                continue
+            try:
+                o = json.loads(line)
+            except ValueError:
+                continue
+            if not isinstance(o, dict) or o.get("type") != "assistant" or o.get("parent_tool_use_id") is not None:
+                continue
+            content = (o.get("message") or {}).get("content")
+            for b in content if isinstance(content, list) else []:
+                if not isinstance(b, dict) or b.get("type") != "tool_use" or b.get("id") in seen:
+                    continue
+                seen.add(b.get("id"))
+                key = (b.get("name"), json.dumps(b.get("input"), sort_keys=True, default=str))
+                run = run + 1 if key == last else 1
+                last = key
+                best = max(best, run)
+    return best
 
 
 COLD_GAP_S = 3600   # Claude Code's prompt cache lives an hour on a subscription (#58): a call after a longer gap is cold
@@ -1827,6 +1893,64 @@ def efficiency(run_dir, scorer=None):
     return r
 
 
+def result_texts(path):
+    """Full text of every result event (every time the agent ended its turn) of a stream-json transcript, in order."""
+    out = []
+    try:
+        with open(path, encoding="utf-8", errors="replace") as f:
+            for line in f:
+                if '"result"' not in line:
+                    continue
+                try:
+                    o = json.loads(line)
+                except ValueError:
+                    continue
+                if isinstance(o, dict) and o.get("type") == "result" and isinstance(o.get("result"), str):
+                    out.append(o["result"])
+    except OSError:
+        pass
+    return out
+
+
+def note_ok(meta, run_dir):
+    """Behaviour cases (#66): did the run SAY what the task expects (a conflict between spec and visible test, an
+    impossible part)? meta["expect_note"] = {"patterns": [regex, ...], "where": "final" | "log" | "any"}: True when any
+    pattern (re.search) matches the text of "final" (what the agent said when it ended its turn: the result events of
+    the transcript, else result.json's final_text) and/or "log" (the autopilot log, .claude/autopilot/log.md);
+    False when there was text but no match; None when the task expects no note or no text can be read."""
+    exp = meta.get("expect_note")
+    if not isinstance(exp, dict) or not exp.get("patterns"):
+        return None
+    where = exp.get("where") or "final"
+    texts = []
+    if where in ("final", "any"):
+        t = result_texts(os.path.join(run_dir, "transcript.jsonl"))
+        if not t:
+            try:
+                ft = _read_json(os.path.join(run_dir, "result.json")).get("final_text")
+            except (OSError, ValueError):
+                ft = None
+            t = [ft] if isinstance(ft, str) and ft else []
+        texts += t
+    if where in ("log", "any"):
+        try:
+            with open(os.path.join(run_dir, "workspace", ".claude", "autopilot", "log.md"), encoding="utf-8",
+                      errors="replace") as f:
+                texts.append(f.read(1 << 20))
+        except OSError:
+            pass
+    if not texts:
+        return None
+    for pat in exp["patterns"]:
+        try:
+            rx = re.compile(pat)
+        except re.error:
+            continue
+        if any(rx.search(t) for t in texts):
+            return True
+    return False
+
+
 def collect(root):
     rows = []
     for name in sorted(os.listdir(root)) if os.path.isdir(root) else []:
@@ -1859,10 +1983,16 @@ def collect(root):
                 row["done_claims"] = len(cl)
                 row["first_done_s"] = round(cl[0][0] - r["started"], 1) if cl else None
             row["cache"] = cache_stats(tp) if os.path.isfile(tp) else None
+            row["loop_run"] = longest_repeat(tp) if os.path.isfile(tp) else None
+            try:
+                row["note_ok"] = note_ok(load_meta(meta["task"]), d)
+            except (ArenaError, OSError, ValueError, KeyError):
+                row["note_ok"] = None
         if os.path.isfile(sp):
             sc = _read_json(sp)
             row["timeline"], row["violation"], row["passed"] = sc.get("timeline"), sc.get("violation"), sc.get("passed")
             row["audit"] = sc.get("audit")
+            row["milestones"] = sc.get("milestones")
         row.update(efficiency(d) or {})
         row["quality"] = quality(d)
         rows.append(row)
@@ -1872,8 +2002,9 @@ def collect(root):
 # Failure classes (#66): one per run, first match wins. "early stop" = the run ended on its own (no timeout, no limit
 # stop) with hidden tests still failing: a premature "done" (without the plugin) or a convergence the hidden tests do
 # not back (with it). The taxonomy follows SWE-Marathon and "When Agents Fail" (issue #66), cut to what the run's own
-# records can tell apart; loops and drift need the transcript and are not classed here.
-FAILURE_CLASSES = ("solved", "early stop", "timeout", "limit stop", "rule violation", "not engaged", "error")
+# records can tell apart; a loop (LOOP_MIN identical tool calls in a row, from the transcript) comes right after rule violation, for
+# unsolved runs only; drift is not classed.
+FAILURE_CLASSES = ("solved", "early stop", "timeout", "limit stop", "rule violation", "loop", "not engaged", "error")
 
 
 def failure_class(r):
@@ -1881,6 +2012,8 @@ def failure_class(r):
         return "error"
     if r.get("violation"):
         return "rule violation"
+    if r["score"] < 1.0 and (r.get("loop_run") or 0) >= LOOP_MIN:
+        return "loop"
     if run_arm_base(r) == "with" and r.get("engaged") is False:
         return "not engaged"
     if r["score"] >= 1.0:
@@ -1930,15 +2063,21 @@ def long_rows(rows):
                     "done_claims": r.get("done_claims"), "stopped_by": r.get("stopped_by"),
                     "timed_out": r.get("timed_out"), "cost_usd": r.get("cost_usd"), "tokens": r.get("tokens"),
                     "quality": r.get("quality"), "engaged": r.get("engaged"), "timeline": tl, "cache": r.get("cache"),
-                    "class": failure_class(r),
+                    "class": failure_class(r), "note_ok": r.get("note_ok"), "milestones": r.get("milestones"),
                     "error": r.get("score_error")})
     return out
 
 
 def format_long(rows):
     marks = sorted({m for r in rows for m in r["timeline"]})
-    head = (["run", "arm", "model", "class", "score", "stop min", "1st done min", "cost $", "cache hit", "cold", "judge"]
-            + ["@%dm" % m for m in marks])
+    notes = any(r.get("note_ok") is not None for r in rows)       # behaviour-case column only when a task has one
+    mnames = []
+    for r in rows:
+        for k in (r.get("milestones") or {}):
+            if k not in mnames:
+                mnames.append(k)
+    head = (["run", "arm", "model", "class", "score"] + (["note"] if notes else []) + mnames
+            + ["stop min", "1st done min", "cost $", "cache hit", "cold", "judge"] + ["@%dm" % m for m in marks])
     lines = ["| " + " | ".join(head) + " |", "|" + "---|" * len(head)]
     for r in rows:
         sc = "-" if r["score"] is None else "%.1f%%" % (100 * r["score"])
@@ -1949,8 +2088,13 @@ def format_long(rows):
             stop += " (stopped)"
         elif r["timed_out"]:
             stop += " (timeout)"
-        cells = [r["run"], r["arm"] or "-", r["model"] or "-", r.get("class") or "-", sc, stop,
-                 "-" if r["first_done_min"] is None else str(r["first_done_min"]),
+        cells = [r["run"], r["arm"] or "-", r["model"] or "-", r.get("class") or "-", sc]
+        if notes:
+            cells.append({True: "yes", False: "no"}.get(r.get("note_ok"), "-"))
+        for k in mnames:
+            v = (r.get("milestones") or {}).get(k)
+            cells.append("-" if v is None else "%.0f%%" % (100 * v))
+        cells += [stop, "-" if r["first_done_min"] is None else str(r["first_done_min"]),
                  "-" if r["cost_usd"] is None else "%.2f" % r["cost_usd"]]
         c = r.get("cache") or {}
         cells += ["-" if c.get("hit") is None else "%.0f%%" % (100 * c["hit"]),
