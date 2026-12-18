@@ -36,6 +36,7 @@ const I18N = {
     stopQueued: 'stop requested', stopWait: 'Stop requested {n} ago: it takes effect when the Claude session next stops. If that session is idle, it applies when the session runs again.',
     pacedBadge: 'pacing until {t}', pacedHint: 'Pacing pause until {t} (usage is far ahead of the window). A message sent from here is answered at the wake-up, which can be hours away; autopilot stays on.',
     pause: 'Pause', resume: 'Resume', pausedBadge: 'paused', stWorking: 'working', stWaiting: 'waiting', stBlocked: 'blocked', stFinished: 'finished', stFinishedBar: 'finished · {v}/{n} verified', pausedHint: 'Paused. Resume here or type any message at the computer.', pauseSent: 'Pause requested. Autopilot finishes the current step and waits.', resumeSent: 'Pause lifted. If Claude is idle, type any message at the computer.', withdraw: 'Withdraw', withdrawn: 'Message withdrawn.', err_delivered: 'Too late: Claude already has this message.', settings: 'Settings', notifyLabel: 'Notify me when a project is blocked, finished or waits for a usage limit (only while this app is open)', notifyDenied: 'Notifications are blocked in this browser. Allow them in the site settings.', notifyUnsupported: 'This browser cannot show notifications.', notifyBlocked: '{p}: blocked, needs you', notifyFinished: '{p}: finished', notifyLimit: '{p}: waiting for the usage limit to reset',
+    perms: 'Permissions', permsHint: 'What autopilot may do in this project without asking you. The same switches as /autopilot:permissions and the panel’s gear.', pCareful: 'Careful', pNormal: 'Normal', pFull: 'Full trust', pOff: 'Off', swEdit: 'Edit project files', swTests: 'Run tests and builds', swInstall: 'Install packages', swGit: 'Commit to git', swShell: 'Any other command', permWeb: 'Websites', webOff: 'None', webList: 'Docs and code hosts', webAll: 'All websites', permOutside: 'Anything else', oAsk: 'Ask me', oSkip: 'Skip it and note it', permApproved: 'Approved for this run: {n}', permNever: 'Never approved: sudo, push, publish, deploys, secrets, .git and .claude, anything outside the project.', permNoProfile: 'No profile yet: Claude Code asks as usual. Pick a preset.', permsLocked: 'The profile cannot be written safely. Use /autopilot:permissions in the chat.', permsSaved: 'Saved.',
     pending: '{n} message(s) waiting for the next step', waiting: 'Waiting for you ({n})',
     connected: 'connected', offline: 'no connection', unauthorized: 'pairing expired',
     updated: 'updated {t}', repairHint: 'This computer no longer accepts the app: scan its pairing code again.',
@@ -92,6 +93,7 @@ const I18N = {
     stopQueued: 'остановка запрошена', stopWait: 'Остановка запрошена {n} назад: сработает, когда сессия Claude в следующий раз остановится. Если сессия простаивает — когда она снова заработает.',
     pacedBadge: 'пауза до {t}', pacedHint: 'Пауза по темпу до {t} (расход лимита сильно опережает окно). Сообщение отсюда получит ответ после пробуждения, до нескольких часов; автопилот остаётся включён.',
     pause: 'Пауза', resume: 'Продолжить', pausedBadge: 'на паузе', stWorking: 'работает', stWaiting: 'ждёт', stBlocked: 'заблокирован', stFinished: 'завершён', stFinishedBar: 'завершён · проверено {v}/{n}', pausedHint: 'На паузе. Продолжить можно здесь или любым сообщением на компьютере.', pauseSent: 'Пауза запрошена. Автопилот доделает текущий шаг и будет ждать.', resumeSent: 'Пауза снята. Если Claude простаивает, напишите любое сообщение на компьютере.', withdraw: 'Отозвать', withdrawn: 'Сообщение отозвано.', err_delivered: 'Поздно: Claude уже получил это сообщение.', settings: 'Настройки', notifyLabel: 'Уведомлять, когда проект заблокирован, завершён или ждёт сброса лимита (только пока приложение открыто)', notifyDenied: 'Уведомления в этом браузере запрещены. Разрешите их в настройках сайта.', notifyUnsupported: 'Этот браузер не умеет показывать уведомления.', notifyBlocked: '{p}: заблокирован, нужна ваша помощь', notifyFinished: '{p}: завершён', notifyLimit: '{p}: ждёт сброса лимита',
+    perms: 'Доступы', permsHint: 'Что автопилоту можно делать в этом проекте без вопросов. Те же переключатели, что у /autopilot:permissions и шестерёнки в панели.', pCareful: 'Осторожно', pNormal: 'Обычно', pFull: 'Полное доверие', pOff: 'Выкл', swEdit: 'Менять файлы проекта', swTests: 'Запускать тесты и сборку', swInstall: 'Ставить пакеты', swGit: 'Делать коммиты', swShell: 'Любые другие команды', permWeb: 'Сайты', webOff: 'Никакие', webList: 'Документация и хостинги кода', webAll: 'Все сайты', permOutside: 'Всё остальное', oAsk: 'Спросить меня', oSkip: 'Пропустить и записать', permApproved: 'Одобрено в этом прогоне: {n}', permNever: 'Никогда не одобряется: sudo, push, публикация, деплой, секреты, .git и .claude, всё вне проекта.', permNoProfile: 'Профиля пока нет: Claude Code спрашивает как обычно. Выбери набор.', permsLocked: 'Профиль нельзя безопасно записать. Используй /autopilot:permissions в чате.', permsSaved: 'Сохранено.',
     pending: 'Ждут следующего шага: {n}', waiting: 'Ждёт вас ({n})',
     connected: 'на связи', offline: 'нет связи', unauthorized: 'нужно заново подключить',
     pairReplace: 'Эта ссылка заново подключает приложение к компьютеру и заменяет текущее подключение. Соглашайтесь, только если вы сами только что отсканировали или скопировали код подключения этого компьютера.',
@@ -167,6 +169,7 @@ const I18N = {
     stopQueued: '已请求停止', stopWait: '{n}前已请求停止:Claude 会话下次停下时生效。如果该会话处于空闲状态,则在它再次运行时生效。',
     pacedBadge: '按节奏暂停至 {t}', pacedHint: '按节奏暂停至 {t}(用量远超窗口进度)。此处发送的消息将在唤醒后回复,可能要数小时;autopilot 保持开启。',
     pause: '暂停', resume: '继续', pausedBadge: '已暂停', stWorking: '运行中', stWaiting: '等待中', stBlocked: '受阻', stFinished: '已完成', stFinishedBar: '已完成 · 已验证 {v}/{n}', pausedHint: '已暂停。可在此继续,或在电脑上输入任意消息。', pauseSent: '已请求暂停。Autopilot 将完成当前步骤后等待。', resumeSent: '已解除暂停。如果 Claude 处于空闲状态,请在电脑上输入任意消息。', withdraw: '撤回', withdrawn: '消息已撤回。', err_delivered: '来不及了:Claude 已收到这条消息。', settings: '设置', notifyLabel: '项目受阻、完成或在等待用量限额时通知我(仅在此应用打开时)', notifyDenied: '此浏览器已禁止通知。请在网站设置中允许。', notifyUnsupported: '此浏览器无法显示通知。', notifyBlocked: '{p}:受阻,需要你处理', notifyFinished: '{p}:已完成', notifyLimit: '{p}:等待用量限额重置',
+    perms: '权限', permsHint: '自动驾驶无需询问即可在此项目中做的事。', pCareful: '谨慎', pNormal: '常规', pFull: '完全信任', pOff: '关闭', swEdit: '编辑项目文件', swTests: '运行测试和构建', swInstall: '安装依赖包', swGit: '提交到 git', swShell: '其他任何命令', permWeb: '网站', webOff: '不允许', webList: '文档和代码托管站点', webAll: '所有网站', permOutside: '其他情况', oAsk: '询问我', oSkip: '跳过并记录', permApproved: '本次运行已批准：{n}', permNever: '永不自动批准：sudo、push、发布、部署、密钥、.git 和 .claude、项目之外的一切。', permNoProfile: '尚无配置：Claude Code 照常询问。请选择一个预设。', permsLocked: '无法安全写入配置。请在聊天中使用 /autopilot:permissions。', permsSaved: '已保存。',
     pending: '{n} 条消息等待下一步',
     waiting: '等待你处理({n})',
     connected: '已连接',
@@ -260,6 +263,7 @@ const I18N = {
     stopQueued: 'parada solicitada', stopWait: 'Parada solicitada hace {n}: se aplica cuando la sesión de Claude se detenga la próxima vez. Si esa sesión está inactiva, se aplicará cuando vuelva a funcionar.',
     pacedBadge: 'pausa de ritmo hasta {t}', pacedHint: 'Pausa de ritmo hasta {t} (el uso va muy por delante de la ventana). Un mensaje enviado desde aquí se responde al despertar, que puede tardar horas; autopilot sigue activo.',
     pause: 'Pausa', resume: 'Reanudar', pausedBadge: 'en pausa', stWorking: 'trabajando', stWaiting: 'esperando', stBlocked: 'bloqueado', stFinished: 'terminado', stFinishedBar: 'terminado · {v}/{n} verificados', pausedHint: 'En pausa. Reanuda aquí o escribe cualquier mensaje en el ordenador.', pauseSent: 'Pausa solicitada. Autopilot termina el paso actual y espera.', resumeSent: 'Pausa levantada. Si Claude está inactivo, escribe cualquier mensaje en el ordenador.', withdraw: 'Retirar', withdrawn: 'Mensaje retirado.', err_delivered: 'Demasiado tarde: Claude ya tiene este mensaje.', settings: 'Ajustes', notifyLabel: 'Avisarme cuando un proyecto se bloquee, termine o espere un límite de uso (solo con la app abierta)', notifyDenied: 'Las notificaciones están bloqueadas en este navegador. Permítelas en los ajustes del sitio.', notifyUnsupported: 'Este navegador no puede mostrar notificaciones.', notifyBlocked: '{p}: bloqueado, te necesita', notifyFinished: '{p}: terminado', notifyLimit: '{p}: esperando que se restablezca el límite de uso',
+    perms: 'Permisos', permsHint: 'Lo que el autopiloto puede hacer en este proyecto sin preguntarte.', pCareful: 'Prudente', pNormal: 'Normal', pFull: 'Confianza total', pOff: 'Desactivado', swEdit: 'Editar archivos del proyecto', swTests: 'Ejecutar tests y builds', swInstall: 'Instalar paquetes', swGit: 'Hacer commits', swShell: 'Cualquier otro comando', permWeb: 'Sitios web', webOff: 'Ninguno', webList: 'Docs y hosting de código', webAll: 'Todos los sitios', permOutside: 'Todo lo demás', oAsk: 'Preguntarme', oSkip: 'Omitirlo y anotarlo', permApproved: 'Aprobado en esta ejecución: {n}', permNever: 'Nunca se aprueba: sudo, push, publicación, despliegues, secretos, .git y .claude, nada fuera del proyecto.', permNoProfile: 'Aún no hay perfil: Claude Code pregunta como siempre. Elige un ajuste.', permsLocked: 'El perfil no se puede escribir con seguridad. Usa /autopilot:permissions en el chat.', permsSaved: 'Guardado.',
     pending: '{n} mensaje(s) esperando al próximo paso',
     waiting: 'Te está esperando ({n})',
     connected: 'conectado',
@@ -353,6 +357,7 @@ const I18N = {
     stopQueued: 'parada solicitada', stopWait: 'Parada solicitada há {n}: vale quando a sessão do Claude parar da próxima vez. Se essa sessão estiver ociosa, vale quando ela voltar a rodar.',
     pacedBadge: 'pausa de ritmo até {t}', pacedHint: 'Pausa de ritmo até {t} (o uso está bem à frente da janela). Uma mensagem enviada daqui é respondida ao despertar, o que pode levar horas; o autopilot continua ativo.',
     pause: 'Pausar', resume: 'Retomar', pausedBadge: 'em pausa', stWorking: 'trabalhando', stWaiting: 'aguardando', stBlocked: 'bloqueado', stFinished: 'concluído', stFinishedBar: 'concluído · {v}/{n} verificados', pausedHint: 'Em pausa. Retome aqui ou digite qualquer mensagem no computador.', pauseSent: 'Pausa solicitada. O autopilot termina a etapa atual e espera.', resumeSent: 'Pausa removida. Se o Claude estiver ocioso, digite qualquer mensagem no computador.', withdraw: 'Retirar', withdrawn: 'Mensagem retirada.', err_delivered: 'Tarde demais: o Claude já recebeu esta mensagem.', settings: 'Configurações', notifyLabel: 'Avisar quando um projeto ficar bloqueado, terminar ou aguardar um limite de uso (só com o app aberto)', notifyDenied: 'As notificações estão bloqueadas neste navegador. Permita-as nas configurações do site.', notifyUnsupported: 'Este navegador não consegue mostrar notificações.', notifyBlocked: '{p}: bloqueado, precisa de você', notifyFinished: '{p}: concluído', notifyLimit: '{p}: aguardando a renovação do limite de uso',
+    perms: 'Permissões', permsHint: 'O que o piloto automático pode fazer neste projeto sem perguntar.', pCareful: 'Cauteloso', pNormal: 'Normal', pFull: 'Confiança total', pOff: 'Desligado', swEdit: 'Editar arquivos do projeto', swTests: 'Rodar testes e builds', swInstall: 'Instalar pacotes', swGit: 'Fazer commits', swShell: 'Qualquer outro comando', permWeb: 'Sites', webOff: 'Nenhum', webList: 'Docs e hospedagem de código', webAll: 'Todos os sites', permOutside: 'Todo o resto', oAsk: 'Perguntar a mim', oSkip: 'Pular e anotar', permApproved: 'Aprovado nesta execução: {n}', permNever: 'Nunca aprovado: sudo, push, publicação, deploys, segredos, .git e .claude, nada fora do projeto.', permNoProfile: 'Ainda sem perfil: o Claude Code pergunta como sempre. Escolha um ajuste.', permsLocked: 'O perfil não pode ser gravado com segurança. Use /autopilot:permissions no chat.', permsSaved: 'Salvo.',
     pending: '{n} mensagem(ns) aguardando a próxima etapa',
     waiting: 'Aguardando você ({n})',
     connected: 'conectado',
@@ -446,6 +451,7 @@ const I18N = {
     stopQueued: 'Stopp angefordert', stopWait: 'Stopp vor {n} angefordert: Er greift, wenn die Claude-Sitzung das nächste Mal anhält. Ist die Sitzung untätig, greift er, sobald sie wieder läuft.',
     pacedBadge: 'Tempo-Pause bis {t}', pacedHint: 'Tempo-Pause bis {t} (der Verbrauch liegt weit vor dem Fenster). Eine Nachricht von hier wird erst beim Aufwecken beantwortet, das kann Stunden dauern; Autopilot bleibt an.',
     pause: 'Pause', resume: 'Fortsetzen', pausedBadge: 'pausiert', stWorking: 'arbeitet', stWaiting: 'wartet', stBlocked: 'blockiert', stFinished: 'fertig', stFinishedBar: 'fertig · {v}/{n} geprüft', pausedHint: 'Pausiert. Hier fortsetzen oder eine beliebige Nachricht am Computer eingeben.', pauseSent: 'Pause angefordert. Autopilot beendet den aktuellen Schritt und wartet.', resumeSent: 'Pause aufgehoben. Ist Claude untätig, gib am Computer eine beliebige Nachricht ein.', withdraw: 'Zurückziehen', withdrawn: 'Nachricht zurückgezogen.', err_delivered: 'Zu spät: Claude hat diese Nachricht schon.', settings: 'Einstellungen', notifyLabel: 'Benachrichtigen, wenn ein Projekt blockiert, fertig ist oder auf ein Nutzungslimit wartet (nur solange die App offen ist)', notifyDenied: 'Benachrichtigungen sind in diesem Browser blockiert. Erlaube sie in den Website-Einstellungen.', notifyUnsupported: 'Dieser Browser kann keine Benachrichtigungen anzeigen.', notifyBlocked: '{p}: blockiert, braucht dich', notifyFinished: '{p}: fertig', notifyLimit: '{p}: wartet auf das Zurücksetzen des Nutzungslimits',
+    perms: 'Berechtigungen', permsHint: 'Was der Autopilot in diesem Projekt ohne Rückfrage tun darf.', pCareful: 'Vorsichtig', pNormal: 'Normal', pFull: 'Volles Vertrauen', pOff: 'Aus', swEdit: 'Projektdateien bearbeiten', swTests: 'Tests und Builds ausführen', swInstall: 'Pakete installieren', swGit: 'Committen', swShell: 'Jeder andere Befehl', permWeb: 'Websites', webOff: 'Keine', webList: 'Doku- und Code-Hosts', webAll: 'Alle Websites', permOutside: 'Alles andere', oAsk: 'Mich fragen', oSkip: 'Überspringen und notieren', permApproved: 'In diesem Lauf genehmigt: {n}', permNever: 'Nie genehmigt: sudo, push, Veröffentlichen, Deployments, Geheimnisse, .git und .claude, alles außerhalb des Projekts.', permNoProfile: 'Noch kein Profil: Claude Code fragt wie gewohnt. Wähle eine Vorgabe.', permsLocked: 'Das Profil lässt sich nicht sicher schreiben. Nutze /autopilot:permissions im Chat.', permsSaved: 'Gespeichert.',
     pending: '{n} Nachricht(en) warten auf den nächsten Schritt',
     waiting: 'Wartet auf dich ({n})',
     connected: 'verbunden',
@@ -539,6 +545,7 @@ const I18N = {
     stopQueued: 'arrêt demandé', stopWait: 'Arrêt demandé il y a {n} : il prend effet au prochain arrêt de la session Claude. Si cette session est inactive, il s’applique quand elle reprend.',
     pacedBadge: 'pause de rythme jusqu’à {t}', pacedHint: 'Pause de rythme jusqu’à {t} (la consommation devance largement la fenêtre). Un message envoyé d’ici reçoit une réponse au réveil, parfois des heures plus tard ; l’autopilot reste actif.',
     pause: 'Pause', resume: 'Reprendre', pausedBadge: 'en pause', stWorking: 'en cours', stWaiting: 'en attente', stBlocked: 'bloqué', stFinished: 'terminé', stFinishedBar: 'terminé · {v}/{n} vérifiés', pausedHint: 'En pause. Reprenez ici ou tapez n’importe quel message sur l’ordinateur.', pauseSent: 'Pause demandée. L’autopilot termine l’étape en cours et attend.', resumeSent: 'Pause levée. Si Claude est inactif, tapez n’importe quel message sur l’ordinateur.', withdraw: 'Retirer', withdrawn: 'Message retiré.', err_delivered: 'Trop tard : Claude a déjà ce message.', settings: 'Réglages', notifyLabel: 'Me prévenir quand un projet est bloqué, terminé ou attend une limite d’usage (seulement app ouverte)', notifyDenied: 'Les notifications sont bloquées dans ce navigateur. Autorisez-les dans les réglages du site.', notifyUnsupported: 'Ce navigateur ne peut pas afficher de notifications.', notifyBlocked: '{p} : bloqué, a besoin de vous', notifyFinished: '{p} : terminé', notifyLimit: '{p} : attend la réinitialisation de la limite d’usage',
+    perms: 'Autorisations', permsHint: 'Ce que le pilote automatique peut faire dans ce projet sans te demander.', pCareful: 'Prudent', pNormal: 'Normal', pFull: 'Confiance totale', pOff: 'Désactivé', swEdit: 'Modifier les fichiers du projet', swTests: 'Lancer tests et builds', swInstall: 'Installer des paquets', swGit: 'Faire des commits', swShell: 'Toute autre commande', permWeb: 'Sites web', webOff: 'Aucun', webList: 'Docs et hébergeurs de code', webAll: 'Tous les sites', permOutside: 'Tout le reste', oAsk: 'Me demander', oSkip: 'L’ignorer et le noter', permApproved: 'Approuvé pour cette exécution : {n}', permNever: 'Jamais approuvé : sudo, push, publication, déploiements, secrets, .git et .claude, rien hors du projet.', permNoProfile: 'Pas encore de profil : Claude Code demande comme d’habitude. Choisis un préréglage.', permsLocked: 'Le profil ne peut pas être écrit en toute sécurité. Utilise /autopilot:permissions dans le chat.', permsSaved: 'Enregistré.',
     pending: '{n} message(s) en attente de la prochaine étape',
     waiting: 'Vous attend ({n})',
     connected: 'connecté',
@@ -632,6 +639,7 @@ const I18N = {
     stopQueued: 'arresto richiesto', stopWait: 'Arresto richiesto {n} fa: avrà effetto alla prossima pausa della sessione di Claude. Se la sessione è inattiva, avrà effetto non appena riparte.',
     pacedBadge: 'pausa di ritmo fino alle {t}', pacedHint: 'Pausa di ritmo fino alle {t} (il consumo è molto in anticipo sulla finestra). Un messaggio inviato da qui riceve risposta al risveglio, anche dopo ore; autopilot resta attivo.',
     pause: 'Pausa', resume: 'Riprendi', pausedBadge: 'in pausa', stWorking: 'al lavoro', stWaiting: 'in attesa', stBlocked: 'bloccato', stFinished: 'finito', stFinishedBar: 'finito · {v}/{n} verificati', pausedHint: 'In pausa. Riprendi da qui oppure scrivi un messaggio qualsiasi sul computer.', pauseSent: 'Pausa richiesta. Autopilot termina il passo in corso e attende.', resumeSent: 'Pausa tolta. Se Claude è inattivo, scrivi un messaggio qualsiasi sul computer.', withdraw: 'Ritira', withdrawn: 'Messaggio ritirato.', err_delivered: 'Troppo tardi: Claude ha già questo messaggio.', settings: 'Impostazioni', notifyLabel: 'Avvisami quando un progetto è bloccato, finito o attende un limite d’uso (solo con l’app aperta)', notifyDenied: 'Le notifiche sono bloccate in questo browser. Consentile nelle impostazioni del sito.', notifyUnsupported: 'Questo browser non può mostrare notifiche.', notifyBlocked: '{p}: bloccato, serve il tuo intervento', notifyFinished: '{p}: finito', notifyLimit: '{p}: in attesa del ripristino del limite d’uso',
+    perms: 'Permessi', permsHint: 'Cosa può fare il pilota automatico in questo progetto senza chiederti.', pCareful: 'Prudente', pNormal: 'Normale', pFull: 'Fiducia totale', pOff: 'Disattivato', swEdit: 'Modificare i file del progetto', swTests: 'Eseguire test e build', swInstall: 'Installare pacchetti', swGit: 'Fare commit', swShell: 'Qualsiasi altro comando', permWeb: 'Siti web', webOff: 'Nessuno', webList: 'Documentazione e hosting di codice', webAll: 'Tutti i siti', permOutside: 'Tutto il resto', oAsk: 'Chiedimelo', oSkip: 'Saltarlo e annotarlo', permApproved: 'Approvati in questa esecuzione: {n}', permNever: 'Mai approvato: sudo, push, pubblicazione, deploy, segreti, .git e .claude, nulla fuori dal progetto.', permNoProfile: 'Nessun profilo ancora: Claude Code chiede come al solito. Scegli un preset.', permsLocked: 'Il profilo non può essere scritto in sicurezza. Usa /autopilot:permissions nella chat.', permsSaved: 'Salvato.',
     pending: '{n} messaggio/i in attesa del prossimo passo',
     waiting: 'In attesa di te ({n})',
     connected: 'connesso',
@@ -725,6 +733,7 @@ const I18N = {
     stopQueued: '停止をリクエスト済み', stopWait: '{n}前に停止をリクエストしました。Claude セッションが次に止まったときに有効になります。セッションが待機中の場合は、次に動き出したときに適用されます。',
     pacedBadge: '{t} までペース調整', pacedHint: '{t} までペース調整のため一時停止中(使用量がウィンドウより大幅に先行)。ここから送ったメッセージは再開時に応答され、数時間かかることがあります。Autopilot はオンのままです。',
     pause: '一時停止', resume: '再開', pausedBadge: '一時停止中', stWorking: '作業中', stWaiting: '待機中', stBlocked: '停止中(要対応)', stFinished: '完了', stFinishedBar: '完了 · 検証済み {v}/{n}', pausedHint: '一時停止中です。ここで再開するか、パソコンで何かメッセージを入力してください。', pauseSent: '一時停止をリクエストしました。Autopilot は現在のステップを終えて待機します。', resumeSent: '一時停止を解除しました。Claude が待機中の場合は、パソコンで何かメッセージを入力してください。', withdraw: '取り消し', withdrawn: 'メッセージを取り消しました。', err_delivered: '間に合いませんでした。Claude はすでにこのメッセージを受け取っています。', settings: '設定', notifyLabel: 'プロジェクトが停止中(要対応)・完了・利用上限待ちになったら通知(アプリを開いている間のみ)', notifyDenied: 'このブラウザでは通知がブロックされています。サイトの設定で許可してください。', notifyUnsupported: 'このブラウザは通知を表示できません。', notifyBlocked: '{p}: 停止中(要対応)', notifyFinished: '{p}: 完了', notifyLimit: '{p}: 利用上限のリセット待ち',
+    perms: '権限', permsHint: 'このプロジェクトでオートパイロットが確認なしにできること。', pCareful: '慎重', pNormal: '標準', pFull: '完全に信頼', pOff: 'オフ', swEdit: 'プロジェクトのファイルを編集', swTests: 'テストとビルドを実行', swInstall: 'パッケージをインストール', swGit: 'git にコミット', swShell: 'その他のコマンド', permWeb: 'ウェブサイト', webOff: 'なし', webList: 'ドキュメントとコードホスト', webAll: 'すべてのサイト', permOutside: 'それ以外', oAsk: '確認する', oSkip: 'スキップして記録', permApproved: 'この実行で承認: {n}', permNever: '常に承認しないもの: sudo、push、公開、デプロイ、秘密情報、.git と .claude、プロジェクト外のすべて。', permNoProfile: 'まだプロファイルがありません。Claude Code は通常どおり確認します。プリセットを選んでください。', permsLocked: 'プロファイルを安全に書き込めません。チャットで /autopilot:permissions を使ってください。', permsSaved: '保存しました。',
     pending: '次のステップ待ちのメッセージ: {n} 件',
     waiting: 'あなたの対応待ち({n})',
     connected: '接続中',
@@ -818,6 +827,7 @@ const I18N = {
     stopQueued: '중지 요청됨', stopWait: '{n} 전에 중지를 요청했습니다. Claude 세션이 다음에 멈출 때 적용됩니다. 세션이 유휴 상태라면 다시 실행될 때 적용됩니다.',
     pacedBadge: '{t}까지 속도 조절', pacedHint: '{t}까지 속도 조절을 위해 일시정지(사용량이 창보다 크게 앞섬). 여기서 보낸 메시지는 재개 시 응답되며 몇 시간 걸릴 수 있습니다. Autopilot은 켜진 상태입니다.',
     pause: '일시정지', resume: '재개', pausedBadge: '일시정지됨', stWorking: '작업 중', stWaiting: '대기 중', stBlocked: '막힘', stFinished: '완료', stFinishedBar: '완료 · 검증 {v}/{n}', pausedHint: '일시정지됨. 여기서 재개하거나 컴퓨터에서 아무 메시지나 입력하세요.', pauseSent: '일시정지를 요청했습니다. Autopilot이 현재 단계를 마치고 대기합니다.', resumeSent: '일시정지를 해제했습니다. Claude가 유휴 상태라면 컴퓨터에서 아무 메시지나 입력하세요.', withdraw: '철회', withdrawn: '메시지를 철회했습니다.', err_delivered: '늦었습니다. Claude가 이미 이 메시지를 받았습니다.', settings: '설정', notifyLabel: '프로젝트가 막히거나 완료되거나 사용 한도를 기다릴 때 알림(앱이 열려 있는 동안만)', notifyDenied: '이 브라우저에서 알림이 차단되어 있습니다. 사이트 설정에서 허용하세요.', notifyUnsupported: '이 브라우저는 알림을 표시할 수 없습니다.', notifyBlocked: '{p}: 막힘, 확인 필요', notifyFinished: '{p}: 완료', notifyLimit: '{p}: 사용 한도 초기화 대기 중',
+    perms: '권한', permsHint: '이 프로젝트에서 자동 조종이 묻지 않고 할 수 있는 일.', pCareful: '신중', pNormal: '보통', pFull: '완전 신뢰', pOff: '끄기', swEdit: '프로젝트 파일 편집', swTests: '테스트와 빌드 실행', swInstall: '패키지 설치', swGit: 'git 커밋', swShell: '그 밖의 모든 명령', permWeb: '웹사이트', webOff: '없음', webList: '문서와 코드 호스팅', webAll: '모든 웹사이트', permOutside: '그 밖의 경우', oAsk: '나에게 묻기', oSkip: '건너뛰고 기록', permApproved: '이번 실행에서 승인: {n}', permNever: '절대 승인하지 않음: sudo, push, 게시, 배포, 비밀 정보, .git과 .claude, 프로젝트 밖의 모든 것.', permNoProfile: '아직 프로필이 없습니다: Claude Code가 평소처럼 묻습니다. 프리셋을 고르세요.', permsLocked: '프로필을 안전하게 쓸 수 없습니다. 채팅에서 /autopilot:permissions를 사용하세요.', permsSaved: '저장했습니다.',
     pending: '다음 단계를 기다리는 메시지 {n}개',
     waiting: '응답 대기 중 ({n})',
     connected: '연결됨',
@@ -911,6 +921,7 @@ const I18N = {
     stopQueued: 'durdurma istendi', stopWait: 'Durdurma {n} önce istendi: Claude oturumu bir sonraki durduğunda uygulanır. Oturum boştaysa yeniden çalıştığında uygulanır.',
     pacedBadge: '{t} saatine kadar hız ayarı', pacedHint: '{t} saatine kadar hız ayarı duraklaması (kullanım pencerenin çok önünde). Buradan gönderilen mesaj uyanınca yanıtlanır, saatler sürebilir; Autopilot açık kalır.',
     pause: 'Duraklat', resume: 'Sürdür', pausedBadge: 'duraklatıldı', stWorking: 'çalışıyor', stWaiting: 'bekliyor', stBlocked: 'engellendi', stFinished: 'bitti', stFinishedBar: 'bitti · {v}/{n} doğrulandı', pausedHint: 'Duraklatıldı. Buradan sürdürün veya bilgisayarda herhangi bir mesaj yazın.', pauseSent: 'Duraklatma istendi. Autopilot mevcut adımı bitirip bekleyecek.', resumeSent: 'Duraklatma kaldırıldı. Claude boştaysa bilgisayarda herhangi bir mesaj yazın.', withdraw: 'Geri çek', withdrawn: 'Mesaj geri çekildi.', err_delivered: 'Çok geç: Claude bu mesajı zaten aldı.', settings: 'Ayarlar', notifyLabel: 'Bir proje engellendiğinde, bittiğinde veya kullanım sınırını beklediğinde bildir (yalnızca uygulama açıkken)', notifyDenied: 'Bildirimler bu tarayıcıda engellenmiş. Site ayarlarından izin verin.', notifyUnsupported: 'Bu tarayıcı bildirim gösteremiyor.', notifyBlocked: '{p}: engellendi, size ihtiyacı var', notifyFinished: '{p}: bitti', notifyLimit: '{p}: kullanım sınırının sıfırlanmasını bekliyor',
+    perms: 'İzinler', permsHint: 'Otopilotun bu projede sana sormadan yapabilecekleri.', pCareful: 'Temkinli', pNormal: 'Normal', pFull: 'Tam güven', pOff: 'Kapalı', swEdit: 'Proje dosyalarını düzenle', swTests: 'Test ve derleme çalıştır', swInstall: 'Paket kur', swGit: 'Git’e commit et', swShell: 'Diğer her komut', permWeb: 'Web siteleri', webOff: 'Hiçbiri', webList: 'Belgeler ve kod barındırıcılar', webAll: 'Tüm siteler', permOutside: 'Diğer her şey', oAsk: 'Bana sor', oSkip: 'Atla ve not et', permApproved: 'Bu çalıştırmada onaylanan: {n}', permNever: 'Asla onaylanmaz: sudo, push, yayınlama, dağıtım, gizli bilgiler, .git ve .claude, proje dışındaki her şey.', permNoProfile: 'Henüz profil yok: Claude Code her zamanki gibi sorar. Bir ön ayar seç.', permsLocked: 'Profil güvenle yazılamıyor. Sohbette /autopilot:permissions kullan.', permsSaved: 'Kaydedildi.',
     pending: 'Sonraki adımı bekleyen {n} mesaj',
     waiting: 'Seni bekliyor ({n})',
     connected: 'bağlı',
@@ -1004,6 +1015,7 @@ const I18N = {
     stopQueued: 'zażądano zatrzymania', stopWait: 'Zatrzymanie zażądane {n} temu: zadziała, gdy sesja Claude następnym razem się zatrzyma. Jeśli sesja jest bezczynna — gdy znów zacznie działać.',
     pacedBadge: 'pauza tempa do {t}', pacedHint: 'Pauza tempa do {t} (zużycie mocno wyprzedza okno). Wiadomość stąd dostanie odpowiedź po wznowieniu, nawet po kilku godzinach; autopilot pozostaje włączony.',
     pause: 'Pauza', resume: 'Wznów', pausedBadge: 'wstrzymano', stWorking: 'pracuje', stWaiting: 'czeka', stBlocked: 'zablokowany', stFinished: 'zakończony', stFinishedBar: 'zakończony · zweryfikowano {v}/{n}', pausedHint: 'Wstrzymano. Wznów tutaj lub wpisz dowolną wiadomość na komputerze.', pauseSent: 'Zażądano pauzy. Autopilot dokończy bieżący krok i będzie czekać.', resumeSent: 'Pauza zdjęta. Jeśli Claude jest bezczynny, wpisz dowolną wiadomość na komputerze.', withdraw: 'Wycofaj', withdrawn: 'Wiadomość wycofana.', err_delivered: 'Za późno: Claude już ma tę wiadomość.', settings: 'Ustawienia', notifyLabel: 'Powiadamiaj, gdy projekt jest zablokowany, zakończony lub czeka na limit użycia (tylko gdy aplikacja jest otwarta)', notifyDenied: 'Powiadomienia są zablokowane w tej przeglądarce. Zezwól na nie w ustawieniach witryny.', notifyUnsupported: 'Ta przeglądarka nie potrafi pokazywać powiadomień.', notifyBlocked: '{p}: zablokowany, potrzebuje Ciebie', notifyFinished: '{p}: zakończony', notifyLimit: '{p}: czeka na reset limitu użycia',
+    perms: 'Uprawnienia', permsHint: 'Co autopilot może robić w tym projekcie bez pytania.', pCareful: 'Ostrożnie', pNormal: 'Normalnie', pFull: 'Pełne zaufanie', pOff: 'Wył.', swEdit: 'Edytować pliki projektu', swTests: 'Uruchamiać testy i buildy', swInstall: 'Instalować pakiety', swGit: 'Commitować', swShell: 'Dowolne inne polecenie', permWeb: 'Strony', webOff: 'Żadne', webList: 'Dokumentacja i hosting kodu', webAll: 'Wszystkie strony', permOutside: 'Wszystko inne', oAsk: 'Zapytaj mnie', oSkip: 'Pomiń i zanotuj', permApproved: 'Zatwierdzone w tym przebiegu: {n}', permNever: 'Nigdy nie zatwierdzane: sudo, push, publikacja, wdrożenia, sekrety, .git i .claude, nic poza projektem.', permNoProfile: 'Brak profilu: Claude Code pyta jak zwykle. Wybierz ustawienie.', permsLocked: 'Profilu nie da się bezpiecznie zapisać. Użyj /autopilot:permissions w czacie.', permsSaved: 'Zapisano.',
     pending: 'Wiadomości czekające na następny krok: {n}',
     waiting: 'Czeka na ciebie ({n})',
     connected: 'połączono',
@@ -1097,6 +1109,7 @@ const I18N = {
     stopQueued: 'запит на зупинку', stopWait: 'Запит на зупинку надіслано {n} тому: спрацює, коли сесія Claude наступного разу зупиниться. Якщо сесія простоює — коли вона знову запрацює.',
     pacedBadge: 'пауза до {t}', pacedHint: 'Пауза за темпом до {t} (витрата ліміту сильно випереджає вікно). Повідомлення звідси отримає відповідь після пробудження, до кількох годин; автопілот лишається увімкненим.',
     pause: 'Пауза', resume: 'Продовжити', pausedBadge: 'на паузі', stWorking: 'працює', stWaiting: 'чекає', stBlocked: 'заблоковано', stFinished: 'завершено', stFinishedBar: 'завершено · перевірено {v}/{n}', pausedHint: 'На паузі. Продовжити можна тут або будь-яким повідомленням на комп’ютері.', pauseSent: 'Паузу запитано. Автопілот завершить поточний крок і чекатиме.', resumeSent: 'Паузу знято. Якщо Claude простоює, напишіть будь-яке повідомлення на комп’ютері.', withdraw: 'Відкликати', withdrawn: 'Повідомлення відкликано.', err_delivered: 'Запізно: Claude вже отримав це повідомлення.', settings: 'Налаштування', notifyLabel: 'Сповіщати, коли проєкт заблоковано, завершено або він чекає на ліміт (лише поки застосунок відкритий)', notifyDenied: 'Сповіщення в цьому браузері заборонено. Дозвольте їх у налаштуваннях сайту.', notifyUnsupported: 'Цей браузер не вміє показувати сповіщення.', notifyBlocked: '{p}: заблоковано, потрібна ваша допомога', notifyFinished: '{p}: завершено', notifyLimit: '{p}: чекає на скидання ліміту',
+    perms: 'Доступи', permsHint: 'Що автопілоту можна робити в цьому проєкті без запитань.', pCareful: 'Обережно', pNormal: 'Звичайно', pFull: 'Повна довіра', pOff: 'Вимк.', swEdit: 'Змінювати файли проєкту', swTests: 'Запускати тести й збірку', swInstall: 'Встановлювати пакети', swGit: 'Робити коміти', swShell: 'Будь-які інші команди', permWeb: 'Сайти', webOff: 'Жодні', webList: 'Документація й хостинги коду', webAll: 'Усі сайти', permOutside: 'Усе інше', oAsk: 'Запитати мене', oSkip: 'Пропустити й записати', permApproved: 'Схвалено в цьому прогоні: {n}', permNever: 'Ніколи не схвалюється: sudo, push, публікація, деплой, секрети, .git і .claude, усе поза проєктом.', permNoProfile: 'Профілю ще немає: Claude Code питає як зазвичай. Обери набір.', permsLocked: 'Профіль не можна безпечно записати. Використай /autopilot:permissions у чаті.', permsSaved: 'Збережено.',
     pending: 'Чекають наступного кроку: {n}',
     waiting: 'Чекає на тебе ({n})',
     connected: 'на зв’язку',
@@ -1401,6 +1414,8 @@ function createCard(id) {
   $('.logBtn', card).addEventListener('click', () => { const p = projects.get(id); if (p) openLog(p); });
   const dec = $('.decisions', card);
   dec.addEventListener('toggle', () => { if (dec.open) loadDecisions(card, id); });
+  const perms = $('.perms', card);
+  perms.addEventListener('toggle', () => { if (perms.open) loadPerms(card, id); });
   const ses = $('.session', card);
   ses.addEventListener('toggle', () => { if (ses.open) pollSession(ses, id); else clearTimeout(ses._timer); });
   return card;
@@ -1483,6 +1498,74 @@ async function loadDecisions(card, id) {
     delete box.dataset.loading;
     if (box.dataset.again) { delete box.dataset.again; loadDecisions(card, id); }
   }
+}
+
+// ---------------------------------------------------------------- permissions (#120)
+// What autopilot may do in this project without asking: the same profile as /autopilot:permissions and the panel's
+// gear. Every change is one signed request; the computer checks each value again and never writes through a link.
+const PERM_ROWS = [['edit', 'swEdit'], ['tests', 'swTests'], ['install', 'swInstall'], ['git', 'swGit'], ['shell', 'swShell']];
+async function loadPerms(card, id) {
+  try { renderPerms(card, id, await api('/api/permissions?id=' + encodeURIComponent(id))); } catch (err) { handleError(err, false); }
+}
+async function setPerms(card, id, change) {
+  const box = $('.perms', card);
+  if (box.dataset.busy) return;   // one change at a time
+  box.dataset.busy = '1';
+  try {
+    renderPerms(card, id, await api('/api/permissions', Object.assign({ id }, change)));
+    toast(t('permsSaved'));
+  } catch (err) {
+    handleError(err, true);
+  } finally {
+    delete box.dataset.busy;
+  }
+}
+// A row of choices, the chosen one marked (radio semantics for screen readers).
+function choices(label, options, current, disabled, pick) {
+  const row = el('div', 'seg ' + (options.length === 3 ? 'cols-1' : 'cols-2'));   // even rows: 2×2, a stack of 3, a pair
+  row.setAttribute('role', 'radiogroup');
+  row.setAttribute('aria-label', label);
+  for (const [value, key] of options) {
+    const b = el('button', value === current ? 'on' : '', t(key));
+    b.type = 'button';
+    b.disabled = disabled;
+    b.setAttribute('role', 'radio');
+    b.setAttribute('aria-checked', String(value === current));
+    b.addEventListener('click', () => { if (value !== current) pick(value); });
+    row.append(b);
+  }
+  return row;
+}
+function renderPerms(card, id, data) {
+  const p = data.profile;
+  const locked = !!data.locked;
+  const parts = [el('p', 'muted small', t('permsHint'))];
+  parts.push(choices(t('perms'), [['careful', 'pCareful'], ['normal', 'pNormal'], ['full', 'pFull'], ['off', 'pOff']],
+    p ? p.preset : null, locked, v => setPerms(card, id, { preset: v })));
+  if (!p) parts.push(el('p', 'muted small', t('permNoProfile')));
+  const list = el('div', 'switches');
+  for (const [key, label] of PERM_ROWS) {
+    const on = !!(p && p[key]);
+    const row = el('button', 'switch');   // the whole row is the switch: a big target, no second control to aim at
+    row.type = 'button';
+    row.disabled = locked;
+    row.setAttribute('role', 'switch');
+    row.setAttribute('aria-checked', String(on));
+    row.append(el('span', 'slabel', t(label)), el('span', 'knob'));
+    row.addEventListener('click', () => setPerms(card, id, { set: { [key]: !on } }));
+    list.append(row);
+  }
+  parts.push(list);
+  parts.push(el('h4', 'ptitle', t('permWeb')),
+    choices(t('permWeb'), [['off', 'webOff'], ['list', 'webList'], ['all', 'webAll']], p ? p.web : null, locked,
+      v => setPerms(card, id, { set: { web: v } })));
+  parts.push(el('h4', 'ptitle', t('permOutside')),
+    choices(t('permOutside'), [['ask', 'oAsk'], ['skip', 'oSkip']], p ? p.outside : null, locked,
+      v => setPerms(card, id, { set: { outside: v } })));
+  if (data.approved) parts.push(el('p', 'muted small', t('permApproved', { n: data.approved })));
+  parts.push(el('p', 'muted small', t('permNever')));
+  if (locked) parts.push(el('p', 'small pwarn', t('permsLocked')));
+  $('.pbody', card).replaceChildren(...parts);
 }
 
 function el(tag, cls, text) {

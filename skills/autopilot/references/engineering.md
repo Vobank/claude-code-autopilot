@@ -140,6 +140,17 @@ What makes people star and recommend a project:
   reproducible release; open-source projects add CONTRIBUTING, SECURITY and issue/PR templates.
   A personal script needs none of the ceremony.
 
+**Craft: the bar for everything you make.** Work as a top professional would sign it: every piece thought through,
+nothing left rough, nothing added for show.
+- **Interfaces: airy and minimal.** Generous whitespace on one spacing scale (4/8 px steps); one accent colour on calm
+  neutrals; two font weights and a clear size hierarchy; one primary action per view; aligned edges; no borders,
+  shadows or icons that do not carry meaning. Empty, loading and error states are designed, not left blank. Contrast
+  meets WCAG AA; it works at phone width. Look at it (a screenshot) before calling it done, and fix what looks off.
+- **Words:** short, plain, specific; the same term for the same thing everywhere; errors say what to do next.
+- **Code:** names that say what they hold; small functions; no dead code, no stray debug output; the obvious
+  solution over the clever one; a comment says why, not what.
+- **Finish:** before a commit, reread the diff as a reviewer would and fix what you would flag in someone else's.
+
 ## 7. Thinking tools
 
 - **Pre-mortem** (at the start and after each strict review): "It is three months later and senior

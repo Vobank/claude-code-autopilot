@@ -30,6 +30,25 @@ export type Snapshot = {
   weeklyOff: 'free-day' | 'resets-soon' | 'unlocked' | null
   /** The config file exists but cannot be read safely: threshold buttons are disabled. */
   isConfLocked: boolean
+  /** The permissions profile for this project root (issue #120); null when there is none (Claude Code asks as usual). */
+  perm: {
+    preset: 'careful' | 'normal' | 'full' | 'off' | 'custom'
+    edit: boolean
+    tests: boolean
+    install: boolean
+    git: boolean
+    shell: boolean
+    web: 'off' | 'list' | 'all'
+    /** Comma list for web=list; empty = the hook's built-in docs and code hosts. */
+    domains: string
+    /** Comma list of MCP server names. */
+    mcp: string
+    outside: 'ask' | 'skip'
+  } | null
+  /** The profile path holds a link or something else than a regular file: the panel never writes it. */
+  isPermLocked: boolean
+  /** Approvals logged in .claude/autopilot/permits.jsonl for this project (a lower bound past the read cap). */
+  permApproved: number
   lang: 'en' | 'ru' | 'zh-CN' | 'es' | 'pt-BR' | 'de' | 'fr' | 'it' | 'ja' | 'ko' | 'tr' | 'pl' | 'uk'
   goal: string | null
   /** The first open plan item: what the run works on next. */

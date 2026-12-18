@@ -6,6 +6,23 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions follo
 
 ### Added
 
+- Permissions profile (#120): decide once per project what a run may do, then it stops asking. The start asks three
+  questions once (what it may do, which websites, what happens to anything else); `/autopilot:permissions
+  careful|normal|full|off|key=value` and the panel's new gear change it. A `PermissionRequest` hook
+  (`scripts/autopilot-permit.sh`) approves Claude Code's permission prompts inside the profile, only for the run's own
+  session and never after untrusted content (taint); hard limits (elevation, inline code, push, publish, deploy,
+  secrets, `.git`/`.claude`, anything outside the project) are never approved, and deny rules and the guards still win.
+  Headless runs can now use what was granted instead of being denied. With edits allowed, the run's own
+  `.claude/autopilot/log.md` (and `archive.md`, `task.md`) are approved too, which Claude Code asks about on every write
+  (#93); its other protected paths (`.git`, `.husky`, `.npmrc`, `.pre-commit-config.yaml`, ...) stay yours. Approvals are logged in
+  `.claude/autopilot/permits.jsonl`. Off until the user grants something: without a profile nothing changes.
+- The phone app's project card has a **Permissions** section (#120): presets, one switch per row (a real switch,
+  the whole row its target), websites and "anything else" as choices, and the approvals the run used. It writes the
+  same profile through the new signed `GET`/`POST /api/permissions`; the server checks every value and never writes
+  through a link. Presets keep the domain and MCP lists everywhere (hook, panel, phone).
+- Craft rule in the skill and `references/engineering.md`: everything thought through and finished like a top
+  professional's work; interfaces airy and minimal (spacing scale, one accent, clear hierarchy, designed empty and
+  error states, AA contrast), checked by looking at them.
 - Keep-warm for pacing pauses (#58, opt-in: `pace_keepwarm=on` in `autopilot.conf`; off by default, so nothing changes
   unless set). The prompt cache expires after an hour without a call, so a pacing pause longer than that ends in a cold
   restart that writes the whole context to the cache again. With keep-warm, such a pause is bridged by one-shot
