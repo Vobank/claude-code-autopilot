@@ -123,8 +123,11 @@ pmbash 'git push'; case "$PMO" in *'Waiting for you'*) pmjson "$PMO" && ok "outs
 pmset normal
 o=""; for f in "$PMP/src/a.ts" src/b.py "$PMP/.env.example" "$PMP/docs/new/page.md"; do pmtool Write "\"file_path\":\"$(pmesc "$f")\",\"content\":\"x\""; [ "$(pmverdict)" = allow ] || o="$o [$f]"; done
 [ -z "$o" ] && ok "Write/Edit, normal: files inside the project are approved" || bad "edit allow" "$o"
-ln -s /etc "$PMP/linked" 2>/dev/null
-o=""; for f in "$PMP/.claude/settings.json" "$PMP/.git/config" "$PMP/../x.txt" /etc/hosts "$PMP/.env" "$PMP/.env.local" "$PMP/CLAUDE.md" "$PMP/.mcp.json" "$PMP/.github/workflows/ci.yml" "$PMP/.vscode/tasks.json" "$PMP/keys/server.pem" '~/x' "$PMP/linked/hosts" "$PMH/autopilot-permits-x.conf" \
+# a real link (Git Bash copies on a plain ln -s): without one, that path is a plain file of the project and is left out
+pmlink() { MSYS=winsymlinks:nativestrict ln -s "$1" "$2" 2>/dev/null || MSYS=winsymlinks:lnk ln -s "$1" "$2" 2>/dev/null; [ -L "$2" ]; }
+pmlinked="$PMP/linked/hosts"; mkdir -p "$PMB/outside"; : > "$PMB/outside/hosts"
+pmlink "$PMB/outside" "$PMP/linked" || { rm -rf "$PMP/linked"; pmlinked="$PMP/.git/config"; }
+o=""; for f in "$PMP/.claude/settings.json" "$PMP/.git/config" "$PMP/../x.txt" /etc/hosts "$PMP/.env" "$PMP/.env.local" "$PMP/CLAUDE.md" "$PMP/.mcp.json" "$PMP/.github/workflows/ci.yml" "$PMP/.vscode/tasks.json" "$PMP/keys/server.pem" '~/x' "$pmlinked" "$PMH/autopilot-permits-x.conf" \
          "$PMP/.husky/pre-commit" "$PMP/.npmrc" "$PMP/.pre-commit-config.yaml" "$PMP/lefthook.yml" "$PMP/web/bunfig.toml" "$PMP/.Claude/x" "$PMP/.claude/autopilot/on" "$PMP/.claude/autopilot/stop"; do
   pmtool Edit "\"file_path\":\"$(pmesc "$f")\",\"old_string\":\"a\",\"new_string\":\"b\""; [ "$(pmverdict)" = none ] || o="$o [$f]"
 done
