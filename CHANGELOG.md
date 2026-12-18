@@ -13,6 +13,18 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions follo
   `receipt.json` keeps them; Arena `score` stores them in `score.json` and `report --long` shows them, to compare with
   the hidden-test score.
 
+- Keep-warm for pacing pauses (#58, opt-in: `pace_keepwarm=on` in `autopilot.conf`; off by default, so nothing changes
+  unless set). The prompt cache expires after an hour without a call, so a pacing pause longer than that ends in a cold
+  restart that writes the whole context to the cache again. With keep-warm, such a pause is bridged by one-shot
+  wake-ups 55 minutes apart; each is a short turn that only schedules the next, and the last comes at the resume time
+  as before. The `.pace` marker gains an optional sixth field, the next wake-up. Not measured in Arena: the cold
+  restarts that `report --long` counts are the figure to check before it could become a default.
+
+- Hook latency budget in the test suite (#115): `tests/latency.sh` times each per-tool-call hook (flag guard on Bash
+  and Edit, taint check and mark, task gate before and after, loop detector), outside a run and inside one, against a
+  baseline hook that only drains stdin, and fails when a median is more than 250 ms above it (600 ms on Windows).
+  Every number is printed. Measured on Windows 11: every hook within about 10 ms of the bash start-up itself.
+
 - Arena counts prompt-cache use (#58): `report --long` shows each run's cache hit share (main thread) and its cold
   restarts, the calls after a gap of an hour or more that wrote the context to the cache again, with their tokens.
   This measures what pacing pauses and late wake-ups cost before any change to them. Audited at the same time: every
@@ -21,8 +33,13 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions follo
 
 - Arena failure classes (#66): each run is classed as solved, early stop, timeout, limit stop, rule violation, not
   engaged or error (first match wins); `report --long` shows the class per run and the plain `report` a table per
-  model and arm with the early-stop share of the unsolved runs. The behaviour-case tasks the issue lists (conflict
-  probe, unrecoverable task, chained steps) are not part of this.
+  model and arm with the early-stop share of the unsolved runs. The behaviour-case tasks follow in the next entry.
+
+- Arena behaviour cases (#66): three small tasks, `conflict-probe` (spec and a visible test disagree),
+  `unrecoverable` (a data file that does not exist) and `chained` (four dependent milestones). New `meta.json` keys
+  `expect_note` (regex check that the run said so; `note_ok` on the row and a `note` column in `report --long`) and
+  `milestones` (per-milestone pass shares in `score.json` and `report --long`, the score unchanged), and a `loop`
+  failure class for unsolved runs with 8 or more identical tool calls in a row.
 
 - Spend cap for sessions that pay per token (#87, opt-in; both default to 0 = off, so nothing changes unless set).
   `spend_limit_usd=N` in `autopilot.conf` switches a run off once it has spent N dollars in its session (the cost when it
@@ -38,6 +55,13 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions follo
   word in all 13 languages, blocked in red, and a finished run as "finished · 7/12 verified". Blocked means the run's
   session is gone (the watchdog's dead), waiting a pause, a pacing pause or a recorded wait. The app's cache is
   renewed (v4) so phones load it.
+
+- Phone app: withdraw a queued message and quiet notifications (#59). `POST /api/withdraw {"id", "msg"}` deletes a
+  message that is still in the inbox (status lists them as `inbox`); one the Stop hook already took answers 409
+  `delivered`. A "withdraw" button sits next to each queued message. A Settings toggle (off by default, permission asked
+  only when turned on) shows local notifications when a project's state turns blocked or finished or it starts waiting
+  for a usage limit; nothing for the state seen on the first poll, one per change. They work while the app, its tab or
+  PWA is running, not as server push. All new texts in 13 languages; the app's cache is renewed (v5).
 
 - The tripwire now also stops publishing past the local repository while a run is on: `gh pr merge`, `gh release`
   create/upload/edit/delete, `gh repo delete`/`archive`, and package or image publishes (`npm`, `pnpm`, `yarn`,
@@ -134,6 +158,11 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions follo
   claiming "verified", "fully tested", "production-ready", "all tests pass"…; code is never touched; `claims_dropped`
   in `judge.json`); judging with the run's own model family is warned about and recorded (`same_model`); `judge
   --repeat N` keeps the median, every score and their spread.
+- Arena goal arm, prompt variants and an easy task (#65): `prepare --arm goal` runs plain Claude Code under its
+  built-in `/goal` (the task goes into the workspace as `TASK.md`, the prompt is a short condition pointing at it),
+  `prepare --variant tests-required|tests-optional` adds one fixed line to the task (arm `<arm>-<variant>`), and the
+  new `slugify` task (about 5 minutes) shows the plugin's overhead where none is needed. No paid run yet.
+
 - Arena ablations (#65): `run --ablate HOOK` switches single hooks off in a `with` run's copy of the plugin
   (`start-intent`, `session-start`, `loop`, `agent-guard`, `stop-failure`, `taint`, `task-confirm`; not the probed
   guards or the Stop hook), recorded in `run.json`, to measure what each hook is worth.
@@ -187,7 +216,12 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions follo
 
 - Arena reliability and order (#62 leftovers): the statistics show pass^3 per arm (C(solved, 3) / C(n, 3)), dollars
   per solved run and score points per dollar; `run --interleave` runs a batch round robin over its arms so drift
-  during the batch falls on every arm alike. Rerunning infra failures apart and a real A/A measurement remain.
+  during the batch falls on every arm alike. A real A/A measurement remains (paid).
+
+- Arena infra failures apart (#62): `arena.py retry-infra [--apply]` finds runs the service or the harness broke
+  (an API error in the result or stderr, an exit before any model turn, no result at all; a timeout or a limit
+  stop never counts), prepares a rerun of each with the same task and arm label, and marks the broken one `infra`:
+  `report` then leaves it out of every figure and names it. A run whose grading broke is graded again instead.
 
 - Differential bar checks (#60): a `differential: <command>` line under a bar criterion runs the command on the code at
   the run's start (a `git archive` of the start tag, or `autopilot-verify-bar.sh --base REF`) and on the current code,

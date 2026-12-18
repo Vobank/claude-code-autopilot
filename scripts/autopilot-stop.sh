@@ -78,7 +78,7 @@ confcat() {   # confcat [config folder, default $cfgdir] [autopilot.conf path, d
   local cd="${1:-$cfgdir}" ln k val h t sec=0 last="" ki=-1 ind=0 have=" " size=0 out="" cr=$'\r' bom=$'\xef\xbb\xbf' nl=$'\n'
   local f="${2:-$cd/autopilot.conf}" v="$cd/vobank.conf" limits=0 LC_ALL=C
   local up=ABCDEFGHIJKLMNOPQRSTUVWXYZ lo=abcdefghijklmnopqrstuvwxyz
-  local known=" five_hour_limit weekly_limit weekly_free_days idle_limit stale_minutes lang isolation flight_recorder daily_budget five_hour_action schedule taint lanes sign pace deliver loop_nudge "
+  local known=" five_hour_limit weekly_limit weekly_free_days idle_limit stale_minutes lang isolation flight_recorder daily_budget five_hour_action schedule taint lanes sign pace pace_keepwarm deliver loop_nudge "
   if [ -f "$f" ]; then
     while IFS= read -r ln || [ -n "$ln" ]; do
       [ "${3:-}" = only ] || printf '%s\n' "$ln"
@@ -155,7 +155,7 @@ unlk() {
   local u="$cfgdir/autopilot-unlockreq"
   [ -n "${nonce:-}" ] && [ ! -L "$u" ] && [ -f "$u/run.$nonce" ] && [ ! -L "$u/run.$nonce" ]
 }
-pacef="$d/.pace"   # pacing pause (ADR 0006): "<resume> <five|week|both> <five_reset> <week_reset> <told 0|1>"
+pacef="$d/.pace"   # pacing pause (ADR 0006): "<resume> <five|week|both> <five_reset> <week_reset> <told 0|1> [<next wake-up>]"
 pauseu="$d/paused-user"   # the user paused the answer with a bare "stop" (prompt hook): the turn may end, autopilot stays on
 stopf="$d/stop"   # a stop request: the panel's or phone app's Stop, /autopilot:stop, the skill's section 9
 bgf="$d/.bgwait"   # a transcript-read agent wait: "<first seen> <stops let through> <newest agent event> <newest notice>"
@@ -340,7 +340,9 @@ takemsgs() {   # takemsgs <budget>: move waiting .msg files into msgs, whole and
     if [ "$left" -gt 0 ]; then left=$((left + 1)); continue; fi
     m="$(< "$f")"
     if [ -n "$again$msgs" ] && [ $(( ${#again} + ${#msgs} + ${#m} )) -gt "$1" ]; then left=1; continue; fi
-    mv -f "$f" "${f%.msg}.$now.sent"   # the delivery time is in the name: the one-day limit counts from it
+    # the delivery time is in the name: the one-day limit counts from it. A message the phone withdrew between the
+    # read and here is gone: the move fails and it is not delivered.
+    mv -f "$f" "${f%.msg}.$now.sent" 2>/dev/null || continue
     msgs="$msgs${msgs:+ | }$m"
   done
 }
@@ -738,7 +740,7 @@ fi
 logref="the autopilot log ($log)"
 
 # Settings: <config>/autopilot.conf, key=value lines; '#' starts a comment; the first occurrence of a key wins.
-five_hour_limit=70; weekly_limit=70; weekly_free_days=7; idle_limit=3; isolation=branch; flight_recorder=1; daily_budget=0; five_hour_action=off; pace=on; spend_limit_usd=0; spend_per_hour_usd=0; start_record=on; seen=" "; sched=""
+five_hour_limit=70; weekly_limit=70; weekly_free_days=7; idle_limit=3; isolation=branch; flight_recorder=1; daily_budget=0; five_hour_action=off; pace=on; pace_keepwarm=off; spend_limit_usd=0; spend_per_hour_usd=0; start_record=on; seen=" "; sched=""
 conf="$cfgdir/autopilot.conf"
 if [ -f "$conf" ] || [ -f "$cfgdir/vobank.conf" ]; then
   while IFS= read -r ln || [ -n "$ln" ]; do
@@ -759,6 +761,7 @@ if [ -f "$conf" ] || [ -f "$cfgdir/vobank.conf" ]; then
       five_hour_action) case "${raw//[[:space:]]/}" in [Pp][Aa][Uu][Ss][Ee]) five_hour_action=pause ;; esac ;;   # else off: the 5-hour limit switches autopilot off
       isolation)        case "${raw//[[:space:]]/}" in [Ww][Oo][Rr][Kk][Tt][Rr][Ee][Ee]) isolation=worktree ;; esac ;;   # else branch
       pace)             case "${raw//[[:space:]]/}" in [Oo][Ff][Ff]|0) pace=off ;; esac ;;   # else on (ADR 0006: any other value counts as on)
+      pace_keepwarm)    case "${raw//[[:space:]]/}" in [Oo][Nn]|1) pace_keepwarm=on ;; esac ;;   # #58, opt-in: else off
       start_record)     case "${raw//[[:space:]]/}" in [Oo][Ff][Ff]|0) start_record=off ;; esac ;;   # else on (#85)
       spend_limit_usd|spend_per_hour_usd) cents "$raw"; [ -n "$R" ] && printf -v "$k" '%s' "$R" ;;   # dollars -> cents (#87)
       *) continue ;;
@@ -1428,7 +1431,22 @@ fi
 # its cause and, with fresh data, the cause window has not moved to a new reset; with stale or missing data it keeps
 # holding, like .paused. Anything else is removed and the stop is judged normally. told=0: the announcement may not
 # have arrived; a turn our block started (stop_hook_active) proves it did, a fresh turn repeats it once.
-paceblock() {   # paceblock <resume> <cause> <what is far ahead, with figures, or ""> <1 = capped> [repeat]: block
+# Keep-warm (#58, pace_keepwarm=on, default off): the prompt cache expires after an hour without a call, so a pause
+# longer than that ends in a cold restart that writes the whole context to the cache again. With keep-warm, a pause
+# of over an hour is bridged by one-shot wake-ups 55 minutes apart: each is a short turn that only schedules the next
+# (cache reads cost about a tenth of a write), the last one at the resume time as without it. Not measured in Arena:
+# Arena's report --long counts cold restarts per run, which is how its value is to be checked.
+pacewake() {   # pacewake <resume> -> PWK: the epoch of the next wake-up to schedule
+  if [ "$pace_keepwarm" = on ] && [ $(($1 - now)) -gt 3600 ]; then PWK=$((now + 3300)); else PWK=$(($1 + 60)); fi
+}
+pacewaketext() {   # pacewaketext <resume> -> R: "at HH:MM (...)" for PWK
+  if [ "$PWK" -lt "$1" ]; then
+    R="at $(hm "$PWK") (the CronCreate tool, non-recurring, prompt 'autopilot keep-warm: the pacing pause continues'; pace_keepwarm=on bridges the pause with short wake-ups so the prompt cache stays warm)"
+  else
+    R="at $(hm "$PWK") (the CronCreate tool, non-recurring, prompt 'continue autopilot: back on pace')"
+  fi
+}
+paceblock() {   # paceblock <resume> <cause> <what is far ahead, with figures, or ""> <1 = capped> [repeat]: block (wake-up: PWK)
   local t w h="" when=", when it is back on pace" paceexit
   # the exits: the user's word for the paused window (the prompt hook records it; a week lifts both), or pace=off
   # (a standalone install has no prompt hook to hear the word: there pace=off is the one exit)
@@ -1445,7 +1463,8 @@ paceblock() {   # paceblock <resume> <cause> <what is far ahead, with figures, o
   fi
   [ "$4" = 1 ] && when=", when pacing is checked again"
   [ -n "${5:-}" ] && { h="Repeated because Claude Code may have dropped this message at the previous stop; if you have already done what it asks, just end your turn. "; when=""; }
-  block "${h}PACING: $w, so autopilot PAUSES until $t$when; autopilot stays ON. Start nothing new: bring the current change to a working state or revert it and note in $logref where you stopped. Then schedule ONE one-shot wake-up at $(hm $(($1 + 60))) (the CronCreate tool, non-recurring, prompt 'continue autopilot: back on pace'); if no such tool exists, tell the user you continue after $t as soon as they send any message. Tell the user briefly about the pause and that $paceexit, then end your turn."
+  pacewaketext "$1"
+  block "${h}PACING: $w, so autopilot PAUSES until $t$when; autopilot stays ON. Start nothing new: bring the current change to a working state or revert it and note in $logref where you stopped. Then schedule ONE one-shot wake-up $R; if no such tool exists, tell the user you continue after $t as soon as they send any message. Tell the user briefly about the pause and that $paceexit, then end your turn."
 }
 # Headless sessions (claude -p, the Agent SDK): the process exits after a stop that is let through, and whatever was
 # meant to resume it (a background agent's completion notice, a CronCreate wake-up) dies with it. So a headless run
@@ -1466,9 +1485,10 @@ headless() {
 if [ -L "$pacef" ]; then rm -f "$pacef"   # a linked marker is never the hook's own
 elif [ -f "$pacef" ] && headless; then rm -f "$pacef"   # no pause holds under claude -p (above)
 elif [ -f "$pacef" ]; then
-  mr=""; mc=""; mf=""; mw=""; mt=""; pv=1
-  { IFS=' ' read -r -n 128 mr mc mf mw mt < "$pacef"; } 2>/dev/null || :
+  mr=""; mc=""; mf=""; mw=""; mt=""; mk=""; pv=1
+  { IFS=' ' read -r -n 128 mr mc mf mw mt mk < "$pacef"; } 2>/dev/null || :
   digits "$mr"; mr="${R:-0}"; digits "$mf"; mf="${R:-0}"; digits "$mw"; mw="${R:-0}"; mt="${mt%"$cr"}"
+  digits "${mk%"$cr"}"; mk="${R:-0}"   # the scheduled wake-up (0: a marker from before keep-warm: resume + 60)
   { [ "$mr" -gt "$now" ] && [ "$mr" -le $((now + 18000)) ]; } || pv=0
   case "$mt" in 0|1) ;; *) pv=0 ;; esac
   case "$mc" in
@@ -1487,8 +1507,17 @@ elif [ -f "$pacef" ]; then
     # a pause never swallows a phone message (one typed in the terminal starts its own turn and is answered normally)
     [ -n "$phone" ] && block "(autopilot is paused for pacing until $(hm "$mr"): answer the message, then end your turn; the pause continues)"
     if [ "$mt" = 0 ]; then
-      wstate "$pacef" "$mr $mc $mf $mw 1" || :
+      kwf=""; [ "$mk" -gt 0 ] && kwf=" $mk"   # the wake-up field only when keep-warm wrote one
+      wstate "$pacef" "$mr $mc $mf $mw 1$kwf" || :
+      [ "$mk" -gt 0 ] && PWK=$mk || PWK=$((mr + 60))
       [ "$active" = 0 ] && paceblock "$mr" "$mc" "" 0 repeat
+    elif [ "$pace_keepwarm" = on ] && [ "$mk" -gt 0 ] && [ "$mk" -lt "$mr" ] && [ "$now" -ge $((mk - 120)) ]; then
+      # a keep-warm wake-up came (or is due): the next one, or the final one at the resume time
+      pacewake "$mr"
+      if wstate "$pacef" "$mr $mc $mf $mw 1 $PWK"; then
+        pacewaketext "$mr"
+        block "Keep-warm wake-up: autopilot is still PAUSED for pacing until $(hm "$mr"); autopilot stays ON. Schedule ONE one-shot wake-up $R, then end your turn. Do nothing else: no reading, no other tools, no summary."
+      fi
     fi
     exit 0
   fi
@@ -1524,7 +1553,8 @@ if [ "$p5lv" = 3 ] || [ "$pwlv" = 3 ]; then
   if headless; then   # claude -p / the SDK: a pause would end the run (above): the note only, no .pace
     pacefail=" (no pause under claude -p or the Agent SDK: the session would exit at the pause and its wake-up with it)"
   else
-    if wstate "$pacef" "$pr $pc ${fr:-0} ${wr:-0} 0"; then   # atomic, never through a link
+    pacewake "$pr"; kwf=""; [ "$pace_keepwarm" = on ] && kwf=" $PWK"   # without keep-warm the marker is as before
+    if wstate "$pacef" "$pr $pc ${fr:-0} ${wr:-0} 0$kwf"; then   # atomic, never through a link
       flight pause pace; rm -f "$stamp" "$idlef"
       paceblock "$pr" "$pc" "$pwhat" "$pcap"
     fi
