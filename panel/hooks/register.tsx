@@ -601,7 +601,7 @@ export const register: Register = on => {
           <Box flexDirection="row" columnGap={1}>
             {presets.map(([k, label]) => (
               <Button key={`preset-${k}`} label={label} {...(has && p.preset === k ? { variant: 'primary' as const } : { plain: true })}
-                onPress={() => savePerm($, PERM_PRESETS[k], s.lang)} />
+                onPress={() => savePerm($, { ...PERM_PRESETS[k], domains: p.domains, mcp: p.mcp }, s.lang)} />
             ))}
           </Box>
           {!has && <Text dimColor>{t.noProfile}</Text>}

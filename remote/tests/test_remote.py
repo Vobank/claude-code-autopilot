@@ -561,6 +561,95 @@ class Control(ServerCase):
         self.assertFalse((other / "stop").exists())
 
 
+class Permissions(ServerCase):
+    """The permissions profile (#120): the same file the hook and the panel read, written only on a signed request."""
+
+    def test_key_and_file_match_the_hook_and_the_panel(self):
+        # the vectors tests/permit.sh and panel/hooks/panel.test.tsx use too
+        self.assertEqual(ar.fnv1a("/home/me/proj"), "d8c3495e")
+        self.assertEqual(ar.fnv1a(ar.norm_root("C:\\Users\\Me\\proj\\")), "5f11c274")
+        self.assertEqual(ar.fnv1a(ar.norm_root("C:\\Users\\Вова\\proj")), "59d73ee8")
+        for r in ("/c/Users/Me/proj", "/cygdrive/c/Users/Me/proj", "c:/users/me/proj/"):
+            self.assertEqual(ar.norm_root(r), "c:/users/me/proj")
+        text = ar.permits_text(dict(ar.PERM_PRESETS["normal"], preset="normal", domains="", mcp=""), "/home/me/proj")
+        self.assertEqual(text, "# Autopilot permissions (issue #120). Change them with /autopilot:permissions or the panel's gear.\n"
+                         "root=/home/me/proj\npreset=normal\nedit=on\ntests=on\ninstall=off\ngit=on\nshell=off\nweb=list\n"
+                         "domains=\nmcp=\noutside=ask\n")
+        self.assertIsNone(ar.parse_permits(text, "/home/me/other"))
+
+    def test_read_and_write_by_signed_requests_only(self):
+        pid = self.project.id
+        code, data, _ = self.req("GET", f"/api/permissions?id={pid}")
+        self.assertEqual((code, data["profile"], data["locked"], data["approved"]), (200, None, False, 0))
+        self.assertEqual(self.req("GET", f"/api/permissions?id={pid}", sign=False)[0], 401)
+        self.assertEqual(self.req("POST", "/api/permissions", {"id": pid, "preset": "full"}, sign=False)[0], 401)
+        path = ar.permits_path(self.project.root)
+        self.assertFalse(path.exists())
+        code, data, _ = self.req("POST", "/api/permissions", {"id": pid, "preset": "normal"})
+        self.assertEqual((code, data["profile"]["preset"], data["profile"]["tests"]), (200, "normal", True))
+        self.assertEqual(path.read_text(encoding="utf-8"), ar.permits_text(data["profile"], str(self.project.root)))
+        self.assertEqual(path.parent, self.cfg)   # the config folder, never the project
+        code, data, _ = self.req("POST", "/api/permissions", {"id": pid, "set": {"install": True, "web": "all"}})
+        p = data["profile"]
+        self.assertEqual((code, p["preset"], p["install"], p["web"], p["tests"]), (200, "custom", True, "all", True))
+        if os.name != "nt":
+            self.assertEqual(path.stat().st_mode & 0o777, 0o600)
+
+    def test_every_value_is_checked(self):
+        pid = self.project.id
+        for body in ({"id": pid}, {"id": pid, "preset": "normal", "set": {"git": True}}, {"id": pid, "preset": "root"},
+                     {"id": pid, "set": {"edit": "yes"}}, {"id": pid, "set": {"web": "everything"}}, {"id": pid, "set": {}},
+                     {"id": pid, "set": {"root": "/"}}, {"id": pid, "set": {"domains": "evil.com"}}, {"id": pid, "set": ["edit"]}):
+            with self.subTest(body=body):
+                self.assertEqual(self.req("POST", "/api/permissions", body)[0], 400)
+        self.assertFalse(ar.permits_path(self.project.root).exists())
+        self.assertEqual(self.req("POST", "/api/permissions", {"id": "nope", "preset": "full"})[0], 404)
+
+    def test_a_preset_keeps_the_lists_and_a_link_is_never_written(self):
+        pid = self.project.id
+        path = ar.permits_path(self.project.root)
+        prof = dict(ar.PERM_PRESETS["careful"], preset="careful", domains="docs.rs", mcp="github")
+        path.write_text(ar.permits_text(prof, str(self.project.root)), encoding="utf-8")
+        p = self.req("POST", "/api/permissions", {"id": pid, "preset": "full"})[1]["profile"]
+        self.assertEqual((p["preset"], p["domains"], p["mcp"], p["shell"]), ("full", "docs.rs", "github", True))
+        (self.state / "permits.jsonl").write_text('{"at":1}\n{"at":2}\nnot json\n', encoding="utf-8")
+        self.assertEqual(self.req("GET", f"/api/permissions?id={pid}")[1]["approved"], 2)
+        if os.name == "nt":
+            return
+        target = self.tmp / "elsewhere.conf"
+        target.write_text("x", encoding="utf-8")
+        path.unlink()
+        path.symlink_to(target)
+        code, data, _ = self.req("GET", f"/api/permissions?id={pid}")
+        self.assertEqual((code, data["locked"], data["profile"]), (200, True, None))
+        self.assertEqual(self.req("POST", "/api/permissions", {"id": pid, "preset": "full"})[0], 409)
+        self.assertEqual(target.read_text(encoding="utf-8"), "x")
+
+    def test_the_hook_reads_what_the_phone_wrote(self):
+        hook = REPO / "scripts" / "autopilot-permit.sh"
+        if not shutil.which("bash"):
+            self.skipTest("no bash")
+        self.req("POST", "/api/permissions", {"id": self.project.id, "preset": "normal"})
+        out = subprocess.run(["bash", str(hook), "show", str(self.project.root)], capture_output=True, text=True,
+                             env=dict(os.environ, CLAUDE_CONFIG_DIR=str(self.cfg)), timeout=30).stdout
+        self.assertTrue(out.startswith("permissions: preset normal; edit project files: on; tests and builds: on"), out)
+
+    def test_the_app_has_the_section_in_every_language(self):
+        app = HERE.parent / "web" / "app.js"
+        missing = json.loads(run_node(
+            "const s=require('fs').readFileSync(process.argv[1],'utf8');"
+            "const I=eval('('+s.slice(s.indexOf('const I18N = {')+13, s.indexOf('\\n};', s.indexOf('const I18N = {'))+2)+')');"
+            "const K=['perms','permsHint','pCareful','pNormal','pFull','pOff','swEdit','swTests','swInstall','swGit','swShell','permWeb','webOff','webList','webAll','permOutside','oAsk','oSkip','permApproved','permNever','permNoProfile','permsLocked','permsSaved'];"
+            "process.stdout.write(JSON.stringify(Object.entries(I).filter(([, o]) => K.some(k => !o[k]) || !/\\{n\\}/.test(o.permApproved)).map(([k]) => k)))",
+            app))
+        self.assertEqual(missing, [])
+        html = (HERE.parent / "web" / "index.html").read_text(encoding="utf-8")
+        self.assertIn('<details class="perms">', html)
+        src = app.read_text(encoding="utf-8")
+        for needle in ("'/api/permissions'", "role', 'switch'", "aria-checked", "radiogroup"):
+            self.assertIn(needle, src)
+
+
 class Hardening(ServerCase):
     def test_cors_for_the_bundled_android_app(self):
         conn = http.client.HTTPConnection("127.0.0.1", self.port, timeout=5)

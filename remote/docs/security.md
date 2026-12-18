@@ -17,6 +17,12 @@ Back to the [Autopilot Remote README](../README.md).
 
 ## Security
 
+- **Permissions from the phone (#120).** `GET`/`POST /api/permissions` read and write the project's permissions
+  profile (what autopilot may do without asking). They are signed like every other call: whoever holds the token can
+  widen what Claude may do in a paired project, up to "full trust" (never past the hard limits the hook keeps), as
+  they could already send it instructions. The server accepts only known presets and switches with the right types
+  (domains and MCP servers stay chat-only), writes the file in the config folder with a temp file and a rename, mode
+  600, and refuses a profile path that is a link or not a regular file.
 - **The token never travels over the network.** A random 256-bit token (`~/.claude/autopilot-remote.json`,
   mode 600) is shared once through the pairing QR code (in the URL fragment, which browsers never send or log).
   After that every API call is signed: headers `X-AR-Time`, `X-AR-Nonce` (16 random bytes, hex) and
