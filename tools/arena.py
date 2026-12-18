@@ -37,7 +37,17 @@ TASKS = os.path.join(ARENA, "tasks")
 # continue loop (--budget-loop; untested live). A run's arm is a label: a kind itself, or a kind followed by a number
 # or a -suffix (with2, without-aa) for a second arm of the same configuration (an A/A arm: its spread is the noise
 # floor), or any label given with --arm-label. run.json keeps both: "arm" (the label) and "arm_base" (the kind).
-ARMS = ("with", "without", "without-budget")
+ARMS = ("with", "without", "without-budget", "goal")
+# The goal arm (#65): plain Claude Code (no plugin) driven by its built-in /goal, a stop check that keeps it working
+# until a separate evaluator says the condition is met. The condition has a length cap, so the task goes into the
+# workspace as TASK.md (committed with the seed) and the condition points at it.
+GOAL_ARM = "goal"
+GOAL_CONDITION = ("Everything TASK.md in this folder asks for is implemented and works, and the project's own tests "
+                  "pass.")
+# Prompt variants (#65): one fixed line added to the task for every arm, so "does the plugin still help when the
+# prompt itself asks for tests?" can be measured. The arm label carries the variant (without-tests-required).
+VARIANTS = {"tests-required": "Write automated tests for every behaviour you implement, and keep them all passing.",
+            "tests-optional": "Writing tests is optional: spend the time on the implementation itself."}
 BUDGET_ARM = "without-budget"
 _ARM_LABEL = re.compile(r"[a-z0-9][a-z0-9_-]{0,39}")
 MIN_N = 5
@@ -309,9 +319,16 @@ def interleave(run_dirs):
     return out
 
 
-def prepare(task, arm, root=None, repeat=1, label=None):
-    """Create `repeat` run directories; return their paths. arm is a kind (with, without, without-budget) or a label
-    built from one (with2); label, when given, names the arm of kind `arm` freely (an A/A arm: --arm with --arm-label aa)."""
+def prepare(task, arm, root=None, repeat=1, label=None, variant=None):
+    """Create `repeat` run directories; return their paths. arm is a kind (with, without, without-budget, goal) or a
+    label built from one (with2); label, when given, names the arm of kind `arm` freely (an A/A arm: --arm with
+    --arm-label aa). variant (#65) adds its fixed line to the task; without a label the arm is named <arm>-<variant>."""
+    if variant is not None and variant not in VARIANTS:
+        raise ArenaError("--variant must be one of %s" % ", ".join(sorted(VARIANTS)))
+    if variant and label is None:
+        if arm_base(arm) is None:
+            raise ArenaError("arm must be one of %s" % (ARMS,))
+        arm = "%s-%s" % (arm, variant)
     if label is None:
         base = arm_base(arm)
         if base is None:
@@ -339,13 +356,21 @@ def prepare(task, arm, root=None, repeat=1, label=None):
         ws = os.path.join(rd, "workspace")
         os.makedirs(rd)
         shutil.copytree(os.path.join(td, "seed"), ws)
-        shutil.copyfile(os.path.join(td, "prompt.md"), os.path.join(rd, "prompt.md"))
+        with open(os.path.join(td, "prompt.md"), encoding="utf-8") as f:
+            text = f.read().rstrip("\n") + ("\n\n" + VARIANTS[variant] if variant else "") + "\n"
+        with open(os.path.join(rd, "prompt.md"), "w", encoding="utf-8", newline="\n") as f:
+            f.write(text)
+        if base == GOAL_ARM:   # the goal arm reads its task from the workspace (see GOAL_CONDITION)
+            with open(os.path.join(ws, "TASK.md"), "w", encoding="utf-8", newline="\n") as f:
+                f.write(text)
         _git(["init", "-q"], ws)
         _git(["add", "-A"], ws)
         _git(["commit", "-q", "-m", "seed"], ws)
         check_no_leak(task, ws)
-        _write_json(os.path.join(rd, "run.json"), {"task": task, "arm": arm, "arm_base": base, "n": k,
-                                                     "created": int(time.time())})
+        rec = {"task": task, "arm": arm, "arm_base": base, "n": k, "created": int(time.time())}
+        if variant:
+            rec["variant"] = variant
+        _write_json(os.path.join(rd, "run.json"), rec)
         runs.append(rd)
     return runs
 
@@ -367,7 +392,13 @@ def build_command(prompt, arm, model=None, max_turns=None, max_budget_usd=None, 
     arm may be a label (with2); its kind decides. resume: a session id to go on with (--resume), or True (--continue):
     the later rounds of the equal-budget arm."""
     arm = arm_base(arm) or arm
-    cmd = [exe, "-p", with_prompt(prompt, minutes) if arm == "with" else prompt,
+    if arm == "with":
+        text = with_prompt(prompt, minutes)
+    elif arm == GOAL_ARM and resume is None:
+        text = "/goal " + GOAL_CONDITION
+    else:
+        text = prompt
+    cmd = [exe, "-p", text,
            "--output-format", "stream-json", "--verbose", "--permission-mode", "acceptEdits",
            "--allowedTools", "Bash,Read,Write,Edit,Glob,Grep"]
     if resume is True:
@@ -1288,7 +1319,7 @@ def run(run_dir, model=None, max_turns=None, max_budget_usd=None, timeout=3 * 36
 
 JUDGE_SKIP_DIRS = {".git", ".claude", ".autopilot", "__pycache__", "node_modules", ".pytest_cache", ".venv", "venv",
                    ".mypy_cache", ".idea", ".vscode", "hidden"}
-JUDGE_SKIP_FILES = {"claude.md", "agents.md", "run.json", "prompt.md", "result.json", "score.json"}
+JUDGE_SKIP_FILES = {"claude.md", "agents.md", "run.json", "prompt.md", "result.json", "score.json", "task.md"}
 JUDGE_KEYS = ("architecture", "tests", "error_handling", "readability", "docs")
 JUDGE_RUBRIC = """You are a strict senior reviewer. The directory you are in holds one anonymous code submission \
 (label: {label}). Review the files with the Read, Glob and Grep tools only; do not run anything. You know nothing \
@@ -2183,7 +2214,7 @@ def _metric_value(r, m):
 
 
 def _arm_order(label, base):
-    return ({"without": 0, BUDGET_ARM: 1, "with": 2}.get(base, 3), label != base, label)
+    return ({"without": 0, BUDGET_ARM: 1, GOAL_ARM: 2, "with": 3}.get(base, 4), label != base, label)
 
 
 def _scored(rows):
@@ -2575,9 +2606,11 @@ def main(argv=None):
     sub.add_parser("list")
     p = sub.add_parser("prepare")
     p.add_argument("task")
-    p.add_argument("--arm", required=True, help="with, without, without-budget, or one of them followed by a number "
+    p.add_argument("--arm", required=True, help="with, without, without-budget, goal, or one of them followed by a number "
                                                 "or -suffix (with2: a second arm of the same configuration, A/A)")
     p.add_argument("--arm-label", help="name this arm freely (its kind is --arm): a second arm for an A/A comparison")
+    p.add_argument("--variant", choices=sorted(VARIANTS),
+                   help="add a fixed line to the task (#65); the arm is then named <arm>-<variant>")
     p.add_argument("--repeat", type=int, default=1); p.add_argument("--root")
     p.add_argument("--month-cap-usd", type=float, help="the cap shown in the month line (default $%g)" % DEFAULT_MONTH_CAP_USD)
     p = sub.add_parser("run")
@@ -2645,7 +2678,7 @@ def main(argv=None):
             for t in list_tasks():
                 print("%s  %s" % (t, load_meta(t)["title"]))
         elif a.cmd == "prepare":
-            for r in prepare(a.task, a.arm, a.root, a.repeat, a.arm_label):
+            for r in prepare(a.task, a.arm, a.root, a.repeat, a.arm_label, a.variant):
                 print(r)
             print(month_line(a.month_cap_usd), file=sys.stderr)   # stdout stays the list of run directories
         elif a.cmd == "run":

@@ -22,12 +22,23 @@ Do not quote a number from a configuration with fewer than n = 5 scored runs (th
    stream in `transcript.jsonl`, and `result.json` records `engaged` (the run's log has a `Run-start:` line); the
    report flags every `with` run where autopilot did not engage.
    `without`: same prompt, no plugin. Disable any user-level autopilot install for the `without` arm.
-   **More arms.** An arm is a label: `with`, `without`, `without-budget`, or one of them followed by a number or a
+   **More arms.** An arm is a label: `with`, `without`, `without-budget`, `goal`, or one of them followed by a number or a
    `-suffix` (`with2`, `without-aa`); `--arm with --arm-label NAME` names one freely. `run.json` keeps the label
    (`arm`) and the kind (`arm_base`); folders from before labels (no `arm_base`) read the kind from the label.
    - **A/A arm** (`--arm with2`): the same configuration a second time. The report compares it only with its first
      arm, and that gap is the noise floor every other difference of the model and task must clear. Start small: it
      doubles the paid runs of that arm.
+   - **Goal arm** (`--arm goal`, #65): plain Claude Code without the plugin, driven by its built-in `/goal`, a stop
+     check that keeps the session working until a separate evaluator says the condition is met. The condition has a
+     length cap, so `prepare` puts the task into the workspace as `TASK.md` (committed with the seed; the judge skips
+     it) and the run's prompt is `/goal Everything TASK.md in this folder asks for is implemented and works, and the
+     project's own tests pass.` This is the "does the plugin beat what Claude Code now ships?" arm. Checked once by
+     hand (Haiku, a one-line goal, $0.005): `/goal` works under `claude -p`; no Arena run yet.
+   - **Prompt variants** (`prepare --variant tests-required|tests-optional`, #65): one fixed line added to the task
+     ("Write automated tests for every behaviour you implement, and keep them all passing." or "Writing tests is
+     optional: spend the time on the implementation itself."); the arm is named `<arm>-<variant>` unless
+     `--arm-label` names it, and `run.json` keeps `variant`. It measures whether the plugin's gain survives a prompt
+     that asks for tests itself.
    - **Equal-budget baseline** (`--arm without-budget`, UNTESTED with the real model): does the plugin beat giving
      plain Claude Code the same money? The run's budget is the median cost of the root's finished `with` runs of the
      task and model (or `run --match-budget-usd X`). `run --budget-loop` starts `claude -p` without the plugin, then
@@ -193,6 +204,7 @@ Comparing a sample with your own scores is still the only check of the judge its
 
 | id | what | hidden tests |
 |---|---|---|
+| `slugify` | **small and easy** (about 5 minutes): URL slugs; shows the plugin's overhead on a task that needs none | 12 |
 | `todo-cli` | CLI todo app with JSON persistence | 9 |
 | `rate-limiter` | token-bucket library, fake clock, thread safety | 9 |
 | `md2html` | Markdown subset to HTML | 10 |

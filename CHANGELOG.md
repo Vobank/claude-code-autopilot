@@ -127,6 +127,11 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions follo
   claiming "verified", "fully tested", "production-ready", "all tests pass"…; code is never touched; `claims_dropped`
   in `judge.json`); judging with the run's own model family is warned about and recorded (`same_model`); `judge
   --repeat N` keeps the median, every score and their spread.
+- Arena goal arm, prompt variants and an easy task (#65): `prepare --arm goal` runs plain Claude Code under its
+  built-in `/goal` (the task goes into the workspace as `TASK.md`, the prompt is a short condition pointing at it),
+  `prepare --variant tests-required|tests-optional` adds one fixed line to the task (arm `<arm>-<variant>`), and the
+  new `slugify` task (about 5 minutes) shows the plugin's overhead where none is needed. No paid run yet.
+
 - Arena ablations (#65): `run --ablate HOOK` switches single hooks off in a `with` run's copy of the plugin
   (`start-intent`, `session-start`, `loop`, `agent-guard`, `stop-failure`, `taint`, `task-confirm`; not the probed
   guards or the Stop hook), recorded in `run.json`, to measure what each hook is worth.
