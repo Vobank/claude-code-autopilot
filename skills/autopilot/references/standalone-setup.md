@@ -397,7 +397,9 @@ takemsgs() {   # takemsgs <budget>: move waiting .msg files into msgs, whole and
     if [ "$left" -gt 0 ]; then left=$((left + 1)); continue; fi
     m="$(< "$f")"
     if [ -n "$again$msgs" ] && [ $(( ${#again} + ${#msgs} + ${#m} )) -gt "$1" ]; then left=1; continue; fi
-    mv -f "$f" "${f%.msg}.$now.sent"   # the delivery time is in the name: the one-day limit counts from it
+    # the delivery time is in the name: the one-day limit counts from it. A message the phone withdrew between the
+    # read and here is gone: the move fails and it is not delivered.
+    mv -f "$f" "${f%.msg}.$now.sent" 2>/dev/null || continue
     msgs="$msgs${msgs:+ | }$m"
   done
 }
