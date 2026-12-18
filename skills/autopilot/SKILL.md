@@ -163,7 +163,7 @@ its scope (small project: one, after the finish pass); the documentation criteri
 the confirming review is a **canary round** (`references/review.md`): it counts only if the reviewer also reports every
 bug `autopilot:saboteur` planted; at most 2 per attempt, then "canary not caught — convergence measured without canary";
 skip when `autopilot-canary.sh gate` says no; give the recall in the summary. Never delete the flag yourself: commit,
-record the deciding review as `--verdict "nits only"`, `printf 'converged\n' > '<project root>/.claude/autopilot/stop'`,
+record the deciding review as `--verdict "nits only"` (canary round: `--canary <ID>`), `printf 'converged\n' > '<project root>/.claude/autopilot/stop'`,
 end the turn. The Stop hook accepts it only if the last review of this run is nits-only at HEAD, a commit of this run, then
 switches autopilot off and sends you to section 9, step 2. No busywork.
 

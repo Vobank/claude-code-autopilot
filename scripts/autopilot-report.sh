@@ -4,7 +4,7 @@
 # https://github.com/Vobank/claude-code-autopilot
 #
 # Usage:  bash autopilot-report.sh [project dir]   (default: $CLAUDE_PROJECT_DIR, else the current directory)
-# Reads:  .claude/autopilot/{log.md,archive.md,canary.tsv,pr,.denials,.loop}; <config>/autopilot-usage and <config>/autopilot.conf (lang=; else the
+# Reads:  .claude/autopilot/{log.md,archive.md,canary.tsv,receipt-log.jsonl,pr,.denials,.loop}; <config>/autopilot-usage and <config>/autopilot.conf (lang=; else the
 #         [autopilot] section of <config>/vobank.conf);
 #         the bar's verified/claimed status and gap through `autopilot-verify-bar.sh --status` next to this script (it
 #         reads .claude/autopilot/bar-status and runs no check); the processes the run left running through
@@ -371,6 +371,7 @@ if [ "$lang" = ru ]; then
   H_canary="Канарейки ревьюера"; T_canary="Раундов: %s · заложено ошибок: %s · ревьюер нашёл: %s · полнота (recall): %s%% · раундов, засчитанных к сходимости: %s"
   T_cclean="чистый раунд: ложных замечаний (blocker/major) на нетронутой копии: %s"; T_ckind="виды: %s"
   T_cround="найдено %s из %s, остальные замечания: %s, к сходимости: %s"
+  T_nits="Ревью «только мелочи»: %s · подтверждены раундом канареек: %s · без канареек: %s (слабее: два ревью одной модели могут иметь одно слепое пятно)."
   T_ncommits="Коммитов: %s"; T_dirty="Незакоммиченные изменения в %s отслеживаемых файлах: закоммитьте или откатите их перед слиянием."
   T_nolimits="Неизвестны (нет данных о лимитах)."; T_five="5 часов"; T_week="неделя"; T_resets="сброс"; T_asof="данные от"; T_stale="могли устареть"
   T_denials="Отказы защит автопилота"; T_started="Начало"; T_now="сейчас"; T_total="итого"; T_notime="Неизвестно (нет тега autopilot-start-*)."
@@ -402,6 +403,7 @@ else
   H_canary="Reviewer canary"; T_canary="Rounds: %s · bugs planted: %s · reported by the reviewer: %s · recall: %s%% · rounds counted toward convergence: %s"
   T_cclean="clean round: %s false findings (blocker or major on an untouched copy)"; T_ckind="kinds: %s"
   T_cround="found %s of %s, other findings: %s, counts toward convergence: %s"
+  T_nits="Nits-only reviews: %s · canary-verified: %s · without canary: %s (weaker: two same-family reviews can share a blind spot)."
   T_ncommits="%s commit(s)"; T_dirty="Uncommitted changes to %s tracked file(s): commit or revert them before merging."
   T_nolimits="Not known (no limit data)."; T_five="5-hour"; T_week="weekly"; T_resets="resets"; T_asof="as of"; T_stale="may be out of date"
   T_denials="Guard denials"; T_started="Started"; T_now="now"; T_total="total"; T_notime="Unknown (no autopilot-start-* tag)."
@@ -450,6 +452,23 @@ if [ -f "$d/canary.tsv" ] && [ ! -L "$d/canary.tsv" ]; then
     if [ "$c_k" = clean ] && [ "$c_fp" != - ]; then can_cn=$((can_cn + 1)); can_cfp=$((can_cfp + c_fp)); fi
     can_rows="$can_rows$c_id$tab$c_f$tab$c_p$tab$c_v$tab$c_y$tab$c_k$tab$c_fp$nl"
   done < "$d/canary.tsv"
+fi
+
+# --- convergence evidence (#36): nits-only review records in receipt-log.jsonl (autopilot-receipt.py review), each
+# canary-verified when it names (--canary ID) a canary round whose canary.tsv line says counts=yes; the rest converged
+# "without canary", a weaker run (two same-family reviews may share a blind spot).
+nit_n=0; nit_c=0
+if [ -f "$d/receipt-log.jsonl" ] && [ ! -L "$d/receipt-log.jsonl" ]; then
+  re_v='"verdict": "[Nn][Ii][Tt][Ss] [Oo][Nn][Ll][Yy]\.?"'; re_k='"canary": "([0-9]{8}-[0-9]{6}(-[0-9]{1,3})?)"'
+  while IFS= read -r l; do
+    [[ $l =~ $re_v ]] || continue
+    nit_n=$((nit_n + 1))
+    if [[ $l =~ $re_k ]]; then
+      case "$nl$can_rows" in *"$nl${BASH_REMATCH[1]}$tab"*) ;; *) continue ;; esac
+      r_="${can_rows#*"${BASH_REMATCH[1]}$tab"}"; r_="${r_%%"$nl"*}"   # found, planted, verdict, counts, …
+      IFS="$tab" read -r _ _ _ c_y _ <<< "$r_"; [ "$c_y" = yes ] && nit_c=$((nit_c + 1))
+    fi
+  done <<< "$(grep -a -F '"type": "review"' "$d/receipt-log.jsonl" 2>/dev/null | tail -n 500)"
 fi
 
 # --- loop detector: .claude/autopilot/.loop, its header "loop1 <nudge> <max> <tool> <incidents> <notes>" (autopilot-loop.sh)
@@ -671,8 +690,12 @@ tmp="$(mktemp "$d/.report.XXXXXX" 2>/dev/null)" || die "cannot create a file in 
 
   section "$H_tests" "$gates"
   [ -n "$evid" ] && printf '\n## %s\n\n%s\n' "$H_evid" "$evid"
-  if [ "$can_n" -gt 0 ]; then
+  if [ "$can_n" -gt 0 ] || [ "$nit_n" -gt 0 ]; then
     printf '\n## %s\n\n' "$H_canary"
+    # shellcheck disable=SC2059  # the format is a label string above
+    [ "$nit_n" -gt 0 ] && printf "$T_nits\n\n" "$nit_n" "$nit_c" "$((nit_n - nit_c))"
+  fi
+  if [ "$can_n" -gt 0 ]; then
     can_r=0; [ "$can_p" -gt 0 ] && can_r=$((can_f * 100 / can_p))   # no ?: here: bash 3.2 divides in both branches
     # shellcheck disable=SC2059  # the formats are label strings above
     printf "$T_canary\n\n" "$can_n" "$can_p" "$can_f" "$can_r" "$can_y"

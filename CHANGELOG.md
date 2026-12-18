@@ -6,6 +6,12 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions follo
 
 ### Added
 
+- Convergence evidence (#36): `autopilot-receipt.py review --canary <ID>` records that a review was a canary round,
+  and `report.md` counts nits-only reviews canary-verified (a round that counted in `canary.tsv`) vs "without canary"
+  (the weaker case, previously only a sentence the model had to write). Both convergence reviews add a mutation
+  spot-check: the reviewer breaks 2-3 lines the run changed, one at a time, in its scratch copy and runs the tests; a
+  mutant they miss on behaviour the goal or bar names is a finding with that repro.
+
 - Keep-warm for pacing pauses (#58, opt-in: `pace_keepwarm=on` in `autopilot.conf`; off by default, so nothing changes
   unless set). The prompt cache expires after an hour without a call, so a pacing pause longer than that ends in a cold
   restart that writes the whole context to the cache again. With keep-warm, such a pause is bridged by one-shot

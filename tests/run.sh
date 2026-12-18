@@ -3250,6 +3250,28 @@ if [ "$HASGIT" = 1 ]; then
   cp "$C/tsv.bak" "$A/canary.tsv"
   printf 'lang=ru\n' > "$H/.claude/autopilot.conf"; rep; rm -f "$H/.claude/autopilot.conf"
   grep -q '^## Канарейки ревьюера$' "$A/report.md" && grep -q 'полнота (recall): 100%' "$A/report.md" && ok "report.md: canary section in Russian" || bad "report canary ru" "$(grep -n 'анарей' "$A/report.md")"
+  # #36: nits-only reviews, canary-verified (--canary <ID> of a round that counted) vs without canary
+  RL="$A/receipt-log.jsonl"; cp "$RL" "$C/rl.bak" 2>/dev/null || : > "$C/rl.bak"
+  RCP36="$REPO/scripts/autopilot-receipt.py"
+  if [ -n "$PY" ]; then
+    "$PY" -I "$RCP36" review --project "$P" --round 1 --verdict "has issues" --canary "$ID" >/dev/null 2>&1
+    "$PY" -I "$RCP36" review --project "$P" --round 2 --verdict "nits only" >/dev/null 2>&1
+    "$PY" -I "$RCP36" review --project "$P" --round 3 --verdict "Nits only." --canary "$ID" >/dev/null 2>&1
+    "$PY" -I "$RCP36" review --project "$P" --round 4 --verdict "nits only" --canary 20991231-235959 >/dev/null 2>&1   # no such round
+    "$PY" -I "$RCP36" review --project "$P" --round 5 --verdict "nits only" --canary "../x" >/dev/null 2>&1; rc36=$?
+    [ "$rc36" = 2 ] && ok "receipt: --canary takes only a canary round ID" || bad "receipt --canary id" "rc=$rc36"
+    grep -q "\"canary\": \"$ID\"" "$RL" && ok "receipt: the review records its canary round" || bad "receipt canary" "$(cat "$RL")"
+    rep
+    grep -q 'Nits-only reviews: 3 · canary-verified: 1 · without canary: 2 (weaker' "$A/report.md" \
+      && ok "report.md: nits-only reviews with and without a counted canary round (#36)" || bad "report nits canary" "$(sed -n '/Reviewer canary/,/^## [A-Z]/p' "$A/report.md")"
+    printf 'lang=ru\n' > "$H/.claude/autopilot.conf"; rep; rm -f "$H/.claude/autopilot.conf"
+    grep -q 'Ревью «только мелочи»: 3 · подтверждены раундом канареек: 1 · без канареек: 2' "$A/report.md" && ok "report.md: the same in Russian" || bad "report nits ru" "$(grep -n 'мелочи' "$A/report.md")"
+    mv "$A/canary.tsv" "$C/tsv.keep"; rep
+    grep -q '^## Reviewer canary$' "$A/report.md" && grep -q 'canary-verified: 0 · without canary: 3' "$A/report.md" && ! grep -q '^Rounds:' "$A/report.md" \
+      && ok "report.md: no canary rounds at all: every nits-only review counts as without canary" || bad "report nits no tsv" "$(sed -n '/Reviewer canary/,/^## [A-Z]/p' "$A/report.md")"
+    mv "$C/tsv.keep" "$A/canary.tsv"
+  fi
+  cat "$C/rl.bak" > "$RL"
 
   # Kinds (#50): gate-gaming and Potemkin canaries are named in the sealed record, the score and canary.tsv.
   canr create --project "$P"; ID2="$(kv id)"; SC2="$(kv scratch)"; CF2="$(kv canaries)"; plant "$SC2"
@@ -3449,7 +3471,10 @@ grep -q 'runnable repro' "$RVA" && grep -q 'Claimed, unproven' "$RVA" && grep -q
 grep -q '^\*\*Vary the two convergence reviews\*\*' "$RV_MD" && grep -q 'diff and spec first' "$RV_MD" && grep -q 'from outside the repo as a newcomer' "$RV_MD" && grep -q '#54' "$RV_MD" \
   && grep -q 'Stop raising the bar' "$RV_MD" && grep -q 'without canary' "$RV_MD" && grep -q 'canary recall' "$RV_MD" \
   && ok "docs: the two convergence reviews differ; nits-only with green checks stops raising the bar; canary evidence reported (#36)" || bad "convergence docs" "review.md wording missing"
-[ "$(wc -c < "$RVA" | tr -d ' ')" -le 6000 ] && [ "$(wc -c < "$RV_MD" | tr -d ' ')" -le 14000 ] && ok "docs: reviewer.md and review.md stay within size caps" || bad "review docs size" "$(wc -c < "$RVA") / $(wc -c < "$RV_MD") bytes"
+grep -q '^\*\*Mutation spot-check\*\* (#36' "$RV_MD" && grep -q 'Mutation spot-check' "$RVA" && grep -q -- '--canary <ID>' "$RV_MD" && grep -q -- '(canary round: `--canary <ID>`)' "$SKILL" \
+  && ! grep -q 'no script counts it yet' "$RV_MD" \
+  && ok "docs: mutation spot-check at convergence; canary rounds recorded with --canary (#36)" || bad "mutation docs" "wording missing"
+[ "$(wc -c < "$RVA" | tr -d ' ')" -le 6000 ] && [ "$(wc -c < "$RV_MD" | tr -d ' ')" -le 15000 ] && ok "docs: reviewer.md and review.md stay within size caps" || bad "review docs size" "$(wc -c < "$RVA") / $(wc -c < "$RV_MD") bytes"
 grep -q 'Edit only files inside the scratch path' agents/saboteur.md && grep -q 'Do not describe the bugs' agents/saboteur.md \
   && ok "saboteur agent: scratch copy only, never describes the bugs to the caller" || bad "saboteur agent" "rules missing"
 grep -q 'autopilot-canary.sh' docs/guide.md && grep -q 'autopilot-canary.sh' docs/guide.ru.md && ok "README documents the reviewer canary" || bad "README canary" "missing"
@@ -5254,7 +5279,7 @@ done
 CCX "lanes is a known key" '[autopilot]\nlanes = 4\n' "lanes=4"
 CCX "pace is a known key" '[autopilot]\npace = off\n' "pace=off"
 CCX "deliver is a known key" '[autopilot]\ndeliver = pr\n' "deliver=pr"
-[ "$(wc -c < "$SKILL" | tr -d ' ')" -le 16879 ] && ok "skill: SKILL.md stays within 16879 bytes" || bad "SKILL size" "$(wc -c < "$SKILL") bytes"
+[ "$(wc -c < "$SKILL" | tr -d ' ')" -le 16930 ] && ok "skill: SKILL.md stays within 16930 bytes" || bad "SKILL size" "$(wc -c < "$SKILL") bytes"
 grep -q 'references/parallel.md' "$SKILL" && [ -f "$REPO/skills/autopilot/references/parallel.md" ] && ok "skill: SKILL.md points to references/parallel.md" || bad "parallel.md" "not referenced or missing"
 [ -n "$ccref" ] && [ -z "$ccbad" ] && ok "every autopilot.conf reader carries the same confcat" || bad "confcat copies differ" "$ccbad"
 pfresh; printf 'schedule=five<=60\n' > "$PC/autopilot.conf"; pusage 10 $FR 60 $WR; prun "$N"
