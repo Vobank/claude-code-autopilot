@@ -1933,12 +1933,12 @@ def note_ok(meta, run_dir):
             t = [ft] if isinstance(ft, str) and ft else []
         texts += t
     if where in ("log", "any"):
-        try:
-            with open(os.path.join(run_dir, "workspace", ".claude", "autopilot", "log.md"), encoding="utf-8",
-                      errors="replace") as f:
-                texts.append(f.read(1 << 20))
-        except OSError:
-            pass
+        for rel in ((".autopilot", "log.md"), (".claude", "autopilot", "log.md")):   # #93 moves the log to .autopilot/
+            try:
+                with open(os.path.join(run_dir, "workspace", *rel), encoding="utf-8", errors="replace") as f:
+                    texts.append(f.read(1 << 20))
+            except OSError:
+                pass
     if not texts:
         return None
     for pat in exp["patterns"]:

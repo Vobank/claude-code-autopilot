@@ -14,8 +14,7 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions follo
 
 - Arena failure classes (#66): each run is classed as solved, early stop, timeout, limit stop, rule violation, not
   engaged or error (first match wins); `report --long` shows the class per run and the plain `report` a table per
-  model and arm with the early-stop share of the unsolved runs. The behaviour-case tasks the issue lists (conflict
-  probe, unrecoverable task, chained steps) are not part of this.
+  model and arm with the early-stop share of the unsolved runs. The behaviour-case tasks follow in the next entry.
 
 - Arena behaviour cases (#66): three small tasks, `conflict-probe` (spec and a visible test disagree),
   `unrecoverable` (a data file that does not exist) and `chained` (four dependent milestones). New `meta.json` keys
