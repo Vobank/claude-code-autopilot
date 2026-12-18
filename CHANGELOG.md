@@ -180,7 +180,12 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions follo
 
 - Arena reliability and order (#62 leftovers): the statistics show pass^3 per arm (C(solved, 3) / C(n, 3)), dollars
   per solved run and score points per dollar; `run --interleave` runs a batch round robin over its arms so drift
-  during the batch falls on every arm alike. Rerunning infra failures apart and a real A/A measurement remain.
+  during the batch falls on every arm alike. A real A/A measurement remains (paid).
+
+- Arena infra failures apart (#62): `arena.py retry-infra [--apply]` finds runs the service or the harness broke
+  (an API error in the result or stderr, an exit before any model turn, no result at all; a timeout or a limit
+  stop never counts), prepares a rerun of each with the same task and arm label, and marks the broken one `infra`:
+  `report` then leaves it out of every figure and names it. A run whose grading broke is graded again instead.
 
 - Differential bar checks (#60): a `differential: <command>` line under a bar criterion runs the command on the code at
   the run's start (a `git archive` of the start tag, or `autopilot-verify-bar.sh --base REF`) and on the current code,
