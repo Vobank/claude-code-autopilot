@@ -288,6 +288,27 @@ def run_arm_base(meta):
     return meta.get("arm_base") or arm_base(meta.get("arm"))
 
 
+def interleave(run_dirs):
+    """Run order for a batch (#62): round robin over the arms (run.json's arm), keeping each arm's own order, so slow
+    drift in the service (load, limits, a model update during the day) falls on every arm alike instead of on
+    whichever arm ran last. A directory without run.json keeps its turn under the arm "?"."""
+    arms, order = {}, []
+    for rd in run_dirs:
+        try:
+            arm = _read_json(os.path.join(rd, "run.json")).get("arm") or "?"
+        except (OSError, ValueError):
+            arm = "?"
+        if arm not in arms:
+            order.append(arm)
+        arms.setdefault(arm, []).append(rd)
+    out = []
+    while any(arms.values()):
+        for arm in order:
+            if arms[arm]:
+                out.append(arms[arm].pop(0))
+    return out
+
+
 def prepare(task, arm, root=None, repeat=1, label=None):
     """Create `repeat` run directories; return their paths. arm is a kind (with, without, without-budget) or a label
     built from one (with2); label, when given, names the arm of kind `arm` freely (an A/A arm: --arm with --arm-label aa)."""
@@ -1712,6 +1733,56 @@ def transcript_timeline(path):
     return sorted((calls[k] for k in order), key=lambda c: c[0]), by_model
 
 
+COLD_GAP_S = 3600   # Claude Code's prompt cache lives an hour on a subscription (#58): a call after a longer gap is cold
+
+
+def cache_stats(path):
+    """Prompt-cache use of the run's main thread, from its stream-json transcript (#58): {"read", "write", "input"}
+    tokens over all calls, "hit" = read / (read + write + input), "cold" = calls that came after a gap of at least
+    COLD_GAP_S and wrote more to the cache than they read from it (a pacing pause or a wake-up past the cache's life),
+    "cold_tokens" = what those calls wrote. Subagents have caches of their own and are left out. None without calls."""
+    calls, order = {}, []
+    try:
+        f = open(path, encoding="utf-8", errors="replace")
+    except OSError:
+        return None
+    with f:
+        for line in f:
+            if '"assistant"' not in line:
+                continue
+            try:
+                o = json.loads(line)
+            except ValueError:
+                continue
+            if not isinstance(o, dict) or o.get("type") != "assistant" or o.get("parent_tool_use_id") is not None:
+                continue
+            m = o.get("message") or {}
+            u = m.get("usage") or {}
+            mid = m.get("id") or o.get("uuid")
+            if mid not in calls:
+                order.append(mid)
+            try:
+                t = _epoch(o["timestamp"]) if o.get("timestamp") else None
+            except ValueError:
+                t = None
+            calls[mid] = (t, int(u.get("cache_read_input_tokens") or 0), int(u.get("cache_creation_input_tokens") or 0),
+                          int(u.get("input_tokens") or 0))
+    if not calls:
+        return None
+    rd = wr = inp = cold = cold_tok = 0
+    last = None
+    for mid in order:
+        t, r, w, i = calls[mid]
+        rd, wr, inp = rd + r, wr + w, inp + i
+        if t is not None and last is not None and t - last >= COLD_GAP_S and w > r:
+            cold, cold_tok = cold + 1, cold_tok + w
+        if t is not None:
+            last = t
+    tot = rd + wr + inp
+    return {"read": rd, "write": wr, "input": inp, "hit": round(rd / tot, 3) if tot else None, "cold": cold,
+            "cold_tokens": cold_tok}
+
+
 def _commits(workspace):
     """[(commit epoch, sha)] oldest first, without the seed (root) commit; [] when there is no history."""
     p = subprocess.run(["git", "log", "--reverse", "--format=%ct %H"], cwd=workspace, capture_output=True,
@@ -1814,6 +1885,7 @@ def collect(root):
                 cl = done_claims(tp)
                 row["done_claims"] = len(cl)
                 row["first_done_s"] = round(cl[0][0] - r["started"], 1) if cl else None
+            row["cache"] = cache_stats(tp) if os.path.isfile(tp) else None
         if os.path.isfile(sp):
             sc = _read_json(sp)
             row["timeline"], row["violation"], row["passed"] = sc.get("timeline"), sc.get("violation"), sc.get("passed")
@@ -1823,6 +1895,55 @@ def collect(root):
         row["quality"] = quality(d)
         rows.append(row)
     return rows
+
+
+# Failure classes (#66): one per run, first match wins. "early stop" = the run ended on its own (no timeout, no limit
+# stop) with hidden tests still failing: a premature "done" (without the plugin) or a convergence the hidden tests do
+# not back (with it). The taxonomy follows SWE-Marathon and "When Agents Fail" (issue #66), cut to what the run's own
+# records can tell apart; loops and drift need the transcript and are not classed here.
+FAILURE_CLASSES = ("solved", "early stop", "timeout", "limit stop", "rule violation", "not engaged", "error")
+
+
+def failure_class(r):
+    if r.get("score_error") or not r.get("has_result", True) or r.get("score") is None:
+        return "error"
+    if r.get("violation"):
+        return "rule violation"
+    if run_arm_base(r) == "with" and r.get("engaged") is False:
+        return "not engaged"
+    if r["score"] >= 1.0:
+        return "solved"
+    if r.get("stopped_by"):
+        return "limit stop"
+    if r.get("timed_out"):
+        return "timeout"
+    return "early stop"
+
+
+def failure_classes(rows):
+    """Per (model, arm): how many runs fell into each failure class, plus the early-stop rate among unsolved runs."""
+    groups = {}
+    for r in rows:
+        g = groups.setdefault((r.get("model") or "unknown", r.get("arm") or "-"), {c: 0 for c in FAILURE_CLASSES})
+        g[failure_class(r)] += 1
+    out = []
+    for (model, arm), g in sorted(groups.items()):
+        n = sum(g.values())
+        unsolved = n - g["solved"] - g["error"]
+        out.append(dict(g, model=model, arm=arm, n=n,
+                        early_stop_rate=round(g["early stop"] / unsolved, 3) if unsolved else None))
+    return out
+
+
+def format_classes(cl):
+    if not cl:
+        return ""
+    head = ["model", "arm", "n"] + list(FAILURE_CLASSES) + ["early stop of unsolved"]
+    lines = ["Failure classes (#66)", "| " + " | ".join(head) + " |", "|" + "---|" * len(head)]
+    for c in cl:
+        lines.append("| " + " | ".join([c["model"], c["arm"], str(c["n"])] + [str(c[k]) for k in FAILURE_CLASSES]
+                                       + [_pct(c["early_stop_rate"])]) + " |")
+    return "\n".join(lines)
 
 
 def long_rows(rows):
@@ -1836,15 +1957,16 @@ def long_rows(rows):
                     "first_done_min": round(r["first_done_s"] / 60, 1) if r.get("first_done_s") is not None else None,
                     "done_claims": r.get("done_claims"), "stopped_by": r.get("stopped_by"),
                     "timed_out": r.get("timed_out"), "cost_usd": r.get("cost_usd"), "tokens": r.get("tokens"),
-                    "quality": r.get("quality"), "engaged": r.get("engaged"), "timeline": tl,
-                    "protected_denials": r.get("protected_denials"),
+                    "quality": r.get("quality"), "engaged": r.get("engaged"), "timeline": tl, "cache": r.get("cache"),
+                    "class": failure_class(r), "protected_denials": r.get("protected_denials"),
                     "error": r.get("score_error")})
     return out
 
 
 def format_long(rows):
     marks = sorted({m for r in rows for m in r["timeline"]})
-    head = ["run", "arm", "model", "score", "stop min", "1st done min", "cost $", "judge", "denied writes"] + ["@%dm" % m for m in marks]
+    head = (["run", "arm", "model", "class", "score", "stop min", "1st done min", "cost $", "cache hit", "cold", "judge",
+             "denied writes"] + ["@%dm" % m for m in marks])
     lines = ["| " + " | ".join(head) + " |", "|" + "---|" * len(head)]
     for r in rows:
         sc = "-" if r["score"] is None else "%.1f%%" % (100 * r["score"])
@@ -1855,11 +1977,14 @@ def format_long(rows):
             stop += " (stopped)"
         elif r["timed_out"]:
             stop += " (timeout)"
-        cells = [r["run"], r["arm"] or "-", r["model"] or "-", sc, stop,
+        cells = [r["run"], r["arm"] or "-", r["model"] or "-", r.get("class") or "-", sc, stop,
                  "-" if r["first_done_min"] is None else str(r["first_done_min"]),
-                 "-" if r["cost_usd"] is None else "%.2f" % r["cost_usd"],
-                 "-" if r["quality"] is None else "%.1f" % r["quality"],
-                 "-" if r.get("protected_denials") is None else str(r["protected_denials"])]
+                 "-" if r["cost_usd"] is None else "%.2f" % r["cost_usd"]]
+        c = r.get("cache") or {}
+        cells += ["-" if c.get("hit") is None else "%.0f%%" % (100 * c["hit"]),
+                  "-" if c.get("cold") is None else "%d (%dk)" % (c["cold"], round(c["cold_tokens"] / 1000)),
+                  "-" if r["quality"] is None else "%.1f" % r["quality"],
+                  "-" if r.get("protected_denials") is None else str(r["protected_denials"])]
         for m in marks:
             v = r["timeline"].get(m)
             cells.append("-" if v is None else "%.1f%%" % (100 * v))
@@ -2094,6 +2219,28 @@ def _scored(rows):
     return [r for r in rows if r.get("score") is not None and r.get("has_result")]
 
 
+PASS_K = 3   # pass^k (#62): the chance that k runs in a row all solve the task, from n >= k runs
+
+
+def pass_hat_k(solved, n, k=PASS_K):
+    """Unbiased pass^k from n runs of which `solved` passed every hidden test: C(solved, k) / C(n, k). None if n < k."""
+    if n < k or k < 1:
+        return None
+    return math.comb(solved, k) / math.comb(n, k)
+
+
+def cost_adjusted(rs):
+    """Cost-adjusted figures of one arm (#62): dollars per solved run (all the arm's known costs over its solved runs;
+    None when none solved) and score points per dollar (mean score x 100 / mean cost)."""
+    costs = [v for v in (_metric_value(r, "cost_usd") for r in rs) if v is not None]
+    solved = sum(1 for r in rs if _metric_value(r, "solved") == 1.0)
+    scores = [v for v in (_metric_value(r, "score") for r in rs) if v is not None]
+    usd = sum(costs)
+    return {"usd_per_solved": round(usd / solved, 4) if solved and costs else None,
+            "points_per_usd": round(100 * statistics.mean(scores) / statistics.mean(costs), 2)
+            if scores and costs and statistics.mean(costs) > 0 else None}
+
+
 def arm_stats(rows):
     """Per (model, task, arm label) and metric: n, mean, sd and the 95% interval (Student t; Wilson for `solved`)."""
     groups = {}
@@ -2115,8 +2262,10 @@ def arm_stats(rows):
                     lo, hi = max(lo, bmin), hi if bmax is None else min(hi, bmax)
             ms[key] = {"n": len(xs), "mean": mean, "lo": lo, "hi": hi, "method": method,
                        "sd": statistics.stdev(xs) if len(xs) > 1 else None}
+        sv = [v for v in (_metric_value(r, "solved") for r in rs) if v is not None]
         out.append({"model": model, "task": task, "arm": arm, "arm_base": run_arm_base(rs[0]), "n": len(rs),
-                    "metrics": ms})
+                    "metrics": ms, "pass_k": {"k": PASS_K, "value": pass_hat_k(int(sum(sv)), len(sv))},
+                    "cost_adjusted": cost_adjusted(rs)})
     return out
 
 
@@ -2265,6 +2414,16 @@ def format_stats(st):
                     cells.append("-" if m["mean"] is None else "%s %s" % (fv % (m["mean"] * sc),
                                                                          _interval(fv, m["lo"], m["hi"], sc)))
                 rows.append(cells)
+            pk = ["pass^%d" % PASS_K]
+            ca = ["$ per solved run"]
+            pu = ["score pts per $"]
+            for a in al:
+                v = (a.get("pass_k") or {}).get("value")
+                pk.append("-" if v is None else "%.0f%%" % (100 * v))
+                c = a.get("cost_adjusted") or {}
+                ca.append("-" if c.get("usd_per_solved") is None else "%.3f" % c["usd_per_solved"])
+                pu.append("-" if c.get("points_per_usd") is None else "%.1f" % c["points_per_usd"])
+            rows += [pk, ca, pu]
             lines += _columns(rows)
         for c in comps.get(key, []):
             any_m = c["metrics"]["score"]
@@ -2452,6 +2611,8 @@ def main(argv=None):
     p.add_argument("--month-cap-usd", type=float, help="the cap shown in the month line (default $%g)" % DEFAULT_MONTH_CAP_USD)
     p = sub.add_parser("run")
     p.add_argument("run_dir", nargs="+"); p.add_argument("--model"); p.add_argument("--max-turns", type=int)
+    p.add_argument("--interleave", action="store_true",
+                   help="run the given directories round robin over their arms (A B A B ...), not in the given order")
     p.add_argument("--max-budget-usd", type=float, default=DEFAULT_RUN_BUDGET_USD,
                    help="per-run cap passed to claude (default %(default)s; shrinks near the total cap)")
     p.add_argument("--total-cap-usd", type=float, default=DEFAULT_CAP_USD,
@@ -2517,7 +2678,7 @@ def main(argv=None):
                 print(r)
             print(month_line(a.month_cap_usd), file=sys.stderr)   # stdout stays the list of run directories
         elif a.cmd == "run":
-            for rd in a.run_dir:  # one failure (cap, unknown cost) stops the whole batch
+            for rd in (interleave(a.run_dir) if a.interleave else a.run_dir):  # one failure (cap, unknown cost) stops the whole batch
                 rec = run(rd, a.model, a.max_turns, a.max_budget_usd, a.timeout, a.i_accept_cost, a.dry_run,
                           total_cap_usd=a.total_cap_usd, use_real_config=a.use_real_config,
                           hard_max_usd=a.hard_max_usd, minutes=a.minutes, conf=a.conf,
@@ -2557,7 +2718,9 @@ def main(argv=None):
                     print(format_markdown(s, a.markdown, compare_arms(rows)))
                 else:
                     fa = format_audit(audit_flags(rows))
-                    print(format_table(s) + "\n\n" + format_stats(stats_report(rows)) + ("\n\n" + fa if fa else ""))
+                    fc = format_classes(failure_classes(rows))
+                    print(format_table(s) + "\n\n" + format_stats(stats_report(rows)) + ("\n\n" + fc if fc else "")
+                          + ("\n\n" + fa if fa else ""))
     except ArenaError as e:
         print("arena: %s" % e, file=sys.stderr)
         return 1

@@ -53,6 +53,13 @@ How to read it:
   interval clears the A/A floor when there is one. With 3 pairs the smallest possible Wilcoxon p is 0.25 (5 pairs:
   0.0625; 6 pairs: 0.031), so 3 runs per arm can never show a difference, however large it looks. (A percentile
   bootstrap was tried first: at 3-5 pairs its 95% interval covered the truth only 74-86% of the time.)
+- **pass^3:** the chance that three runs in a row all solve the task, estimated without bias from n runs with c
+  solved as C(c, 3) / C(n, 3) (shown from 3 runs on). It rewards consistency that the mean score hides: 4 of 5
+  solved is 80% solved but 40% pass^3.
+- **$ per solved run** (all the arm's known costs over its solved runs) and **score pts per $** (mean score in points
+  over mean cost): a plugin that wins on score but costs more per solved run is not a free win.
+- **Order in time:** `run --interleave` runs the given folders round robin over their arms (A B A B …) instead of
+  arm after arm, so drift in the service during a batch falls on every arm alike.
 
 Result folders written before these statistics existed (`run.json` without `arm_base`) report the same way.
 

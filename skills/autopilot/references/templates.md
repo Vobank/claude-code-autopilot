@@ -114,6 +114,10 @@ keys in English, literally, whatever the log's language: the verify script parse
   check: npm run build && node dist/cli.js --help
 - [ ] The UI reads clearly on a phone-width screen
   judged by: review #2
+- [ ] The parser refactor keeps every sample's output
+  differential: for f in samples/*.csv; do python -m csvtool "$f"; done
+  (a refactor or migration: `differential:` runs the command on the code at the run's start and on the current code
+  and is met only when both print the same and exit alike; for state, print a fingerprint: a sorted dump or a hash)
 - [ ] Exports are sorted by date [parked: D-5]
   (a parked criterion, see the log's D-5 line below: `autopilot-verify-bar.sh` counts it as parked, shows it
   on its own and does not run its checks; keep the marker exactly `[parked: D-n]`)

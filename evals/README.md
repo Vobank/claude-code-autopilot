@@ -24,6 +24,27 @@ On native Windows `--allow-tools Bash` is unavailable (there is no OS sandbox), 
 there measures the method without the Stop hook. For a full-run measurement use Linux, macOS or WSL2
 and add `Bash` to the case's allowed tools.
 
+Task mode has the same rule (#61): `activates-task-en` and `activates-task-ru` ("autopilot, task: …",
+«автопилот, задание: …») must start the `autopilot:task` skill, `ignores-task-word` (a request that merely says
+"task") must not. Run them with `--tag task`.
+
+**Before a release**, after any change to a skill description or trigger wording, run the cheap activation set once
+on a small model (each run is a real `claude -p` session on your account, so it is not free, but a handful of
+short Haiku turns costs cents):
+
+```bash
+claude plugin eval . --tag activation --runs 1 --model haiku --no-publish --max-cost-usd 2
+```
+
+On native Windows, Claude Code 2.1.352 could not start the with-plugin arm at all (every run failed with
+`ENAMETOOLONG: name too long, uv_spawn` before its first turn; the baseline arm ran normally), so run the suite on
+Linux, macOS or WSL2 until that is fixed upstream.
+
+Hook behaviour (does the Stop hook block, does the flag guard deny a write) is not an eval case on purpose: the hooks
+are deterministic scripts, `tests/run.sh` checks them for free on every push, and in an eval session `.claude/` is a
+protected path that `claude -p` refuses to write with or without the plugin, so a with/without arm would measure
+Claude Code, not autopilot.
+
 Add a case whenever you change the skill description or activation rules: write it so it fails before
 your change and passes after.
 
