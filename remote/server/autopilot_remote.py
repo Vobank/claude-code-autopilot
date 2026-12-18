@@ -13,6 +13,10 @@ also wrapped as an Android APK) and a JSON API, every call signed with the pairi
     GET  /api/decisions?id=<project>   the log's "Decisions to review" items (D-1, D-2...)
     POST /api/decisions         {"id", "decision": "D-7", "fp": "<8 hex>", "action": "approve|veto|explain", "note"}: queued
                                 as an instruction ("veto D-7: ...") exactly like a message
+    GET  /api/permissions?id=<project>  what autopilot may do in that project without asking (issue #120), how many
+                                approvals the run used
+    POST /api/permissions       {"id", "preset": "careful|normal|full|off"} or {"id", "set": {"edit": true, "web": "all",
+                                ...}}: writes the same profile as /autopilot:permissions and the panel's gear
 
 Security model (details in docs/security.md):
 - The token never travels over the network. Each request carries X-AR-Time, X-AR-Nonce and
@@ -320,6 +324,80 @@ def _read_tail(path: Path, limit: int) -> Optional[str]:
             return fh.read(limit).decode("utf-8", "replace").lstrip("﻿")
     except OSError:
         return None
+
+
+# ------------------------------------------------------------------------------- permissions (#120)
+# The profile scripts/autopilot-permit.sh reads: <config>/autopilot-permits-<FNV-1a of the normalised root>.conf,
+# outside the project, applied only to the root it names. Same normalisation, key and format as the hook and the
+# panel (panel/hooks/parse.ts); the three test suites share the vectors.
+PERM_SWITCHES = ("edit", "tests", "install", "git", "shell")
+PERM_PRESETS: Dict[str, Dict[str, Any]] = {
+    "careful": {"edit": True, "tests": False, "install": False, "git": False, "shell": False, "web": "off", "outside": "ask"},
+    "normal": {"edit": True, "tests": True, "install": False, "git": True, "shell": False, "web": "list", "outside": "ask"},
+    "full": {"edit": True, "tests": True, "install": True, "git": True, "shell": True, "web": "all", "outside": "skip"},
+    "off": {"edit": False, "tests": False, "install": False, "git": False, "shell": False, "web": "off", "outside": "ask"},
+}
+MAX_PERMITS_READ = 256 * 1024
+
+
+def norm_root(raw: str) -> str:
+    """/ only, no doubled or trailing /, /c/ and /cygdrive/c/ as c:/, a drive-letter path lowered (ASCII only)."""
+    r = re.sub(r"/{2,}", "/", raw.replace("\\", "/"))
+    m = re.match(r"/cygdrive/([A-Za-z])/", r)
+    if m:
+        r = f"{m.group(1)}:{r[11:]}"
+    elif re.match(r"/[A-Za-z]/", r):
+        r = f"{r[1]}:{r[2:]}"
+    if len(r) > 1 and r.endswith("/"):
+        r = r[:-1]
+    if re.match(r"[A-Za-z]:", r):
+        r = re.sub(r"[A-Z]", lambda c: c.group(0).lower(), r)
+    return r
+
+
+def fnv1a(text: str) -> str:
+    h = 0x811C9DC5
+    for b in text.encode("utf-8"):
+        h = ((h ^ b) * 0x01000193) & 0xFFFFFFFF
+    return f"{h:08x}"
+
+
+def permits_path(root: Path) -> Path:
+    return config_dir() / f"autopilot-permits-{fnv1a(norm_root(str(root)))}.conf"
+
+
+def parse_permits(text: str, root: str) -> Optional[Dict[str, Any]]:
+    """The profile, or None when it names another root (the hook ignores it then too). First key wins."""
+    p: Dict[str, Any] = dict(PERM_PRESETS["careful"], preset="custom", domains="", mcp="")
+    seen: "set[str]" = set()
+    file_root = ""
+    for line in text.splitlines()[:64]:
+        k, eq, v = line.partition("=")
+        if not eq or k in seen:
+            continue
+        seen.add(k)
+        if k == "root":
+            file_root = v
+        elif k == "preset" and v in ("careful", "normal", "full", "off", "custom"):
+            p["preset"] = v
+        elif k in PERM_SWITCHES:
+            p[k] = v in ("on", "yes", "true", "1")
+        elif k == "web":
+            p["web"] = v if v in ("list", "all") else "off"
+        elif k == "outside":
+            p["outside"] = "skip" if v == "skip" else "ask"
+        elif k in ("domains", "mcp"):
+            p[k] = v
+    return p if file_root and norm_root(file_root) == norm_root(root) else None
+
+
+def permits_text(p: Dict[str, Any], root: str) -> str:
+    flat = lambda v: re.sub(r"[\r\n]", "", str(v))   # noqa: E731
+    lines = ["# Autopilot permissions (issue #120). Change them with /autopilot:permissions or the panel's gear.",
+             f"root={norm_root(flat(root))}", f"preset={p['preset']}"]
+    lines += [f"{k}={'on' if p[k] else 'off'}" for k in PERM_SWITCHES]
+    lines += [f"web={p['web']}", f"domains={flat(p['domains'])}", f"mcp={flat(p['mcp'])}", f"outside={p['outside']}", ""]
+    return "\n".join(lines)
 
 
 def parse_flag(text: str) -> Dict[str, Any]:
@@ -1172,6 +1250,49 @@ class Project:
             self._enqueue(owner, f"{action} {did} #{fp}{': ' + note if note else ''} ({what})", now)
             return True
 
+    def permissions(self) -> Dict[str, Any]:
+        """The project's permissions profile (None: Claude Code asks as usual), whether its path is unsafe to write
+        (a link or not a regular file), and the approvals logged in .claude/autopilot/permits.jsonl."""
+        path = permits_path(self.root)
+        locked = _linked(path) or (path.exists() and not _regular(path))
+        text = None if locked else _read_head(path, 65536)
+        profile = parse_permits(text, str(self.root)) if text is not None else None
+        log = _read_head(self.state / "permits.jsonl", MAX_PERMITS_READ) if self.state_ok else None
+        approved = sum(1 for ln in (log or "").splitlines() if ln.startswith("{"))
+        return {"id": self.id, "profile": profile, "locked": locked, "approved": approved}
+
+    def set_permissions(self, data: Dict[str, Any]) -> Dict[str, Any]:
+        """A preset, or a few switches on top of the current profile (or the careful preset when there is none)."""
+        preset, changes = data.get("preset"), data.get("set")
+        if (preset is None) == (changes is None):
+            raise ApiError(HTTPStatus.BAD_REQUEST, "send either preset or set", "bad_permissions")
+        with self.lock:
+            path = permits_path(self.root)
+            if _linked(path) or (path.exists() and not _regular(path)):
+                raise ApiError(HTTPStatus.CONFLICT, "the permissions file is a link or not a regular file; refusing to write", "link")
+            text = _read_head(path, 65536)
+            cur = (parse_permits(text, str(self.root)) if text is not None else None) \
+                or dict(PERM_PRESETS["careful"], preset="custom", domains="", mcp="")
+            if preset is not None:
+                if preset not in PERM_PRESETS:
+                    raise ApiError(HTTPStatus.BAD_REQUEST, "preset must be careful, normal, full or off", "bad_permissions")
+                new = dict(cur, **PERM_PRESETS[preset], preset=preset)
+            else:
+                if not isinstance(changes, dict) or not changes or len(changes) > 8:
+                    raise ApiError(HTTPStatus.BAD_REQUEST, "set must be an object of switches", "bad_permissions")
+                new = dict(cur, preset="custom")
+                for k, v in changes.items():
+                    if k in PERM_SWITCHES and isinstance(v, bool):
+                        new[k] = v
+                    elif k == "web" and v in ("off", "list", "all"):
+                        new[k] = v
+                    elif k == "outside" and v in ("ask", "skip"):
+                        new[k] = v
+                    else:
+                        raise ApiError(HTTPStatus.BAD_REQUEST, f"bad switch: {_clean(str(k), 40)}", "bad_permissions")
+            _write_private(path, permits_text(new, str(self.root)))
+        return self.permissions()
+
     def request_stop(self) -> None:
         with self.lock:
             self._running_owner()
@@ -1587,7 +1708,7 @@ def make_handler(remote: Remote):
             try:
                 if url.path in STATIC:
                     return self._static(url.path)
-                if url.path not in ("/api/status", "/api/log", "/api/decisions", "/api/session"):
+                if url.path not in ("/api/status", "/api/log", "/api/decisions", "/api/session", "/api/permissions"):
                     return self._error(HTTPStatus.NOT_FOUND, "not found")
                 if not self._authorized(EMPTY_SHA):
                     return
@@ -1599,6 +1720,8 @@ def make_handler(remote: Remote):
                     f = project.flag()
                     return self._json(HTTPStatus.OK, {"id": pid, "on": f is not None,
                                                       "decisions": project.decisions(f["owner"] if f else "")})
+                if url.path == "/api/permissions":
+                    return self._json(HTTPStatus.OK, remote.project(pid).permissions())
                 if url.path == "/api/session":
                     raw = parse_qs(url.query).get("after", [""])[0]
                     if raw and not re.fullmatch(r"(?:[A-Za-z0-9_-]{8,128}:[0-9a-f]{1,16}:)?[0-9]{1,15}", raw):
@@ -1612,7 +1735,8 @@ def make_handler(remote: Remote):
         def do_POST(self) -> None:  # noqa: N802
             url = urlparse(self.path)
             try:
-                if url.path not in ("/api/message", "/api/withdraw", "/api/stop", "/api/pause", "/api/decisions", "/api/shutdown"):
+                if url.path not in ("/api/message", "/api/withdraw", "/api/stop", "/api/pause", "/api/decisions",
+                                    "/api/permissions", "/api/shutdown"):
                     return self._error(HTTPStatus.NOT_FOUND, "not found")
                 if url.path == "/api/shutdown" and self.client_address[0] not in ("127.0.0.1", "::1"):
                     return self._error(HTTPStatus.NOT_FOUND, "not found")   # `--stop` on this computer only
@@ -1646,6 +1770,8 @@ def make_handler(remote: Remote):
                     self._json(HTTPStatus.OK, {"ok": True, "queued": queued,
                                                "note": "queued: Claude gets it at the run's next step" if queued
                                                else "already waiting for the run's next step"})
+                elif url.path == "/api/permissions":
+                    self._json(HTTPStatus.OK, dict(project.set_permissions(data), ok=True))
                 elif url.path == "/api/pause":
                     pause = data.get("pause")
                     if not isinstance(pause, bool):

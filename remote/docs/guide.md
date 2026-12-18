@@ -63,6 +63,7 @@ In the Android app there is one token per computer, and a "Pair with another com
 | Pause / Resume | Writes or removes `.claude/autopilot/paused-user`. Claude finishes the current step and waits; Resume removes the file. If Claude is already idle, type any message at the computer to continue. |
 | Open the log | Shows `log.md` (up to the last 64 KB) |
 | Review decisions | See [Decisions inbox](#decisions-inbox) below |
+| Permissions | The **Permissions** section of a project card: what autopilot may do there without asking you (presets, one switch per row, which websites, what happens to anything else). Writes `<config>/autopilot-permits-<key>.conf`, the profile `/autopilot:permissions` and the panel's gear write too, checks every value again, and never writes through a link. Shows how many prompts the run approved. Issue #120. |
 
 ### Decisions inbox
 

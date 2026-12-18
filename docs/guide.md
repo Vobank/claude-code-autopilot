@@ -646,6 +646,7 @@ Change it any time:
 | A preset | `/autopilot:permissions careful` (only edits), `normal` (edits, tests and builds, commits, docs sites), `full` (everything but the hard limits; the rest is skipped and noted), `off` (no automatic approvals) |
 | One switch | `/autopilot:permissions install=on web=all`, `domains=docs.rs,*.example.org`, `mcp=github`, `outside=skip` |
 | The panel | the gear (⚙) in the Autopilot panel: switches for each capability, presets, and how many approvals this run used |
+| The phone app | **Permissions** in the project's card: the same switches, from anywhere |
 
 **Never approved, whatever you allow:** `sudo` and other elevation, `eval`/`source`, inline code (`bash -c`,
 `python -c`), `$( )` and backticks, redirection into files, `git push`, publishing and deploys, ssh and network tools,
