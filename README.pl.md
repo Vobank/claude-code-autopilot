@@ -4,10 +4,12 @@
 
 **Strona:** [vobank.github.io/vobank-site](https://vobank.github.io/vobank-site/pl/index.html) — wszystkie wtyczki Vobank dla Claude Code w jednym miejscu
 
-**Zamień Claude Code w zespół doświadczonych inżynierów, który pracuje, dopóki go nie wyłączysz.**
+**Niech Claude Code pracuje nad twoim projektem, dopóki go nie wyłączysz.**
 Autopilot planuje architekturę, zanim napisze kod, buduje w zweryfikowanych pionowych wycinkach,
 uruchamia twoje bramki jakości przy każdej zmianie, wzywa niezależnego recenzenta, który rozbiera pracę
 na części, i działa godzinami, nie ogłaszając „Gotowe!” po dwudziestu minutach.
+
+[Jak powstał](docs/how-it-was-built.md) (po angielsku): kto co zrobił i co poszło nie tak.
 
 https://github.com/user-attachments/assets/1572c118-cd64-4423-b9dd-48fb04c12352
 

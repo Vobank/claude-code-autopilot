@@ -4,10 +4,12 @@
 
 **Web sitesi:** [vobank.github.io/vobank-site](https://vobank.github.io/vobank-site/tr/index.html) — Claude Code için tüm Vobank eklentileri tek yerde
 
-**Claude Code'u, siz kapatana kadar çalışan kıdemli bir mühendislik ekibine dönüştürün.**
+**Claude Code'un, siz kapatana kadar projeniz üzerinde çalışmaya devam etmesini sağlayın.**
 Autopilot kod yazmadan önce mimariyi planlar, doğrulanmış dikey dilimler hâlinde inşa eder,
 her değişiklikte kalite kapılarınızı çalıştırır, işi didik didik eden bağımsız bir gözden geçirici çağırır
 ve yirmi dakika sonra "Bitti!" demeden saatlerce çalışmaya devam eder.
+
+[Nasıl yapıldı](docs/how-it-was-built.md) (İngilizce): kim neyi yaptı, ne ters gitti.
 
 https://github.com/user-attachments/assets/1572c118-cd64-4423-b9dd-48fb04c12352
 

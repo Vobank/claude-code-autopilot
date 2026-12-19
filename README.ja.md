@@ -4,10 +4,12 @@
 
 **ウェブサイト:** [vobank.github.io/vobank-site](https://vobank.github.io/vobank-site/ja/index.html) — Claude Code 向け Vobank プラグインをまとめて紹介
 
-**Claude Code を、あなたがオフにするまで働き続けるシニアエンジニアリングチームに変えます。**
+**Claude Code を、あなたがオフにするまでプロジェクトで働き続けさせます。**
 Autopilot はコードを書く前にアーキテクチャを設計し、検証済みの縦割りスライスで構築し、
 変更のたびに品質ゲートを実行し、独立したレビュアーに作業を徹底的に検証させ、
 20分で「完了!」と言うことなく何時間も作業を続けます。
+
+[どのように作られたか](docs/how-it-was-built.md)（英語）：誰が何をしたか、何がうまくいかなかったか。
 
 https://github.com/user-attachments/assets/1572c118-cd64-4423-b9dd-48fb04c12352
 

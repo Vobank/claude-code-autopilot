@@ -4,10 +4,12 @@
 
 **网站:** [vobank.github.io/vobank-site](https://vobank.github.io/vobank-site/zh-CN/index.html) — Vobank 全部 Claude Code 插件一览
 
-**把 Claude Code 变成一支资深工程团队，在你关掉它之前一直工作。**
+**让 Claude Code 一直为你的项目工作，直到你关掉它。**
 Autopilot 在写代码之前先规划架构，按经过验证的纵向切片来构建，
 每次改动都运行你的质量关卡，请独立评审者把成果逐项挑刺，
 并且连续工作数小时，而不是二十分钟后就喊“完成了！”。
+
+[它是怎么做出来的](docs/how-it-was-built.md)（英文）：谁做了什么，哪里出了问题。
 
 https://github.com/user-attachments/assets/1572c118-cd64-4423-b9dd-48fb04c12352
 
