@@ -6,6 +6,10 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions follo
 
 ### Added
 
+- README (English and Russian): a short section on Good Shark, the bundled skill that earns pull requests the honest
+  way. It was a hidden gift until now. The section says what it does and that by default it shows every PR before
+  sending it (`ask` mode); the test that kept it out of the README now checks for that line instead.
+
 - Keep-warm for pacing pauses (#58, opt-in: `pace_keepwarm=on` in `autopilot.conf`; off by default, so nothing changes
   unless set). The prompt cache expires after an hour without a call, so a pacing pause longer than that ends in a cold
   restart that writes the whole context to the cache again. With keep-warm, such a pause is bridged by one-shot
