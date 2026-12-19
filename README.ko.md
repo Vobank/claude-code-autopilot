@@ -4,10 +4,12 @@
 
 **웹사이트:** [vobank.github.io/vobank-site](https://vobank.github.io/vobank-site/ko/index.html) — Claude Code용 Vobank 플러그인을 한곳에서
 
-**Claude Code를 당신이 끌 때까지 일하는 시니어 엔지니어링 팀으로 바꿉니다.**
+**Claude Code가 당신이 끌 때까지 프로젝트에서 계속 일하게 합니다.**
 Autopilot은 코드를 쓰기 전에 아키텍처를 먼저 설계하고, 검증된 수직 슬라이스 단위로 구현하며,
 변경할 때마다 품질 게이트를 실행하고, 독립된 리뷰어를 불러 작업을 샅샅이 파헤치게 하며,
 20분 만에 "완료!"를 외치지 않고 몇 시간이고 계속 작업합니다.
+
+[어떻게 만들었나](docs/how-it-was-built.md) (영어): 누가 무엇을 했고 무엇이 잘못됐는지.
 
 https://github.com/user-attachments/assets/1572c118-cd64-4423-b9dd-48fb04c12352
 
