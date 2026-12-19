@@ -4074,8 +4074,10 @@ if [ -n "$PY" ]; then
   if gsout="$("$PY" -m unittest tests.test_good_shark 2>&1)"; then ok "good-shark: gs.py tests pass ($(printf '%s\n' "$gsout" | sed -n 's/^Ran \([0-9]*\) tests.*/\1/p' | tr -d '\r') tests)"
   else bad "good-shark tests" "run: $PY -m unittest tests.test_good_shark — $(printf '%s' "$gsout" | grep -E 'Error|FAIL|assert' | head -4 | tr '\n' ' ')"; fi
 fi
-grep -q 'scripts/gs.py' skills/good-shark/SKILL.md && ! grep -qi 'good-shark\|good shark' README.md \
-  && ok "good-shark: the skill uses its helper and stays out of the README (a hidden gift)" || bad "good-shark skill" "helper not referenced, or the README mentions it"
+grep -q 'scripts/gs.py' skills/good-shark/SKILL.md && grep -q 'In `ask` mode (the default)' skills/good-shark/SKILL.md \
+  && grep -q 'shows you every PR before sending it' README.md && grep -q 'показывает вам каждый PR перед отправкой' README.ru.md \
+  && ok "good-shark: the skill uses its helper; both READMEs say it shows every PR first, as its default ask mode does" \
+  || bad "good-shark skill" "helper not referenced, ask mode not the default, or a README lacks the 'shows every PR first' line"
 
 echo "Task mode (mode=task flag, task.md, finish rules, arms gate, confirmation, report)"
 GATE="$REPO/scripts/autopilot-task-gate.sh"; TREP="$REPO/scripts/autopilot-task-report.sh"; TCONF="$REPO/scripts/autopilot-task-confirm.sh"

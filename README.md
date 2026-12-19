@@ -78,6 +78,17 @@ Follow a run from your phone with the [phone app](remote/README.md), or next to 
 Allow routine commands or switch the permission mode (Shift+Tab), or autopilot waits for your approvals. Long runs
 use a lot of tokens: the limit rules exist for that. To remove it: [Uninstall](docs/guide.md#uninstall).
 
+## Good Shark: honest pull requests
+
+Autopilot also ships **Good Shark**, a skill that earns you merged pull requests the honest way. Ask for it in any
+language ("earn me some PRs"). It finds small, active open-source projects that need help, fixes real issues with
+tests, and ends each PR with "Claude helped write the code." It skips projects that ban AI-assisted contributions,
+never signs a CLA for you, and sends at most 2 new PRs a day and one open PR per project.
+
+**By default it shows you every PR before sending it** (repo, link, what and why) and sends only after your yes. Say
+"send without asking" to switch that off, and "ask me first" to switch it back. Also available on its own:
+[Vobank/good-shark](https://github.com/Vobank/good-shark).
+
 ## FAQ
 
 **What does it do when a test keeps failing?**
