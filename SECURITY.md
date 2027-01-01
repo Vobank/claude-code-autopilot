@@ -10,6 +10,20 @@ supported; fixes ship as a new release with a note in CHANGELOG.md.
 
 ## What autopilot can and cannot do
 
+- **Permissions profile (#120, plugin installs).** You decide once per project what a run may do without asking:
+  edit project files, run tests and builds, install packages, commit, any other project command, which websites, which
+  MCP servers. A `PermissionRequest` hook (`scripts/autopilot-permit.sh`) then approves Claude Code's permission
+  prompts that fall inside that, only in the session that owns the run and never while the taint guard marks the
+  session (untrusted content read since your last message). The profile lives in `~/.claude/autopilot-permits-<key>.conf`,
+  outside the project (a cloned repository cannot plant or widen it), applies only to the root it names, and is written
+  only by your own channels: the start question (Claude Code fills in your answers; a model's own answers are denied),
+  your `/autopilot:permissions` prompt, and the panel's gear. Hard limits are never approved, whatever it says:
+  elevation, `eval`/`source`, inline interpreter code, `$( )`/backticks, redirection into files, pushing, publishing,
+  deploys, ssh and network tools, system changes, secret files, `.git` and `.claude` internals, anything outside the
+  project, browser- or desktop-driving MCP servers. Deny rules and Autopilot's own guards still win. Every approval is
+  logged in `.claude/autopilot/permits.jsonl`. Know the trade-off: "tests and builds" runs whatever your test scripts
+  say, and with edits allowed the model can change those scripts, so together they amount to running code in the
+  project. It limits accidents and naive prompt injection; it is not a sandbox (a VM or container is).
 - The **sure-start prompt hook** (`scripts/autopilot-start-intent.sh`, plugin installs) reads the start of every
   prompt you send (the first 300 bytes, bash builtins only, nothing sent anywhere) to recognise an explicit
   autopilot command (`/autopilot`, or a first sentence that is only "enable autopilot", «включи автопилот», …).

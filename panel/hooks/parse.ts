@@ -232,3 +232,99 @@ export const span = (sec: number, lang: Lang): string => {
   if (h >= 24) return `${Math.floor(h / 24)} ${du} ${h % 24} ${hu}`
   return h > 0 ? `${h} ${hu} ${mm} ${mu}` : `${mm} ${mu}`
 }
+
+// ---- The permissions profile (issue #120), read and written as scripts/autopilot-permit.sh reads and writes it.
+
+export type PermPreset = 'careful' | 'normal' | 'full' | 'off' | 'custom'
+export type PermWeb = 'off' | 'list' | 'all'
+export type Perm = {
+  preset: PermPreset
+  edit: boolean
+  tests: boolean
+  install: boolean
+  git: boolean
+  shell: boolean
+  web: PermWeb
+  /** Comma list for web=list; empty = the hook's built-in docs and code hosts. */
+  domains: string
+  /** Comma list of MCP server names. */
+  mcp: string
+  outside: 'ask' | 'skip'
+}
+export const PERM_SWITCHES = ['edit', 'tests', 'install', 'git', 'shell'] as const
+export type PermSwitch = (typeof PERM_SWITCHES)[number]
+
+const base = { domains: '', mcp: '' }
+export const PERM_PRESETS: Record<'careful' | 'normal' | 'full' | 'off', Perm> = {
+  careful: { ...base, preset: 'careful', edit: true, tests: false, install: false, git: false, shell: false, web: 'off', outside: 'ask' },
+  normal: { ...base, preset: 'normal', edit: true, tests: true, install: false, git: true, shell: false, web: 'list', outside: 'ask' },
+  full: { ...base, preset: 'full', edit: true, tests: true, install: true, git: true, shell: true, web: 'all', outside: 'skip' },
+  off: { ...base, preset: 'off', edit: false, tests: false, install: false, git: false, shell: false, web: 'off', outside: 'ask' },
+}
+
+/** A root as the profile names it: / only, no doubled or trailing /, /c/ and /cygdrive/c/ as c:/, and a drive-letter
+ *  path lowered whole, ASCII only (Windows paths ignore case). The same steps as `normroot` in the hook. */
+export const normRoot = (raw: string): string => {
+  let r = raw.replace(/\\/g, '/').replace(/\/{2,}/g, '/')
+  const cyg = /^\/cygdrive\/([A-Za-z])\//.exec(r)
+  if (cyg) r = `${cyg[1]}:${r.slice(11)}`
+  else if (/^\/[A-Za-z]\//.test(r)) r = `${r[1]}:${r.slice(2)}`
+  if (r.length > 1) r = r.replace(/\/$/, '')
+  if (/^[A-Za-z]:/.test(r)) r = r.replace(/[A-Z]/g, c => c.toLowerCase())
+  return r
+}
+
+/** FNV-1a 32 over the UTF-8 bytes of the text, as 8 hex digits. */
+export const fnv1a = (text: string): string => {
+  let h = 0x811c9dc5
+  for (const b of new TextEncoder().encode(text)) h = Math.imul(h ^ b, 0x01000193) >>> 0
+  return h.toString(16).padStart(8, '0')
+}
+
+export const permPath = (configDir: string, root: string): string =>
+  `${configDir.replace(/\\/g, '/')}/autopilot-permits-${fnv1a(normRoot(root))}.conf`
+
+const onOff = (v: string): boolean | null => (/^(on|yes|true|1)$/.test(v) ? true : /^(off|no|false|0)$/.test(v) ? false : null)
+
+/** The profile for this root, or null when there is none, or it names another root (then the hook ignores it too). */
+export const parsePerm = (text: string, root: string): Perm | null => {
+  const p: Perm = { ...PERM_PRESETS.careful, preset: 'custom' }
+  const seen = new Set<string>()
+  let fileRoot = ''
+  for (const ln of lines(text).slice(0, 64)) {
+    const i = ln.indexOf('=')
+    if (i < 0) continue
+    const k = ln.slice(0, i)
+    const v = ln.slice(i + 1)
+    if (seen.has(k)) continue
+    seen.add(k)
+    if (k === 'root') fileRoot = v
+    else if (k === 'preset' && /^(careful|normal|full|off|custom)$/.test(v)) p.preset = v as PermPreset
+    else if ((PERM_SWITCHES as readonly string[]).includes(k)) p[k as PermSwitch] = onOff(v) ?? false
+    else if (k === 'web') p.web = v === 'list' || v === 'all' ? v : 'off'
+    else if (k === 'outside') p.outside = v === 'skip' ? 'skip' : 'ask'
+    else if (k === 'domains') p.domains = v
+    else if (k === 'mcp') p.mcp = v
+  }
+  return fileRoot !== '' && normRoot(fileRoot) === normRoot(root) ? p : null
+}
+
+const flat = (v: string): string => v.replace(/[\r\n]/g, '')
+const yes = (b: boolean): string => (b ? 'on' : 'off')
+
+/** The profile file, in the hook's format and key order. */
+export const permText = (p: Perm, root: string): string =>
+  [
+    "# Autopilot permissions (issue #120). Change them with /autopilot:permissions or the panel's gear.",
+    `root=${normRoot(flat(root))}`,
+    `preset=${p.preset}`,
+    ...PERM_SWITCHES.map(k => `${k}=${yes(p[k])}`),
+    `web=${p.web}`,
+    `domains=${flat(p.domains)}`,
+    `mcp=${flat(p.mcp)}`,
+    `outside=${p.outside}`,
+    '',
+  ].join('\n')
+
+/** Approvals in .claude/autopilot/permits.jsonl (one JSON line each); a cut read gives a lower bound. */
+export const countPermits = (text: string): number => text.split('\n').filter(l => l.startsWith('{')).length

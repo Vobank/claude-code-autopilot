@@ -14,6 +14,10 @@ It shows:
   time to the reset;
 - buttons to change the thresholds (`five_hour_limit`, `weekly_limit`, `idle_limit`), saved straight
   to `~/.claude/autopilot.conf` (comments and other lines are kept);
+- a gear (⚙) next to the status: what autopilot may do in this project without asking you (edit files, tests and
+  builds, installs, commits, any other command, which websites, and what happens to anything else), as presets and
+  one switch per row, saved to the profile the permissions hook reads (`~/.claude/autopilot-permits-<key>.conf`,
+  never through a link), with the number of approvals this run used;
 - a **Stop autopilot** button (only in the session that owns the run). It writes a separate file
   `.claude/autopilot/stop` (`stop=1`) and never rewrites the flag; at
   the session's next stop the autopilot Stop hook switches the run off and has it finish the current step,
